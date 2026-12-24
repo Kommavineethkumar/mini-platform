@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { PasteCrossing } from "../core/customs-paste";
 import type { SideAnswer } from "../core/side-chat";
 import { useCustomsPaste } from "./CustomsPaste";
+import { messageBox } from "./keyFocus";
 import { Markdown } from "./markdown";
+import { answerSaid } from "./runSaid";
 
 export interface SideAsker {
   askAside(question: string, o?: { signal?: AbortSignal; onText?: (text: string) => void }): Promise<SideAnswer>;
@@ -43,7 +45,10 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       box.current.focus();
     }
   }, "aside");
+  // What had the keyboard before: Escape gives it back.
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
+    opener.current = document.activeElement;
     box.current?.focus();
     return () => {
       const pending = stop.current;
@@ -98,6 +103,7 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     pasteCheck.clear();
     input.focus();
   };
+  const latest = turns[turns.length - 1];
   return (
     <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => {
       if (e.key !== "Escape") return;
@@ -105,11 +111,16 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       // Let the input method cancel its candidate; only a separate Escape dismisses the draft.
       if (e.isComposing || e.keyCode === 229 || composingNow.current || e.repeat) return;
       onClose();
+      const back = opener.current;
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true });
+      else messageBox()?.focus({ preventScroll: true });
     }}>
       <div class="ag-look-title">Ask about this chat. The question and its answer are not added to it.</div>
       {held && <div class="muted ag-aside-held">{held}</div>}
+      {/* The answer streams in: only that it started and that it is there is said. A failure is its own alert. */}
+      <div class="visually-hidden" role="status">{latest?.busy ? "Thinking…" : latest?.a && !latest.error ? answerSaid(latest.a, "The agent") : ""}</div>
       {turns.length > 0 && (
-        <div class="ag-aside-turns" aria-live="polite">
+        <div class="ag-aside-turns">
           {turns.map((t) => (
             <div key={t.id} class="ag-aside-turn">
               <div class="ag-aside-q">{t.q}</div>

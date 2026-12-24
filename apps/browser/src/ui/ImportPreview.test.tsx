@@ -131,6 +131,13 @@ describe("ImportPreviewDialog", () => {
     expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 6 bookmarks");
   });
 
+  it("one press unticks every folder, and the next ticks them again", async () => {
+    await act(async () => { button("Untick all").click(); });
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Nothing ticked");
+    await act(async () => { button("Tick all").click(); });
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 6 bookmarks");
+  });
+
   it("unticking a folder leaves out its subfolders too, and Import brings in only what is ticked", async () => {
     await untick("Work");
     expect(box("Deep").checked).toBe(false);

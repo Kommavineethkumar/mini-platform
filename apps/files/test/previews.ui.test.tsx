@@ -89,7 +89,7 @@ it("lays Markdown out from plain elements, and opens links the way other apps do
   expect(root.querySelector("pre.markdown")?.textContent).toBe(TEXT);
   await press(button("Page"));
   await press(button("notes", root.querySelector(".pv-page") as Element));
-  await vi.waitFor(() => expect(root.querySelector(".preview-title strong")?.textContent).toBe("notes.md"));
+  await vi.waitFor(() => expect(root.querySelector(".preview-title h2")?.textContent).toBe("notes.md"));
 });
 
 it("reads a picture once, drops a late answer, and does not read one that is too large or in another workspace", async () => {
@@ -124,8 +124,13 @@ it("offers the grid only in a folder with pictures, and says which cannot be sho
   await act(() => { root.querySelector(".pv-thumb img")?.dispatchEvent(new Event("error")); });
   expect(tiles()[0].getAttribute("aria-label")).toBe("a.png. Can't be shown");
   await press(tiles()[1]);
-  await vi.waitFor(() => expect(root.querySelector(".preview-title strong")?.textContent).toBe("b.svg"));
+  await vi.waitFor(() => expect(root.querySelector(".preview-title h2")?.textContent).toBe("b.svg"));
   expect(root.querySelector(".pv-grid")).toBeTruthy();
+  // The filter box points at the list of rows only while it is there.
+  const box = () => root.querySelector('[role="combobox"]');
+  expect([box()?.getAttribute("aria-expanded"), box()?.hasAttribute("aria-controls"), box()?.hasAttribute("aria-activedescendant")]).toEqual(["false", false, false]);
+  await press(button("All"));
+  expect(root.querySelector(`[id="${box()?.getAttribute("aria-controls")}"]`)?.getAttribute("role")).toBe("listbox");
   act(() => render(null, root));
   h.entries = [file("plan.md")];
   await mount();

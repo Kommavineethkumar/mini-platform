@@ -1,5 +1,5 @@
 import type { ComponentType } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
@@ -9,6 +9,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
+import { useKeepFocus } from "./keepFocus";
 import { isPdfPath, openTarget, requirePdfPath } from "./policy";
 import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
@@ -40,6 +41,7 @@ import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { stepPage, type PageBox } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
@@ -782,7 +784,7 @@ export function App() {
     }
   }
   const overPage = (b: PageBox) => session.doc && <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />;
-  const termIndex = labs.terms && typeof labs.terms === "object" ? labs.terms.index : null;
+  const termIndex = labs.cards;
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -811,7 +813,7 @@ export function App() {
     const { account, org, workspace, project } = mini.context ?? {};
     const opened = activeReview, hash = opened?.verifiedHash;
     const bareId = (id: string | undefined): id is string => !!id && /^[A-Za-z0-9_-]{1,80}$/.test(id);
-    if (!opened || !hash || !bareId(account) || account === "acct_personal" || !bareId(org) || !bareId(project) ||
+    if (!opened || !hash || !bareId(account) || !isTeamWorkspace(mini.context) || !bareId(org) || !bareId(project) ||
         typeof mini.request !== "function" || opened.account !== account || opened.workspace !== workspace) return undefined;
     // Active Host context uses the account-qualified workspace; Portal persists its bare workspace ID.
     const prefix = `${account}/`;
@@ -1434,6 +1436,14 @@ export function App() {
       }}>{scrollerEl}</Presentation>;
   };
 
+  // The control with the keyboard went away with what it was in: a closed sidebar gives it to its bar button, and the start
+  // screen (a PDF was chosen) or a notice to the document, where the arrows, Space and Page Down scroll.
+  useKeepFocus(rootRef, (region) => {
+    if (region.startsWith("review")) return; // the review panel places its own
+    const button = region.startsWith("sidebar") ? rootRef.current?.querySelector<HTMLElement>('[role="toolbar"] button[aria-label="Contents and search results"]') : null;
+    (button ?? scroller.current)?.focus({ preventScroll: true });
+  });
+
   return (
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
@@ -1636,6 +1646,7 @@ export function App() {
         }} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
+        {ready && view === "page" && <h1 class="sr">{s.title}</h1>}
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
@@ -1744,14 +1755,16 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
 function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry: boolean; onSubmit: (pw: string) => void; onCancel: () => void }) {
   const password = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  const why = useId();
   return (
     <form class="center" onSubmit={(e) => {
       e.preventDefault();
       if (!composing.current && password.current) onSubmit(password.current.value);
     }}>
       <Icon name="lock" size={22} />
-      <p>{name} is password protected.{retry ? " That password was not right." : ""}</p>
-      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password"
+      <h1 class="sr">{name}</h1>
+      <p id={why}>{name} is password protected.<span role="alert">{retry ? " That password was not right." : ""}</span></p>
+      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password" aria-describedby={why} aria-invalid={retry || undefined}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }} />
       <div class="row2"><Button type="submit" kind="primary">Open</Button><Button onClick={onCancel}>Cancel</Button></div>

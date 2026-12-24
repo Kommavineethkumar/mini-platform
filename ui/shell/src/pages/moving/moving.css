@@ -32,6 +32,7 @@
 .mv-why svg, .mv-fine svg { flex: none; margin-top: var(--sp-05); }
 .mv-note { color: var(--ink); }
 
+.mv-act:empty { display: none; }
 .mv-act { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: auto; }
 .mv-bring { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .mv-file { display: none; }

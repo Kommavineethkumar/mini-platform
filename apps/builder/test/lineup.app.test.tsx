@@ -11,6 +11,7 @@ import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
+import { asksForDrawing } from "./drawings";
 
 const page = (label: string) => `<!doctype html>
 <html lang="en">
@@ -38,6 +39,7 @@ function gatedModel(replies: readonly string[]) {
     calls: 0,
     release: () => { released += 1; },
     complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+      if (asksForDrawing(messages)) { yield { type: "done" }; return; }
       // The planning turn (plan first) gets no plan here, so the scripted replies are the app's own turns.
       if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
       const n = m.calls++;

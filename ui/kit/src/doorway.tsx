@@ -303,7 +303,8 @@ export function DoorwayStack({ door, max = 4, onOverflow, anchors }: DoorwayStac
   const anchor = (key: string) => (el: HTMLElement | null) => { if (!anchors) return; if (el) anchors.set(key, el); else if (anchors.get(key)?.isConnected === false) anchors.delete(key); };
   return (
     <span class="door-wrap">
-      <ul class="presence-stack door-stack" aria-label="People here">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="presence-stack door-stack" aria-label="People here">
         {shown.map((it) => {
           const ghost = it.phase === "leaving";
           const p = it.peer;

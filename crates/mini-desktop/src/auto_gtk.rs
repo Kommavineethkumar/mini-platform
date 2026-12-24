@@ -249,9 +249,9 @@ fn on_file_chooser(a: &Attach, wk: &webkit2gtk::WebView, req: &webkit2gtk::FileC
     a.shared.raise(
         &a.page,
         PromptKind::FileChooser,
-        json!({ "multiple": multiple, "accept": accept }),
+        json!({ "multiple": multiple, "accept": &accept }),
         Box::new(move |ans, reply| match ans {
-            AnswerArgs::FileChooser { pick: true } => pick_files(&wk, req, multiple, reply),
+            AnswerArgs::FileChooser { pick: true } => pick_files(&wk, req, multiple, &accept, reply),
             _ => {
                 req.cancel();
                 let _ = reply.send(Ok(json!({ "picked": 0 })));
@@ -263,35 +263,19 @@ fn on_file_chooser(a: &Attach, wk: &webkit2gtk::WebView, req: &webkit2gtk::FileC
 
 /// Show the system's open dialog to the person, in the page's window, and give the page what they pick.
 /// The app never sees the paths.
-fn pick_files(wk: &webkit2gtk::WebView, req: webkit2gtk::FileChooserRequest, multiple: bool, reply: Reply) {
+fn pick_files(wk: &webkit2gtk::WebView, req: webkit2gtk::FileChooserRequest, multiple: bool, accept: &[String], reply: Reply) {
     let parent = wk.toplevel().and_then(|t| t.downcast::<gtk::Window>().ok());
-    let chooser = gtk::FileChooserNative::new(Some("Choose a file"), parent.as_ref(), gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
-    chooser.set_select_multiple(multiple);
-    if let Some(filter) = req.mime_types_filter() {
-        chooser.add_filter(filter);
-    }
-    // The chooser keeps itself alive through this slot until it answers.
-    let keep: Rc<RefCell<Option<gtk::FileChooserNative>>> = Rc::new(RefCell::new(Some(chooser.clone())));
-    let reply = RefCell::new(Some(reply));
-    chooser.connect_response(move |c, response| {
-        let mut picked = 0;
-        if response == gtk::ResponseType::Accept {
-            let paths: Vec<String> = c.filenames().iter().map(|p| p.to_string_lossy().to_string()).collect();
-            if !paths.is_empty() {
-                let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-                req.select_files(&refs);
-                picked = paths.len();
-            }
-        }
-        if picked == 0 {
+    let filter = crate::picker::page_filter(accept, req.mime_types_filter());
+    let done = move |paths: Vec<std::path::PathBuf>| {
+        let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+        if paths.is_empty() {
             req.cancel();
+        } else {
+            req.select_files(&paths.iter().map(String::as_str).collect::<Vec<_>>());
         }
-        if let Some(tx) = reply.borrow_mut().take() {
-            let _ = tx.send(Ok(json!({ "picked": picked })));
-        }
-        keep.borrow_mut().take();
-    });
-    chooser.show();
+        let _ = reply.send(Ok(json!({ "picked": paths.len() })));
+    };
+    crate::picker::pick_gtk(parent.as_ref(), multiple, filter, Box::new(done));
 }
 
 fn on_resource(a: &Attach, wk: &webkit2gtk::WebView, res: &webkit2gtk::WebResource, req: &webkit2gtk::URIRequest) {

@@ -678,11 +678,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           update: (id: unknown, patch: unknown, opened?: unknown) => {
             const from = live(t.name).get(String(id));
             if (!from) throw new Error(`This ${t.one} is not there any more.`);
-            const made = tools.make(cfg.tables, t, patch, from, rowsOf);
-            if (opened && typeof opened === "object") {
-              const had = opened as Record<string, unknown>;
-              for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(made[f.name]) === JSON.stringify(had[f.name])) made[f.name] = from[f.name];
-            }
+            const given = { ...(patch && typeof patch === "object" ? patch : {}) } as Record<string, unknown>;
+            const had = (opened && typeof opened === "object" ? opened : {}) as Record<string, unknown>;
+            // Left alone, so not looked at either: what it points to may be gone by now. A form gives text, also for a number.
+            for (const f of t.fields) if (had[f.name] !== undefined && (JSON.stringify(given[f.name]) === JSON.stringify(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
+            const made = tools.make(cfg.tables, t, given, from, rowsOf);
+            for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(made[f.name]) === JSON.stringify(had[f.name])) made[f.name] = from[f.name];
             const r = { ...from, ...made, updatedAt: Date.now() } as AppRecord;
             // An example is tried out in place and stays an example: nothing about it is saved.
             if (real) save(t, r);

@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, Segmented, Select, SettingRow, Spinner, Toggle, inShell } from "@mini/kit";
+import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
@@ -14,13 +14,14 @@ import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
 import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
+import { useKeepFocus as useKeepPlace } from "./keepFocus";
 import { useBots } from "./useBots";
 import { MessageList, useMessages } from "./Messages";
 import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView } from "../core/liveBits";
-import { errorCard, path } from "../core/errors";
+import { errorCard, path, said } from "../core/errors";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
 const keepInNotes = (heard: string) => {
@@ -74,7 +75,7 @@ function LazyDebrief() {
     let live = true;
     void loadDebrief().then(
       (m) => { if (live) setMod(m); },
-      (e: unknown) => { if (live) setErr(e instanceof Error ? e.message : String(e)); },
+      () => { if (live) { debriefModPromise = null; setErr("Team debrief did not open. Go back to Talk to Mini, then try it again."); } },
     );
     return () => { live = false; };
   }, []);
@@ -103,6 +104,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     const next = Object.assign({}, saved.current, ...pending.current);
     settings.current = next; setCfg(next);
   };
+  // Another section takes the place of the last one: what is under the head settles. It has no wrapper of its own.
+  const root = useRef<HTMLDivElement>(null), shownSection = useRef(section);
+  useLayoutEffect(() => {
+    if (shownSection.current === section) return;
+    shownSection.current = section;
+    const body = root.current?.lastElementChild;
+    if (body instanceof HTMLElement && personActed()) settle(body, SETTLE_SM);
+  }, [section]);
   const openSettings = (row?: SettingsRow) => { setBack(section === "debrief" ? "debrief" : "live"); setFocusRow(row ?? null); setSection("settings"); };
   useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
   const held = useRef(false);
@@ -146,14 +155,24 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         // "Keep my last 5 transcripts" turned off: what was kept goes at once (the session view does the same when it hears it).
         if (patch.keepRecent === false && !saved.current.keepRecent) void host.forgetRecent();
       }
-      catch (e) { setSaveErr((e as Error)?.message ?? "Could not save that."); }
+      catch (e) { setSaveErr(said(e)); }
       finally { pending.current = pending.current.filter((p) => p !== patch); showSettings(); }
     });
     return saves.current.then(() => kept);
   };
 
+  // What the keyboard was on goes when Settings opens or closes, when a session starts or ends, and when a deleted message is put back.
+  // It goes to Done, to the Settings button, to the mic (or an error's first button), and to the message in its place.
+  useKeepPlace(root, ({ gone, row, at }) => {
+    const find = (sel: string) => root.current?.querySelector<HTMLElement>(sel);
+    const messages = root.current?.querySelectorAll<HTMLElement>(".messages li") ?? [];
+    return find(".settings .caprow button") ?? (gone.closest(".settings") ? find(".vhead > button") : undefined)
+      ?? (row ?? messages[Math.min(at, messages.length - 1)])?.querySelector<HTMLElement>("button:not(:disabled)")
+      ?? find("button.orb") ?? find(".vcard .btns button") ?? find(".vhead > button");
+  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard, .msg-gone" });
   return (
-    <div class="voice mini-root" data-state={s.face} data-section={section}>
+    <main ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
+      <h1 class="sr-only">Voice</h1>
       {section !== "settings" && (
         <div class="vhead">
           <ModeNav section={section} onSection={setSection} />
@@ -163,7 +182,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       {section === "debrief" ? <LazyDebrief /> : section === "live"
         ? <Live v={v} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
-    </div>
+    </main>
   );
 }
 
@@ -243,6 +262,17 @@ function AgentPill({ status }: { status: string | null }) {
   }
 }
 
+/** What the talk card says aloud: its state once per change ("Listening"), with the line under it when that is Mini's
+ *  own ("I didn't catch that") or its answer. Never the words the microphone is still hearing, which change several times a
+ *  second and are the person's own. An error is its own alert, except a missing speech model, which shows the set-up card. */
+export function talkSaid(s: Pick<VoiceView["state"], "phase" | "status" | "text" | "error">): string {
+  if (s.phase === "error") return s.error?.kind === "setup" ? NEEDS_MODEL : "";
+  const state = s.phase === "listening" || s.phase === "thinking" || s.phase === "starting";
+  return !state && s.text ? `${s.status}: ${s.text}` : s.status;
+}
+
+const NEEDS_MODEL = "Voice needs a speech model";
+
 /** No speech model yet. Where one can be downloaded to this computer that is the short way, so it comes first. */
 function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload: () => void }) {
   const [canDownload, setCanDownload] = useState(false);
@@ -252,8 +282,8 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
     return () => { live = false; };
   }, []);
   return (
-    <section class="vcard setup" role="status">
-      <Empty icon="mic" title="Voice needs a speech model"
+    <section class="vcard setup">
+      <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
         sub={canDownload ? "Download one, and your voice never leaves this computer. Or use a provider you already have." : "Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API, in Settings › Models."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
@@ -317,6 +347,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
 
   return (
     <div class="vbody">
+      <div class="sr-only" role="status">{idle ? "" : talkSaid(s)}</div>
       {idle && agentOk === false && (
         <Banner tone="warn" role="status" action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</Button>}>The Agent app is not installed, so there is nobody to hand your words to.</Banner>
       )}
@@ -324,7 +355,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       {!setup && (bots.length > 0 || target !== "") && <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />}
       {setup && <SetupCard host={host} onDownload={() => onSettings("packs")} />}
       {idle && !setup && (
-        <section class="vcard talk-card" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class="vcard talk-card" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex talk-head">
             <Orb kind="idle" label="Start talking" onClick={() => void v.call("start", { source: "home" })}><Icon name="mic" size={22} /></Orb>
             <div class="grow wide">
@@ -338,7 +369,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       )}
 
       {!idle && s.phase !== "error" && (
-        <section class={`vcard talk-card ${s.phase === "listening" ? "live" : ""}`} aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class={`vcard talk-card ${s.phase === "listening" ? "live" : ""}`} data-mini-region="talk" data-mini-region-label="Talk card">
           <div class={`rowflex talk-head${call && call.since > 0 ? " on-call" : ""}`}>
             <Orb kind={s.phase === "listening" ? "on" : s.phase === "thinking" ? "busy" : s.speaking ? "ink" : s.muted ? "muted" : "idle"} pressed={s.phase === "listening"} label={s.phase === "listening" ? "Stop listening and send" : "Talk"} onClick={() => void v.call("orb")}>
               {s.phase === "thinking" ? <Spinner size={22} /> : <Icon name={s.speaking && s.phase === "answering" ? "speaker" : "mic"} size={22} />}
@@ -355,7 +386,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
                 ? <Button size="sm" kind={s.closesAt ? "" : "primary"} icon="send" onClick={() => void v.call("done")}>Send</Button>
                 : <Button size="sm" icon="stop" onClick={() => void v.call("done")}>End</Button>}</div>
           </div>
-          <p class={s.soft ? "quote faint" : "quote"} aria-live="polite" data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.phase === "thinking" && s.heard ? <>“{s.heard}”</> : s.text}</p>
+          <p class={s.soft ? "quote faint" : "quote"} data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.phase === "thinking" && s.heard ? <>“{s.heard}”</> : s.text}</p>
           {s.phase === "answering" && s.heard && s.text !== s.heard && <p class="said">You said “{s.heard}”</p>}
           {s.phase === "answering" && s.heard && <div class="btns"><Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button></div>}
           <div class="hints"><span><Kbd>{label}</Kbd> {s.speaking ? "hold to interrupt" : "hold to talk"}</span><span><Kbd>esc</Kbd> {call ? "hangs up" : "ends"}</span></div>
@@ -426,6 +457,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const [inputs, setInputs] = useState<InputDevice[]>([]);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [speakerList, setSpeakerList] = useState<Speaker[]>([]);
+  /** The speech models were read: until then nothing says there is none, and nothing opens because of it. */
+  const [looked, setLooked] = useState(false);
   const tts = host.platform.tts;
   const speaker = chooseSpeaker(cfg, speakerList, host.browserVoice);
   const canSpeak = !!tts && speaker.engine !== "none";
@@ -443,7 +476,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const tryingNow = useRef(false);
   tryingNow.current = trying;
   useEffect(() => () => { if (tryingNow.current) tts?.cancel(); }, []);
-  const loadSpeech = () => host.speech().then((c) => { setProviders(c.listeners); setSpeakerList(c.speakers); }).catch(() => { setProviders([]); setSpeakerList([]); });
+  const loadSpeech = () => host.speech().then((c) => { setProviders(c.listeners); setSpeakerList(c.speakers); }).catch(() => { setProviders([]); setSpeakerList([]); }).then(() => setLooked(true));
   const installing = !!packs && anyInstalling(packs);
   const installedCount = packs ? packs.items.filter((p) => p.state === "installed").length : 0;
   // While something downloads, ask again every second for its progress (paused while hidden).
@@ -456,7 +489,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   useEffect(() => { void loadSpeech(); }, [installedCount]);
   const packDo = (op: "install" | "cancel" | "remove", id: string) => {
     setPackErr(null);
-    void host.pack(op, id).then(setPacks).catch((e: unknown) => setPackErr(e instanceof Error && e.message ? e.message : "That did not work. Try again."));
+    void host.pack(op, id).then(setPacks).catch((e: unknown) => setPackErr(said(e)));
   };
   useEffect(() => {
     void listInputs().then(setInputs);
@@ -487,7 +520,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const showDevice = inputs.length > 1 || cfg.inputDevice !== "" || focus === "device";
   const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "");
   const autoOpen = focus === "device"
-    || focus === "packs" || (providers.length === 0 && !!packs && installable(packs))
+    || focus === "packs" || (looked && providers.length === 0 && !!packs && installable(packs))
     || installing || !!packs?.items.some((p) => p.state === "failed") || !!packErr
     || FOLDED.some((k) => cfg[k] !== DEFAULTS[k]);
   const [moreOpen, setMoreOpen] = useState(autoOpen);
@@ -513,13 +546,13 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             control={<ShortcutRecorder value={cfg.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
           {!sc.supported && <p class="muted vnote">{sc.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</p>}
         </div>
-        <div data-voice-row="provider">
+        <div class="vwide" data-voice-row="provider">
           <SettingRow title="Speech recognition"
-            sub={providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the provider you pick.</>}
+            sub={!looked ? "Audio goes only to the provider you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the provider you pick.</>}
             control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
-        <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
-        <SettingRow title="Speak replies" sub={canSpeak ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
+        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
@@ -528,17 +561,17 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
           <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
           <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
           {showDevice && (
-            <div data-voice-row="device">
+            <div class="vwide" data-voice-row="device">
               <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
             </div>
           )}
           {speaking && (
             <>
               <h3 class="packs-h vgroup-h">Speaking</h3>
-              <SettingRow first title="Speak with"
+              <div class="vwide"><SettingRow first title="Speak with"
                 sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. A provider with a text-to-speech model can speak instead." : "The provider that reads replies aloud."}
-                control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} />
-              {!ownVoice && <SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} />}
+                control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} /></div>
+              {!ownVoice && <div class="vwide"><SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} /></div>}
               <SettingRow title="Speaking rate" sub="1× is normal speed." control={
                 <div class="rate">
                   <Select label="Speaking rate" width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />

@@ -174,7 +174,7 @@ it("opens a file in its folder, and asks first when there are unsaved edits", as
   await settle();
   expect(sheet()).toBeNull();
   expect(rows()).toEqual(["stall.txt"]);
-  expect(root.querySelector(".preview-title strong")?.textContent).toBe("stall.txt");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("stall.txt");
 });
 
 it("can be stopped, and says what it shows is not everything", async () => {

@@ -3,7 +3,7 @@ import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress, type Address } from "@mini/types";
-import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -35,6 +35,7 @@ import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMe
 import type { UndoMove } from "./undo";
 import type { ListItem } from "./TasksFromList";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
+import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
@@ -797,6 +798,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const filtersShown = filtersOpen || activeCount > 0;
   // The filters row opens above the view, which slides down for it instead of dropping.
   const page = useRef<HTMLDivElement>(null);
+  useKeepPlace(page);
   useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
   // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
   const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, effMs, groupDef?.id ?? ""]);
@@ -1083,6 +1085,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       addCard(made);
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
+      say(`${made.title} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`);
       return true;
     } finally { quickAddFlight.current = false; }
   };
@@ -1542,6 +1545,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   if (data && boardReadError) notices.push({ key: "read", node: (
     <div class="tb-pad" key="read">
       <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+      <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div>
     </div>
   ) });
   if (error && !data) notices.push({ key: "load", node: (
@@ -1599,7 +1603,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           {/* Beside the count it clears, so it never drops onto a line of its own under the filters. */}
-          {activeCount > 0 && <Button size="sm" kind="ghost" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
+          {activeCount > 0 && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
@@ -1672,6 +1676,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {several.on && tasks.length > 0 && view !== "timeline" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
+          {data && <MenuSep />}
           {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
@@ -1685,11 +1690,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </div>}
 
       {!data && !error && (
-        <div class="tb-cols" aria-busy="true" aria-label="Loading the board">
-          {[0, 1, 2, 3].map((i) => (
-            <div class="col" key={i}><div class="col-head"><Skeleton width={70} height={12} /></div>{[0, 1].slice(0, i % 3 === 0 ? 2 : 1).map((k) => <div class="task skel" key={k}><Skeleton width="80%" height={12} /><div style={{ height: 8 }} /><Skeleton width="45%" height={10} /></div>)}</div>
+        <Waiting class="tb-cols" aria-busy="true" aria-label="Loading the board">
+          {(personal ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => (
+            <div class="col" key={i}><div class="col-head"><Skeleton width={70} height={12} /></div><div class="col-body">{[0, 1].slice(0, i % 3 === 0 ? 2 : 1).map((k) => <div class="task skel" key={k}><Skeleton width="80%" height={12} /><div style={{ height: 8 }} /><Skeleton width="45%" height={10} /></div>)}</div></div>
           ))}
-        </div>
+        </Waiting>
       )}
 
       {data && empty && (
@@ -1953,7 +1958,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && <SelectBar several={several} board={data.board} people={people} meId={meId} personal={personal} />}
       {undo && (
-        <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires}>
+        <div class="tb-undo" role="group" aria-label="Undo move" key={undo.expires} data-undo={undo.id}>
           <span class="tb-undo-msg">{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}<span class="muted"> · {undo.title}</span></span>
           <button type="button" class="tb-undo-btn" onClick={undoMove} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
@@ -1983,11 +1988,11 @@ function ColumnView(p: {
 }) {
   const items: preact.ComponentChildren[] = [];
   let k = 0;
-  const line = <div key="drop" class="drop-line" aria-hidden="true" />;
+  const line = <li key="drop" class="drop-line" aria-hidden="true" />;
   for (const t of p.tasks) {
     const dragged = p.drag?.id === t.id;
     const head = p.heads.get(t.id);
-    if (head) items.push(<div key={`g-${head.key}`} class="grp-h" data-flip-key={`group:${p.column.id}:${head.key}`}><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
+    if (head) items.push(<li key={`g-${head.key}`} class="grp-h" data-flip-key={`group:${p.column.id}:${head.key}`}><h3>{head.label}</h3><span class="num">{head.tasks.length}<span class="sr-only"> {head.tasks.length === 1 ? "task" : "tasks"}</span></span></li>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
     items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} several={p.several} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
@@ -2013,12 +2018,15 @@ function ColumnView(p: {
     <section class={`col${p.completed ? " completed" : ""}${p.dropIndex !== null ? " over" : ""}`} role="listitem" data-room-over={over ? "" : undefined} aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}${over ? `, ${over} over` : ""}`} onDragOver={p.onDragOver} onDrop={p.onDrop}>
       <div class="col-head">
         <span class="col-dot" aria-hidden="true" />
-        <span class="name" title={p.column.name}>{p.column.name}</span>
+        <h2 class="name" title={p.column.name}>{p.column.name}</h2>
         {p.roomOffered ? <RoomCount name={p.column.name} count={p.total} shown={p.filtered ? p.tasks.length : p.total} room={p.room} open={p.roomOpen} onOpen={p.onRoom} />
           : (p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length} of ${p.total}` : <RollingNumber value={p.total} />}</span>}
       </div>
       <div class="col-body" ref={body} onScroll={cue}>
-        {items}
+        {items.length > 0 && (
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+          <ul class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</ul>
+        )}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && !p.nothingMatches && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
@@ -2147,7 +2155,7 @@ function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDef
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
   return (
-    <div class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-flip-key={task.id}>
+    <li class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-flip-key={task.id}>
     <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       aria-pressed={several.picking ? several.has(task.id) : undefined}
@@ -2167,13 +2175,13 @@ function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDef
         {quietOwner && milestone && <MilestoneBadge title={milestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
         {isBotTask(task) ? <span class="who">{/^(a )?bot$/i.test(who) ? who : `Bot · ${who}`}</span>
-          : /^\S{15}/.test(who) ? <span class="who" title={who}>{who}</span>
-          : <span class="who words" title={who}>{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
+          : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
+          : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
         {task.work && <WorkPill work={task.work} />}
         {(targetDate || due || task.commentCount > 0) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
             : due && <span class={`due ${due.tone}`}>{due.label}</span>}
-          {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}</span>}
+          {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
         </span>}
       </span>}
     </button>
@@ -2183,6 +2191,6 @@ function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDef
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={13} />
     </button>
-    </div>
+    </li>
   );
 }

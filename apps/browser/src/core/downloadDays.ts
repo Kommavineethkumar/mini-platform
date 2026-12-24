@@ -1,4 +1,5 @@
 // The Downloads list's day groups ("Today", "Yesterday", a date) and the size of a finished file.
+import { sizeStep } from "./sizeStep";
 
 const startOfDay = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
@@ -26,13 +27,13 @@ export function groupByDay<T extends { startedAt: number }>(list: T[], now: numb
 }
 
 /** A file size people read at a glance: 940 B, 12 KB, 2.4 MB, 1.1 GB. */
-export function fileSize(n: number | undefined): string | undefined {
+export function fileSize(n: number | undefined, step: number = sizeStep()): string | undefined {
   if (n === undefined || !Number.isFinite(n) || n <= 0) return undefined;
-  if (n < 1000) return `${Math.round(n)} B`;
+  if (n < step) return `${Math.round(n)} B`;
   const units = ["KB", "MB", "GB", "TB"];
-  let v = n / 1000;
+  let v = n / step;
   let i = 0;
-  while (v >= 999.5 && i < units.length - 1) { v /= 1000; i++; }
+  while (v >= step - 0.5 && i < units.length - 1) { v /= step; i++; }
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 

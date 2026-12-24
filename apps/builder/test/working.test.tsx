@@ -12,6 +12,7 @@ import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import { App, type Host, THREAD_WIDTH } from "../src/ui/App";
+import { asksForDrawing } from "./drawings";
 
 const page = (label: string) => `<!doctype html>
 <html lang="en">
@@ -37,6 +38,7 @@ function fakeModel(replies: readonly string[]): HostModel & { calls: number } {
   const m = {
     calls: 0,
     complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+      if (asksForDrawing(messages)) { yield { type: "done" }; return; }
       // The planning turn (plan first) gets no plan here, so the scripted replies are the app's own turns.
       if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
       const text = replies[m.calls++];
@@ -207,6 +209,7 @@ describe("Working screen", () => {
       let calls = 0;
       const model: HostModel = {
         complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+          if (asksForDrawing(messages)) { yield { type: "done" }; return; }
           if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
           // The first version is written; the change after it comes back as something that is no app and no edit.
           yield { type: "text", text: ++calls === 1 ? reply("Tally") : "I am sorry, I cannot." };
@@ -262,6 +265,7 @@ describe("Working screen", () => {
     let calls = 0;
     const flaky: HostModel = {
       complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+        if (asksForDrawing(messages)) { yield { type: "done" }; return; }
         // The planning turn (plan first) gets no plan here, so the first writing turn is the one that fails.
         if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
         calls++;

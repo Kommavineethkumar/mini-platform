@@ -36,9 +36,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-cols > .col:nth-child(5n+5) .col-dot { --hue: var(--warn); }
 /* Finished work is green wherever its column sits, and no other column is. */
 .tb-cols > .col.completed .col-dot { --hue: var(--ok); }
-.col-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
+.col-head .name { margin: 0; font-family: inherit; letter-spacing: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
 .col-count { font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
+.col-cards { flex: none; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* A full column scrolls: the edge that hides more cards fades, so no card is cut through its words. */
 .col-body[data-more-up] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); }
 .col-body[data-more-down] { -webkit-mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); }
@@ -125,7 +126,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
-.comments .cap { padding-top: var(--sp-3); }
+.cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
+.comments .cap { margin: 0; font-family: inherit; padding-top: var(--sp-3); }
 .cm { display: flex; gap: 9px; }
 .cm-main { min-width: 0; flex: 1; }
 .cm-head { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); flex-wrap: wrap; }
@@ -203,6 +205,7 @@ select.inp.sm { padding-right: var(--sp-6); background-position: calc(100% - 12.
 .tb-ctl { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .grp-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-05) 0; flex: none; }
 .grp-h:first-child { padding-top: 0; }
+.grp-h h3 { margin: 0; min-width: 0; font: inherit; letter-spacing: inherit; }
 .grp-h .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .quick-f { display: flex; flex-direction: column; gap: var(--sp-1); }
 .quick-f .lbl { margin: 0; font-size: calc(11.5px * var(--text-scale)); }
@@ -233,7 +236,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* ---------------------------------------------------------------- board settings */
 .bs { display: flex; flex-direction: column; gap: var(--sp-5); }
 .bs-sec { display: flex; flex-direction: column; gap: var(--sp-2); }
-.bs-h { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.bs-h { margin: 0; font-family: inherit; letter-spacing: normal; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .bs-title { display: flex; align-items: center; gap: var(--sp-2); }
 .bs-row { display: flex; align-items: center; gap: var(--sp-3); }
 .bs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -365,6 +368,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* A tinted date reads as a chip; its words still start where the column's heading does. */
 .tv-c-due .due:is(.overdue, .today) { display: inline-block; margin-left: calc(-1 * var(--sp-15)); padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
 .tv-sub .due:is(.overdue, .today) { display: inline-block; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, 5px); }
+.tv-sub > .due:first-child:is(.overdue, .today) { margin-left: calc(-1 * var(--sp-1)); }
 @media (max-width: 640px) {
   .tv-wrap { padding: var(--sp-1) var(--sp-3) var(--sp-4); }
   .tv-c-assignee, .tv-c-field, .tv-c-ms { display: none; }
@@ -813,7 +817,9 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .wb-bar i { display: block; height: 100%; background: var(--muted); transform-origin: left center; transition: transform var(--dur-slow) var(--ease-linear); }
 @media (max-width: 640px) {
   .tb-lab-head, .wb-names, .wb-body, .wb-foot { padding-left: var(--sp-3); padding-right: var(--sp-3); }
-  .wb-guide { order: 3; flex: 1 1 100%; justify-content: center; }
+  .wb-guide:not(:first-child) { order: 3; flex: 1 1 100%; justify-content: center; }
+  .wb-guide:first-child { gap: var(--sp-2); }
+  .wb-guide:first-child > .wb-bar { width: 48px; } /* on one line with the button beside it */
 }
 @media (prefers-reduced-motion: reduce) { .wb-bar i { transition: none; } }
 :root[data-motion="reduced"] .wb-bar i { transition: none; }
@@ -914,9 +920,14 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .pick > .box { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .task-wrap.can-pick:is(:hover, :focus-within), .can-pick tr:is(:hover, :focus-within) { --pick-seen: 1; }
 .can-pick[data-picking] { --pick-seen: 1; --pick-shape: inline-flex; }
+/* While tasks are being selected the box takes the corner: running one waits until nothing is selected. */
+.task-wrap.can-pick[data-picking] { --pick-right: 6px; }
+.task-wrap.can-pick[data-picking] > .t-run { display: none; }
 .task-wrap.can-pick .t-title { padding-right: var(--sp-12); }
-:where([data-picked]) > :is(.task, .pick) { background: var(--sel); }
+:where([data-picked]) > .task { background: var(--sel); }
+:where([data-picked]) > .pick { background: transparent; }
 .tv.can-pick .tv-c-title { position: relative; padding-left: var(--sp-8); --pick-left: 4px; --pick-right: auto; }
+.tv.can-pick .pick { top: calc(50% - 12px); background: transparent; } /* level with a title of one line and the select, on the row as it is */
 .tv.can-pick th.tv-c-title { position: sticky; }
 .tv.can-pick tr[data-picked] > td { background: var(--c-row-sel-c, var(--sel)); }
 .sel-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-4) calc(var(--sp-2) + var(--safe-bottom)); border-top: 1px solid var(--hair); background: var(--ground); outline: none; }
@@ -931,6 +942,11 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 /* Due dates ahead (Labs): one slim row of days. It scrolls sideways where they do not fit. */
 .due-strip { flex: none; padding: var(--sp-15) var(--sp-4); border-bottom: 1px solid var(--hair); }
 .due-days { list-style: none; margin: 0; padding: var(--sp-05); display: flex; gap: var(--sp-05); overflow-x: auto; }
+/* The bar stays under the days, not over their counts. */
+@media (max-width: 800px) { .due-days { padding-bottom: var(--sp-25); } }
+.due-days[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
+.due-days[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
+.due-days[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
 .due-li { flex: 1 0 auto; min-width: 48px; max-width: 96px; display: flex; }
 .due-li[data-week] { border-left: 1px solid var(--hair2); padding-left: var(--sp-05); }
 .due-day { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; white-space: nowrap; }

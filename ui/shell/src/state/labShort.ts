@@ -31,7 +31,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   askwhere: "Answer a site's permission request right under its address.",
   downloads: "A finished download shows as a card you can drag, open or copy.",
   xray: "Lists the other sites a page contacts, and shows what each one added.",
-  lens: "A coloured ring shows which browser engine a tab uses.",
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   practice: "Build and test an action for a website on a safe copy of the page.",
@@ -139,6 +138,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   typeevent: "Turns one typed line into a filled event form for you to check.",
   dayload: "Shows how much of each weekday is booked, in the Week view.",
   endearly: "Starts new events a little shorter, to leave a gap before the next.",
+  sharefree: "Copies the times you are free, days and hours only, for you to paste.",
+  everyonesday: "One column for each person in Day, with the time that is open for all of them.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
@@ -214,7 +215,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   materials: "Give Mini's sidebar and bars a paper, slate or linen look.",
   pointertail: "What is running follows your pointer as a small tail.",
   tilt: "Pinned apps lean a little toward your pointer.",
-  unfold: "A short animation plays when Mini starts.",
+  unfold: "Mini opens with a short animation, and its icon moves while it works.",
   // Library and app updates
   grow: "The apps you use most look bigger in your Library.",
   street: "Browse the Library as a street of small shops.",
@@ -276,6 +277,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   // Terminal
+  termsetups: "Save your open tabs and folders, and open them again in one press.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
@@ -283,12 +285,14 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
+  pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipeideas: "Offers a recipe for things you do again and again.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   practicerun: "See what each step of a recipe would do before it changes anything.",
@@ -304,6 +308,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  // Editor
+  twofiles: "Keep one file open to read beside the one you are writing.",
+  fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

@@ -49,7 +49,7 @@ return {url:location.href,title:document.title||'',text:text.length>max?text.sli
 const MARK = `function mark(el,label){try{var r=el.getBoundingClientRect();var d=document.createElement('div');
 d.setAttribute('data-mini-agent','1');
 d.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #db660f;border-radius:6px;box-shadow:0 0 0 3px rgba(219,102,15,.18);left:'+(r.left-3)+'px;top:'+(r.top-3)+'px;width:'+(r.width+6)+'px;height:'+(r.height+6)+'px;transition:opacity .3s';
-var l=document.createElement('div');l.textContent=label;l.style.cssText='position:absolute;left:-2px;top:-20px;background:#db660f;color:#fff;font:600 10.5px -apple-system,sans-serif;padding:1px 6px;border-radius:4px;white-space:nowrap';
+var l=document.createElement('div');l.textContent=label;l.style.cssText='position:absolute;left:-2px;top:-20px;background:#db660f;color:#fff;font:600 10.5px -webkit-system-font,-apple-system,system-ui,sans-serif;padding:1px 6px;border-radius:4px;white-space:nowrap';
 d.appendChild(l);document.documentElement.appendChild(d);setTimeout(function(){d.style.opacity='0';setTimeout(function(){d.remove();},350);},1400);}catch(e){}}`;
 
 /** Find an element by CSS selector or by visible text (smallest interactive match first). */

@@ -21,12 +21,16 @@ import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
+import { DayTogether } from "./DayTogether";
+import { ShareFreeDialog } from "./ShareFreeDialog";
+import type { OnlyMeRead } from "./shareFree";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { countedKeys, placeSig } from "./gridMotion";
+import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
@@ -42,6 +46,7 @@ import {
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
@@ -49,7 +54,7 @@ import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
@@ -129,6 +134,22 @@ const matches = (e: ScheduleEvent, q: string): boolean =>
   [e.title, e.host.name, e.notes ?? "", KIND_LABEL[e.kind], ...e.attendees.map((p) => p.name)].some((s) => s.toLowerCase().includes(q));
 
 /** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
+/** "Thursday, December 24, 10:00 – 11:00": when an event is, said in full. */
+const spokenSpan = (v: ScheduleEvent, hour12: boolean) =>
+  `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${rangeLabel(v.start, v.end, hour12)}`;
+
+/** How many events a search found, said once the typing rests. */
+function SearchSaid({ query, count }: { query: string; count: number }) {
+  const [said, setSaid] = useState("");
+  const line = query ? count === 0 ? `No events match “${query}”.` : `${count} ${count === 1 ? "event matches" : "events match"} “${query}”.` : "";
+  useEffect(() => {
+    if (!line) { setSaid(""); return; }
+    const t = setTimeout(() => setSaid(line), 600);
+    return () => clearTimeout(t);
+  }, [line]);
+  return <p class="sr-only" role="status">{said}</p>;
+}
+
 function Marks({ occ }: { occ: Occurrence }) {
   const repeat = repeatSaid(occ.value);
   if (!repeat && !occ.private && !occ.value.live) return null;
@@ -185,6 +206,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
+  /** What just happened, for screen readers only: the grid shows it by redrawing, which nothing reads out. */
+  const [spoken, setSpoken] = useState("");
   const [queuedGridRoom, setQueuedGridRoom] = useState<Room>();
   const gridGesture = useRef(0);
   const [now, setNow] = useState(() => Date.now());
@@ -203,6 +226,8 @@ export function App() {
     document.querySelector<HTMLElement>(".schedule-app .notice .banner-more")?.focus();
   }, [bannerPick]);
   const searchRegion = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
+  useKeepFocus(page);
   const focusAgendaSearch = useRef(false);
   useLayoutEffect(() => {
     if (!focusAgendaSearch.current) return;
@@ -211,6 +236,10 @@ export function App() {
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  /** "Share when you are free" (Labs): its panel is open. */
+  const [sharing, setSharing] = useState(false);
+  /** "Everyone's day" (Labs): Day has a column for each person. */
+  const [together, setTogether] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
@@ -294,13 +323,14 @@ export function App() {
       setGathered(null);
       setOpen(null);
       setImportReview(null);
+      setSharing(false);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
       setNotice(null);
       setQueuedGridRoom(undefined);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
-      const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
+      const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
       const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;
@@ -375,6 +405,8 @@ export function App() {
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
   useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
+  useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
+  useEffect(() => { if (!labs.everyonesDay) setTogether(false); }, [labs.everyonesDay]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
@@ -659,7 +691,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || importReview ? null : (s) => {
+  onShortcut.current = open || importReview || sharing ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else stepBy(s === "previous" ? -1 : 1);
@@ -729,7 +761,7 @@ export function App() {
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
     const gesture = ++gridGesture.current;
-    setNotice(null); setInfo(null); setQueuedGridRoom(undefined);
+    setNotice(null); setInfo(null); setSpoken(""); setQueuedGridRoom(undefined);
     const occ = occurrences.find((o) => o.id === id);
     const target = occ && roomFor(occ.private);
     const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
@@ -753,6 +785,7 @@ export function App() {
       if (saved?.pending) {
         if (gesture === gridGesture.current && !occ.private && target.scope.kind !== "personal") setQueuedGridRoom(target);
       } else if (onlyTime) indicateTime();
+      else if (gesture === gridGesture.current) setSpoken(`“${to.title}” is now ${spokenSpan(to, hour12)}.`);
     }, (e) => {
       if (roomFor(occ.private) === target) setNotice(explain(e));
     });
@@ -774,6 +807,7 @@ export function App() {
     createAttempts.current.set(request, target);
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     if (saved?.pending) throw new Error(awaitingSync);
+    setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -797,7 +831,7 @@ export function App() {
         source.capabilities.canRead && !source.readOnly;
       const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
-      if (!saved?.pending) return;
+      if (!saved?.pending) { setSpoken(`Saved “${value.title}”.`); return; }
       if (!comparable || !currentEdit()) {
         throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       }
@@ -827,6 +861,7 @@ export function App() {
       throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`);
     }
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
+    setSpoken(`Saved “${value.title}”.`);
   };
 
   const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
@@ -836,11 +871,13 @@ export function App() {
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
       const saved = await source.update(s.id, skipped, { ifSeq: seq });
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      setSpoken("Event deleted on this date.");
       return;
     }
     let removed = false;
     await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
     if (!removed) throw new Error("The deletion has not been confirmed. It may still sync. Closing the editor does not cancel it.");
+    setSpoken("Event deleted.");
   };
 
   const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
@@ -1092,7 +1129,7 @@ export function App() {
     const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
     setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
   };
-  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null;
+  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day");
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1128,6 +1165,8 @@ export function App() {
 
   // Both rooms have been read, so a day without events is one (Labs: an open time is never offered or said before that).
   const eventsRead = rs.status !== "loading" && (privateRoom === null || ps.status !== "loading");
+  const onlyMeRead: OnlyMeRead = scope.kind === "personal" ? "none" : privateRoom ? (ps.status === "loading" ? "opening" : "counted")
+    : privateRecovery && privateRecovery !== "loading" ? "missing" : "opening";
   // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
   // time of the week, so with both on there is still one line.
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
@@ -1144,11 +1183,15 @@ export function App() {
       now={now} hour12={hour12} onPick={onPick} />
   ) : undefined;
 
+  const togetherShown = view === "day" && together && labs.everyonesDay;
+
   // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
   return (
-    <main class="schedule-app">
+    <main ref={page} class="schedule-app">
+      <p class="sr-only" role="status">{spoken}</p>
+      <SearchSaid query={query.trim()} count={shown.length} />
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
@@ -1201,10 +1244,15 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
+          {(labs.shareFree || (labs.everyonesDay && view === "day")) && <>
+            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
+            {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
+          </>}
         </Popover>
       )}
 
-      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-label="Calendar file to import" tabIndex={-1}
+      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-hidden="true" tabIndex={-1}
         onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void readCalendarFile(file); }} />}
 
       {portfolio.controls}
@@ -1267,10 +1315,11 @@ export function App() {
         <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
           {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
           {agenda.map((g) => (
-            <div key={g.day} class="agenda-day">
+            <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
               {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
-              <ul>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
+              <ul role="list">
                 {g.allDay.map((it) => (
                   <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                     <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
@@ -1298,9 +1347,9 @@ export function App() {
                   const status = statusOf(v, now);
                   return (
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}`}>
-                      <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
+                      <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} /></span>
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
@@ -1334,14 +1383,19 @@ export function App() {
         </>
       ) : (
         <>
-          {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
+          {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : togetherShown ? "Nothing is planned here yet. Choose New event to add the first one." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
               now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
           )}
-          <WeekGrid
+          {togetherShown ? (
+            <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
+              read={rs.status !== "loading" && onlyMeRead !== "opening"} onlyMe={onlyMeRead} offline={rs.status === "offline"} now={now} hour12={hour12}
+              canCreate={canCreate} secondClock={secondClock} onOpen={openOccurrence}
+              onCreate={(span, people) => openNew({ ...newDraft(now, span, defaultVisibility), people: people.map((p) => p.name).join(", ") })} />
+          ) : <WeekGrid
             rootRef={viewRoot}
             search={q}
             days={days}
@@ -1366,23 +1420,28 @@ export function App() {
                 ? "That clock time doesn’t exist on the target date. Your move wasn’t applied."
                 : "The event’s time changed while you were dragging. Your change wasn’t applied.");
             }}
-          />
+          />}
         </>
       )}
 
       {clockDialog}
+      {sharing && labs.shareFree && (
+        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} offline={rs.status === "offline"}
+          now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
+      )}
       {importReview && (
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
       )}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
-          asOpened={(draft, exact) => early(draft, exact).draft} onOpen={openNew} onClose={() => setOpen(null)} />
+          asOpened={(draft, exact) => early(draft, exact).draft}
+          onOpen={(draft, exact, plain) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact), blank: early(plain, false).draft })} onClose={() => setOpen(null)} />
       )}
       {open?.mode === "new" && (
         <EventDialog
           key={open.id}
-          mode="new" initial={open.draft} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
+          mode="new" initial={open.draft} blank={open.blank} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}

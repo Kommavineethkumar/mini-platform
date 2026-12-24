@@ -65,7 +65,7 @@ When an action needs a decision, the host raises a **request** instead of runnin
 
 ## Contexts and scopes
 
-A **context** is where the person is working: `{account?, org?, workspace, project?}`. Local workspaces never leave the device; a connected **portal** adds organisations, their workspaces and projects. Your `storage.kv` data is namespaced per app, and the context decides which workspace's data you see, so a person in two workspaces has two separate notebooks.
+A **context** is where the person is working: `{account?, org?, workspace, project?}`. A **personal** workspace never leaves the device; a connected **portal** adds organisations, their **team** workspaces and projects. Ask which kind you are in with `isTeamWorkspace(mini.context)` from `@mini/types/workspace`, not by looking at the id. Your `storage.kv` data is namespaced per app, and the context decides which workspace's data you see, so a person in two workspaces has two separate notebooks.
 
 A **scope** is who an install or a listing is for: `user` (just me), `project`, `workspace`, `org`, and for catalogs `public`. The same package can be installed for one person or required for a whole organisation. Install scope decides who can run the app; publish scope decides who must approve it. See [Packaging and publishing](publishing.md).
 

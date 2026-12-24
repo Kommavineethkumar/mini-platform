@@ -476,6 +476,10 @@ export function Messages() {
     event.preventDefault();
     next.focus();
   };
+  // The list is one Tab stop, so Tab goes from the search to the open conversation past any number of rows: the row last
+  // focused, else the open conversation, else the first. The arrows above move between rows.
+  const [rowStop, setRowStop] = useState<string | null>(null);
+  const tabStop = [rowStop, openId].find((id) => id && displayed.some((c) => c.id === id)) ?? displayed[0]?.id;
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
@@ -524,7 +528,7 @@ export function Messages() {
             const place = distinctPlaces.get(c.id);
             return (
               <li key={c.id}>
-                <button type="button" class="msg-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
+                <button type="button" class="msg-row" data-conversation={c.id} tabIndex={c.id === tabStop ? 0 : -1} onFocus={() => setRowStop(c.id)} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <ConversationFace c={c} kind={c.kind} title={title} me={me} />
                   <span class="msg-row-main">
@@ -1493,6 +1497,7 @@ function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, on
     if (!ok) return;
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
+  const emailOf = useMemo(() => new Map(directory.map((p) => [p.address, p.email])), [directory]);
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
   return (
     <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={onClose}
@@ -1500,10 +1505,13 @@ function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, on
       <ul class="msg-members" aria-label="Members">
         {ordered.map((a) => {
           const l = addressLabel(a, names);
+          // Someone in this organisation is known by email; the address itself is only for people and bots who have none here.
+          const email = a === me ? s.me.user.email : emailOf.get(a);
           return (
-            <li key={a}>
+            <li key={a} title={a}>
+              <Avatar name={a === me ? s.me.user.name || s.me.user.email : addressLabel(a, names).name} size={28} />
               <span class="msg-member-name ell">{whoText(a, names, me)}{l.host && a !== me ? <span class="msg-host">@{l.host}</span> : null}</span>
-              <code class="muted ell">{a}</code>
+              {email ? <span class="muted ell msg-member-id">{email}</span> : <code class="muted ell msg-member-id">{a}</code>}
               {manage && a !== me && <IconButton icon="x" label={`Remove ${whoText(a, names)}`} disabled={busy} onClick={() => void change({ remove: [a] })} />}
             </li>
           );

@@ -5,14 +5,12 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
+import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
-/** The `toolbar.item` id the band sends for a press on the lens ring: the Engine options item, which opens the lens while it is on. */
-export const LENS_ITEM = "engine";
 /** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
 export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
@@ -78,9 +76,6 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
-  /** Engine as a lens (Labs) is on and this is a web page (src/lens.ts `lensView`): which engine draws it and the ring's sentence.
-   *  The band rings the address pill while it carries the bar; a press sends the Engine options item, which opens the lens. */
-  lens?: { kind: "builtin" | "webkit" | "chromium"; name: string; label: string; site: boolean };
   /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
    *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
   extHole?: { label: string; filled?: string };
@@ -109,9 +104,9 @@ const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page�
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
-const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
+const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
@@ -127,7 +122,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
 ];
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
-const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
+const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -214,7 +209,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
-  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "download", shortcut: "Mod+P" });
+  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
@@ -273,18 +268,12 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.hostedTabs) state.hostedTabs = true;
   if (i.tabStrip) state.tabStrip = i.tabStrip;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
-  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
+  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: lookAgainTitle(), dot: true };
   // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.
   const ch = i.changes;
   if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {
     state.changes = { id: LOOK_AGAIN_CHANGES_ITEM, label: ch.label, count: Math.min(9999, Math.round(ch.count)) };
     if (ch.open) state.changes.open = true;
-  }
-  // The lens ring: where the Browser's own address field would wear it (a web page), loading or not, since the engine is known.
-  const lens = i.lens;
-  if (lens && i.web && lens.name.trim() && lens.label.trim()) {
-    state.lens = { id: LENS_ITEM, kind: lens.kind, name: lens.name, label: lens.label };
-    if (lens.site) state.lens.site = true;
   }
   return state;
 }

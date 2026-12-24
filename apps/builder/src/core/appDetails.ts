@@ -60,9 +60,18 @@ export function reachOf(app: AppDraft): Reach[] {
     .sort((a, b) => Number(b.asks) - Number(a.asks));
 }
 
-/** The names of the views in the page on screen: each view is a `<section data-tab="...">` (core/app/prompt.ts). */
-const tabsIn = (html: string): string[] =>
-  [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>]{1,40})"/gi)].map((m) => (m[1] ?? "").trim()).filter(Boolean))];
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", "#39": "'", apos: "'" };
+
+/**
+ * The names of the views in the page on screen: each view is a `<section data-tab="...">` (core/app/prompt.ts). Only the page's
+ * own markup counts, not its scripts, styles or comments; an app that draws its views in code has the screens its plan names.
+ */
+function tabsIn(html: string): string[] {
+  const markup = html.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, "");
+  const names = [...markup.matchAll(/<(?:section|div|article|main)\b[^>]*?\bdata-tab=(?:"([^"]{1,60})"|'([^']{1,60})')/gi)]
+    .map((m) => (m[1] ?? m[2] ?? "").replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ENTITIES[e] ?? "").trim());
+  return [...new Set(names)].filter(Boolean);
+}
 
 const nameKey = (s: string) => fieldWords(s.replace(/-/g, " "));
 

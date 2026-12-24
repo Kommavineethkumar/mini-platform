@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, motionLevel } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
-import type { AppMark, AppPicture } from "../core/pictures";
+import { type AppMark, faceFrom } from "../core/appIcon";
+import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { copyText } from "./clipboard";
+import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
@@ -91,7 +94,8 @@ export interface StartScreenProps {
   /** Other ways kept together (Labs): copies made with Try another way sit under the app they came from. */
   ways?: boolean;
   onOpenApp?: (id: string) => void;
-  onRenameApp?: (id: string, name: string) => void;
+  /** Opens Name and icon for an app. */
+  onNameApp?: (id: string) => void;
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
@@ -142,8 +146,15 @@ export function StartScreen(p: StartScreenProps) {
     boxRef.current?.querySelector("textarea")?.focus();
   };
 
+  // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
+  // Watched from here, since the list itself goes with the last app.
+  const start = useRef<HTMLElement>(null);
+  useKeepFocus(start, ({ row, at }) => {
+    const rows = start.current?.querySelectorAll<HTMLElement>(".bd-app") ?? [];
+    return (row ?? rows[Math.min(at, rows.length - 1)])?.querySelector<HTMLElement>(".bd-app-open") ?? start.current?.querySelector<HTMLElement>(".bd-start-box textarea");
+  }, { rows: ".bd-app", only: ".bd-app" });
   return (
-    <main class="bd-start" aria-labelledby="bd-start-h">
+    <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
           <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
@@ -334,22 +345,12 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
   );
 }
 
-/** The small tile an app is recognised by: its icon in its own colour, or the first letter of its name. */
-function AppBadge({ name, mark }: { name: string; mark?: AppMark }) {
-  return (
-    <span class={mark?.accent ? "bd-app-mark own" : "bd-app-mark"} aria-hidden="true" style={mark?.accent ? { "--app-accent": mark.accent } : undefined}>
-      {mark?.icon ? <Icon name={mark.icon} size={16} /> : name.charAt(0).toUpperCase()}
-    </span>
-  );
-}
-
-/** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+/** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
   const [family, setFamily] = useState<string | null | undefined>(undefined);
-  const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
   const [query, setQuery] = useState("");
   // The open app goes by the name it has on the working screen, which may be ahead of the kept list by a moment.
@@ -372,30 +373,23 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
-      {renaming === a.id ? (
-        <RenameField name={appName(a)} onDone={(name) => {
-          setRenaming(null);
-          if (name && name !== a.name) onRenameApp?.(a.id, name);
-        }} />
-      ) : (
-        <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
-          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
-          <span class="bd-app-text">
-            <span class="bd-app-title">
-              <span class="bd-app-name">{label ?? (query.trim()
-                ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
-                : appName(a))}</span>
-              {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
-            </span>
-            <span class="bd-app-meta muted small">
-              {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
-              {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
-              <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
-            </span>
+      <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
+        <FaceTile face={faceFrom({ id: a.id, name: appName(a), mark: a.mark ?? marks?.[a.id] })} />
+        <span class="bd-app-text">
+          <span class="bd-app-title">
+            <span class="bd-app-name">{label ?? (query.trim()
+              ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
+              : appName(a))}</span>
+            {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
           </span>
-        </button>
-      )}
-      {(onRenameApp || onDuplicateApp || onDeleteApp) && renaming !== a.id && (
+          <span class="bd-app-meta muted small">
+            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+            {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
+            <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
+          </span>
+        </span>
+      </button>
+      {(onNameApp || onDuplicateApp || onDeleteApp) && (
         <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -478,7 +472,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onOpenInMini && inMini?.has(menu.id) && <MenuItem icon="popout" onClick={() => { const id = menu.id; setMenu(null); onOpenInMini(id); }}>Open the app</MenuItem>}
-          {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
+          {onNameApp && <MenuItem icon="edit" onClick={() => { const id = menu.id; setMenu(null); onNameApp(id); }}>Name and icon…</MenuItem>}
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyText(appName(a)); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
@@ -499,25 +493,5 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
         </Dialog>
       )}
     </section>
-  );
-}
-
-/** The name as a field: Enter or leaving it keeps the new name, Escape keeps the old one. */
-function RenameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
-  const field = useRef<HTMLInputElement>(null);
-  const done = useRef(false);
-  useEffect(() => { field.current?.focus(); field.current?.select(); }, []);
-  const close = (keep: boolean) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(keep ? (field.current?.value.trim() ?? "") : "");
-  };
-  return (
-    <input ref={field} class="inp bd-app-rename" aria-label="App name" defaultValue={name} maxLength={MAX_NAME}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") { e.preventDefault(); close(true); }
-        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); }
-      }}
-      onBlur={() => close(true)} />
   );
 }

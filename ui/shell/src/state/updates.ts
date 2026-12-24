@@ -1,7 +1,7 @@
 // App updates in the shell (AK6, AK23): the offers the host lists, the one-click update, and the review when it adds permissions.
-import { signal } from "@preact/signals";
+import { batch, effect, signal } from "@preact/signals";
 import { api, explain, type InstallReview, type ShellApp } from "../api/client";
-import { activeContext, claimInstallReview, eventTaps, toast } from "./store";
+import { activeContext, appById, claimInstallReview, eventTaps, toast } from "./store";
 import { notUpdatedLine, parseOffers, rolledBackLine, updatedLine, type RecentUpdate, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
@@ -16,20 +16,41 @@ export const updatingApps = signal<Set<string>>(new Set());
 /** The last local click failure for each app, tied to the offer that was attempted. */
 type UpdateFailure = { key: string; message: string };
 export const updateFailures = signal<Record<string, UpdateFailure>>({});
-const attemptKey = (offer: UpdateOffer) => {
-  const c = activeContext.value;
-  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project, offer.appId, offer.from, offer.to, offer.source, offer.sha256]);
-};
+const place = () => { const c = activeContext.value; return [c?.account, c?.org, c?.workspace, c?.project]; };
+const attemptKey = (offer: UpdateOffer) => JSON.stringify([...place(), offer.appId, offer.from, offer.to, offer.source, offer.sha256]);
 export function updateFailureFor(appId: string, offer: UpdateOffer | undefined): string | undefined {
   const failure = updateFailures.value[appId];
   return failure && offer && failure.key === attemptKey(offer) ? failure.message : undefined;
 }
 /** Updates that worked this session, by app id (LIB-08: the card says "Updated" for a while). */
 export const recentUpdates = signal<Record<string, RecentUpdate>>({});
-/** Note a successful update, so the app's card can say so. */
+const here = () => JSON.stringify(place());
+/** Settle the note of an update once `done` says so. The app list is the lasting answer: from then on an app that goes back to the version before is offered the update again. */
+const settle = (done: (appId: string, u: RecentUpdate) => boolean) => {
+  const all = Object.entries(recentUpdates.peek());
+  if (all.some(([id, u]) => u.place !== undefined && done(id, u))) recentUpdates.value = Object.fromEntries(all.map(([id, u]) => [id, u.place !== undefined && done(id, u) ? { ...u, place: undefined } : u]));
+};
+/**
+ * True once `appId` has version `to` here, so an offer of it is over. The updates list and the catalogue are read from every
+ * connected portal, which takes seconds or fails with no connection, so what they said before the update must not keep an
+ * update icon on screen. The app list is read from this computer, and every open window reads it when an app changes.
+ */
+export function updateIsIn(appId: string, to: string): boolean {
+  const u = recentUpdates.value[appId];
+  return appById.value.get(appId)?.version === to || (u?.to === to && u.place === here());
+}
+/** The update `appId` can take now: `offer` (the Library reads its own from the catalogue) or the one on the updates list, and none once it is in. */
+export function offerFor(appId: string, offer: UpdateOffer | undefined = updateOffers.value[appId]): UpdateOffer | undefined {
+  return offer && !updateIsIn(appId, offer.to) ? offer : undefined;
+}
+let watching = false;
+/** Note a successful update: its icon goes everywhere at once, and the app's card can say it updated. */
 export function noteUpdated(appId: string, to: string | undefined, from?: string, at = Date.now()): void {
   if (!to) return;
-  recentUpdates.value = { ...recentUpdates.value, [appId]: { to, at, ...(from ? { from } : {}) } };
+  const pending = appById.peek().get(appId)?.version !== to;
+  // From the first update on, never at load: this file loads before the app list has been read.
+  if (pending && !watching) { watching = true; effect(() => { const list = appById.value; settle((id, u) => list.get(id)?.version === u.to); }); }
+  recentUpdates.value = { ...recentUpdates.value, [appId]: { to, at, ...(from ? { from } : {}), ...(pending ? { place: here() } : {}) } };
 }
 /** The review the person must answer before an update that adds permissions installs. */
 export const updateReview = signal<{ review: InstallReview; appId: string } | null>(null);
@@ -37,8 +58,14 @@ export const updateReview = signal<{ review: InstallReview; appId: string } | nu
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusRefresh = 0;
 export async function refreshUpdates(): Promise<void> {
-  lastFocusRefresh = Date.now();
-  try { const p = await api.updates(); updateOffers.value = parseOffers(p); probation.value = parseProbation(p); } catch { /* keep what we had: offline is fine */ }
+  const began = Date.now();
+  lastFocusRefresh = began;
+  try {
+    const p = await api.updates();
+    const offers = parseOffers(p);
+    // Asked after an update, the host still offers that version: it did not stay in (it was put back at once), so it is on offer.
+    batch(() => { updateOffers.value = offers; probation.value = parseProbation(p); settle((id, u) => u.at <= began && offers[id]?.to === u.to); });
+  } catch { /* keep what we had: offline is fine */ }
 }
 const later = () => { clearTimeout(timer); timer = setTimeout(() => void refreshUpdates(), 400); };
 const onFocus = () => { if (Date.now() - lastFocusRefresh >= 15_000) later(); };

@@ -12,9 +12,14 @@ import manifest from "../manifest.json";
 
 describe("withNoCode", () => {
   it("brings every way to change an app by hand, and what goes with them", () => {
-    const on = withNoCode({ labsNoCode: true, labsLook: false, labsTrail: false, theme: "x" });
+    const on = withNoCode({ labsNoCode: true, labsLook: null, labsTrail: false, theme: "x" });
     for (const key of ["labsPointAt", "labsWords", "labsLook", "labsCompare", "labsIdeas", "labsLineUp", "labsAskAbout"]) expect(on[key as keyof typeof on], key).toBe(true);
     expect(on).toMatchObject({ labsNoCode: true, labsTrail: false, theme: "x" });
+  });
+
+  it("keeps what a person chose for one tool, on or off", () => {
+    expect(withNoCode({ labsNoCode: true, labsLook: false, labsWords: true })).toMatchObject({ labsLook: false, labsWords: true, labsPointAt: true, labsCompare: true });
+    expect(withNoCode({ labsNoCode: false, labsLook: true, labsWords: null })).toEqual({ labsNoCode: false, labsLook: true, labsWords: null });
   });
 
   it("leaves the settings alone while it is off, so each switch works by itself", () => {
@@ -25,8 +30,8 @@ describe("withNoCode", () => {
     expect(noCodeOn({ labsNoCode: "true" })).toBe(false);
   });
 
-  it("names only settings Builder has, and none of them is on by default", () => {
-    const has = new Map(manifest.settings.map((s) => [s.key, s.default]));
+  it("names only settings Builder has, and none of them has a default, so no choice yet is not off", () => {
+    const has = new Map(manifest.settings.map((s) => [s.key, "default" in s]));
     for (const key of NO_CODE_BRINGS) expect(has.get(key), key).toBe(false);
   });
 });
@@ -60,7 +65,7 @@ describe("Builder with the no-code view on", () => {
   }
 
   it("has Try it, Edit and Compare on the bar, and Esc leaves Edit", async () => {
-    await open({ labsNoCode: true, labsPointAt: false });
+    await open({ labsNoCode: true });
     expect(names().slice(0, 2)).toEqual(["Try it", "Edit"]);
     expect(names()).toContain("Compare");
     await act(async () => { button("Edit")?.click(); });
@@ -69,6 +74,13 @@ describe("Builder with the no-code view on", () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(selected("Try it")).toBe(true);
     expect(button("Select a part")).toBeUndefined();
+  });
+
+  it("leaves out the one tool a person turned off", async () => {
+    await open({ labsNoCode: true, labsLook: false });
+    await act(async () => { button("Edit")?.click(); });
+    expect(names()).toEqual(expect.arrayContaining(["Select a part", "Edit text"]));
+    expect(names()).not.toContain("Style");
   });
 
   it("follows the switch when it changes in Settings, and starts from Try it after Apps", async () => {

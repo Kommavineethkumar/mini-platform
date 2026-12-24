@@ -242,7 +242,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   border-bottom: 1px solid var(--hair);
 }
 .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.preview-title strong { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.preview-title h2 { margin: 0; font-family: inherit; letter-spacing: inherit; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .preview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); }
 .preview-title .mk-swap { flex: none; color: var(--muted); }
 
@@ -279,12 +279,17 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
 
 .csv-wrap { width: 100%; overflow: auto; padding: var(--sp-25); }
+/* Focusable so the keyboard can scroll them; the ring sits inside, where their own clipping cannot cut it. */
+.text-preview:focus-visible, .csv-wrap:focus-visible, .diff-panel pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .csv-wrap table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
 .csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }
 
 .rewind-wrap { margin-bottom: var(--sp-3); }
-.checkpoint-list { display: flex; flex-direction: column; gap: var(--sp-15); }
+.checkpoint-list, .checkpoint-rows { display: flex; flex-direction: column; gap: var(--sp-15); }
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
+.checkpoint-rows { list-style-type: ""; margin: 0; padding: 0; }
+.checkpoint-rows:empty { display: none; }
 .checkpoint-card {
   display: flex;
   align-items: center;
@@ -317,7 +322,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a
    native select can't take an ellipsis). The count leaves the row but stays for screen readers. */
 @media (max-width: 480px) { .toolbar.unified .location-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
-@media (max-width: 420px) { .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
+@media (max-width: 420px) { .file-column { flex-basis: 100%; } .preview-title h2 { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) {
   .file-column, .preview-column, .search-row, .checkpoint-card { border: 1px solid CanvasText; }

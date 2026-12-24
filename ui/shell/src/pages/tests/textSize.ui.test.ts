@@ -24,15 +24,15 @@ afterEach(() => {
   localStorage.clear(); document.documentElement.style.removeProperty("--text-scale");
 });
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
-const control = () => root.querySelector<HTMLElement>('[role="tablist"][aria-label="Text size"]');
-const selected = () => control()?.querySelector('[aria-selected="true"]')?.textContent;
-const pick = (label: string) => act(() => [...control()!.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label)!.click());
+const control = () => root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Text size"]');
+const selected = () => control()?.querySelector('[aria-checked="true"]')?.textContent;
+const pick = (label: string) => act(() => [...control()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === label)!.click());
 
 describe("Settings › Appearance › Text size", () => {
   it("offers Small, Default, Large and Larger next to Theme and Motion, Default first time", async () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
-    expect([...control()!.querySelectorAll('[role="tab"]')].map((b) => b.textContent)).toEqual(["Small", "Default", "Large", "Larger"]);
+    expect([...control()!.querySelectorAll('[role="radio"]')].map((b) => b.textContent)).toEqual(["Small", "Default", "Large", "Larger"]);
     expect(selected()).toBe("Default");
     // A Setting is a row of [title and sub] and the control: the title is the first line of the first block.
     const rows = [...root.querySelectorAll(".set-row")].map((r) => r.querySelector(".ti")?.textContent?.replace(/\?$/, ""));

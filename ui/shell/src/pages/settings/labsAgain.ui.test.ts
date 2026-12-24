@@ -29,6 +29,12 @@ it("opens the switch's group again when the same switch is asked for again, and 
   expect(group()?.open).toBe(false);
   await draw(2);
   expect(group()?.open).toBe(true);
+  // A narrow Settings on its list: the same pick, asked for again, brings the page back.
+  const shown = () => root.querySelector("[data-drill]")?.getAttribute("data-drill");
+  act(() => root.querySelector<HTMLButtonElement>('[aria-label="Back to Settings"]')?.click());
+  expect(shown()).toBe("list");
+  await draw(3);
+  expect(shown()).toBe("page");
   act(() => render(null, root));
   root.remove();
   vi.restoreAllMocks();

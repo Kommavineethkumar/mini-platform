@@ -137,12 +137,12 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (cmd === "close") hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
-  // A tab in a window of its own stays there: that window comes forward, on that tab.
+  // A tab another window holds stays there: that window comes forward, on that tab (tabFromWindow.ts is its side).
   const away = cmd === "activate" && !into ? windowOfTab(e) : null;
   if (away && e.ownerInstance) {
     putPeekAway();
     if (findPopInstance(e.ownerInstance, e.appId, mainView ?? "")) openView({ appId: e.appId, viewId: mainView, instance: e.ownerInstance, params: { tabId: e.id } });
-    else runtimeBus().focus(away);
+    else { runtimeBus().focus(away); runtimeBus().pressTab?.(away, e.id); }
     announce(`${e.title} is in another window. That window is in front now.`);
     return { ok: true };
   }

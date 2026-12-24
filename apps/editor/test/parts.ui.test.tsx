@@ -20,7 +20,7 @@ let root: HTMLDivElement;
 const open = async (name: string) => {
   await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
   await act(async () => { must(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
 };
 const flip = async (on: boolean) => { mocks.settings = { labsParts: on }; await act(async () => { for (const fn of [...mocks.listeners]) fn(mocks.settings); }); };
 const editor = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));
@@ -40,9 +40,9 @@ const menuRow = async () => {
 
 beforeEach(async () => {
   mocks.settings = { labsParts: true }; mocks.listeners.clear();
-  mocks.list.mockResolvedValue([{ name: "fair.md", kind: "file" }, { name: "plain.txt", kind: "file" }, { name: "cart.ts", kind: "file" }]);
+  mocks.list.mockResolvedValue([{ name: "fair.md", kind: "file" }, { name: "plain.txt", kind: "file" }, { name: "cart.ts", kind: "file" }, { name: "items.csv", kind: "file" }]);
   mocks.stat.mockResolvedValue({ kind: "file", size: 1, mtime: 1 });
-  mocks.read.mockImplementation(async (p: string) => (p.endsWith(".ts") ? "class Cart {\n  add() {}\n}\nfunction total() {}\n" : TEXT));
+  mocks.read.mockImplementation(async (p: string) => (p.endsWith(".csv") ? "Item,,Price\nTea,1,2\n" : p.endsWith(".ts") ? "class Cart {\n  add() {}\n}\nfunction total() {}\n" : TEXT));
   root = document.createElement("div"); document.body.appendChild(root);
   await act(async () => { render(<App />, root); });
 });
@@ -105,4 +105,9 @@ it("closes when the switch is turned off or another file comes in front, and lea
   await flip(true);
   await act(async () => { must([...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === "Preview")).click(); });
   expect(await chord()).toBe(false);
+});
+
+it("tells columns apart by their letter, since they are all on line 1", async () => {
+  await open("items.csv"); await list();
+  expect([...must(panel()).querySelectorAll(".res .ln")].map((r) => r.textContent)).toEqual(["column A", "column B", "column C"]);
 });

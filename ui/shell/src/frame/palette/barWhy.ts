@@ -2,6 +2,7 @@
 // Pure: why a row sits where it does in the window's bar, in a few plain sentences for the row's detail. It reads only
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
+import { enterWord } from "@mini/kit";
 import { KIND_TITLE, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
@@ -63,6 +64,8 @@ export function wordReason(word: string, item: PaletteItem): string | null {
     if (title >= 45) return `Its name has ${q} in it.`;
     return `The letters of ${q} come in order in its name.`;
   }
+  // An action's description is one of its search words: quoting its first letters told nobody anything.
+  if (best === kw && kwHit.trim().split(/\s+/).length > 4) return `${q} is in its description.`;
   if (best === kw) return `${q} matches one of its keywords, ${quote(kwHit)}.`;
   return `${q} matches the line under its name.`;
 }
@@ -138,10 +141,10 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       add("One of your quicklinks starts with what you typed.");
       return out;
     case "web":
-      add("Nothing in Mini matched what you typed, so the web is offered.");
+      add(ctx.groupKey === "address" ? "What you typed is a web address, so opening it leads." : "Nothing in Mini matched what you typed, so the web is offered.");
       return out;
     case "agent":
-      add(query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
+      add(query && ctx.first ? "Nothing in Mini matched what you typed, so asking the agent comes first." : query ? "Asking the agent is offered whenever you type, after what Mini found." : "Asking the agent is offered with what you selected.");
       return out;
     case "verb":
       add("It does something with the words you typed, and is offered after what Mini found.");
@@ -160,7 +163,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     add(used ? "You used it lately on this device, so it comes early." : `With nothing typed, the bar shows a few of each kind; this is under ${ctx.groupTitle ?? KIND_TITLE[item.kind]}.`);
     return out;
   }
-  if (ctx.first && leadsByName(item, query)) add("What you typed spells its name, so it leads and Return opens it.");
+  if (ctx.first && leadsByName(item, query)) add(`What you typed spells its name, so it leads and ${enterWord()} opens it.`);
   add(...queryReasons(query, item));
   if (used) add("Your use on this device lifts it a little among close matches.");
   return out;

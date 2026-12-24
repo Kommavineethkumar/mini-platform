@@ -14,9 +14,8 @@
 //! (`routeTo`). When prompt 52's approval routing lands, `Approver` is the one type to widen.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 
 pub const MAX_TEAMS: usize = 20;
 pub const MAX_ORDERS: usize = 200;
@@ -249,42 +248,7 @@ pub fn check_fixtures(teams: &[FixtureTeam], orders: &[WorkOrder]) -> Result<(),
     Ok(())
 }
 
-// ---------------------------------------------------------------- matching (mirror of the host)
-
-fn glob_match(pattern: &str, text: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
-    while ti < t.len() {
-        if pi < p.len() && (p[pi] == t[ti] || p[pi] == '?') {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            mark = ti;
-            pi += 1;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            mark += 1;
-            ti = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
-
-fn applies_to(spec: &str, role: Option<&str>) -> bool {
-    let s = spec.trim().to_ascii_lowercase();
-    if s.is_empty() || s == "everyone" || s == "all" || s == "anyone" {
-        return true;
-    }
-    let want = s.strip_suffix('s').unwrap_or(&s);
-    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(&s))
-}
+// ---------------------------------------------------------------- matching (shared via mini_contract)
 
 fn decision_of(rule: &Value) -> Decision {
     match rule["decision"].as_str() {
@@ -298,19 +262,7 @@ fn decision_of(rule: &Value) -> Decision {
 }
 
 /// Key-sorted JSON text: equal values give equal text whatever order their keys were stored in.
-pub fn canonical(v: &Value) -> String {
-    fn sorted(v: &Value) -> Value {
-        match v {
-            Value::Object(m) => {
-                let ordered: BTreeMap<&String, Value> = m.iter().map(|(k, v)| (k, sorted(v))).collect();
-                Value::Object(ordered.into_iter().map(|(k, v)| (k.clone(), v)).collect::<Map<_, _>>())
-            }
-            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
-            other => other.clone(),
-        }
-    }
-    serde_json::to_string(&sorted(v)).unwrap_or_default()
-}
+pub use mini_contract::canonical_json as canonical;
 
 /// SHA-256 of the canonical draft content. A preview is pinned to this: any edit changes it.
 pub fn content_hash(v: &Value) -> String {
@@ -337,15 +289,7 @@ fn rules_of<'a>(policy: Option<&'a Value>, label: &str, warnings: &mut Vec<Warni
 
 fn first_match<'a>(rules: &[&'a Value], role: Option<&str>, id: &str, input: &Value) -> Option<&'a Value> {
     let hay = canonical(input).to_ascii_lowercase();
-    rules.iter().copied().find(|r| {
-        let spec = r["action"].as_str().unwrap_or_default();
-        let mut words = spec.split_whitespace();
-        let Some(pat) = words.next() else { return false };
-        let id_hit = glob_match(pat, id) || (!pat.contains('*') && glob_match(&format!("{pat}.*"), id));
-        id_hit
-            && words.all(|w| hay.contains(&w.to_ascii_lowercase()) || id.to_ascii_lowercase().contains(&w.to_ascii_lowercase()))
-            && applies_to(r["appliesTo"].as_str().unwrap_or("Everyone"), role)
-    })
+    rules.iter().copied().find(|r| mini_contract::policy_rule_matches(r, role, id, &hay))
 }
 
 /// One action under one policy set: the org's first match, the team's first match, the stricter wins (org on a tie).

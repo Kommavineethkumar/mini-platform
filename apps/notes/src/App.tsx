@@ -38,6 +38,7 @@ import { useNoteFiles } from "./ui/NoteFiles";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
+import { useKeepFocus } from "./keepFocus";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
@@ -1137,6 +1138,13 @@ export function App() {
     if (!base || inTrash || (!tag && !kind && !quick)) return base;
     return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind) && matchesQuick(n, quick));
   }, [inTrash, trash, query, hits, notes, tag, kind, quick]);
+  // How the search went, said once the results have held still: someone still typing hears one answer, not one per letter.
+  const found = hits && hits.query === query && !hits.error && shown ? shown.length : null;
+  useEffect(() => {
+    if (found === null || !query.trim()) return;
+    const t = setTimeout(() => announce(found === 0 ? "No matching notes" : found === 1 ? "1 matching note" : `${found} matching notes`), 700);
+    return () => clearTimeout(t);
+  }, [found, query, announce]);
   const quickCount = useMemo(() => quickCounts(notes ?? []), [notes]);
   const kinds = useMemo(() => kindFilters(notes ?? [], kind), [notes, kind]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
@@ -1274,6 +1282,7 @@ export function App() {
   });
   const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
+  const lastRow = useRef({ id: "", at: 0, trash: false });
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]), [sections]);
@@ -1281,21 +1290,34 @@ export function App() {
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, todayRow: today.row,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, lastRow, todayRow: today.row,
   };
+
+  // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
+  // open, its own panels (History, View changes since opening) say where the keyboard goes, and so does the strip of days.
+  useKeepFocus(rootRef, `${sel.kind}:${selId}:${viewScope}`, (region, moved) => {
+    if (region === "editor/day" || (!moved && !region.startsWith("note-list"))) return;
+    const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
+    const text = region.startsWith("editor") ? taRef.current ?? previewRef.current : null;
+    (text ?? (showList ? near('.list .item[tabindex="0"]:not([data-exit])') ?? near(".list-head button:not(:disabled)") : near('.editor .bar [aria-label="Back to notes"]')))?.focus();
+  });
 
   return (
     <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`} data-collab-readonly={readOnly ? "" : undefined}>
+      {/* Every announcement in Notes is said through these two. */}
+      <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
+      <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
       {scope && (
         <CollabHeader scope={scope} rs={rs} room={room} width={width} shell={shell} team={team} personalCopy={personalCopy} readOnly={readOnly} teamRoom={teamRoom}
           openCopy={openCopy} backToTeam={backToTeam} notes={notes} pillOpen={pillOpen} setPillOpen={setPillOpen}
-          briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} said={said} />
+          briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} />
       )}
       {readOnly && !noteHidden && (
         <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}>View only. You can still arrange your own view.</Banner>
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
-      <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
+      <main class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
+      <h1 class="sr-only">{inTrash ? "Trash" : "Notes"}</h1>
       {railOn && <ShelfRail groups={groups} current={inTrash && !keptEntry ? "" : railCurrent} loading={shelf.railLoading && !shelf.rail} onPick={(e) => void pickEntry(e)} onRefresh={shelf.refresh} />}
       {showList && (
         <section class={keptEntry?.private ? "list shelf-wide" : "list"} aria-label={keptEntry ? `${keptEntry.label} from ${keptEntry.provider.appName}` : "Notes list"} data-mini-region="note-list" data-mini-region-label="Notes list">
@@ -1338,7 +1360,7 @@ export function App() {
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 
-      </div>
+      </main>
 
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink}

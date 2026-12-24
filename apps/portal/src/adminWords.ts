@@ -21,7 +21,7 @@ const VERB: Record<string, string> = {
 };
 /** Actions whose noun and verb do not read as a sentence. */
 const WHOLE: Record<string, string> = {
-  "agent_request.create": "Asked for approval", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone",
+  "agent_request.create": "Asked for approval", "board.template.apply": "Applied a board template", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone",
   "listing.request": "Asked to list an app", "member.auto_join": "Joined the organisation", "member.role": "Changed a role",
   "member.reports": "Changed a reporting line", "policy.draft": "Saved a policy draft", "project.members": "Changed project members",
   "project.access_request": "Asked to join a project", "task.work": "Worked on a task", "task.reaction": "Reacted to a comment",

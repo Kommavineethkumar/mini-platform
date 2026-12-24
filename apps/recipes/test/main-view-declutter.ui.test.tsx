@@ -126,7 +126,7 @@ describe("routines tab", () => {
     const v = await open("routines", BUILTIN, [row("rt_a", "Daily build", [rec()]), row("rt_b", "Weekly check", [failed], { createdBy: "agent" })]);
     try {
       const first = must(v.root.querySelector(".rc-row"));
-      expect(first.querySelector('[aria-label="Pause Daily build"]')).toBeTruthy();
+      expect(first.querySelector('[aria-label="Run Daily build on its schedule"]')).toBeTruthy();
       expect(first.querySelector('[aria-label="Run now: Daily build"]')).toBeTruthy();
       expect(byLabel("Edit Daily build", v.root)).toBeNull();
       expect(first.textContent).not.toContain("Done");

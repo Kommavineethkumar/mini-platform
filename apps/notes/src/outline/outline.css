@@ -1,5 +1,5 @@
 /* "Outline of a long note" (labs): a quiet column at the end of the note's text. */
-.notes .panes:has(> .note-outline) { --outline-w: 188px; }
+.notes .panes:has(> .note-outline) { --outline-w: clamp(188px, 26%, calc(188px * var(--text-scale))); } /* style-ok: 188px at 100 % text, wider with larger text while the note keeps three quarters */
 .notes .note-outline { position: relative; flex: none; width: var(--outline-w, 188px); min-height: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-3) var(--sp-5) 0; }
 .notes .note-outline ul { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--hair); }
 .notes .outline-cap { padding: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
@@ -12,9 +12,11 @@
 .notes .outline-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .outline-count { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); }
 .notes .outline-count[data-done] { color: var(--ok-ink); }
-/* The text keeps its measure in what the column leaves: the box's own rule counts the whole width. */
-.notes .panes:has(> .note-outline) textarea.body { padding-inline: max(28px, calc((100% - 720px - var(--outline-w)) / 2)); } /* style-ok: the text box's own measure (styles.css), less the column */
-.notes .panes.mode-split:has(> .note-outline) textarea.body { padding-inline: var(--sp-5); }
+/* The text, written or in Preview, keeps its measure in what the column leaves: its own rule counts the whole width. */
+.notes .panes:has(> .note-outline) :is(textarea.body, .preview) { padding-inline: max(28px, calc((100% - 720px - var(--outline-w)) / 2)); } /* style-ok: the text box's own measure (styles.css), less the column */
+.notes:not(.compact) .panes.mode-split:has(> .note-outline) :is(textarea.body, .preview) { padding-inline: max(var(--sp-5), calc(((100% - var(--outline-w)) / 2 - 720px) / 2)); } /* style-ok: the same measure, of each half */
+/* Side by side, the two halves share what the column leaves: the preview is not the one that pays for it. */
+.notes:not(.compact) .panes.mode-split:has(> .note-outline) textarea.body { flex-basis: round(down, (100% - var(--outline-w)) / 2, 1px); }
 @media (forced-colors: active) {
   .notes .outline-row[aria-current]::before { background: Highlight; }
 }

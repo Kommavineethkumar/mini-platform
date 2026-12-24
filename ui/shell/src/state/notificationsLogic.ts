@@ -54,10 +54,21 @@ export function notificationsOf(body: unknown): NotificationsInfo {
 }
 
 export const NOT_DESKTOP = "Native notifications belong to the Mini desktop app. This Mini runs without a window.";
-export const WHAT_IS_SENT = "Notifications say which app and a neutral line, such as \"1 approval waiting\". They never carry the content of a chat, the terminal or the vault. While Mini is locked or Presenting is on they say only \"Something needs you\". Nothing is shown while a Mini window has your attention.";
-export const ORG_DETAILS_LOCKED = "Your organization allows only the short line in notifications.";
+/** What a notification can hold, one plain sentence per line: the list behind "What a notification can say". */
+export const WHAT_IS_SENT: readonly string[] = [
+  "A notification says which app it is from and a short line, such as \"1 approval waiting\".",
+  "It never carries the content of a chat, the terminal or the vault.",
+  "While Mini is locked or Presenting is on, it says only \"Something needs you\".",
+  "Nothing is shown while a Mini window has your attention.",
+];
+export const ORG_DETAILS_LOCKED = "Your organisation allows only the short line in notifications.";
 
-export interface Line { text: string; tone: "ok" | "warn" | "muted" }
+export interface Line {
+  text: string;
+  tone: "ok" | "warn" | "muted";
+  /** The computer's own words, for "Technical details": never the sentence a person reads first. */
+  detail?: string;
+}
 
 /** The sentence about what the operating system allows, or undefined when there is nothing to say. */
 export function platformLine(info: NotificationsInfo): Line | undefined {
@@ -68,20 +79,30 @@ export function platformLine(info: NotificationsInfo): Line | undefined {
     case "authorized": return { text: "Your computer allows notifications from Mini.", tone: "ok" };
     case "unknown": return info.enabled ? { text: `Waiting for your computer to say if Mini may show notifications.${where}`, tone: "muted" } : undefined;
     case "denied": return { text: `Notifications are turned off for Mini on this computer. Turn them on in: ${p.hint || "your system settings"}`, tone: "warn" };
-    case "unavailable": return { text: `${p.reason ?? "This computer cannot show notifications."}${where}`, tone: "warn" };
+    case "unavailable": return { text: `This computer cannot show notifications from Mini right now.${where}`, tone: "warn", ...(p.reason ? { detail: p.reason } : {}) };
   }
 }
 
-export interface AppRow { appId: string; name: string; enabled: boolean; details: boolean; firstParty: boolean }
+export interface AppRow { appId: string; name: string; category?: string; enabled: boolean; details: boolean; firstParty: boolean }
+
+/**
+ * What a row says it does now. With notifications off for this computer nothing shows whatever the row's own choice is, so the
+ * row says what it will do instead of what it does.
+ */
+export function appRowLine(r: Pick<AppRow, "enabled" | "details">, on: boolean): string {
+  if (!r.enabled) return "Off";
+  if (!on) return r.details ? "Will show, with details, once notifications are on" : "Will show once notifications are on";
+  return r.details ? "Shows notifications, with details" : "Shows notifications, short line only";
+}
 
 const firstParty = (id: string) => id.startsWith("dev.mini.");
 
 /** One row per installed app: on by default for Mini's own apps, off until allowed for any other (the host's rule, `Prefs::app_enabled`). */
-export function appRows(apps: { id: string; name: string }[], info: NotificationsInfo): AppRow[] {
+export function appRows(apps: { id: string; name: string; category?: string }[], info: NotificationsInfo): AppRow[] {
   return apps
     .map((a) => {
       const c = info.apps[a.id] ?? {};
-      return { appId: a.id, name: a.name, enabled: c.enabled ?? firstParty(a.id), details: !info.detailsLocked && (c.details ?? info.details), firstParty: firstParty(a.id) };
+      return { appId: a.id, name: a.name, category: a.category, enabled: c.enabled ?? firstParty(a.id), details: !info.detailsLocked && (c.details ?? info.details), firstParty: firstParty(a.id) };
     })
     .sort((x, y) => Number(y.firstParty) - Number(x.firstParty) || x.name.localeCompare(y.name));
 }

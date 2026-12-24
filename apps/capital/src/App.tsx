@@ -27,9 +27,16 @@ function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, APP_NAME); } catch { /* not hosted */ }
 }
 
+/** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
+const DONE_WORDS: Record<string, string> = {
+  "hour.plan": "Hour planned.", "hour.close": "Close-out saved.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
+  "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+};
+
 export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
   const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
+  const [said, setSaid] = useState("");
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   const workspace = useRef(mini.context?.workspace);
   // Bumped on every workspace switch so a read that began for the old workspace never lands on the new one.
@@ -55,10 +62,12 @@ export function App() {
     } catch (e) { if (started === generation.current) setError(explain(e)); }
   }
   async function act(action: string, input: object) {
+    setSaid("");
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       await call(action, { ...input, expectedWorkspace: workspace.current });
       await refresh();
+      setSaid(DONE_WORDS[action] ?? "");
       return true;
     } catch (e) { setError(explain(e)); return false; }
   }
@@ -100,6 +109,7 @@ export function App() {
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
+    <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}

@@ -45,7 +45,7 @@ ask that comes to nothing stays in the chat with why, `Try again` and `Change wh
 but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
 folds.
 
-**Edit mode.** With the no-code view on (Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
+**Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
 will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the
 bar has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
 should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
@@ -98,3 +98,23 @@ what to do.
 
 `{ project }` in Builder's view params opens one of the person's apps; when it is not there any more, Start says so under
 `Your apps`.
+
+## Board kits (Labs)
+
+With **Board kits** on in Settings › Labs, `New…` also offers `Board kit`: the colours, words, small objects and starting boards
+(scenes) for the boards that agents draw in Canvas. It has three parts, `Look`, `Objects` and `Scenes`, beside a board that shows
+each change at once in light or dark.
+
+- `Describe an object` and `Describe a scene` ask the person's own model. The answer is checked before it is shown, and `Stop`
+  ends the wait. Both can also be done without a model: a scene is built card by card, for any kind of work.
+- `Use on my boards` gives the kit to Canvas and draws new boards with it. `Keep` stores it without using it. `All my kits` lists
+  them, with `Use`, `Stop using`, `Edit` and `Delete`. Boards that were drawn with a kit stay as they are. What is not kept yet
+  is never replaced without asking.
+- `Save as file` and `Open a file` pass a kit to another person. A file is only read and checked, never run.
+- `Share with <workspace or project>`, when Builder is open in a team one: everyone there with Board kits on sees the kit under
+  `From your team` at once, with who shared it, and can `Use` it or `Copy to edit`. Whoever may write there can `Take back` a kit;
+  those who use it keep their copy. Kits can't be published to a whole organisation or in the public list yet
+  ([what that needs](../superpowers/specs/2026-12-24-board-kits-design.md#6-sharing)).
+
+Canvas keeps the kits, so without Canvas a kit can only be saved as a file or shared. Turning the switch off keeps them; while one is
+in use, `New…` still offers `Board kit`, so that it can be stopped.

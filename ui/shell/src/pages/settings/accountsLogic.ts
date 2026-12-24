@@ -1,4 +1,7 @@
 // Account connection helpers (pure, unit tested).
+import { platformKind, type PlatformKind } from "@mini/kit";
+import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
+
 export interface InviteParts { portalUrl?: string; token: string }
 
 /** Accept a bare token, an https invite link (?token=...), or a mini:// link (?portal=...&token=...). */
@@ -105,9 +108,6 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
 // `POST /me/sessions/revoke-others` on the account's portal (docs/PORTAL_API.md § Auth and me). Changing the password is
 // further down (`validatePasswordChange`), through the host's own endpoint.
 
-/** The account Mini signs in to by itself (`PERSONAL_ACCOUNT_ID`, crates/mini-store): its password is Mini's, kept in the vault. */
-const PERSONAL_ACCOUNT_ID = "acct_personal";
-
 /** Whether the person can end this account's other sessions from here: signed in, and not Mini's own account. */
 export const canChangeSessions = (a: { id: string; status?: string }): boolean =>
   a.id !== PERSONAL_ACCOUNT_ID && a.status !== "signed_out" && a.status !== "pending_approval";
@@ -152,8 +152,13 @@ export function signOutElsewhereError(e: unknown): string {
 export const DEMO_PORTAL_URL = "http://127.0.0.1:7421";
 /** The demo's operator account (`admin@` + `DEMO_DOMAIN` in seed.rs). */
 export const DEMO_ADMIN_EMAIL = "admin@acme.test";
-/** Its own data folder, so the demo never mixes with a real portal's data. */
-export const DEMO_COMMAND = "mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo";
+/**
+ * Its own data folder, so the demo never mixes with a real portal's data. Neither Command Prompt nor Windows PowerShell turns `~` into the
+ * home folder for a program (the folder would really be called "~"), so on Windows it is a folder where the terminal is.
+ */
+export const demoCommand = (platform: PlatformKind = platformKind()): string =>
+  `mini portal --data ${platform === "windows" ? "mini-demo-portal" : "~/mini-demo-portal"} --listen 127.0.0.1:7421 --seed-demo`;
+export const DEMO_COMMAND = demoCommand();
 
 /** The sign-in form, filled in for the demo admin. The password is the one the terminal printed; it is never filled in. */
 export const demoConnectInitial = (): Partial<ConnectForm> => ({ mode: "signin", portal: DEMO_PORTAL_URL, email: DEMO_ADMIN_EMAIL, password: "" });
@@ -180,3 +185,6 @@ export const passwordChangedText = (revoked: number): string =>
 /** True when one of the accounts is already signed in to the demo portal (same origin, whatever was typed). */
 export const connectedToDemo = (accounts: readonly { portalUrl: string }[]): boolean =>
   accounts.some((a) => normalisePortalUrl(a.portalUrl) === DEMO_PORTAL_URL);
+
+/** A role as a person reads it beside the organisation's name: "Owner", "Guest". */
+export const roleWord = (role: string): string => role.charAt(0).toUpperCase() + role.slice(1).replace(/_/g, " ");

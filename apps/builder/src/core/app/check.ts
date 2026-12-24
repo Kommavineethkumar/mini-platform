@@ -1,8 +1,8 @@
 // Checks for the html app engine (build plan §1.6). They run on the sanitised html, before the smoke
 // run. Errors start a repair turn; warnings never do. Every check is regex-level: it is a quality
 // signal that catches what small models commonly get wrong, not a security boundary (the CSP and
-// the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
-import { ICONS } from "@mini/kit/src/icons";
+// the sandbox are). Pure: no DOM, no Preact. The only import is the symbols an app's icon can have.
+import { isGlyph } from "../appIcon";
 import type { AppHeader } from "./format";
 import { pagelessScripts, readJobs } from "./jobs";
 import { readSamples } from "./samples";
@@ -53,7 +53,7 @@ const MESSAGES = {
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
   color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
-  icon: "The icon the app asked for is not one of Mini's, so it uses the box icon.",
+  icon: "The icon the app asked for is not one of Mini's, so it shows the app's initials.",
   dialog: 'The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.',
 } as const;
 
@@ -193,7 +193,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
   }
 
-  if (!Object.hasOwn(ICONS, header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
+  if (!isGlyph(header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
 
   return found.problems;
 }
