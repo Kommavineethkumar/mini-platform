@@ -951,7 +951,7 @@
         "title": "Runs out next",
         "subtitle": "coming up",
         "glance": {
-          "icon": "clock",
+          "icon": "cal",
           "text": "1 due or soon"
         },
         "items": [
@@ -963,12 +963,12 @@
           {
             "title": "Insurance",
             "subtitle": "84 days left · 18 Mar",
-            "icon": "clock"
+            "icon": "cal"
           },
           {
             "title": "Next service",
             "subtitle": "2,140 km left · at 30,000 km",
-            "icon": "clock"
+            "icon": "cal"
           }
         ]
       }

@@ -104,7 +104,7 @@ export default defineWorker<Actions>({
     const cars = await vehiclesIn(ctx), was = i.id ? cars.find((c) => c.id === i.id) : undefined;
     if (i.id && !was) throw notThere();
     if (!was && cars.length >= VEHICLES_MAX) throw problem(`There is room for ${VEHICLES_MAX} vehicles.`);
-    const now = makeVehicle(i as Given, was, `${CAR}${newId()}`, Date.now(), hereCurrency());
+    const now = makeVehicle(i as Given, was, `${CAR}${newId()}`, Math.max(Date.now(), ...cars.map((c) => c.at + 1)), hereCurrency());
     if (cars.some((c) => c.id !== now.id && c.name.toLowerCase() === now.name.toLowerCase())) throw problem(`There is already a vehicle called “${now.name}”. Give this one another name.`);
     return write(ctx, now.id, was ? await get(ctx, now.id) : null, now, now.id, now.name, was ? `Change ${now.name} back` : `Take ${now.name} away again`);
   },
@@ -157,9 +157,9 @@ export default defineWorker<Actions>({
   },
   async "vehicles.widget.next.v1"(_i, ctx) {
     const cars = await vehiclesIn(ctx), next = await coming(ctx, cars, today()), near = next.filter((c) => c.state !== "later").length;
-    const glance = { icon: "clock", text: near ? `${near} due or soon` : "Nothing due soon" };
+    const glance = { icon: "cal", text: near ? `${near} due or soon` : "Nothing due soon" };
     if (!next.length) return { kind: "empty", title: "Runs out next", glance, empty: { text: cars.length ? "Nothing with a last day yet. Add the insurance or the next service in Car and bike." : "Nothing here yet. Open Car and bike to add your car, scooter or bike." } };
-    const items: WidgetItem[] = next.slice(0, WIDGET_ROWS).map((c) => ({ id: c.id, title: cars.length > 1 ? `${c.name}: ${c.what}` : c.what, subtitle: `${c.state === "over" ? "Overdue · " : ""}${c.text}`, icon: c.state === "later" ? "clock" : "warn", open: { app: "dev.mini.vehicles", view: "main", params: { vehicle: c.vehicle } } }));
+    const items: WidgetItem[] = next.slice(0, WIDGET_ROWS).map((c) => ({ id: c.id, title: cars.length > 1 ? `${c.name}: ${c.what}` : c.what, subtitle: `${c.state === "over" ? "Overdue · " : ""}${c.text}`, icon: c.state === "later" ? "cal" : "warn", open: { app: "dev.mini.vehicles", view: "main", params: { vehicle: c.vehicle } } }));
     return { kind: "list", title: "Runs out next", subtitle: "coming up", glance, items, ...(next.length > WIDGET_ROWS ? { footer: { text: `${next.length - WIDGET_ROWS} more`, open: { app: "dev.mini.vehicles", view: "main" } } } : {}) };
   },
 });

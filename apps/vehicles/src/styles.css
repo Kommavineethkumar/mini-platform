@@ -30,6 +30,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .vh-none { display: flex; flex-direction: column; gap: var(--sp-2); }
 .vh-inline { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .vh-middle { justify-content: center; }
+.vh-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 
 /* ---------------------------------------------------------------- forms */
 .vh-form { display: flex; flex-direction: column; gap: var(--sp-4); }

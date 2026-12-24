@@ -25,11 +25,11 @@ type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "v
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
 const myCurrency = (): string => { try { return guessCurrency(navigator.languages, new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency([], undefined); } };
 
-function Part<T extends { id: string }>({ title, add, onAdd, rows, draw, children }: { title: string; add: string; onAdd: () => void; rows: readonly T[]; draw: (row: T) => ComponentChildren; children: ComponentChildren }) {
+function Part<T extends { id: string }>({ title, add, onAdd, rows, draw, children }: { title: string; add?: string; onAdd?: () => void; rows: readonly T[]; draw: (row: T) => ComponentChildren; children: ComponentChildren }) {
   const [every, setEvery] = useState(false), shown = every ? rows : rows.slice(0, FEW);
   return (
     <section class="vh-part">
-      <div class="vh-part-head"><h2>{title}</h2><Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label={add} onClick={onAdd}>Add</Button></div>
+      <div class="vh-part-head"><h2>{title}</h2>{onAdd && <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label={add} onClick={onAdd}>Add</Button>}</div>
       {children}
       {rows.length > 0 && (
         <div class="vh-card">
@@ -63,12 +63,12 @@ export function App() {
     };
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [{ label: "Undo", run: () => void back() }] }]);
   }
-  const save = (action: Save, words: string) => async (input: Record<string, unknown>) => {
+  const save = (action: Save, words: string | ((what: unknown) => string)) => async (input: Record<string, unknown>) => {
     const done = await vehicles.call(action, action === "vehicles.vehicle.v1" || input.id ? input : { ...input, vehicle: book?.vehicle.id });
     close();
     if (action === "vehicles.vehicle.v1") setWanted(done.vehicle);
     await reload(done.vehicle);
-    tell(words, done);
+    tell(typeof words === "string" ? words : words(input.what), done);
   };
   const remove = (id: string, words: string) => async () => {
     const done = await vehicles.call("vehicles.delete.v1", { id });
@@ -85,8 +85,8 @@ export function App() {
     dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
     : !common ? null
     : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
-    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", dialog.row ? "Work changed" : "Work added")} />
-    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} onSave={save("vehicles.paper.v1", dialog.row ? "Changed" : "Added")} />
+    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
   );
 
   const figures = v && book ? [
@@ -101,9 +101,9 @@ export function App() {
       <div class="vh-main">
         {!shown ? (error ? <ErrorNote error={error} /> : <div class="vh-wait" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
           : !book || !v ? (
-            <EmptyPanel fill level={2} icon="clock" title="What do you drive or ride?" body="Write down each fill-up and see how far a litre really goes. Never miss the last day of the insurance or the next service.">
-              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
-              <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div>
+            <EmptyPanel fill level={2} icon="map" title="What do you drive or ride?" body="Write down each fill-up and see how far a litre really goes. Keep the last day of the insurance and the next service here too.">
+              <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
+              <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div></div>
             </EmptyPanel>
           ) : <>
             {error && <ErrorNote error={error} />}
@@ -118,7 +118,7 @@ export function App() {
             )}>
               {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
             </Part>
-            <Part title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} add="Add a fill-up" onAdd={() => setDialog({ kind: "fill" })} rows={book.fills} draw={(r) => (
+            <Part title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
               <ListRow size="lg" wrap onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
                 meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
             )}>
