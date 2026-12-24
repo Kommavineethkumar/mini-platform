@@ -14,7 +14,7 @@ import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, editKept, estimateTokens, keptLines, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -85,6 +85,7 @@ import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolRe
 import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
+import { oldResults } from "./old-results";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -273,7 +274,12 @@ const MAX_WAIT_ROUNDS = 1000;
 /** At most this many waits are kept on one step (a request asked again and again stays bounded). */
 const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
-const MAX_AUTO_COMPACTIONS = 3;
+/** How often one run compacts at Mini's own mark, each time after it has really grown: enough for hundreds of steps. */
+const MAX_AUTO_COMPACTIONS = 20;
+/** What a compaction at Mini's own mark leaves room for: the history takes at most this part of the window afterwards. */
+const COMPACT_TO = 0.5;
+/** The part of the window a run has to grow by before it compacts again. */
+const COMPACT_GROWTH = 0.1;
 /** At the person's own mark a run compacts this often at most (each time after it has really grown); then Mini's own mark holds. */
 const MAX_MARK_COMPACTIONS = 20;
 const MAX_TODO_CALLS = 30;
@@ -3711,7 +3717,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // ---- context and budget checks, before each model call
   const tokensUsed = () => run.tokens.inputTokens + run.tokens.outputTokens;
   const stopHookRetries = new StopHookRetries();
-  const compactNow = async (focus?: string, reason: "threshold" | "overflow" | "manual" = "threshold", within = false): Promise<boolean> => {
+  /** The window as this run found it: smaller than the one listed, or the only one known, once the provider has refused a request. */
+  let foundWindow: number | undefined;
+  const windowNow = (): number | undefined => (foundWindow === undefined ? opts.contextWindow : Math.min(opts.contextWindow ?? Number.POSITIVE_INFINITY, foundWindow));
+  /** What gives way in the history is kept, and the tool that reads it back is on offer from then on. */
+  const old = ephemeral ? undefined : oldResults(p.store, run);
+  const settleOld = async () => {
+    const refs = await old?.settle();
+    if (!refs?.length) return;
+    const first = knownOutputRefs.size === 0;
+    for (const ref of refs) knownOutputRefs.add(ref);
+    if (!first) return;
+    specs = makeSpecs();
+    overhead = estimateTokens([], system, specs);
+  };
+  const compactNow = async (focus?: string, reason: "threshold" | "overflow" | "manual" = "threshold", within = false, byMark = true): Promise<boolean> => {
     const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarize earlier messages", status: "running", startedAt: now() };
     run.steps.push(mStep);
     await saveRun();
@@ -3720,7 +3740,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: opts.contextWindow, overhead, focus, auto: true, reason, ...(within ? { within, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
       mStep.status = "ok";
@@ -3736,6 +3756,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       mStep.error = errMessage(e);
     }
     mStep.endedAt = now();
+    await settleOld();
     applyContextExtras();
     await saveConv();
     if (execution) await execution.boundary();
@@ -4034,10 +4055,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     settleAfter = undefined;
     setFloor(contextUsed(estimateTokens(conv!.history) + overhead, lastUsage));
   };
+  /** How full the window was after the last compaction at Mini's own mark. */
+  let ownFloor: number | undefined;
   /** Whether it is time to compact: at the person's mark, inside a long turn too, or at Mini's own. */
   const compactDue = (): boolean => {
     const mark = tunes && markCompactions < MAX_MARK_COMPACTIONS ? conv!.tune?.compactAt : undefined, used = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage);
-    if (mark === undefined) return compactions < MAX_AUTO_COMPACTIONS && opts.autoCompact !== false && compactable(conv!.history) && shouldCompact(used, opts.contextWindow, AUTO_COMPACT_AT);
+    if (mark === undefined) {
+      const window = windowNow();
+      if (compactions >= MAX_AUTO_COMPACTIONS || opts.autoCompact === false || !shouldCompact(used, window, AUTO_COMPACT_AT) || !compactable(conv!.history, undefined, true)) return false;
+      return ownFloor === undefined || used < ownFloor || used - ownFloor >= (window ?? 0) * COMPACT_GROWTH;
+    }
     if (settleAfter !== undefined) return false;
     // Smaller than it was, by the provider's own count: something else made room since.
     if (lastUsage && used < (conv!.tune?.floor ?? 0)) setFloor(used);
@@ -4059,11 +4086,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
-      // Only worth it when there are older turns to summarise.
-      if (cutIndex(conv!.history) !== undefined && compactions < MAX_AUTO_COMPACTIONS) {
+      // Only worth it when something is over: older turns, or enough of the one under way.
+      if ((cutIndex(conv!.history) !== undefined || cutWithin(conv!.history) !== undefined) && compactions < MAX_AUTO_COMPACTIONS) {
         compactions++;
+        // The provider's word beats the list, and is all there is when the list has none: from here on Mini makes room in time.
+        foundWindow = Math.min(windowNow() ?? Number.POSITIVE_INFINITY, contextUsed(estimateTokens(conv!.history) + overhead, lastUsage));
         lastUsage = undefined;
-        compacted = await compactNow(undefined, "overflow");
+        compacted = await compactNow(undefined, "overflow", foldInside(conv!.history), false);
+        ownFloor = estimateTokens(conv!.history) + overhead;
         if (compacted) remedy = "retry";
       }
     } else if (decision.retry) {
@@ -4215,8 +4245,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       const usageBeforeShrink = contextUsed(estimateTokens(conv.history) + overhead, lastUsage);
-      if (opts.contextWindow && usageBeforeShrink >= opts.contextWindow * AUTO_SHRINK_AT) {
-        if (!shrinkThresholdActive && shrinkToolResults(conv.history) > 0) lastUsage = undefined;
+      const window = windowNow();
+      if (window && usageBeforeShrink >= window * AUTO_SHRINK_AT) {
+        if (!shrinkThresholdActive && shrinkToolResults(conv.history, undefined, old?.keep) > 0) {
+          lastUsage = undefined;
+          await settleOld();
+        }
         shrinkThresholdActive = true;
       } else {
         shrinkThresholdActive = false;
@@ -4225,8 +4259,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const mine = tunes && conv.tune?.compactAt !== undefined && markCompactions < MAX_MARK_COMPACTIONS;
         if (mine) markCompactions++; else compactions++;
         lastUsage = undefined;
-        await compactNow(undefined, "threshold", mine);
+        await compactNow(undefined, "threshold", mine || foldInside(conv.history, (window ?? 0) * COMPACT_TO - overhead), mine);
         if (mine) settleAfter = modelCalls();
+        else ownFloor = estimateTokens(conv.history) + overhead;
       }
       measure();
       await noteMoment();
