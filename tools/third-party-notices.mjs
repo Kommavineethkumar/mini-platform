@@ -149,7 +149,7 @@ const VENDORED_JS = [
     // The banner of both files: `/*! pdf.js v4.5.136 (build 3a21f03b0) | Copyright 2024 Mozilla Foundation | Apache-2.0 | https://github.com/mozilla/pdf.js | ... */`
     banner: ["pdf.min.mjs", "pdf.worker.min.mjs"], bannerName: "pdf.js", version: "4.5.136",
     repository: "https://github.com/mozilla/pdf.js", homepage: "https://mozilla.github.io/pdf.js/",
-    via: "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package and in the shell",
+    via: "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader and Files app packages and in the shell",
   },
 ];
 

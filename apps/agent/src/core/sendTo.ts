@@ -1,4 +1,4 @@
-// "Send to…" in an answer's ⋯ menu (ui/SendTo.tsx): what an answer can become in another app, worked out from its words. Which
+// "Send to…" in an answer's ⋯ menu (ui/SendPanel.tsx): what an answer can become in another app, worked out from its words. Which
 // apps are here, the things to do it lists, the name a task made from it starts with, and what each hand-off carries. Pure.
 //
 // Only the words of the answer (or of the part the person selected), its own title and the sources that may leave with it go
@@ -9,9 +9,10 @@ import { runMayShare } from "./run-card";
 import type { ActionInfo, Conversation, Run } from "./types";
 
 export const BOARD_APP = "dev.mini.teamboard";
+export const SCHEDULE_APP = "dev.mini.schedule";
 /** Board makes a task with this. */
 export const TASK_CREATE = "teamboard.task.create.v1";
-export const SEND_LIMITS = { tasks: 40, task: 300, taskTitle: 200, shareTitle: 160, shareText: 300_000 } as const;
+export const SEND_LIMITS = { tasks: 40, task: 300, taskTitle: 200 } as const;
 /** Board keeps 10,000 characters of notes; the host takes 20,000 bytes of notes and 500 of a title, and a letter can be three. */
 const NOTES_CHARS = 9_500, NOTES_BYTES = 19_500, TITLE_BYTES = 490;
 
@@ -107,9 +108,9 @@ export function taskShare(title: string, notes: string, back?: IntentBack): { in
   return { intent: "create.task", data: { title: fits, ...(notes && flat(plainWords(notes)) !== name ? { notes } : {}), ...(back ? { back } : {}) } };
 }
 
-/** `share.text`, for the app the person picks. */
-export function textShare(text: string, title: string, back?: IntentBack): { intent: "share.text"; data: IntentDataMap["share.text"] } {
-  return { intent: "share.text", data: { text, title: cutWords(flat(title), SEND_LIMITS.shareTitle), ...(back ? { back } : {}) } };
+/** `create.event`: Schedule opens with it filled in, and the person picks the time there. No time is guessed from the words. */
+export function eventShare(title: string, notes: string, back?: IntentBack): { intent: "create.event"; data: IntentDataMap["create.event"] } {
+  return { intent: "create.event", data: { ...taskShare(title, notes, back).data } };
 }
 
 // ---------------------------------------------------------------- several tasks

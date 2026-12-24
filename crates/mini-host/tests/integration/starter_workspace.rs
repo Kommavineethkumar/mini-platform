@@ -91,8 +91,13 @@ async fn shell_seed_is_private_idempotent_and_ready_for_apps() {
         assert!(list["entries"].as_array().unwrap().iter().any(|entry| entry["name"] == name));
         let (status, read) = call("POST", url("/cap/host.fs/read"), app.clone(), json!({"path": name})).await;
         assert_eq!(status, 200, "{read}");
-        assert_eq!(read["content"].as_str().unwrap(), std::fs::read_to_string(dir.join(name)).unwrap());
+        let content = read["content"].as_str().unwrap();
+        assert_eq!(content, std::fs::read_to_string(dir.join(name)).unwrap());
+        // A shortcut is named for every system, never for a Mac alone.
+        assert_eq!(content.contains("⌘K"), content.contains("Ctrl+K"), "{name}");
     }
+    let scratchpad = std::fs::read_to_string(dir.join("Scratchpad.md")).unwrap();
+    assert!((3..=5).contains(&scratchpad.matches("- [ ] ").count()), "a short list of things to do");
     let edited = b"My edits\n\0remain byte-for-byte\n";
     std::fs::write(dir.join("Scratchpad.md"), edited).unwrap();
     assert_eq!(call("POST", url(&seed), shell.clone(), json!({})).await.0, 200);

@@ -1,7 +1,7 @@
 // What an answer can become in another app (core/sendTo.ts): the things to do it lists, a task's name and notes, the way back,
 // and making several tasks one after another.
 import { describe, expect, it, vi } from "vitest";
-import { appHere, chatBack, chatMayBeNamed, makeTasks, taskInput, taskNotes, taskShare, taskTitle, textShare, todosIn } from "../src/core/sendTo";
+import { appHere, chatBack, chatMayBeNamed, eventShare, makeTasks, taskInput, taskNotes, taskShare, taskTitle, todosIn } from "../src/core/sendTo";
 import type { Run } from "../src/core/types";
 
 const texts = (md: string, picked?: string) => todosIn(md, picked).map((t) => t.text);
@@ -59,7 +59,6 @@ describe("one task", () => {
     expect(size(data.title)).toBeLessThanOrEqual(500);
     expect(size(data.notes)).toBeLessThanOrEqual(20_000);
     expect(taskNotes((max) => "a".repeat(30_000).slice(0, max)).length).toBeLessThanOrEqual(10_000);
-    expect(textShare("x", "t".repeat(900)).data.title?.length).toBeLessThanOrEqual(160);
   });
 });
 

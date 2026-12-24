@@ -14,6 +14,7 @@ export class FakeHost {
   calls: { op: string; path: string }[] = [];
   toasts: { text: string; action?: string; error?: boolean }[] = [];
   opened: unknown[] = [];
+  sent: { intent: string; data: Record<string, unknown> }[] = [];
   title = "";
   settings: Record<string, unknown> = {};
   /** The person's model: none, or what it says to a letter. */
@@ -120,6 +121,7 @@ export class FakeHost {
         setTitle: (t: string) => { host.title = t; }, openView: (v: unknown) => { host.opened.push(v); },
         toast: (text: string, action?: string) => { host.toasts.push({ text, ...(action ? { action } : {}) }); }, toastError: (text: string) => { host.toasts.push({ text, error: true }); },
       },
+      intents: { send: async (r: { intent: string; data: Record<string, unknown> }) => { host.sent.push(r); return { ok: true, status: "ok", handler: "dev.mini.notes/notes.create.v1" }; } },
       sidebar: {
         list: async () => structuredClone([...host.rows.values()]),
         upsert: async (rows: SidebarEntry[]) => { for (const r of rows) { const { ownerInstance = host.rows.get(r.id)?.ownerInstance, ...rest } = r; host.rows.set(r.id, { ...rest, ...(ownerInstance ? { ownerInstance } : {}) }); } return rows.length; },
@@ -139,6 +141,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
+    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
   }
 }

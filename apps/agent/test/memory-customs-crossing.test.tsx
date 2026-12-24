@@ -243,10 +243,10 @@ describe("the chip and the customs note", () => {
     const c = fakeCtl({ runId: "run_1", stepId: "step_1", room: "rm_birch001", roomName: "Client Birch", text: QUESTION, state: "editing" });
     await act(() => render(<StepRow step={stopStep()} c={c as never} />, root));
     const note = root.querySelector(".customs-note")!;
-    expect(note.getAttribute("aria-label")).toBe("Customs note for Client Birch");
+    expect(note.getAttribute("aria-label")).toBe("Note for Client Birch");
     const ta = note.querySelector("textarea")!;
     expect(ta.value).toBe(QUESTION);
-    expect(note.textContent).toContain("Customs note: the only thing that crosses");
+    expect(note.textContent).toContain("Your note: the only thing that goes to the other room");
     expect([...root.querySelectorAll(".step-customs button")].map((b) => b.textContent)).not.toContain("Ask in Client Birch instead");
     await act(() => {
       ta.value = "Edited";

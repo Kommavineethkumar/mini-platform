@@ -3,8 +3,10 @@ import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { type Recipe, KEY } from "../core";
-import type { Offer, Suggestion } from "../suggestions";
-import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, openTeamRecipes, readLinks, recipeDigest, teamKey } from "../teamRecipes";
+import { type Offer, type Suggestion, personName } from "../suggestions";
+import type { NewResult, TeamResult } from "../teamResults";
+import type { TeamRunner } from "../teamRuns";
+import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, keepTold, openTeamRecipes, readLinks, readTold, recipeDigest, teamKey } from "../teamRecipes";
 
 export interface Team {
   /** Which team, and as whom: what is on screen of one never carries over to another. */
@@ -17,8 +19,18 @@ export interface Team {
   canWrite: boolean;
   items: TeamRecipe[];
   links: TeamLinks;
+  /** Are `links` and `told` read? Before that, nothing is known of which recipes are copies. */
+  linked: boolean;
   /** What people suggest for the shared recipes, newest first. */
   suggestions: Suggestion[];
+  /** What runs made, newest first. */
+  results: TeamResult[];
+  /** Who runs what, whoever said so last first. */
+  runners: TeamRunner[];
+  /** This person's name, as teammates see it. */
+  me: string;
+  /** The keys of the shared recipes this person said on this computer that they run. */
+  told: ReadonlySet<string>;
   retry(): void;
   /** The person's recipe as they shared it. */
   own(recipeId: string): TeamRecipe | undefined;
@@ -31,11 +43,19 @@ export interface Team {
   withdraw(s: Suggestion): Promise<void>;
   answer(s: Suggestion, did: "taken" | "declined" | null): Promise<void>;
   shareInstead(item: TeamRecipe, recipe: Recipe): Promise<() => Promise<void>>;
+  /** Share what a run made, in place of the person's own `instead`. */
+  shareResult(r: NewResult, instead: readonly TeamResult[]): Promise<void>;
+  stopResult(r: TeamResult): Promise<void>;
+  /** Say that this person runs `item`, and `when` in words. */
+  tellRuns(item: TeamRecipe, when: string): Promise<void>;
+  stopRuns(item: TeamRecipe): Promise<void>;
   /** Remember that `copy` holds what `item` shares now. */
   added(item: TeamRecipe, copy: Recipe): Promise<void>;
   /** Put a link back as it was, after an update is undone. */
   relink(recipe: Recipe, link: TeamLink): Promise<void>;
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 const readScope = (): CollabScope | null => {
   try { const s = mini.collab.scope(); return s.kind === "personal" || !s.self?.id ? null : s; } catch { return null; }
@@ -69,18 +89,24 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const room = here?.room ?? null;
   const items = useMemo(() => room?.list() ?? [], [room, version]);
   const suggestions = useMemo(() => room?.suggestions() ?? [], [room, version]);
+  const results = useMemo(() => room?.results() ?? [], [room, version]);
 
-  const [read, setRead] = useState<{ id: string; links: TeamLinks }>({ id: "", links: {} });
+  const runners = useMemo(() => room?.runners() ?? [], [room, version]);
+
+  // Read together: what was told is only out of date for someone whose copies are known.
+  const [read, setRead] = useState<{ id: string; links: TeamLinks; told: ReadonlySet<string> }>({ id: "", links: {}, told: NONE });
   const [kept, setKept] = useState(0);
   useEffect(() => {
     if (!scope || !recipes) return;
     let live = true;
-    readLinks(mini.kv, scope.key, recipes, scope.workspaceId).then((links) => { if (live) setRead({ id, links }); }, () => undefined);
+    Promise.all([readLinks(mini.kv, scope.key, recipes, scope.workspaceId), readTold(mini.kv, scope.key, scope.workspaceId)]).then(([links, told]) => { if (live) setRead({ id, links, told }); }, () => undefined);
     return () => { live = false; };
   }, [id, recipes, kept]);
 
   if (!scope) return null;
   const links = read.id === id ? read.links : {};
+  /** Without the mark a line that is out of date is only offered on the shared recipe itself. */
+  const mark = async (item: TeamRecipe, on: boolean) => { await keepTold(mini.kv, scope.key, item.key, on, scope.workspaceId).catch(() => undefined); setKept((n) => n + 1); };
   const keep = async (recipe: Recipe, link: Omit<TeamLink, "scope" | "made">) => {
     const row: TeamLink = { ...link, scope: scope.key, ...(recipe.createdAt === undefined ? {} : { made: recipe.createdAt }) };
     await mini.kv.set(KEY.team + recipe.id, row, scope.workspaceId);
@@ -90,7 +116,10 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const status = room?.status();
   const phase = (here && !room) || status === "access-removed" || status === "closed" ? "failed" : !room || status === "loading" ? "opening" : "open";
   return {
-    id, phase, items, links, suggestions,
+    id, phase, items, links, suggestions, results, runners,
+    me: personName(scope.self?.name) || "A teammate",
+    linked: read.id === id,
+    told: read.id === id ? read.told : NONE,
     name: scope.label.project || scope.label.workspace || "your team",
     offline: status === "offline",
     // Until the room is open the shell's word on the role stands, so nothing jumps in later.
@@ -104,6 +133,10 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     withdraw: async (s) => ready().withdraw(s),
     answer: async (s, did) => ready().answer(s, did),
     shareInstead: async (item, recipe) => ready().shareInstead(item.key, recipe),
+    shareResult: async (r, instead) => ready().shareResult(r, instead.map((x) => x.key)),
+    stopResult: async (r) => ready().stopResult(r.key),
+    tellRuns: async (item, when) => { await ready().tellRuns(item.key, when); await mark(item, true); },
+    stopRuns: async (item) => { await ready().stopRuns(item.key); await mark(item, false); },
     added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy) }),
     relink: (recipe, { key, digest, copy }) => keep(recipe, { key, digest, copy }),
   };

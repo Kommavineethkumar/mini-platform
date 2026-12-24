@@ -9,7 +9,7 @@ import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
 import { clearPortalGetCache, setAccount } from "./portal";
-import { forgetAnswers } from "./answerStore";
+import { forgetAnswers } from "@mini/briefs/answer-store";
 import { publishLive } from "./live";
 import { rollupProjects } from "./projects";
 import type { OrgTask } from "./types";
@@ -229,7 +229,7 @@ it("does not send into a conversation the person only reads, and keeps the words
 
 // ---------------------------------------------------------------- a task handed to me
 
-const given = (words = { stands: "Draft is written", next: "Check the prices" }) => {
+const given = (words: { stands?: string; next?: string; know?: string } = { stands: "Draft is written", next: "Check the prices", know: "I am away until 5 January" }) => {
   notices = [notice({ kind: "task_assigned", assignee: "user:ben" as never })];
   return say(ANA, handoverBody("ben", words));
 };
@@ -238,6 +238,7 @@ it("shows where a handed-over task stands, and “I have this” tells its giver
   const note = given();
   await mount();
   expect(text()).toContain("Where it standsDraft is written");
+  expect(text()).toContain("Good to knowI am away until 5 January");
   expect(text()).toContain("What is nextCheck the prices");
   expect(text()).toContain("“I have this” tells Ana Ruiz.");
   expect(names()).toEqual(["I have this", "Ask Ana Ruiz", "Open in Team Board"]);
@@ -317,6 +318,14 @@ it("shows what would be approved first, then approves that version once", async 
   await vi.waitFor(() => expect(root.querySelector(".pt-need")).toBeNull(), { timeout: 4000 });
 });
 
+it("shows what to check, as it was written with the request in Board", async () => {
+  asked();
+  say(ANA, "Asked for approval.\nThe price in step 2");
+  await mount(session("approver"));
+  await press("Review");
+  expect(text()).toContain("What to check: The price in step 2");
+});
+
 it("does not decide a task that changed: it says so and shows it as it is now", async () => {
   asked();
   await mount(session("approver"));
@@ -394,7 +403,7 @@ it("decides in a project's reviews too, for a manager and not for a member", asy
   const draw = async (s: Session, tasks: OrgTask[]) => {
     const [project] = rollupProjects({ workspaces: s.org.workspaces, tasks: [], meId: "ben", today: "2026-12-24", orgRole: s.role });
     if (!project) throw new Error("no project");
-    await act(async () => { setAccount("alpha"); render(<SessionProvider session={s}><ProjectHome row={project} tasks={tasks} today="2026-12-24" /></SessionProvider>, root); });
+    await act(async () => { setAccount("alpha"); render(<SessionProvider session={s}><ProjectHome row={project} tasks={tasks} today="2026-12-24" onTab={() => {}} /></SessionProvider>, root); });
     await settle();
   };
   await draw(session(), [row]);

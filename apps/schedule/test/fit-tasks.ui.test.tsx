@@ -5,7 +5,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { asha, button, buttons, click, lab, me, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 import { BUSY_DEVICE_KEY } from "../src/busy";
-import { addDays, type ScheduleEvent } from "../src/model";
+import { addDays, dayKey, type ScheduleEvent } from "../src/model";
+import { replyId } from "../src/replies";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -120,6 +121,22 @@ it("finds times around my events, shows them dashed, adds them as Only me blocks
   await undo();
   expect(written()).toEqual([]);
   expect(toasted()).toEqual(["Undone for 2 blocks"]);
+});
+
+it("a meeting the person cannot come to does not take their time, until it is moved and they are asked again", async () => {
+  lab.shared.rows = [row("a", { title: "Planning", host: asha, attendees: [me], start: on(7, 10), end: on(7, 12) })];
+  const answer = { answer: "no", start: on(7, 10), of: on(7, 10), name: me.name };
+  lab.replies.rows = [{ id: replyId("a", dayKey(on(7, 10)), me.id), value: answer, seq: 5, by: me.id }];
+  await start();
+  await open();
+  await press("Find times");
+  expect(times()).toEqual(["Wed 9:15 – 10:15 AM", "Wed 10:30 – 11:30 AM"]);
+  expect(panel()?.textContent).not.toContain("Overlaps");
+  await press("Clear");
+  await act(async () => { lab.shared.rows = [row("a", { title: "Planning", host: asha, attendees: [me], start: on(7, 11), end: on(7, 13) })]; lab.shared.tell(); });
+  await press("Find times");
+  expect(times()[0]).toBe("Wed 9:15 – 10:15 AM");
+  expect(times()[1]).toBe("Wed 1 – 2 PM");
 });
 
 it("says so when others here see that the person is busy", async () => {

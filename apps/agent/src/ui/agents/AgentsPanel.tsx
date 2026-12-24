@@ -13,6 +13,7 @@ import { HelperStory } from "./HelperStory";
 import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, roleName, rolePill, sortFamily, type AgentNode } from "./family";
 import { helperStoryOn } from "./story";
 import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
+import { firstControl, useKeepFocusRef } from "../keyFocus";
 
 const LOST = "The run that started it ended before it reported back.";
 const STATE_KIND: Record<AgentNode["state"], "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", done: "ok", failed: "danger", stopped: "neutral", interrupted: "danger", lost: "danger" };
@@ -202,7 +203,11 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   const path = focus ? agentPath(sorted, focus) : undefined;
   const opened = path?.at(-1);
   const openId = opened?.id;
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement | null>(null);
+  // Stop goes once the sub-agent has stopped: the keyboard stays on its row, or on what the opened one still offers.
+  const keep = useKeepFocusRef<HTMLDivElement>(({ gone, row }) => (!/^Stop\b/.test(gone.getAttribute("aria-label") ?? gone.textContent?.trim() ?? "") ? null
+    : firstControl([row, box.current?.querySelector(".ag-agent-detail-acts")])), { rows: ".ag-agent-row" });
+  const attach = useCallback((el: HTMLDivElement | null) => { box.current = el; keep(el); }, [keep]);
   const runId = run?.id;
   const last = useRef<{ c: Controller; runId: string; id: string }>();
   useEffect(() => {
@@ -235,7 +240,7 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   const acts = everyone.some((n) => !!n.runId && agentGoing(n)) ? "2" : everyone.some((n) => !!n.runId) ? "1" : undefined;
   if (opened && path && helperStoryOn(c.mini?.settings)) {
     return (
-      <div class="ag-agents" ref={box}>
+      <div class="ag-agents" ref={attach}>
         <HelperStory c={c} s={s} node={opened} above={path.slice(0, -1)} order={everyone} conversationId={run.conversationId} onOpen={open} onBack={() => open()}
           stepsUnavailable={!!opened.runId && stepsUnavailable(opened.runId)} onRetrySteps={() => { if (opened.runId) retrySteps(opened.runId); }}>
           {opened.children.length > 0 && (
@@ -249,7 +254,7 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
     );
   }
   return (
-    <div class="ag-agents" ref={box} data-acts={acts}>
+    <div class="ag-agents" ref={attach} data-acts={acts}>
       {path && opened
         ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} onOpen={open} onBack={() => open()}
             stepsUnavailable={!!opened.runId && stepsUnavailable(opened.runId)} onRetrySteps={() => { if (opened.runId) retrySteps(opened.runId); }} />

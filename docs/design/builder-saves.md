@@ -44,6 +44,15 @@ or for a call that works at the second try.
 visits is still open, because your latest changes in it aren't saved." with **Open** and **Close anyway**. It goes by itself once the
 change is saved. Its frame is not dropped to save memory, and an update of the app waits.
 
+**What would end the page asks first**, only while something in it is not saved, and Cancel leaves everything as it is:
+
+| | Asks |
+| --- | --- |
+| **Close and stop the app** | "Stop Site visits?" Stopping ends the app's access, so the change could not be saved after it |
+| Closing a window of its own, from its menu, its shortcut or the window's own close button | "Close this window?" |
+| Quitting Mini, or closing the main window when that quits | "Quit Mini?", one window after the other |
+| Moving the app to another window, where its page would start again | Nothing to press: it stays, and Mini says why |
+
 ## How it works
 
 - **One queue for the page** (`core/app/saving.ts`), for `localStorage`, records, kept files and the switch of scheduled work. A change leaves it
@@ -52,7 +61,10 @@ change is saved. Its frame is not dropped to save memory, and an update of the a
   back online or the page is shown. A refused call is sent again in halves, so that one bad value holds nothing else up.
 - **Leaving.** When Mini closes the view, or the page goes away, what is left goes out in calls that outlive the page. A browser
   takes 64 KB for those.
-- **The shell** hears `unsaved {on}` from the page (`docs/CONTRACT.md` § 5) and keeps the view.
+- **The shell** hears `unsaved {on}` from the page (`docs/CONTRACT.md` § 5) and keeps the view (`ui/shell/src/state/unsaved.ts`).
+- **The desktop** is told by the shell which windows hold such a page (`{"type":"window","op":"unsaved","value":true}`). The close button of
+  such a window, and Quit, go to the shell first (`crates/mini-desktop/src/unsaved.rs`). Every other window closes as it always did. A second press
+  of the close button, after the time of a double click, closes the window, so a page that does not answer cannot hold it.
 - The script goes into the app's page as text when the app is made into a package, so its functions name nothing outside
   themselves.
 
@@ -64,11 +76,12 @@ who have it from a workspace. No change to the app is needed, and records stay.
 Until then Mini's window helps with what it can see: it hears the old `app-storage-error`, and shows "Your latest change in Site
 visits may not be saved. Keep it open, copy what you need, then make the change again." or, when the saved data could not be read,
 that it did not open, with **Reload**. It cannot try again or copy for such an app, and it is not told of records that failed. An app from Builder 1.7.0 tries again and says so
-itself; it is missing the rest of this page, such as staying open when it is closed.
+itself; it is missing the rest of this page, such as staying open when it is closed. Neither kind says `unsaved`, so nothing asks for them.
 
 ## Not done
 
-- **Close and stop the app** and a window of its own still close with a change that is not saved. A window of its own asks first where the browser
-  allows that.
-- Two panes on one app each hold their own `localStorage`; the later one to save wins, as before. Records do not have this.
+- Turning an app off or removing it in Library, and shutting down the computer, do not ask.
+- Two panes on one app: an app that keeps records or has scheduled jobs is told when a `localStorage` value changed in the other pane; any other
+  app's panes each hold their own, and the later one to save wins. Of a record, only the fields changed here go over what is stored
+  by then (`saving.ts` `merged`).
 - A crash in the app's own code that is not about saving is told by Mini's window (`app.error`), not here.

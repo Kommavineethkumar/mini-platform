@@ -60,6 +60,11 @@ describe("Notes, a task and Files", () => {
     expect(taskData(outgoing(doc, source), null)).toEqual({ title: "Ask about this", notes: "2. Ask about this\n\nPage: A page\nhttps://a.example/p" });
     expect(taskData(outgoing(EMPTY_DOC, source), null).title).toBe("Look at A page");
     expect(taskData(outgoing({ ...EMPTY_DOC, marks: [{ id: "b", kind: "box", rect: { x: 0, y: 0, w: 50, h: 50 }, note: "word ".repeat(100) }] }, source), null).title.length).toBeLessThanOrEqual(200);
+    // Board refuses longer notes: the remarks are cut, never where the page and the picture are.
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, kind: "box" as const, rect: { x: 0, y: 0, w: 50, h: 50 }, note: "word ".repeat(100) }));
+    const { notes } = taskData(outgoing({ ...EMPTY_DOC, marks: many }, source), { path: "Pictures/a.png" } as Parameters<typeof taskData>[1]);
+    expect(notes.length).toBeLessThanOrEqual(10_000);
+    expect(notes).toMatch(/…\n\nPage: A page\nhttps:\/\/a\.example\/p\n\nPicture: Pictures\/a\.png in Files$/);
   });
   it("saves a picture without remarks as a bookmark with the page's words as the longer choice", () => {
     expect(noteCapture(outgoing(EMPTY_DOC, source), null)).toEqual({ url: "https://a.example/p", title: "A page", app: "Browser", text: "line0\nline1\nline2", prefer: "bookmark" });

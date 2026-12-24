@@ -5,15 +5,21 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { HostError, api } from "../api/client";
 import { inboxItems, inboxOpen } from "../state/inbox";
 import { answerAt, resetAnswersForTests, typeAnswer } from "../state/inboxAnswer";
 import { toItems } from "../state/inboxLogic";
+import { resetDiscussionsForTests } from "../state/itemDiscussions";
+import { entryValue, type DiscussionEntry } from "../state/itemDiscussionsLogic";
 import { contexts } from "../state/store";
 import { must } from "../testSupport";
 import { FrameInbox } from "./Inbox";
 
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<typeof import("../state/inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}) }));
+
+const room = vi.hoisted(() => ({ entries: [] as unknown[] }));
+vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<typeof import("../state/coreRooms")>()), readCoreRoom: vi.fn(async () => ({ head: 1, entries: room.entries, gone: [], whole: true })) }));
 
 const base = { sender: "Ana", workspaceId: "ws_1", projectId: null, readAt: null };
 const said = (id: string, body: string, createdAt: number): OrgNotification => ({ ...base, id, kind: "message", conversationId: "cv_1", messageId: "ms_1", title: "general", body, createdAt });
@@ -75,7 +81,7 @@ it("shows what was said around it once Reply is pressed, and only then", async (
   const was = portal;
   portal = (method, path, body) => (method === "GET" && path.includes("/messages") ? { messages: all } : was(method, path, body));
   await show(said("n1", "@{user:u} is 3 PM fine?", 10));
-  expect(calls).toEqual([]);
+  expect(calls.filter((c) => !c.path.endsWith("/tasks/given"))).toEqual([]);
   act(() => must(button(row("n1"), "Reply")).click());
   await settle();
   const talk = must(row("n1").querySelector(".inbox-talk"));
@@ -167,6 +173,41 @@ it("a task that went to somebody else is not taken", async () => {
   expect(posted("comments")).toHaveLength(0);
   expect(row("n1").textContent).toContain("Zed has this task now.");
   expect(row("n1").classList.contains("unread")).toBe(true);
+});
+
+it("what was handed over in a comment is taken only while the task is still theirs", async () => {
+  await show({ ...base, id: "n1", kind: "task", taskId: "t_1", commentId: "c_1", title: "Ship it", body: "Handed over to @{u}", createdAt: 10 } as unknown as OrgNotification);
+  const over = { id: "c_1", author: { id: "ana", name: "Ana" }, body: "Handed over to @{u}", createdAt: 10 }, was = portal;
+  let task = { assignee: "user:zed", assigneeLabel: "Zed" };
+  portal = (m, p, b) => (p === "tasks/t_1/comments" && m === "GET" ? { comments: [over] } : p === "tasks/t_1" ? { task, comments: [over] } : was(m, p, b));
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("comments")).toHaveLength(0);
+  expect(row("n1").textContent).toContain("Zed has this now.");
+  task = { assignee: "user:u", assigneeLabel: "U" };
+  act(() => must(button(row("n1"), "I have this")).click());
+  await settle();
+  expect(posted("tasks/t_1/comments")).toHaveLength(1);
+});
+
+it("an item handed over is taken only while it is still theirs, and can be answered either way", async () => {
+  const CANVAS = "dev.mini.canvas", ana = { id: "ana", name: "Ana" };
+  const withWhom = (to: { id: string; name: string } | null) => { room.entries = [{ id: discussionEntryId(CANVAS, "plan"), seq: 1, by: "ana", at: 1, value: entryValue({ id: "", seq: 0, app: CANVAS, key: "plan", title: "The plan", conversation: "cv_1", count: 2, lastSeq: 2, lastAt: 1, last: ana, ...(to ? { with: { to, by: ana, at: 1 } } : {}) } as DiscussionEntry) }]; };
+  for (const [to, says] of [[{ id: "zed", name: "Zed" }, "Zed has this now."], [null, "This is no longer with you."], [{ id: "u", name: "U" }, "You have this"]] as const) {
+    resetDiscussionsForTests(); resetAnswersForTests(); calls = [];
+    withWhom(to);
+    await show({ ...said("n1", "@{user:u} over to you: the last page", 10), title: `comments:${CANVAS}:plan` } as OrgNotification);
+    act(() => must(button(row("n1"), "I have this")).click());
+    await settle();
+    expect(row("n1").textContent).toContain(says);
+    expect(posted("/messages")).toHaveLength(to?.id === "u" ? 1 : 0);
+    if (to?.id === "u") break;
+    await press(row("n1"), "r");
+    await write("n1", "Zed knows more");
+    await press(must(row("n1").querySelector("textarea")), "Enter");
+    expect(posted("/messages")).toHaveLength(1);
+    act(() => { inboxOpen.value = false; });
+  }
 });
 
 it("a comment whose answer was lost is looked for before it is written again", async () => {

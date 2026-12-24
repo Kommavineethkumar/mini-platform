@@ -196,7 +196,7 @@ beforeEach(() => {
   seedPlanningData();
   installPortal();
 });
-afterEach(() => { render(null, host); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
+afterEach(async () => { render(null, host); (await import("../src/ApprovalWords")).forgetApprovalWords(); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
 
 it("opens the task a teammate's link names, here or on its own project's board, and says when it is not there", async () => {
   await mount();
@@ -480,7 +480,7 @@ describe("milestones", () => {
     expect(draftInput("Doing")).toBeNull();
     expect(must(draftInput("Review")).value).toBe("");
     expect(seen()).toHaveLength(requests);
-    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !key.startsWith("teamboard.read."))).toEqual([]);
   });
 
   it("does not click Add task through an unfinished Quick Add title", async () => {
@@ -1142,7 +1142,7 @@ describe("the timeline view", () => {
       await flush();
       expect(host.querySelector("table.tv")).not.toBeNull();
       expect(host.querySelector('th[aria-sort="descending"]')?.textContent).toContain("Title");
-      expect(sdk.mini.kv.set).toHaveBeenCalledExactlyOnceWith("teamboard.view.prj_1", { ...saved, view: "table" }, "acct/ws_1");
+      expect(sdk.mini.kv.set.mock.calls.filter(([key]) => key === "teamboard.view.prj_1")).toEqual([["teamboard.view.prj_1", { ...saved, view: "table" }, "acct/ws_1"]]);
     } finally { release(); sdk.mini.kv.get.mockImplementation(read); }
   });
 
@@ -1334,7 +1334,7 @@ describe("risk and the approval gate for Run with Agent", () => {
     await openTask("r1");
     const s = must(sheet(), "sheet()");
     expect(button("Request approval", s)).toBeUndefined();
-    expect(button("Reject", s)).toBeTruthy();
+    expect(button("Send back", s)).toBeTruthy();
     await click(button("Approve for Agent", s));
     expect(sent("POST", /^tasks\/r1\/approve$/)).toHaveLength(1);
     expect(must(s.querySelector(".approval"), "s.querySelector(\".approval\")").textContent).toContain("Approved for an agent run by Priya Raman.");
@@ -1354,13 +1354,17 @@ describe("risk and the approval gate for Run with Agent", () => {
     can = { write: true, delete: true, columns: false };
     await mount();
     await openTask("r1");
-    await click(button("Reject", must(sheet(), "sheet()")));
+    await click(button("Send back", must(sheet(), "sheet()")));
+    expect(sent("POST", /^tasks\/r1\/reject$/)).toHaveLength(0); // it asks why first
+    const why = must(sheet()?.querySelector<HTMLInputElement>(".ap-card input"), "the reason");
+    await act(async () => { why.value = "No budget yet"; why.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Send back", must(sheet(), "sheet()")));
     expect(sent("POST", /^tasks\/r1\/reject$/)).toHaveLength(1);
-    expect(must(must(sheet(), "sheet()").querySelector(".approval"), "must(sheet(), \"sheet()\").querySelector(\"").textContent).toContain("An approver declined an agent run.");
-    expect(button("Reject", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(must(must(sheet(), "sheet()").querySelector(".approval"), "must(sheet(), \"sheet()\").querySelector(\"").textContent).toContain("An approver sent this back.");
+    expect(button("Send back", must(sheet(), "sheet()"))).toBeUndefined();
     expect(button("Run with Agent", must(sheet(), "sheet()"))).toBeUndefined();
     expect(button("Approve for Agent", must(sheet(), "sheet()"))).toBeTruthy(); // they can change their mind
-    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Approval rejected");
+    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Sent back");
   });
 
   it("answers a 403 from the portal with plain words, and keeps the task as it was", async () => {

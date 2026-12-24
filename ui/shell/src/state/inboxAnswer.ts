@@ -9,9 +9,11 @@ import { parseConversation, parseMessage, type Message, type OrgNotification } f
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, answerBody, arrived, commentTarget, givenTarget, haveBody, linesOfTalk, linesOfTask, messageTarget, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, answerBody, arrived, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { inboxGiven, refreshGiven } from "./inboxGiven";
+import { ASK } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid } from "./itemDiscussions";
+import { noteSaid, withNow } from "./itemDiscussions";
 import { contexts } from "./store";
 
 export interface Answer {
@@ -25,7 +27,7 @@ export interface Answer {
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | undefined;
+  done?: "Replied" | "You have this" | "Asked" | undefined;
   /** The last try, whose end may not be known. */
   sent?: { body: string; clientId: string; known: readonly string[] } | undefined;
 }
@@ -37,20 +39,19 @@ const now = (key: string): Answer => answers.peek().get(key) ?? NEW;
 function set(key: string, change: Partial<Answer>): void { answers.value = new Map(answers.peek()).set(key, { ...now(key), ...change }); }
 
 type Note = OrgNotification;
-const itemAt = (key: string): (InboxItem & { note: Note }) | undefined => inboxItems.peek().find((i) => i.key === key) as (InboxItem & { note: Note }) | undefined;
+/** A notification, or something the reader gave a teammate ("Waiting on others"), which is asked about the same way. */
+const givenAt = (key: string) => inboxGiven.peek().find((g) => g.item.key === key);
+const itemAt = (key: string): (InboxItem & { note: Note }) | undefined => (inboxItems.peek().find((i) => i.key === key) ?? givenAt(key)?.item) as (InboxItem & { note: Note }) | undefined;
 /** The reader's id on the account the row came from. */
 export const readerOf = (account: string): string | undefined => bare(contexts.value?.accounts.find((a) => a.id === account)?.user.id) || undefined;
 
 const enc = encodeURIComponent;
 const newClientId = (): string => `inb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-function commentOf(v: unknown): HandoverComment | null {
-  if (!isObj(v) || !str(v.id)) return null;
-  const a = isObj(v.author) ? v.author : {}, t = isObj(v.thread) ? v.thread : null;
-  return { id: str(v.id), author: { id: bare(str(a.id)), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
-}
-const commentsIn = (r: unknown): HandoverComment[] => (isObj(r) && Array.isArray(r.comments) ? r.comments.map(commentOf).filter((c) => c !== null) : []);
+const commentsIn = (r: unknown): HandoverComment[] => (isObj(r) && Array.isArray(r.comments) ? r.comments.map(commentIn).filter((c) => c !== null) : []);
+
+/** Who a hand-over is with, for `movedOn`. */
+const personWith = (w: Awaited<ReturnType<typeof withNow>>): { id: string; name: string } | null | undefined => (w ? w.to : w);
 
 const taskPath = (n: Note): string => `tasks/${enc(bare("taskId" in n ? n.taskId : ""))}`;
 const talkPath = (it: InboxItem, id: string): string => `orgs/${enc(it.org)}/conversations/${enc(id)}`;
@@ -66,22 +67,29 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
     const conv = parseConversation(c?.conversation);
     if (!conv) throw new Error("The Portal did not answer properly.");
     const said = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
-    return { target: messageTarget(n, conv, said, me), known: [], lines: linesOfTalk(n, conv, said, me) };
+    const moved = handedOver(n, me) ? movedOn(personWith(await withNow(it)), me) : undefined;
+    return { target: { ...messageTarget(n, conv, said, me), moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
   }
   if (n.kind === "task") {
-    const comments = commentsIn(await api.portal(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" }));
-    return { target: commentTarget(n, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
+    const given = handedOver(n, me) !== null;
+    const [r, now] = await Promise.all([
+      api.portal(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" }),
+      given ? api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" }) : undefined,
+    ]);
+    const comments = commentsIn(r), moved = given ? movedOn(holderOf((isObj(now?.task) ? now.task : now ?? {}) as TaskNow), me) : undefined;
+    return { target: { ...commentTarget(n, comments, me), moved }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
   }
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
-  return { target: givenTarget(n, (isObj(r?.task) ? r.task : r) as TaskNow, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
+  const task = (isObj(r?.task) ? r.task : r) as TaskNow, held = givenAt(it.key);
+  return { target: held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
 }
 
 /** Open the box under a row; one at a time. Who reads the answer is looked up while the person types. */
 export function openAnswer(key: string): void {
   if (now(key).phase === "done") return;
   for (const [other, a] of answers.peek()) if (a.open && other !== key) closeAnswer(other);
-  set(key, { open: true, notice: "" });
+  set(key, { open: true, notice: "", ...(givenAt(key) && !now(key).text ? { text: ASK } : {}) });
   void readTarget(key);
 }
 export async function readTarget(key: string): Promise<void> {
@@ -103,8 +111,11 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
   set(key, { phase, notice: "" });
   const stop = (notice: string, change: Partial<Answer> = {}): false => { set(key, { phase: "idle", notice, ...change }); return false; };
   const finish = (): true => {
-    set(key, { ...NEW, phase: "done", done });
-    announce(done === "Replied" ? "Reply sent." : "They know you have this.");
+    const held = givenAt(key);
+    set(key, { ...NEW, phase: "done", done: held ? "Asked" : done });
+    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : "They know you have this.");
+    // The row says itself that they were asked once it is read again, and can be asked about another day.
+    if (held) { void refreshGiven().then((ok) => { if (ok) set(key, NEW); }); return true; }
     // Something newer about the same work came while this was written: nobody has seen it yet.
     void markInboxRead(key, it.note.createdAt);
     return true;
@@ -113,6 +124,7 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
     if (phase === "taking" && target.taken) return finish();
+    if (phase === "taking" && target.moved) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
       const clientId = again?.clientId ?? newClientId();
