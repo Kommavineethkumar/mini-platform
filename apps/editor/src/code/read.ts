@@ -1,0 +1,151 @@
+// Code help (Labs, `labsCode`): a language program's answers, read with care into the Editor's own shapes (types.ts). Another
+// program wrote them, so every field is checked, and what is not understood is left out. Pure.
+import type { Completion, CompletionList, Diagnostic, FileChanges, Hover, Place, Pos, Range, RenameResult, Severity, Signature, TextChange } from "./types";
+import { absOfUri, type Folder, pathOfUri } from "./uri";
+
+export type Raw = Record<string, unknown>;
+export const isRaw = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const text = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+
+export function readPos(v: unknown): Pos | null {
+  if (!isRaw(v)) return null;
+  const line = count(v.line), col = count(v.character);
+  return line === null || col === null ? null : { line, col };
+}
+export function readRange(v: unknown): Range | null {
+  if (!isRaw(v)) return null;
+  const from = readPos(v.start), to = readPos(v.end);
+  return from && to ? { from, to } : null;
+}
+export const writePos = (p: Pos): Raw => ({ line: p.line, character: p.col });
+export const writeRange = (r: Range): Raw => ({ start: writePos(r.from), end: writePos(r.to) });
+
+const SEVERITY: Record<number, Severity> = { 1: "error", 2: "warning", 3: "hint", 4: "hint" };
+export function readDiagnostic(v: unknown): Diagnostic | null {
+  if (!isRaw(v)) return null;
+  const range = readRange(v.range), message = text(v.message);
+  if (!range || !message) return null;
+  const code = typeof v.code === "string" || typeof v.code === "number" ? String(v.code) : isRaw(v.code) && (typeof v.code.value === "string" || typeof v.code.value === "number") ? String(v.code.value) : undefined;
+  const source = text(v.source);
+  return {
+    range, severity: SEVERITY[Number(v.severity)] ?? "error", message,
+    ...(code !== undefined ? { code } : {}), ...(source ? { source } : {}), ...(list(v.tags).includes(1) ? { unused: true } : {}),
+  };
+}
+
+/** Documentation in any of the protocol's shapes: a string (Markdown), `{language, value}`, `{kind, value}`, or a list of them. */
+export function readWords(v: unknown): Hover["parts"] {
+  if (typeof v === "string") return v.trim() ? [{ kind: "markdown", text: v }] : [];
+  if (Array.isArray(v)) return v.flatMap(readWords);
+  if (!isRaw(v) || typeof v.value !== "string" || !v.value.trim()) return [];
+  if (typeof v.language === "string") return [{ kind: "code", lang: v.language, text: v.value }];
+  return [{ kind: v.kind === "plaintext" ? "text" : "markdown", text: v.value }];
+}
+/** Fenced code that comes before the first words is the thing's type: it becomes a part of its own, so it can stand first. */
+export function readHover(v: unknown): Hover | null {
+  if (!isRaw(v)) return null;
+  const parts = readWords(v.contents).flatMap((part): Hover["parts"] => {
+    if (part.kind !== "markdown") return [part];
+    const out: Hover["parts"] = [];
+    let rest = part.text;
+    for (;;) {
+      const m = /^\s*(`{3,})([^\n`]*)\n([\s\S]*?)\n?\1[ \t]*(?:\n|$)/.exec(rest);
+      if (!m) break;
+      if (m[3]?.trim()) out.push({ kind: "code", lang: (m[2] ?? "").trim(), text: m[3] });
+      rest = rest.slice(m[0].length);
+    }
+    rest = rest.replace(/^\s*(?:-{3,}|\*{3,})[ \t]*(?:\n|$)/, "");
+    if (rest.trim()) out.push({ kind: "markdown", text: rest });
+    return out;
+  });
+  const range = readRange(v.range);
+  return parts.length ? { parts, ...(range ? { range } : {}) } : null;
+}
+
+export function readPlaces(folder: Folder, v: unknown): Place[] {
+  const seen = new Set<string>();
+  return (Array.isArray(v) ? v : [v]).flatMap((x): Place[] => {
+    if (!isRaw(x)) return [];
+    const uri = text(x.targetUri) ?? text(x.uri), range = readRange(x.targetSelectionRange) ?? readRange(x.targetRange) ?? readRange(x.range);
+    if (!uri || !range) return [];
+    const key = `${uri} ${range.from.line}:${range.from.col}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ path: pathOfUri(folder, uri), abs: absOfUri(uri), range }];
+  });
+}
+
+export function readChanges(v: unknown): TextChange[] {
+  return list(v).flatMap((x) => { const range = isRaw(x) ? readRange(x.range) : null, words = isRaw(x) ? text(x.newText) : undefined; return range && words !== undefined ? [{ range, text: words }] : []; });
+}
+/** An edit across files. A new, moved or deleted file is not done here: it is named in `left`, and so is a file outside the folder. */
+export function readWorkspaceEdit(folder: Folder, v: unknown): RenameResult {
+  const files = new Map<string, TextChange[]>(), left = new Set<string>();
+  const add = (uri: string | undefined, edits: unknown) => {
+    const changes = readChanges(edits);
+    if (!uri || !changes.length) return;
+    const path = pathOfUri(folder, uri);
+    if (path === null) left.add(absOfUri(uri)); else files.set(path, [...(files.get(path) ?? []), ...changes]);
+  };
+  if (isRaw(v)) {
+    // Both can be given; the second is the one to use then.
+    if (Array.isArray(v.documentChanges)) for (const d of v.documentChanges) {
+      if (!isRaw(d)) continue;
+      if (typeof d.kind === "string") { const uri = text(d.newUri) ?? text(d.uri); if (uri) left.add(pathOfUri(folder, uri) ?? absOfUri(uri)); }
+      else if (isRaw(d.textDocument)) add(text(d.textDocument.uri), d.edits);
+    }
+    else if (isRaw(v.changes)) for (const [uri, edits] of Object.entries(v.changes)) add(uri, edits);
+  }
+  return { files: [...files].map(([path, changes]): FileChanges => ({ path, changes })), left: [...left] };
+}
+
+const KINDS: Record<number, string> = {
+  1: "text", 2: "method", 3: "function", 4: "class", 5: "property", 6: "variable", 7: "class", 8: "interface", 9: "namespace", 10: "property", 11: "constant", 12: "constant", 13: "enum",
+  14: "keyword", 15: "text", 16: "constant", 17: "text", 18: "variable", 19: "text", 20: "enum", 21: "constant", 22: "class", 23: "property", 24: "keyword", 25: "type",
+};
+/** The answer, and for each suggestion what the program needs to hear back to say more about it. */
+export function readCompletions(v: unknown, raw: (item: Completion, from: Raw) => void): CompletionList {
+  const items = isRaw(v) ? list(v.items) : list(v), shared = isRaw(v) && isRaw(v.itemDefaults) ? v.itemDefaults : {};
+  const rows = items.flatMap((x) => (isRaw(x) && typeof x.label === "string" && x.label ? [x] : []));
+  const order = [...new Set(rows.map((x) => text(x.sortText) ?? text(x.label) ?? ""))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const rank = new Map(order.map((key, i) => [key, i]));
+  const rangeOf = (e: unknown): Range | null => (isRaw(e) ? readRange(e.range) ?? readRange(e.insert) ?? readRange(e) : null);
+  return {
+    incomplete: isRaw(v) && v.isIncomplete === true,
+    items: rows.map((x): Completion => {
+      const label = text(x.label) ?? "", edit = isRaw(x.textEdit) ? x.textEdit : null, more = isRaw(x.labelDetails) ? x.labelDetails : {};
+      const range = rangeOf(edit) ?? rangeOf(shared.editRange), docs = readWords(isRaw(x.documentation) || typeof x.documentation !== "string" ? x.documentation : { kind: "markdown", value: x.documentation });
+      const detail = [text(more.detail)?.trim(), text(more.description) ?? text(x.detail)].filter(Boolean).join(" ") || undefined, filter = text(x.filterText), also = readChanges(x.additionalTextEdits);
+      const item: Completion = {
+        label, kind: KINDS[Number(x.kind)] ?? "text", insert: (edit && text(edit.newText)) ?? text(x.textEditText) ?? text(x.insertText) ?? label,
+        snippet: (x.insertTextFormat ?? shared.insertTextFormat) === 2, rank: rank.get(text(x.sortText) ?? label) ?? 0, preselect: x.preselect === true,
+        deprecated: x.deprecated === true || list(x.tags).includes(1),
+        ...(detail ? { detail } : {}), ...(filter && filter !== label ? { filter } : {}), ...(range ? { range } : {}), ...(docs.length ? { docs } : {}), ...(also.length ? { also } : {}),
+      };
+      raw(item, x.data === undefined && shared.data !== undefined ? { ...x, data: shared.data } : x);
+      return item;
+    }),
+  };
+}
+
+export function readSignature(v: unknown): Signature | null {
+  if (!isRaw(v)) return null;
+  const all = list(v.signatures).filter(isRaw);
+  if (!all.length) return null;
+  const at = Math.min(count(v.activeSignature) ?? 0, all.length - 1), one = all[at];
+  const label = one ? text(one.label) : undefined;
+  if (!one || !label) return null;
+  const index = count(one.activeParameter) ?? count(v.activeParameter) ?? 0, param = list(one.parameters)[index];
+  let active: Signature["active"], docs: Hover["parts"] = [];
+  if (isRaw(param)) {
+    docs = readWords(param.documentation);
+    const l = param.label;
+    if (Array.isArray(l)) { const from = count(l[0]), to = count(l[1]); if (from !== null && to !== null && from < to && to <= label.length) active = { from, to }; }
+    // A name alone: the one inside the brackets, not the same letters in the function's own name.
+    else if (typeof l === "string" && l) { const from = label.indexOf(l, Math.max(0, label.indexOf("("))); if (from >= 0) active = { from, to: from + l.length }; }
+  }
+  if (!docs.length) docs = readWords(one.documentation);
+  return { label, at: at + 1, of: all.length, ...(active ? { active } : {}), ...(docs.length ? { docs } : {}) };
+}
