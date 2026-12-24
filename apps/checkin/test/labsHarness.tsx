@@ -3,6 +3,7 @@ import { askAgain } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { vi } from "vitest";
+import { askAgain } from "@mini/kit";
 import type { Update } from "../src/core";
 import { key } from "../src/service";
 
@@ -53,6 +54,8 @@ export const mount = async (App: () => preact.JSX.Element, settings: Record<stri
 export const reset = async () => {
   await act(async () => { render(null, root); });
   root.remove();
+  // Each test is a new window: which apps are here is asked again.
+  askAgain(fake);
   Object.assign(state, { context: LOCAL, settings: {}, me: "me1", people: undefined, updates: [], tasks: [], store: new Map(), listeners: new Map() });
   request.mockClear(); cap.mockClear();
   askAgain(fake); // the next test opens the app anew: what this one asked just now does not answer it
