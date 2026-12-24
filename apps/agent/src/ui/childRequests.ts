@@ -107,6 +107,10 @@ const askedFor = (step: Pick<Step, "title">): string => (step.title.split(" · "
 
 /** Who said yes or no to a request, as the thread's line names them (`Step.resolvedBy`); nobody named when the record does not say. */
 const DECIDER_ALLOWED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You allowed", admin: "An admin allowed", unknown: "Approved" };
+/** How the line begins when a request or question ran out: nobody said yes or no. */
+export const NO_ANSWER = "No answer in time";
+/** Whether a request ran out with nobody's answer (core/loop.ts words it so). */
+export const ranOut = (step: Pick<Step, "status" | "error">): boolean => step.status === "denied" && step.error === "The request expired before anyone answered.";
 /** Whether a line from `answeredLine` says a request was approved (by whoever the record names), not declined or answered. */
 export const isApprovedLine = (line: string): boolean => Object.values(DECIDER_ALLOWED).some((who) => line.startsWith(`${who}: `));
 const DECIDER_DECLINED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You declined", admin: "An admin declined", unknown: "Request declined" };
@@ -118,7 +122,7 @@ const DECIDER_DECLINED: Record<NonNullable<Step["resolvedBy"]> | "unknown", stri
  * then `ok`), one denied is `denied` with "The person denied it" as its error. Who decided a request is the step's
  * `resolvedBy`, from the host's record of the request: the person ("You allowed"), an organization admin ("An admin
  * allowed"); on a step recorded before that or where the host did not say, the decider is not named ("Allowed",
- * "Request declined"). Nothing for a step still waiting, one that expired or nobody answered, one stopped, a request whose
+ * "Request declined"). One that ran out says that nobody answered in time, and names nobody. Nothing for a step still waiting, one stopped, a request whose
  * action failed after it (allowed or not is then not on record), and a step that never asked the person. A card or
  * routing number in the agent's question, a choice it offered or the step's title is masked (`shownMasked`,
  * `answerMasked`); what the person wrote themselves stays as written, and the step is never changed.
@@ -127,6 +131,7 @@ export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "req
   if (step.kind !== "tool") return undefined;
   if (step.virtual === "ask" || step.ask) {
     if (step.status === "denied") return `You cancelled: ${shownMasked((step.ask?.prompt ?? step.title).replace(/\s+/g, " ").trim())}`;
+    if (step.status === "error" && step.error === "Nobody answered in time.") return `${NO_ANSWER}: ${shownMasked((step.ask?.prompt ?? step.title).replace(/\s+/g, " ").trim())}`;
     if (step.status !== "ok") return undefined;
     const said = (step.summary ?? "").replace(/\s+/g, " ").trim();
     if (!said) return undefined;
@@ -137,8 +142,9 @@ export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "req
   if (!step.request) return undefined;
   const by = step.resolvedBy ?? "unknown";
   if (step.status === "ok" || step.status === "running") return `${DECIDER_ALLOWED[by]}: ${shownMasked(askedFor(step))}`;
-  // Only a decider's "no" (core/loop.ts words it "The person denied it", whoever said it): an expiry, or the host refusing
-  // the call after it was allowed, is nobody's answer.
+  if (ranOut(step)) return `${NO_ANSWER}, so not done: ${shownMasked(askedFor(step))}`;
+  // Only a decider's "no" (core/loop.ts words it "The person denied it", whoever said it): the host refusing the call after
+  // it was allowed is nobody's answer.
   if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `${DECIDER_DECLINED[by]}: ${shownMasked(askedFor(step))}`;
   return undefined;
 }

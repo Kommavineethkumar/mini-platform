@@ -298,7 +298,7 @@ const Row = memo(function Row({ id, w, selected, stop, pick }: { id: string; w: 
       <RowLead lead={w.lead} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
-        <span title={w.summary} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: "var(--fs-sm)", lineHeight: 1.35 }}>{w.summary}</span>
+        <span title={w.summary} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>{w.summary}</span>
         {w.stain && <StainHint text={w.stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>{w.when}</span>
       </span>
@@ -417,7 +417,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
               <span title={n.exact} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
                 <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
-                <span style={{ lineHeight: 1.2, fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
+                <span style={{ lineHeight: "var(--lh-tight)", fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
             </>
           ))}

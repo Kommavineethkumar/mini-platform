@@ -53,7 +53,7 @@ describe("providers", () => {
     const steps = [{ action: "a.b.v1" }];
     const runs = (over: object) => hitsFromRecipes({ recipes: [{ id: "r", title: "x", steps, inputs: [], prompt: "", ...over }] }, "x", "r")[0]?.facts?.runs ?? false;
     expect([runs({}), runs({ inputs: [{ required: true, default: "d" }] })]).toEqual([true, true]);
-    expect([runs({ steps: [] }), runs({ prompt: "Go" }), runs({ steps: [{ ask: true }] }), runs({ inputs: [{ required: true }] })]).toEqual([false, false, false, false]);
+    expect([runs({ steps: [] }), runs({ prompt: "Go" }), runs({ steps: [{ ask: true }] }), runs({ steps: [{ action: "recipes.question.v1" }] }), runs({ inputs: [{ required: true }] })]).toEqual([false, false, false, false, false]);
   });
   it("filters recipes itself (the list action returns every recipe)", () => {
     const hits = hitsFromRecipes(OUT["recipes.list.v1"], "roadmap", "dev.mini.recipes");

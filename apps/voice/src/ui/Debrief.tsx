@@ -12,7 +12,7 @@ import { isMessageKey, shortOf } from "../core/teamSay";
 import { leftOut, leftOutNote, taskFor, type Line, type Project } from "../core/debrief";
 import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
 import { Group, GrowField } from "./DebriefParts";
-import { HandoffList, HandoffPage } from "./Handoffs";
+import { HandoffList, HandoffPage, hasOpen, StillOpen } from "./Handoffs";
 import { Listening } from "./Listening";
 import { MessagePage, MessagesHere } from "./Said";
 import { sendTo } from "./sendTo";
@@ -20,8 +20,10 @@ import { tell } from "./tell";
 import type { Speech } from "./useDictation";
 import { useLook, useNamed, type HandoffsView } from "./useHandoffs";
 import type { SaidView } from "./useSaid";
+import { WhoFor } from "./WhoFor";
 import "./debrief.css";
 
+const NOBODY: SaidView["people"] = { me: "", list: [], whole: false, ask: () => {} };
 /** Where nothing listens: the box to answer in says so, and typing works. */
 const NO_SPEECH: Speech = { state: emptyVoiceSession(), call: async () => undefined };
 
@@ -110,7 +112,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   useEffect(() => s.setTeam(team), [s, team]);
   const resting = ["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase);
   /** The handoff or message that is open, and at which question or task, and how the list was left: which one was open, and what was done to it. */
-  const [open, setOpen] = useState<{ key: string; point?: string; answer?: { question: string } } | null>(null);
+  const [open, setOpen] = useState<{ key: string; point?: string; answer?: { question: string }; /** The message is to be handed to somebody. */ hand?: true } | null>(null);
   const [left, setLeft] = useState<{ key: string; point?: string; said: string } | null>(null);
   // What became of what was just shared with the workspace is in the list; once it is not there any more, nothing is said of it.
   const shared = st.published?.handoff ? v?.list.find((h) => h.key === st.published?.handoff) : undefined;
@@ -159,7 +161,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const player = (offer: boolean, foot = false) => said && said.phase !== "none" && shown && !recording && <Listening key="listening" v={said} handoffs={v} offer={offer} foot={foot} onAnswer={answer} />;
 
   if (said && message) {
-    return <div class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} />{player(false, true)}</div>;
+    return <div class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} hand={open?.hand} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} />{player(false, true)}</div>;
   }
   if (v && page) {
     return (
@@ -178,7 +180,9 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const listFirst = listed && v?.phase === "open" && !v.canWrite;
   const cameFrom = left && isMessageKey(left.key) ? left : null;
   const openOne = (key: string, point?: string) => { setLeft(null); setOpen({ key, point }); };
-  const messages = listed && said && said.phase !== "none" && <MessagesHere key="messages" v={said} said={cameFrom?.said ?? ""} back={cameFrom?.key ?? ""} onOpen={openOne} />;
+  const messages = listed && said && said.phase !== "none" && <MessagesHere key="messages" v={said} said={cameFrom?.said ?? ""} back={cameFrom?.key ?? ""} onOpen={(key, hand) => { setLeft(null); setOpen({ key, hand }); }} />;
+  // What is asked of this person stands before what is only there to read.
+  const todo = listed && v && hasOpen(v) && <StillOpen key="open" v={v} back={cameFrom ? null : left} onOpen={openOne} />;
   const list = listed && v && <HandoffList key="handoffs" v={v} quiet={!!said && said.status === "offline"} reading={said?.listen.at} said={cameFrom ? "" : left?.said ?? ""} back={cameFrom ? null : left} onOpen={openOne} />;
 
   return (
@@ -236,6 +240,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
         </>
       )}
       {!listFirst && player(!!listed)}
+      {todo}
       {!listFirst && messages}
       {!listFirst && list}
 
@@ -251,7 +256,11 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
               <div key={t.id} class="task-row">
                 {row("tasks", t)}
                 {t.included && !leftOut(d, t) && d.project?.team && (
-                  <label class="task-who"><span class="sub">For</span><input class="inp" aria-label={`Who “${t.text}” is for`} placeholder="Anyone" maxLength={80} value={taskFor(t)} onInput={(e) => s.setTaskFor(t.id, (e.target as HTMLInputElement).value)} /></label>
+                  <div class="task-who">
+                    <WhoFor people={said?.people ?? NOBODY} name={taskFor(t)} id={taskFor(t) ? t.assignee.typedId : undefined} team={d.project.name} self onPick={(p) => s.setTaskFor(t.id, p.name, p.id)}>
+                      <label class="who-name"><span class="sub">For</span><input class="inp" aria-label={`Who “${t.text}” is for`} placeholder="Anyone" maxLength={80} value={taskFor(t)} onInput={(e) => s.setTaskFor(t.id, (e.target as HTMLInputElement).value)} /></label>
+                    </WhoFor>
+                  </div>
                 )}
                 {t.included && !leftOut(d, t) && !d.project?.team && (d.project || (hasProjects && t.assignee.heard)) && (
                   <div class="task-who">

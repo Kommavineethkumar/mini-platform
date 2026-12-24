@@ -21,10 +21,10 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
  * open another (the Terminal keeps its own tabs), and nor may a table handed to Tables, which keeps it itself. The changes, the places and the search the Editor was asked to show are the same: a list from yesterday must
- * not open over the person's files again. So is a link to put on a task: whichever app takes it asks which task, once. One found in
+ * not open over the person's files again, and a commit message used once must not go in the box again. So is a link to put on a task: whichever app takes it asks which task, once. One found in
  * something saved is dropped: nobody is asking for it now, and a link may name a file or a chat that has no place in a saved layout.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "open.table", "task.link"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "commit.message", "open.table", "task.link"]);
 /**
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
@@ -33,6 +33,12 @@ const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["s
 const REMOTE = "dev.mini.remote", REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 /** A picture sent to a board or a session is on it, or offered, from the first delivery; kept with the pane it would weigh down the saved layout. */
 const PICTURE_ONCE: ReadonlySet<string> = new Set(["dev.mini.canvas", "dev.mini.creative"]);
+/** A session to begin, put in Creative's form from the launcher's "New" rows: once it is there, another start must not fill the form again. */
+const CREATIVE = "dev.mini.creative";
+const withoutBegin = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
+  const { begin: _begin, ...rest } = params;
+  return Object.keys(rest).length ? rest : undefined;
+};
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
@@ -44,6 +50,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
   if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
+  if (appId === CREATIVE && isRecord(params) && "begin" in params) return withoutBegin(params);
   if (appId !== AGENT || !isRecord(params) || !Object.keys(params).some((k) => ONCE.has(k))) return params;
   const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
   return Object.keys(rest).length ? rest : undefined;
@@ -55,6 +62,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
   if (usedOnce(appId, params)) return withoutIntent(params);
+  if (appId === CREATIVE && "begin" in params) return withoutBegin(params);
   if (appId !== AGENT || !(params.send === true || params.source === "palette")) return params;
   const { send: _send, source, ...rest } = params;
   // The Agent sends whatever the search bar hands it, so that name is not kept either.
