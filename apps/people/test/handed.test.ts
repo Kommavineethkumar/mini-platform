@@ -21,6 +21,13 @@ describe("text", () => {
     expect(text({ text: "word ".repeat(20_000) })).toMatchObject({ kind: "no", why: expect.stringContaining("too long") });
   });
 
+  it("may be longer when it is a list of people, up to what the box takes", () => {
+    const people = (n: number) => Array.from({ length: n }, (_, i) => `a${i}@example.com`).join(", ");
+    expect(people(1000).length).toBeGreaterThan(HANDED_TEXT);
+    expect(text({ text: people(1000) })).toEqual({ kind: "text", text: people(1000) });
+    expect(text({ text: people(20_000) })).toMatchObject({ kind: "no", why: expect.stringContaining("up to 200,000 characters") });
+  });
+
   it("that is a contacts file goes to the import, and a part of one to the box", () => {
     expect(names(text({ text: CARD, title: "friends.vcf" }))).toEqual(["Asha Rao"]);
     expect(names(text({ text: CARD }))).toEqual(["Asha Rao"]);
