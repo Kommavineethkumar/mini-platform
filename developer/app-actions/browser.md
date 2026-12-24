@@ -30,7 +30,6 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
 | [Import bookmarks from a file](#import-bookmarks-from-a-file) | Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. | Changes |
 | [Send the page updates that are due](#send-the-page-updates-that-are-due) | Sends the daily summary of watched pages, or a page's own notice, when its time has come. | Changes |
-| [Get a few saved pages ready to read](#get-a-few-saved-pages-ready-to-read) | Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
 | [Snooze a link](#snooze-a-link) | Puts a web page away until a time, from its address, without opening it. | Changes |
 | [Open a new tab](#open-a-new-tab) | Opens a new tab with the start page and puts the cursor in the address bar. | Changes |
@@ -837,31 +836,6 @@ It takes nothing.
 | --- | --- | --- |
 | `sent` | number |  |
 | `wakeAt` | any | When it looks again, or null. |
-
-## Get a few saved pages ready to read
-
-`browser.readLater.ready.v1`
-
-Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. Mini runs it by itself while that is on, and the Browser's own page runs it on the person's press. Refused for agents and other apps; it hands back only how many pages are ready.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("browser.readLater.ready.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `do` | "now", "swap" | now: choose some at once. swap: another page in the place of id. What is due when left out. |
-| `id` | string | swap: the row on Read later. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `ready` | number |  |
 
 ## Check the watched pages that are due
 
