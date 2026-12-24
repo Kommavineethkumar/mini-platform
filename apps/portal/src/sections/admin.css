@@ -71,6 +71,8 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Several of one person: their name and Approve all on top, each device under it with its own answers. */
 .adm-wait + .adm-wait { border-top: 1px solid var(--hair); }
 .adm-wait-same { display: block; font-size: var(--pt-fs-sm); color: var(--warn-ink); }
+/* On a person's own page it is a row of their list, on the list's own edges. */
+.adm-wait-flush { padding: var(--sp-2) 0; }
 .adm-wait-acts { display: inline-flex; gap: var(--sp-15); margin-left: auto; }
 
 /* Catalog's view picker: as wide as its words, and never inside a scroller, which would cut the field's lower edge. */

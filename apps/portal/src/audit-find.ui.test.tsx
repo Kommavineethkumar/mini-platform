@@ -5,10 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ list: vi.fn(), exported: vi.fn(), download: vi.fn(), toast: vi.fn() }));
+const world = vi.hoisted(() => ({ list: vi.fn(), exported: vi.fn(), download: vi.fn(), toast: vi.fn(), params: {} as Record<string, string> }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), audit: world.list, auditCsvExport: world.exported }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "acct", nav: { section: "audit", params: {} }, people: [{ userId: "usr_sara", name: "Sara Okafor", email: "sara@acme.test" }],
+  account: "acct", nav: { section: "audit", params: world.params }, people: [{ userId: "usr_sara", name: "Sara Okafor", email: "sara@acme.test" }],
   org: { id: "org", name: "Acme", workspaces: [{ id: "acct/ws_design", name: "Design", projects: [] }] },
   nameOf: (id?: string | null) => (id === "usr_sara" ? "Sara Okafor" : id === "usr_kofi" ? "Kofi Mensah" : "Someone"),
 }) }));
@@ -28,7 +28,7 @@ const log = [
 const SEARCH = "Search by person, email or action";
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => { world.list.mockResolvedValue(log); world.download.mockReturnValue(true); });
-afterEach(() => { render(null, root); vi.resetAllMocks(); });
+afterEach(() => { world.params = {}; render(null, root); vi.resetAllMocks(); });
 const rows = () => [...root.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 const type = (placeholder: string, value: string) => act(() => {
@@ -47,6 +47,16 @@ it("says who and which workspace an event was about when the portal recorded onl
   expect(rows()[0]).toContain("Sara Okafor");
   expect(rows()[2]).toContain("Kofi Mensah · Design");
   expect(root.textContent).not.toContain("usr_");
+});
+
+it("opens for one person from a link, says who, and Clear leaves everyone", async () => {
+  world.params = { actor: "usr_kofi", range: "all" };
+  await open();
+  expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ actor: "usr_kofi", since: undefined }));
+  // Kofi is not in the list of people any more: the sentence still names them.
+  expect(root.querySelector("fieldset")?.textContent).toContain("Kofi Mensah,");
+  await act(async () => { button("Clear")?.click(); });
+  await vi.waitFor(() => expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ actor: undefined })));
 });
 
 it("finds events by a person's name or an email, in more events than it lists at first", async () => {

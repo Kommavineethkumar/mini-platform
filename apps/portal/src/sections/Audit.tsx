@@ -35,7 +35,7 @@ export function Audit() {
   const s = useSession();
   // Device and other detail links can change the filters while the log is already open.
   const linked = s.nav?.section === "audit" ? s.nav.params : {};
-  return <ScopedAudit key={JSON.stringify([s.account, s.org.id, linked.action, linked.target, linked.range])} session={s} linked={linked} />;
+  return <ScopedAudit key={JSON.stringify([s.account, s.org.id, linked.action, linked.target, linked.actor, linked.range])} session={s} linked={linked} />;
 }
 
 function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSession>; linked: Record<string, string> }) {
@@ -45,9 +45,9 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  const [actor, setActor] = useState("");
+  const [actor, setActor] = useState(linked.actor ?? "");
   // The name that was pressed: someone who left is not in the list of people, but the log still names them.
-  const [pressed, setPressed] = useState("");
+  const [pressed, setPressed] = useState(() => (linked.actor ? s.nameOf(linked.actor) : ""));
   const [text, setText] = useState("");
   const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? START_RANGE);
   // What a link asked for, in the portal's own terms. The sentence says it, and Clear drops it.
