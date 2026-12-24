@@ -19,7 +19,7 @@ interface Talk { stands: Stands; /** When that was. */ at?: string; /** What was
 export interface GivenOut extends Talk { task: string; title: string; to: string; since?: string; due?: string; late?: true; where?: string; link?: string }
 export interface MyTask { task: string; title: string; addedBy: string; since: string; column?: string; due?: string; late?: true; where?: string; link?: string }
 export interface GivenItem extends Talk { app: string; key: string; title: string; to?: string; from?: string; since: string; link?: string }
-export interface Covering { for: string; /** Their words for being away. */ says: string; until?: string; /** What they want the person to know. */ note?: string; /** Their tasks that are due before they are back: they stay theirs. */ tasks: { task: string; title: string; due?: string; late?: true; where?: string; link?: string }[] }
+export interface Covering { for: string; /** Their words for being away. */ says: string; until?: string; /** What they want the person to know. */ note?: string; /** What the person keeps for them so far. */ kept?: string; /** Their tasks that are due before they are back: they stay theirs. */ tasks: { task: string; title: string; due?: string; late?: true; where?: string; link?: string }[] }
 export interface Waiting {
   place: { kind: Place["kind"]; name: string };
   /** Those asked about with `people`, and what they say of themselves now. */
@@ -125,7 +125,7 @@ export async function teamWaiting(ctx: WorkerCtx, input: { person?: unknown; peo
   if (asked?.more) more["onOthers.questions"] = asked.more;
   if (asks?.more) more["onYou.questions"] = asks.more;
   gaps.push(...(asks?.gaps ?? []));
-  const covering = (cover ?? []).filter((c) => about(c.id)).map((c): Covering => ({ for: c.name, says: c.says, ...(c.until ? { until: c.until } : {}), ...(c.note ? { note: c.note } : {}), tasks: top(`covering.${c.name}`, c.due.filter((t) => str(t.id)).map((t) => ({ task: str(t.id), title: str(t.title) || "A task", ...dated(t.due, now), ...boardOf(tree, at, t) }))) }));
+  const covering = (cover ?? []).filter((c) => about(c.id)).map((c): Covering => ({ for: c.name, says: c.says, ...(c.until ? { until: c.until } : {}), ...(c.note ? { note: c.note } : {}), ...(c.kept ? { kept: c.kept } : {}), tasks: top(`covering.${c.name}`, c.due.filter((t) => str(t.id)).map((t) => ({ task: str(t.id), title: str(t.title) || "A task", ...dated(t.due, now), ...boardOf(tree, at, t) }))) }));
   return {
     place: { kind: at.kind, name: at.name },
     ...(several ? { people: several.people.map((p) => { const s = says?.get(p.id); return { name: p.name, ...(s ? { status: s } : {}) }; }) } : {}), ...(several?.notHere.length ? { notHere: several.notHere } : {}),

@@ -1,20 +1,27 @@
 // The words in front of what is looked for (leadWords.ts) and slips in it (state/foundSlips.ts), as the palette uses them.
 // Palette.tsx holds the state; what these two make of it is here.
 import { useMemo } from "preact/hooks";
-import { currentHits, matches, type CrossHit, type CrossResult } from "../../state/crossSearch";
+import type { ActionInfo } from "@mini/types";
+import { FILES_APP, currentHits, matches, type CrossHit, type CrossResult } from "../../state/crossSearch";
 import type { Opened } from "../../state/openedLately";
 import type { PaletteItem, Scope } from "../../state/rank";
 import { exactFirst } from "../../state/calmRows";
 import { slipReader, type FoundWords } from "../../state/foundSlips";
 import type { PaletteGroup } from "./bar";
+import { findFolders } from "./findFolders";
 import { goWords, ledRows, placeLed, readLead, typedBetter } from "./leadWords";
+import { LIST_ACTION } from "./pathWalk";
 
 const SCOPES: ReadonlySet<string> = new Set(["all", "actions", "apps", "views", "settings"]);
 
 /** What the search over the apps is to look for besides the words as typed. */
-export const foundWords = (q: string, only: boolean, all: PaletteItem[], opened: readonly Opened[]): FoundWords => ({
-  lead: only ? undefined : readLead(q)?.words, meant: slipReader(all, opened.map((o) => o.title)),
-});
+export const foundWords = (q: string, only: boolean, all: PaletteItem[], opened: readonly Opened[], actions: readonly ActionInfo[] = [], workspace = ""): FoundWords => {
+  const lead = only ? null : readLead(q), lists = actions.some((a) => a.id === LIST_ACTION && a.appId === FILES_APP && a.sideEffect === "none");
+  return {
+    lead: lead?.words, meant: slipReader(all, opened.map((o) => o.title)),
+    ...(lead?.kinds?.includes("folder") && lists ? { more: (invoke) => findFolders(lead.words, invoke, workspace) } : {}),
+  };
+};
 
 export function useLead(o: { on: boolean; scope: string; q: string; all: PaletteItem[]; usage: ReadonlyMap<string, number>; cross: CrossResult & { q: string }; ws: string; rows: (hits: readonly CrossHit[]) => PaletteItem[] }): {
   /** Something was found for what the sentence is about. */

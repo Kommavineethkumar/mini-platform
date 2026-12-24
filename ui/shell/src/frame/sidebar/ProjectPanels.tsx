@@ -5,13 +5,13 @@ import { AppIcon, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon, launcherApps } from "../../state/launcher";
-import { labProjects } from "../../state/labSignals";
+import { labProjectEvents, labProjects } from "../../state/labSignals";
 import { searchWorkspace, type CrossHit } from "../../state/crossSearch";
 import { byId, canHold, hasItem, holds, itemKey, placeKey, PROJECT_COLORS, projectColor } from "../../state/projects";
 import { setAsk } from "../../state/mySetsStore";
 import { canMakeProjectWidgets } from "../../state/projectWidgetsStore";
-import { FIND_KINDS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
-import { addFound, addToProject, canCarryProject, carrySheet, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openContents, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { eventWords, FIND_KINDS, FIND_WITH_EVENTS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
+import { addFound, addToProject, canCarryProject, carrySheet, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openContents, onlyYou, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
@@ -87,23 +87,23 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
 const ADD_ROWS = 30;
 const ADD_APPS = 6;
 
-/** Things of the workspace that are not open, by words: notes, chats, files, tasks, bookmarks and pages visited. */
+/** Things of the workspace that are not open, by words: notes, chats, files, tasks, bookmarks and pages visited, and events with their lab on. */
 function useFound(q: string): { hits: CrossHit[]; busy: boolean } {
   const [found, setFound] = useState<{ q: string; hits: CrossHit[] }>({ q: "", hits: [] });
   const actions = useRef<Promise<ActionInfo[]> | null>(null);
-  const query = q.trim();
+  const query = q.trim(), kinds = labProjectEvents.value && onlyYou.value ? FIND_WITH_EVENTS : FIND_KINDS;
   useEffect(() => {
     if (query.length < 2) return;
     let live = true;
     const t = setTimeout(() => {
       actions.current ??= api.actions().catch(() => []);
-      void actions.current.then((list) => searchWorkspace(query, list, api.invoke, activeContext.peek(), FIND_KINDS)).then((r) => {
+      void actions.current.then((list) => searchWorkspace(query, list, api.invoke, activeContext.peek(), kinds)).then((r) => {
         if (live) setFound({ q: query, hits: r.hits });
       }).catch(() => { if (live) setFound({ q: query, hits: [] }); });
     }, 180);
     return () => { live = false; clearTimeout(t); };
-  }, [query]);
-  return query.length < 2 ? { hits: [], busy: false } : { hits: found.hits, busy: found.q !== query };
+  }, [query, kinds]);
+  return query.length < 2 ? { hits: [], busy: false } : { hits: found.hits.filter((h) => kinds.has(h.kind)), busy: found.q !== query };
 }
 
 /** Add what is open, anything the workspace has, and apps, to a project. It stays open, so several can be added one after another. */
@@ -120,7 +120,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
   const { hits, busy } = useFound(q);
   // One that is open is in the list above already, a file under whichever app has it open.
   const above = new Set(rows.map(pathOf).filter(Boolean));
-  const closed = itemsOfHits(hits, p, Date.now()).filter((i) => !now.has(itemKey(i)) && !above.has(pathOf(i)) && !rows.some((e) => holds({ items: [i] }, e)));
+  const closed = itemsOfHits(hits, p, Date.now(), activeContext.value ?? {}).filter((i) => !now.has(itemKey(i)) && !above.has(pathOf(i)) && !rows.some((e) => holds({ items: [i] }, e)));
   const apps = launcherApps.value.filter((a) => hit(a.manifest.name)).slice(0, words.length ? ADD_ROWS : ADD_APPS);
   const makes = makesFor(p).filter((m) => hit(`${m.label} ${m.app.manifest.name}`));
   return (
@@ -139,7 +139,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
         })}
         {closed.length > 0 && <div class="sb-mh">Not open</div>}
         {closed.map((i) => {
-          const on = hasItem(p, i), where = fileWords(i, appName);
+          const on = hasItem(p, i), where = fileWords(i, appName) || eventWords(i, hits);
           return (
             <button key={itemKey(i)} type="button" class="pj-pick" aria-pressed={on} title={[i.title, i.url ?? where].filter(Boolean).join("\n")} onClick={() => { if (on) removeFromProject(p.id, new Set(p.items.filter((x) => hasItem({ items: [x] }, i)).map(itemKey))); else addFound(p.id, [i]); }}>
               <EntryIcon e={{ appId: i.appId, id: i.id, kind: i.kind, title: i.title }} /><span class="t">{i.title}</span>{where && <span class="pj-where">{where}</span>}{on && <Icon name="check" size={13} />}

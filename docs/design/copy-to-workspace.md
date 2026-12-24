@@ -1,6 +1,6 @@
 # Copy files to another workspace
 
-Date: 2026-12-24. Status: built, a Labs switch of Files (`labsOtherWorkspace`), off by default. Decision D166 in
+Date: 2026-12-24. Status: built, a Labs switch of Files (`labsOtherWorkspace`), off by default. Decision D168 in
 [DECISIONS](../DECISIONS.md), on top of [workspaces.md](workspaces.md) (D86), D103 and D104.
 
 Every workspace, personal or team, can have its folder on this computer. Until now a file got from one to the other only by hand, outside Mini.
