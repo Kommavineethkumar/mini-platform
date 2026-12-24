@@ -1,0 +1,19 @@
+/* Labs: Project set-ups (SetupDialogs.tsx). */
+.setup-gap { flex: 1; }
+.setup-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.setup-tabs, .setup-list { margin: 0; padding: 0; list-style: none; }
+.setup-tabs { display: flex; flex-direction: column; gap: var(--sp-3); }
+.setup-tab { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
+.setup-tab b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.setup-tab .muted { flex: none; font-size: var(--fs-sm); }
+.setup-pane { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 0 calc(var(--sp-4) + var(--sp-15)); }
+/* A long path is cut at its start: the end is what tells two folders apart. */
+.setup-path { direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.setup-path bdi { direction: ltr; unicode-bidi: isolate; }
+.setup-cmd { padding: 0; background: transparent; font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.setup-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.setup-error { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+.setup-gone { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); }
+.setup-gone > span { min-width: 0; overflow-wrap: anywhere; }
+.setup-rename { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.setup-rename-field { flex: 1 1 calc(var(--sp-12) * 3); min-width: 0; }

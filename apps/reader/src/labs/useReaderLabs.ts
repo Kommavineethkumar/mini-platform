@@ -9,6 +9,8 @@ import type { RenderQueue } from "../view/renderQueue";
 import { useBeside, type BesideApi } from "./useBeside";
 import { nthOnPage, type Passage } from "./passage";
 import { useTables, type TablesApi } from "./useTables";
+import type { TermIndex } from "./terms";
+import { useCardIndex, useReferences } from "./useReferences";
 import { useTerms, type TermsState } from "./useTerms";
 import { useLabSwitches, type LabKind, type LabSwitches } from "./settings";
 
@@ -51,6 +53,8 @@ export interface LabsApi {
   lit: string | null;
   /** The terms this PDF defines, while that tool is on. */
   terms: TermsState;
+  /** What rests, focus and presses explain on the page: those terms, what references point to, or both. */
+  cards: TermIndex | null;
   /** `go`, keeping the way back to where the person is now. */
   visit(at: Target, fromBlock?: string): void;
   back: { label: string } | null;
@@ -113,10 +117,11 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
     } else { d.block.current = lit.block; d.session.goto(lit.page); }
   }, [lit]);
 
-  // Terms explained: the way back after going to a definition. Going on from one definition to another keeps the first place.
+  // Terms explained, and what references point to: the way back after going to a definition. Going on from one definition to another keeps the first place.
   const terms = useTerms(on.terms, ready ? s.model : null);
+  const cards = useCardIndex(terms, useReferences(on.references, ready ? s.model : null));
   const [back, setBack] = useState<{ generation: number; label: string; page: number; block?: string; at?: { x?: number; y: number } } | null>(null);
-  useEffect(() => { setBack(null); }, [generation, on.terms]);
+  useEffect(() => { setBack(null); }, [generation, on.terms, on.references]);
   const visit = useCallback((at: Target, fromBlock?: string) => {
     const d = depsRef.current, st = d.session.state;
     if (st.status !== "ready") return;
@@ -126,6 +131,8 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
   }, [go]);
   const backRef = useRef(back);
   backRef.current = back;
+  // Turned off after going to what a reference points to, nothing is left that could put its light out.
+  useEffect(() => { if (backRef.current) setLit(null); }, [on.references]);
   const forgetBack = useCallback(() => { setBack(null); setLit(null); }, []);
   const goBack = useCallback(() => {
     const b = backRef.current, d = depsRef.current;
@@ -138,5 +145,5 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
 
   const showing = lit && lit.generation === generation ? lit : null;
   const find = useMemo<ScrollerFind | null>(() => (showing ? { query: "", opts: NO_OPTIONS, hit: null, passage: showing.passage } : null), [showing]);
-  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block ?? null, terms, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, compared };
+  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block ?? null, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, compared };
 }
