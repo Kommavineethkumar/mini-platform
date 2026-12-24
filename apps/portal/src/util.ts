@@ -133,13 +133,14 @@ export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number
   return out;
 }
 
-/** Events per hour for the last 24 hours (oldest first). */
+/** Events per hour for the last 24 hours (oldest first), by the hours of the clock here: in India they begin at half past one of UTC. */
 export function hourlyBuckets(times: number[], now = Date.now()): number[] {
   const out = new Array<number>(24).fill(0);
   const hour = 3_600_000;
-  const end = Math.floor(now / hour);
+  const off = new Date(now).getTimezoneOffset() * 60_000, hourOf = (t: number) => Math.floor((t - off) / hour);
+  const end = hourOf(now);
   for (const t of times) {
-    const i = 23 - (end - Math.floor(t / hour));
+    const i = 23 - (end - hourOf(t));
     if (i >= 0 && i < 24) out[i]++;
   }
   return out;

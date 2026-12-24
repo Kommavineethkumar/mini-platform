@@ -9,7 +9,7 @@ import { faceOf, type FaceSource } from "../core/appIcon";
 import { lookOf, sentTurn } from "../core/naming";
 import { appCapabilities, draftToManifest } from "../core/generate";
 import { keepAsk } from "../core/app/keeps";
-import { earlierVersions, lossesIn, liveVersion, sentName, sinceLive } from "../core/published";
+import { earlierVersions, isOnScreen, lossesIn, liveVersion, sentName, sinceLive } from "../core/published";
 import type { Draft, SentTo, SentVersion } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
 import { FaceTile } from "./AppFace";
@@ -107,6 +107,8 @@ export interface PublishMenuProps {
   onName?: () => void;
   /** What the team thinks of the version on screen, when it is shown to them (core/teamAnswers.ts). */
   team?: string;
+  /** Share the version on screen, as the Share button does: offered here once people have an earlier one. */
+  onShare?: () => void;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
@@ -396,6 +398,9 @@ export function PublishMenu(p: PublishMenuProps) {
                   </Button>
                   {!mine?.same && canOpen && have && losses.length === 0 && openButton(have)}
                 </div>
+                {shared && p.onShare && !isOnScreen(p.draft, shared) && (
+                  <Button kind="ghost" size="sm" class="bd-pub-settle" haspopup="dialog" disabled={p.busy || working} onClick={() => { close(); p.onShare?.(); }}>Share this version</Button>
+                )}
                 {have && p.settle && (
                   <Button kind="ghost" size="sm" class="bd-pub-settle" onClick={() => { close(); p.settle?.(have.id); }}>Make it part of your day</Button>
                 )}

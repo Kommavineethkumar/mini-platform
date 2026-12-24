@@ -2,7 +2,7 @@
 // folder. It goes as Mini's `open.terminal` (CONTRACT § 3.8), as "Open a terminal here" does, so Terminal comes to the front with
 // the line typed and never run: the person reads it and presses Enter. Where no app takes it, the line is copied instead.
 import { mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { sentPath } from "../handOff";
 
 export async function putInTerminal(line: string, language: string): Promise<void> {

@@ -32,10 +32,18 @@ export interface Typed {
   last?: number | undefined;
 }
 
-export interface Reading { now: number; weekStart: WeekStart; /** Names of the people a "with" may match. */ names: string[] }
+export interface Reading {
+  now: number; weekStart: WeekStart;
+  /** Names of the people a "with" may match. */
+  names: string[];
+  /** Whether "5/3" is 5 March, for a line this person typed. Left out for words from elsewhere: there nothing says which it is, and it stays in the title. */
+  dayFirst?: boolean;
+}
 
 /** How the note starts that says a line names several days. */
 export const ONE_DAY = "The form takes one day";
+/** How the note ends that says a day beside a time is none, or can be read two ways: the time is then shown on today, or tomorrow. */
+export const NO_DAY = "was not read as a day, so check the day.";
 /** Whether anything but a title was understood. */
 export const understood = (t: Typed): boolean => t.day !== null || t.length !== null || t.people.length > 0 || t.repeat !== "none";
 
@@ -132,6 +140,20 @@ function dateFrom(ref: Extract<DayRef, { on: "date" }>, from: number): number | 
   return null;
 }
 
+/** The next day that is the `date`-th of its month. */
+function nextDate(date: number, from: number): number | null {
+  const f = new Date(from);
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(f.getFullYear(), f.getMonth() + i, date);
+    if (d.getDate() === date && d.getTime() >= from) return d.getTime();
+  }
+  return null;
+}
+/** The same day `n` months on, or the last day of a month that has no such day. */
+const addMonths = (day: number, n: number): number => { const d = new Date(day), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
+/** A date in the line that is none, is over or can be read two ways. */
+const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
+
 const weekdayFrom = (weekday: number, from: number): number => addDays(from, (weekday - new Date(from).getDay() + 7) % 7);
 
 /** "Asha", "Asha and Ben", "Asha, Ben and Caro". */
@@ -211,7 +233,7 @@ function takePeople(text: string, names: string[], notes: string[]): { text: str
 }
 
 /** Reads one line. Everything it does not understand is in the title, in the order it was typed. */
-export function readLine(line: string, { now, weekStart, names }: Reading): Typed {
+export function readLine(line: string, { now, weekStart, names, dayFirst }: Reading): Typed {
   const notes: string[] = [];
   const kept: string[] = [];
   const today = startOfDay(now);
@@ -263,6 +285,11 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
   const ofDay = `(?:(${WEEKDAY}),?\\s+)?${BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH})${WORD_END}(?:,?\\s+(20\\d\\d)\\b(?!:))?`;
   const monthFirst = `(?:\\b(${WEEKDAY}),?\\s+)?\\b(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\w:.]|\\s*[ap]\\.?m\\b|\\s*[-–]\\s*\\d)(?:,?\\s+(20\\d\\d)\\b(?!:))?`;
   const iso = `${BEFORE}(20\\d\\d)-(\\d\\d)-(\\d\\d)\\b`;
+  // "5.3." and "5.3.2027" are the day first wherever they are written, and their last point tells them from 14.30. "5/3" goes by the
+  // person, unless only one way round is a day; "24/7" and "1/2 day" are no dates.
+  const pointed = `${BEFORE}(\\d{1,2})\\.(\\d{1,2})\\.(20\\d\\d\\b)?(?![\\d.])`;
+  const slashed = `${BEFORE}(?!24/7\\b)(\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d))?(?![\\w/])${UNITS}`;
+  const inFigures = (d: string | undefined, m: string | undefined, year: string | undefined): DayRef | null => dated(undefined, d, MONTH_INDEX[Number(m) - 1], year);
   /** Reads a day after `before`, or gives up: dates first, then words for a day, then weekdays. */
   const cutDay = (before: string, put: string, set: (r: DayRef) => void): boolean => {
     const day = (r: DayRef | null): string | null => { if (!r) return null; set(r); return put; };
@@ -270,6 +297,8 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
     return cut(`${before}${iso}`, (g) => { const at = dayFromKey(g.slice(0, 3).join("-")); return at === null ? null : day({ on: "day", at }); })
       || cut(`${before}${ofDay}`, ([w, d, mo, y]) => day(dated(w, d, mo, y)))
       || cut(`${before}${monthFirst}`, ([w, mo, d, y]) => day(dated(w, d, mo, y)))
+      || (dayFirst !== undefined && (cut(`${before}${pointed}`, ([d, m, y]) => day(inFigures(d, m, y)))
+        || cut(`${before}${slashed}`, ([a, b, y]) => day(dayFirst ? inFigures(a, b, y) ?? inFigures(b, a, y) : inFigures(b, a, y) ?? inFigures(a, b, y)))))
       || cut(`${before}\\bday\\s+after\\s+tomorrow${WORD_END}${PART}`, ([p]) => word(2, p))
       || cut(`${before}\\b(?:tomorrow|tmrw)${WORD_END}${PART}`, ([p]) => word(1, p))
       || cut(`${before}\\btonight${WORD_END}`, () => word(0, "evening"))
@@ -282,6 +311,7 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
     let best = -1, score = -1;
     for (const m of text.matchAll(new RegExp(named, "gi"))) {
       const after = text.slice(m.index + m[0].length);
+      if (/\blast\s*$/i.test(text.slice(0, m.index))) continue;
       const s = (/^\s*(?:on|starting|beginning|from|next|this|coming)\s/i.test(m[0]) ? 1 : 0) + (/^\s*(?:$|at\b|@|,?\s*\d)/i.test(after) ? 1 : 0);
       if (s >= score) { best = m.index; score = s; }
     }
@@ -301,17 +331,18 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
   }
   let soon: number | null = null;
   const setDay = (r: DayRef) => { ref = r; };
-  if (!cutDay(ON, DAY, setDay) && !cutWeekday(ON, DAY, setDay)) {
-    cut(`\\bin\\s+(\\d{1,3}|an?|two|three|half\\s+an)\\s*(${HOUR}|${MIN}|days?|weeks?)\\b(?!\\s+(?:to|of)\\b)`, ([n = "", unit = ""]) => {
+  if (!cutDay(ON, DAY, setDay) && !cutWeekday(ON, DAY, setDay) && !cut("\\bon\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)\\b", ([d]) => { const at = nextDate(Number(d), today); if (at === null) return null; ref = { on: "day", at }; return DAY; })) {
+    // "In 1h30", "in 1 hour 30 min" and "in an hour and a half" are one length.
+    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(\\d{1,3}(?:\\.\\d{1,2})?|an?|two|three|half\\s+an)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN}|days?|weeks?|months?)))\\b(?!\\s+(?:to|of)\\b)`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, unit = ""]) => {
       const half = /^half/i.test(n), u = unit.toLowerCase();
       const many = half ? 0.5 : count(n);
-      if (u.startsWith("d") || u.startsWith("w")) {
-        if (half) return null;
-        ref = { on: "day", at: addDays(today, many * (u.startsWith("w") ? 7 : 1)) };
+      if (/^(?:d|w|mo)/.test(u)) {
+        if (!Number.isInteger(many)) return null;
+        ref = { on: "day", at: u.startsWith("mo") ? addMonths(today, many) : addDays(today, many * (u.startsWith("w") ? 7 : 1)) };
         return DAY;
       }
-      const minutes = many * (u.startsWith("h") ? 60 : 1);
-      if (minutes < 1 || minutes >= DAY_MINUTES) return null;
+      const minutes = many * (hours ?? clockHours ? 60 : 1) + Number(more ?? 0) + (plusHalf ? 30 : 0);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes >= DAY_MINUTES) return null;
       soon = Math.ceil(now / MINUTE) * MINUTE + minutes * MINUTE;
       return DAY;
     });
@@ -392,6 +423,8 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
     if (passed(day)) day = addDays(day, 7);
     if (chosen.next && startOfWeek(day, weekStart) === startOfWeek(now, weekStart)) notes.push(`“Next ${longDay.format(day)}” is read as the first one coming. For the one after, type its date.`);
   }
+  const unread = chosen === null && start !== null ? UNREAD.exec(text)?.[0] : undefined;
+  if (unread) notes.push(`“${unread}” ${NO_DAY}`);
   if (day !== null && day < today) notes.push("That day has already passed.");
   else if (day !== null && passed(day)) notes.push("That time has already passed today.");
   if (day !== null) day = nightOf(day);

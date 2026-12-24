@@ -22,6 +22,7 @@ import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mai
 import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
 import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
 import { boundedHook, StopHookRetries } from "./hooks";
+import { lastReply, ranWith } from "./ran-with";
 import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
@@ -125,8 +126,50 @@ import { RECIPE_OFFER, foundRecipes } from "./recipeOffer";
 import { RESULT_INLINE_CHARS } from "./prompt";
 import { changedLines, linesChanged, nearlySameNote } from "./same-result";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
-import { BIG_SPREAD, PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
-import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, claimsChange, claimNote, ownsUp, overclaimNote, withNotice, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, stuckNote, stuckWordsNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import {
+  // sorted:begin
+  BIG_SPREAD,
+  PLAN_OWED,
+  PLAN_SENT_BACK,
+  PLAN_WAITS,
+  PlanGate,
+  changeKey,
+  mayStart,
+  planFromList,
+  planHeldNote,
+  waitingPlanNote,
+  // sorted:end
+} from "./plan-first";
+import {
+  // sorted:begin
+  STOP_APPROVED_NOT_RUN,
+  STOP_APPROVED_UNKNOWN,
+  STOP_WAITING,
+  carryOnNote,
+  changesMade,
+  claimNote,
+  claimsChange,
+  doneItems,
+  lastWordsNote,
+  nextLimit,
+  openItemsNote,
+  openWorkNote,
+  outcomeUnknown,
+  overclaimNote,
+  ownsUp,
+  promiseNote,
+  promisesAction,
+  stepLimitNote,
+  stepsLeftNote,
+  stillRunningNote,
+  stuckNote,
+  stuckWordsNote,
+  unresolvedLabels,
+  unresolvedNotice,
+  unresolvedSteps,
+  withNotice,
+  // sorted:end
+} from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -367,7 +410,28 @@ const RECEIPT_TOOL = sanitizeToolName(RECEIPT_REVIEW);
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL, CHANGE_TOGETHER, RUN_SCRIPT,
+  // sorted:begin
+  ACTIVATE_TOOLS,
+  ASK_TOOL,
+  CHANGE_TOGETHER,
+  CHECK_PLAN,
+  DELEGATE_PARALLEL_TOOL,
+  ESCALATE_MODEL,
+  FIND_TOOLS,
+  FINISH_QUIET_CHECK,
+  HANDOFF_TOOL,
+  MAIL_SEND_TOOL,
+  PLAN_STEP_UPDATE,
+  PROJECT_ASK,
+  REPORT_ISSUE,
+  RUN_SCRIPT,
+  START_PLAN,
+  SUBMIT_PLAN,
+  SUBMIT_REVIEW,
+  SUBMIT_TASK_GRAPH,
+  TODO_TOOL,
+  TODO_UPDATE_TOOL,
+  // sorted:end
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
@@ -1233,6 +1297,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ...(ephemeral ? { ephemeral: true } : {}),
     ...(opts.mail && !isSub ? { mail: { messageId: opts.mail.messageId, conversation: opts.mail.conversation, from: opts.mail.from, hops: opts.mail.hops } } : {}),
     ...(opts.work && !isSub ? { work: { taskId: opts.work.taskId } } : {}),
+    ranWith: ranWith(opts),
   };
   /** Approval requests interrupted calls were still waiting on (by tool-use id), noted before their steps are stopped. */
   const awaitingApproval = new Map<string, { request: string; expiresAt?: number }>();
@@ -1544,6 +1609,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
+  if (!input.resume) run.ranWith = { ...run.ranWith, offered: offered.length, ...(memoryOn ? { memory: true as const } : {}) };
   const activatedNamespaces = new Set<string>();
   const { tools, activeActionIds } = initialActiveTools(offered, allTools, conv.history, progressive);
   if (progressive && tablesAsked && speaksOfTable(run.prompt)) activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, new Set(["tables"]));
@@ -1741,6 +1807,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   applyContextExtras();
   run.memory = { used: core.ids.length + recalled.ids.length + memoryShown.profileItems.length, saved: 0, proposed: 0 };
   // Notebook (labs): which lines this run was shown, so the notebook can light them up. Kept on the run, on this device.
+  const notes = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 60);
+  if (notes.length) run.ranWith = { ...run.ranWith, notes };
   if (memCfg.hold) run.memory.ids = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 200);
   // Customs (labs): what this run carries, by where each thing is kept (counts only), for the run's "It carries" panel.
   // Only a run with a Room records it; it changes nothing the run reads.
@@ -4647,7 +4715,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // ---- one script over many items (core/script.ts)
   /** Every call of the script goes through `execTool`, like a step of the model's own. This only shows the list and asks about it. */
   const execScript = async (tu: ToolUse): Promise<ContentBlock> => {
-    const given = tu.input as { title: string; script: string };
+    const raw = isPlain(tu.input) ? tu.input : {};
+    if (typeof raw.script !== "string" || !raw.script.trim()) return { type: "tool_result", toolUseId: tu.id, content: "Nothing was run: script is required.", isError: true };
+    // A title that is left out is no reason to end the run.
+    const given = { title: typeof raw.title === "string" ? raw.title : "", script: raw.script };
     const step: Step = { id: newId("step"), kind: "tool", action: SCRIPT_ACTION, toolUseId: tu.id, title: given.title.replace(/\s+/g, " ").trim().slice(0, 80) || toolNameWords(RUN_SCRIPT), input: { script: given.script.slice(0, 8000) }, status: "running", risk: "read", startedAt: now() };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -5321,7 +5392,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           ? { kind: "image", label: picture.name, text: "", mediaType: picture.type, data: picture.data, untrusted: true }
           : { kind: "text", label: "Picture from the board", text: picture ? UNSEEN_PICTURE : UNOPENED_PICTURE }];
       }
-      run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
+      run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}), ...(lastReply(run) ? { after: lastReply(run) } : {}) });
       if (!workRun) guard.facts.hear(st.text);
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
@@ -5850,7 +5921,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           if (goalDecision?.continue) {
             nextCause = { kind: "continuation", ref: conv.goal?.id };
             appendUser(conv.history, goalDecision.message);
-            run.segments.push({ type: "notice", kind: "info", text: "Continuing toward the goal." });
+            run.segments.push({ type: "notice", kind: "info", text: "Continuing toward the goal.", sentBack: { after: lastReply(run) ?? "", by: "goal", said: goalDecision.message } });
             textSeg = undefined;
             thinkSeg = undefined;
             await saveConv();
@@ -5957,7 +6028,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) {
           appendUser(conv.history, continueReason);
-          run.segments.push({ type: "notice", kind: "info", text: "A check you turned on asked the agent to look at its work once more." });
+          run.segments.push({ type: "notice", kind: "info", text: "A check you turned on asked the agent to look at its work once more.", sentBack: { after: lastReply(run) ?? "", by: "check", said: continueReason } });
           textSeg = undefined;
           thinkSeg = undefined;
           await saveConv();

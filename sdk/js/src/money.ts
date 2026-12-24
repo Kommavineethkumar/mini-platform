@@ -2,6 +2,7 @@
 // Reading an amount a person typed, and writing one, live here; the view writes amounts with the full `Intl` of the browser
 // (viewMoney.ts) and falls back to `plainMoney`, which the worker always uses. Pure.
 import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { exampleAmount } from "@mini/types/region";
 
 /**
  * How amounts are kept: the currency, and how many decimals a kept amount has. `scale` is the currency's own number of
@@ -100,7 +101,7 @@ export function amountHelp(problem: AmountProblem, cash: Cash): string {
 }
 
 /** An amount to show as an example, in the way the currency is written. */
-export const example = (cash: Cash): string => (decimalsOf(cash) === 0 ? "1200" : decimalsOf(cash) === 3 ? "12.500" : "12.50");
+export const example = (cash: Cash): string => exampleAmount(cash.code);
 
 /** What else people write beside an amount in some currencies. */
 const ALSO: Record<string, string> = { INR: "rs. rs /-", PKR: "rs. /-", LKR: "rs. /-", NPR: "rs.", MUR: "rs.", CHF: "fr.", KES: "sh", TZS: "sh", UGX: "sh", EUR: "euros euro", AED: "dhs dh", CNY: "元", JPY: "円" };
@@ -108,10 +109,12 @@ const ALSO: Record<string, string> = { INR: "rs. rs /-", PKR: "rs. /-", LKR: "rs
 /** `text` without the currency of the app at its start or end: "₹1,200", "1200 rs", "INR 1200". */
 function withoutMark(text: string, cash: Cash): string {
   const { symbol } = currencyOf(cash.code), low = text.toLowerCase();
+  // "₹1,200/-" is written with both.
+  const withoutDash = (t: string): string => (ALSO[cash.code]?.includes("/-") ? t.trim().replace(/\s?\/-$/, "") : t.trim());
   const marks = [cash.code, symbol, ...(symbol.endsWith("$") ? ["$"] : []), ...(ALSO[cash.code]?.split(" ") ?? [])].map((m) => m.toLowerCase());
   for (const m of marks) {
-    if (low.startsWith(m)) return text.slice(m.length).trim();
-    if (low.endsWith(m)) return text.slice(0, -m.length).trim();
+    if (low.startsWith(m)) return withoutDash(text.slice(m.length));
+    if (low.endsWith(m)) return withoutDash(text.slice(0, -m.length));
   }
   return text;
 }

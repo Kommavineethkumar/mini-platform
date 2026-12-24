@@ -67,6 +67,17 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); h.context = undefined; h.calls.length = 0; h.onRead = undefined; h.onSave = undefined; h.kv = undefined; });
 
 describe("ReaderSession", () => {
+  it("keeps the PDF's own title when the file is called the same, whatever its first heading says", async () => {
+    for (const [file, title] of [["form-lease.pdf", "Lease"], ["form-trip.pdf", "School trip form"]] as const) {
+      h.files.set(`\${workspace}/${title}.pdf`, fixture(file));
+      h.openPdf.mockImplementation(() => openFixture(file));
+      const s = new ReaderSession();
+      await s.openPath(`${title}.pdf`);
+      const model = await s.ensureModel();
+      expect([s.state.title, model?.headings.length !== 0]).toEqual([title, true]);
+      await new Promise((r) => setTimeout(r, 20)); // its save is over before the next one starts
+    }
+  });
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
     h.files.set(`${WS}/docs/a.pdf`, fixture("structured-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));

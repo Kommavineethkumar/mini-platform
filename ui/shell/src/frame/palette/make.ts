@@ -45,6 +45,8 @@ export interface MakeHere {
   row: (id: string) => PaletteItem | undefined;
   /** The workspace in front has a folder, where files go. */
   folder: boolean;
+  /** An empty note can be begun here unless this is false: Notes shows a place the person may only look at. A named one is saved as their own. */
+  newNote?: boolean;
   /** This window can make a workspace. */
   workspace: boolean;
   /** How often each action was used lately, by row id. */
@@ -109,7 +111,7 @@ const session = (id: string, words: readonly string[], title: string, kind?: Ses
 /** In the order people reach for them, before Mini has counted anything. */
 const MAKERS: readonly Maker[] = [
   { words: ["note"], named: true, twins: ["action:notes.new.v1", "action:notes.create.v1"],
-    item: (name, h) => { const app = h.app(NOTES); return app && (!name || has(h, NOTE_CREATE)) ? make("note", name ? `New note: ${clip(name)}` : "New note", inApp(app), "note", { make: "note", ...(name ? { name } : {}) }) : null; } },
+    item: (name, h) => { const app = h.app(NOTES); return app && (name ? has(h, NOTE_CREATE) : h.newNote !== false) ? make("note", name ? `New note: ${clip(name)}` : "New note", inApp(app), "note", { make: "note", ...(name ? { name } : {}) }) : null; } },
   { words: ["board task", "task", "to-do", "todo"], named: true, twins: ["action:teamboard.task.create.v1", `launch:${MINI.teamboard}/add`],
     // A task that is named has all it needs: it is the sentence row's own, without the form.
     item: (name, h) => {

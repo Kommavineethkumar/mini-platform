@@ -66,7 +66,7 @@ export function teamStore(room: NotesRoom): CaptureStore {
       const now = Date.now(), id = newId(now);
       const input = createInput(c, mode, line);
       // The citation the worker would add, by the same rule.
-      const text = captureText(input.text, { url: c.url, title: c.title, app: appLabel(c) });
+      const text = c.code ? input.text : captureText(input.text, { url: c.url, title: c.title, app: appLabel(c) });
       const note = withKind<Note>({ id, text, pinned: false, createdAt: now, updatedAt: now }, kindFor(c, mode));
       await room.batch([{ op: "set", id, value: note }]);
       return {

@@ -10,6 +10,7 @@
 //   - A task with time set aside later today is still planned: it says when, and stays unless the person chooses otherwise. Once
 //     that time is over and it is still open, it is a task like the others.
 //   - Nothing happens before the press, and the press says what it does. A task nobody decided about stays as it is.
+import { homeWeek } from "@mini/types/region";
 import type { WorkingDays } from "@mini/kit";
 import type { OpenTarget } from "./types";
 import { sameName, type Ahead, type Planned } from "./closeDay";
@@ -68,14 +69,7 @@ export function picksOf(out: unknown, today: string): string[] {
 // ---------------------------------------------------------------- the days
 
 /** The days off where the person is, 1 for Monday to 7 for Sunday. */
-export function daysOff(): readonly number[] {
-  try {
-    const locale = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { weekInfo?: { weekend?: number[] }; getWeekInfo?(): { weekend?: number[] } };
-    const off = (locale.getWeekInfo?.() ?? locale.weekInfo)?.weekend;
-    if (Array.isArray(off) && off.length > 0 && off.length < 7) return off;
-  } catch { /* an engine without it: Saturday and Sunday */ }
-  return [6, 7];
-}
+export const daysOff = (): readonly number[] => homeWeek().off;
 const isOff = (day: string, off: readonly number[]): boolean => off.includes(noon(day).getDay() || 7);
 const after = (day: string): string => dayAfter(noon(day).getTime());
 

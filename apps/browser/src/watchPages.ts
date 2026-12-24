@@ -106,6 +106,13 @@ export async function openWatched(): Promise<void> {
   if (open) await activate(open.id); else await openToolTab(WATCHED_URL);
 }
 
+/** The watched page whose timeline takes the place of the list (ui/WatchHistory.tsx), or null for the list. */
+export const historyShown = signal<string | null>(null);
+export async function openWatchHistory(id: string): Promise<void> {
+  historyShown.value = id;
+  try { await openWatched(); } catch { historyShown.value = null; sorry("Couldn’t open Watched pages. Try again."); }
+}
+
 /** The menu row and the command: a page that is watched already opens what is there; with more than one, the list. */
 export function watchTab(t: WatchTab): void {
   const have = watchesOf(t.url), signed = signedOf(t.url);
@@ -115,7 +122,7 @@ export function watchTab(t: WatchTab): void {
 }
 /** Something is watched, as a visitor or with the person's sign-in, so there is a list to open. */
 export const watchesAny = (): boolean => watched.value.length > 0 || signedWatches.value.length > 0;
-export const watchLabel = (url: string | undefined): string => (watchesOf(url).length || signedOf(url).length ? "Change how this page is watched…" : WATCH_LABEL);
+export const watchLabel = (url: string | undefined): string => (watchesOf(url).length || signedOf(url).length ? "Edit this watch…" : WATCH_LABEL);
 
 // ---------------------------------------------------------------- the form's calls
 

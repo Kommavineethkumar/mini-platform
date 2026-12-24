@@ -21,7 +21,7 @@ import { Pins } from "./pinState";
 import { LOG_ROWS, readRecent } from "./recentState";
 import { isDone } from "./core/recent";
 import { pinTitle } from "./core/pins";
-import { LIVE_SEC } from "./core/livePins";
+import { LIVE_SEC, TASKS_MAX } from "./core/livePins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { labOn } from "./core/labs";
@@ -43,6 +43,9 @@ export interface WState<T = unknown> {
 }
 
 export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
+
+/** Longer than the second in which Mini answers a second Refresh with what it has. */
+export const READ_AGAIN_MS = 1200;
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -210,7 +213,7 @@ export class Store {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
     for (const id of [...this.registered.keys()]) this.scheduler.remove(id);
-    this.registered.clear(); this.states.clear(); this.dedupeCache.clear();
+    this.registered.clear(); this.states.clear(); this.dedupeCache.clear(); this.forgetAgain();
     this.lastResumeAt = -Infinity;
     this.loadError.value = undefined;
     type DocRead = { ok: true; value: unknown } | { ok: false; error: unknown };
@@ -763,6 +766,22 @@ export class Store {
     const items = this.doc.peek()?.items ?? [], one = items.find((i) => i.id === instId), app = one && about(one);
     if (app) for (const i of items) if (i.id !== instId && about(i) === app) this.refresh(i.id);
   }
+  /**
+   * After a press changed something: the tile and those beside it are read at once, and once more a moment later. Mini gives what it
+   * read before when it is asked twice within a second or is reading already, and a tile would then show the old list until its turn.
+   */
+  private readonly again = new Map<string, unknown>();
+  private refreshAfter(instId: string): void {
+    this.refresh(instId); this.refreshBeside(instId);
+    const was = this.again.get(instId);
+    if (was !== undefined) this.clock.clearTimer(was);
+    this.again.set(instId, this.clock.setTimer(() => {
+      this.refresh(instId);
+      // By then the read that was under way has ended; this one only takes what Mini has.
+      this.again.set(instId, this.clock.setTimer(() => { this.again.delete(instId); this.dedupeCache.clear(); this.scheduler.refresh(instId); }, 2 * READ_AGAIN_MS));
+    }, READ_AGAIN_MS));
+  }
+  private forgetAgain(): void { for (const t of this.again.values()) this.clock.clearTimer(t); this.again.clear(); }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -882,10 +901,10 @@ export class Store {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
           this.host.summary(), this.cachedActivity(LOG_ROWS).catch(() => null),
-          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
+          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me", limit: TASKS_MAX }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
-        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => isDone(a) && a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= LOG_ROWS : false, org, tasks: taskPulse(tasks, this.now()) };
+        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => isDone(a) && a.at >= midnight.getTime()).length : null, /* Older rows in it say that all of today is there. */ capped: !!activity && activity.length >= LOG_ROWS && activity.every((a) => a.at >= midnight.getTime()), org, tasks: taskPulse(tasks, this.now()) };
       }
       default: return null;
     }
@@ -916,8 +935,7 @@ export class Store {
     if (this.stopped(INVOKE_CAP)) { this.say(pressRefused(), "warn"); return false; }
     try {
       const output = await this.host.invokePerson(a.id, a.input ?? {});
-      this.refresh(instId);
-      this.refreshBeside(instId);
+      this.refreshAfter(instId);
       const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? a.undo : undefined;
       if (a.done) this.say(doneWithNext(a.done, output), "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
@@ -940,8 +958,7 @@ export class Store {
     }
     const added = why.filter((w) => w === null).length;
     if (!added) return why;
-    this.refresh(instId);
-    this.refreshBeside(instId);
+    this.refreshAfter(instId);
     // An Undo that left some of them would not be one.
     this.say(`${added} added`, "check", undefined, back.length === added ? () => { void this.takeBack(instId, back); } : undefined);
     return why;
@@ -949,8 +966,7 @@ export class Store {
   private async takeBack(instId: string, back: readonly NonNullable<ActionRef["undo"]>[]): Promise<void> {
     let left = 0;
     for (const u of [...back].reverse()) { try { await this.host.invokePerson(u.id, u.input ?? {}); } catch { left++; } }
-    this.refresh(instId);
-    this.refreshBeside(instId);
+    this.refreshAfter(instId);
     if (left) this.say(left === back.length ? "They could not be taken back." : `${left} of ${back.length} could not be taken back.`, "warn");
   }
 
@@ -1289,6 +1305,7 @@ export class Store {
     this.stopParts();
     this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.answerTimer !== null) this.clock.clearTimer(this.answerTimer);
+    this.forgetAgain();
     this.answerTimer = null; this.answering.clear();
   }
 }
@@ -1300,7 +1317,7 @@ export const ANSWER_POLL_MS = 2_000;
 export const ANSWER_WATCH_MS = 3 * 60_000;
 
 /** Use the board’s configured completed column, or its last column for legacy responses. */
-function taskPulse(value: unknown, now: number): { open: number; due: number } | null {
+function taskPulse(value: unknown, now: number): { open: number; due: number; /** There may be more than were read. */ more: boolean } | null {
   if (!value || typeof value !== "object" || !("tasks" in value) || !Array.isArray(value.tasks) || !("board" in value) || !value.board || typeof value.board !== "object" || !("columns" in value.board) || !Array.isArray(value.board.columns)) return null;
   const columns: unknown[] = value.board.columns;
   const last = columns[columns.length - 1];
@@ -1312,5 +1329,5 @@ function taskPulse(value: unknown, now: number): { open: number; due: number } |
     column && typeof column === "object" && "id" in column && column.id === configured,
   ) ? configured : last.id;
   const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== complete);
-  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length };
+  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length, more: value.tasks.length >= TASKS_MAX };
 }

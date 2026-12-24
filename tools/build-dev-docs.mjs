@@ -5,7 +5,8 @@
 //   node tools/build-dev-docs.mjs sync        rewrite the generated parts of the pages in place (see below)
 //   node tools/build-dev-docs.mjs check       fail if a generated part is stale, a link is broken, or a page is missing
 //   node tools/build-dev-docs.mjs serve       build, then serve developer/dist on http://127.0.0.1:7430 (--port N)
-//   (both cover developer/actions-list.md and developer/app-actions/, written whole by tools/build-actions-list.mjs)
+//   (developer/actions-list.md and developer/app-actions/ are written whole by tools/build-actions-list.mjs. The site always has them
+//   as the manifests are now. The copies in git may be behind: a branch leaves them alone, docs/dev/MERGING.md)
 //   options: --out DIR (default developer/dist)   --no-check (build even when generated parts are stale)
 //            --dir DIR (pages and order.txt; default developer/, used by tools/build-dev-docs.test.mjs)
 //
@@ -30,7 +31,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { createServer } from "node:http";
 import { basename, dirname, extname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stale as staleActions, write as writeActions } from "./build-actions-list.mjs";
+import { pages as actionPages } from "./build-actions-list.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -632,7 +633,7 @@ ${toc}
 }
 
 function loadPages(sdk, { write }) {
-  const groups = readOrder();
+  const groups = readOrder(), fresh = ownPages ? actionPages() : {};
   const problems = [];
   const pages = [];
   let n = 0;
@@ -640,7 +641,7 @@ function loadPages(sdk, { write }) {
     for (const p of g.pages) {
       const path = join(devDir, p.file);
       if (!existsSync(path)) { problems.push(`order.txt lists ${p.file}, which does not exist`); continue; }
-      let md = readFileSync(path, "utf8");
+      let md = fresh[p.file] ?? readFileSync(path, "utf8");
       const synced = syncMarkdown(md, sdk, p.file);
       problems.push(...synced.problems);
       if (synced.md !== md) {
@@ -661,8 +662,6 @@ function loadPages(sdk, { write }) {
 function build({ check }) {
   const sdk = loadSdk();
   const { groups, pages, problems } = loadPages(sdk, { write: false });
-  // Manifests change many times a day and the pages follow with the next version (sync-versions.mjs), so an older page is said, not refused.
-  if (ownPages) { const old = staleActions(); if (old.length) console.error(`note: ${old.length} pages of the list of actions are older than the manifests (node tools/build-dev-docs.mjs sync)`); }
   const known = new Set();
   const rendered = pages.map((p) => ({ p, ...renderMarkdown(p.md, known, p.file) }));
   // links to other pages and anchors
@@ -712,7 +711,6 @@ function build({ check }) {
 if (cmd === "sync") {
   const sdk = loadSdk();
   if (!sdk) { console.error("The typescript package is needed to generate the SDK tables (run pnpm install)."); process.exit(1); }
-  if (ownPages) writeActions();
   const { problems, pages } = loadPages(sdk, { write: true });
   if (problems.length) { console.error(problems.map((p) => `problem: ${p}`).join("\n")); process.exit(1); }
   console.log(`${pages.length} pages synced`);

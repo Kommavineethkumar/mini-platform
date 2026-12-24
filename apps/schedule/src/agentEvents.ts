@@ -100,6 +100,8 @@ export interface EventList {
   private?: true;
   /** In a team whose schedule was never opened on this computer: what the team shares is not known here, which is not the same as nothing shared. */
   unopened?: true;
+  /** When this computer's copy of the team's schedule was last up to date, if that was a day ago or more: local wall time. */
+  asOf?: string;
   /** Only events the person asked about hosts or is asked to. */
   own?: true;
   /** Told to Recipes only: whether it is told what events only the person can see are about, so that it can ask when a routine is set up. */
@@ -113,6 +115,8 @@ export interface ListOptions {
   incomplete: boolean;
   /** This computer has no copy of the team's schedule. */
   unopened?: boolean;
+  /** When its copy was last up to date. Left out when that is not known. */
+  live?: number | null;
   /** The person's own ids here, as reminders remember them. None: whose a shared event is stays unsaid. */
   me?: readonly string[];
   /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
@@ -131,6 +135,9 @@ export interface AwayNamed { person: string; id: string; from: string; to: strin
 const pad = (n: number): string => String(n).padStart(2, "0");
 /** Local wall time as `YYYY-MM-DDTHH:mm`. */
 export const localStamp = (ts: number): string => { const d = new Date(ts); return `${dayKey(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+/** A copy this old is told of, with the day it is from (`asOf`). */
+const DAY_OLD = 24 * 3_600_000;
 
 const REFUSALS = {
   date: "Give the days as YYYY-MM-DD, for example 2026-03-14.",
@@ -252,7 +259,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
     truncated: all.length > limit,
     ...(opts.incomplete ? { incomplete: true as const } : {}),
     ...(sharesPrivate ? { private: true as const } : {}),
-    ...(opts.unopened ? { unopened: true as const } : {}),
+    ...(opts.unopened ? { unopened: true as const } : opts.live && now - opts.live >= DAY_OLD ? { asOf: localStamp(opts.live) } : {}),
     ...(person ? { own: true as const } : {}),
     ...(withDetail || out.length > 0 ? { untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE } } : {}),
   };
