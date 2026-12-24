@@ -22,7 +22,7 @@ import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
 import { MEETING_KEY } from "./meeting/record";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
-import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { appendAsk, appendText, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
@@ -717,8 +717,11 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
       if (!cur) throw new Error(`No note with id ${id}`);
+      // A note in Trash still answers as before: the update below says that it is there.
+      const add = ask.once && !isTrashed(cur) ? { ...ask, text: notYetIn(cur.text, ask.text) } : ask;
+      if (!add.text.trim()) return { id, created: false, note: view(cur) };
       try {
-        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, ask), expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
+        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, add), expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
         return { id, created: false, note: saved.note, ...(saved.undo ? { undo: saved.undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
