@@ -30,6 +30,7 @@ import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { makeAddOns } from "./addOns";
+import { makeLinks } from "./links";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
@@ -1166,6 +1167,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
@@ -1384,6 +1386,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,
+    /** Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". */
+    links,
     /** The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. */
     addOns,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */

@@ -235,6 +235,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   libblocked: "Says who blocked an app, when, and what that means for you.",
   addonperf: "Tells you when an app's add-ons may slow Mini down.",
   librollback: "Go back to an app's earlier version while the new one is on trial.",
+  wentto: "Mini remembers which app you sent a note, task or event to.",
   typedfields: "App settings check number ranges and structured text before you save.",
   molt: "An open app updates in place, with no blank screen.",
   // Privacy and what apps can reach

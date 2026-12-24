@@ -5,6 +5,7 @@ export const MANIFEST_SCHEMA = "mini.app/v1";
 // Offline Agent replay artifact shared by the evaluator and the Portal preview.
 export * from "./agent-rehearsal";
 // Browser engines (CONTRACT § 3.6): the manifest `engine` block, off-screen page ops and events, `GET /api/v1/engines` rows.
+import type { LinkAnswer } from "./links";
 import type { EngineBlock, EngineChangedEvent, EngineProgressEvent, WebviewFrameEvent } from "./engines";
 export * from "./engines";
 
@@ -1223,6 +1224,9 @@ export type BridgeMessage =
   | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
+  | { mini: 1; type: "links.of"; id: string; ids: string[] }
+  | { mini: 1; type: "links.result"; re: string; links: LinkAnswer[] }
+  | { mini: 1; type: "links.open"; handle: string }
   | { mini: 1; type: "addons.menu"; id: string; point: string }
   | { mini: 1; type: "addons.menu.result"; re: string; items: AddOnMenuItem[] }
   | { mini: 1; type: "addons.run"; id: string; point: string; item: string; input: unknown }
