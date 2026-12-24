@@ -163,6 +163,14 @@ describe("the window menu on Windows", () => {
     expect(windowMenuAt.value).toBeNull();
   });
 
+  it("opens although the desktop prevents every context menu before the page sees it", () => {
+    show();
+    const suppress = (e: Event) => { e.preventDefault(); };
+    window.addEventListener("contextmenu", suppress, true);
+    try { rightClick(root.querySelector(".app")); } finally { window.removeEventListener("contextmenu", suppress, true); }
+    expect(rows().length).toBe(4);
+  });
+
   it("offers Restore, not Maximize, when maximized", () => {
     show();
     size(1920, 1032);

@@ -38,11 +38,12 @@ document.addEventListener("mousedown", (event) => {
 });
 
 // Windows: a right click on the bare title bar opens the window menu (frame/WindowMenu.tsx), and so does Alt+Space, at the
-// window's top-left corner. Everything that drags the window is title bar; a control's own menu, or a key something already
-// took, comes first.
+// window's top-left corner. Everything that drags the window is title bar; a control on it keeps its own menu, and
+// a key something already took is left alone.
 const TITLE_BAR = `.topband, .sidebar .drag, .setup-drag, .skin-edge, .pop-bar, [${WINDOW_DRAG_ATTR}], .shell > .win-room`;
 document.addEventListener("contextmenu", (event) => {
-  if (event.defaultPrevented || windowChromePlatform() !== "windows" || !(event.target instanceof Element)) return;
+  // `defaultPrevented` says nothing here: the desktop prevents every context menu before the page sees it (context_menu_script).
+  if (windowChromePlatform() !== "windows" || !(event.target instanceof Element)) return;
   if (!isBareChrome(event.target, event.target.closest(TITLE_BAR))) return;
   event.preventDefault();
   windowMenuAt.value = { x: event.clientX, y: event.clientY };
