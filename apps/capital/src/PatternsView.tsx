@@ -97,7 +97,7 @@ export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekl
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue != null ? <>{weekly.averageValue.toFixed(1)}{of("of 5")}</> : <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>
-      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">Ended with an output</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}{weekly.count > 0 && of(`of ${weekly.count}`)}</dd></div>
+      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">With an output</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}{weekly.count > 0 && of(`of ${weekly.count}`)}</dd></div>
       <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
       {best && <div class="kpi pt-best"><dt class="kpi-l">Busiest time</dt><dd class="kpi-v" style={{ margin: 0 }}>{best}</dd></div>}
       {streak > 0 && <div class="kpi pt-streak"><dt class="kpi-l">Days in a row</dt><dd class="kpi-v" style={{ margin: 0 }}>{streakLabel(streak, weekly.days.length)}</dd></div>}

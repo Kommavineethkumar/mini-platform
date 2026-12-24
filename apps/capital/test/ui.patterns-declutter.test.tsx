@@ -59,7 +59,7 @@ describe("Capital 7-day patterns, decluttered", () => {
   it("says what each number is out of", async () => {
     await act(() => render(<PatternsView weekly={week({ days: days(2).map((d, i) => (i === 6 ? { ...d, leverage: 1 } : d)) })} />, host));
     const tiles = [...host.querySelectorAll("dl.kpis .kpi")].map(k => k.textContent);
-    expect(tiles).toEqual(["Closed hours2", "Average value4.0 of 5", "Ended with an output1 of 2", "Interruptions1", "Busiest timeMorning", "Days in a row1 day"]);
+    expect(tiles).toEqual(["Closed hours2", "Average value4.0 of 5", "With an output1 of 2", "Interruptions1", "Busiest timeMorning", "Days in a row1 day"]);
     // Only the days that had an hour, each with how many were worth 4 or 5.
     expect([...host.querySelectorAll(".leverage li")].map(li => li.textContent)).toEqual(["Tue1 of 2"]);
   });

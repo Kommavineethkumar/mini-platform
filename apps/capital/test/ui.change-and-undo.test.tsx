@@ -116,7 +116,7 @@ it("edits and deletes a backlog item, with Undo for both", async () => {
   await open();
   await press("Backlog");
   await type("form input", "Tidy desk");
-  await submit("Add opportunity");
+  await submit("Add to backlog");
   expect(host.querySelector<HTMLInputElement>("form input")?.value).toBe("");
   await press("More for Tidy desk");
   await press("Edit");
@@ -144,7 +144,7 @@ it("asks whether a task the Agent has is done, instead of handing it over again"
   await press("Mark complete: Sort mail");
   expect(host.querySelector("article p")?.textContent).toContain("Completed");
   await press("More for Sort mail");
-  await press("Back to the inbox");
+  await press("Put back in the queue");
   expect(named("Hand to Agent: Sort mail")).toBeDefined();
 });
 
