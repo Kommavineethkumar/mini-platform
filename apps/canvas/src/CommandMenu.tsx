@@ -52,7 +52,7 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
     if (row) onRun(row.command);
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.isComposing) return;
+    if (e.isComposing || e.keyCode === 229) return;
     const n = rows.length;
     if (e.key === "ArrowDown") { e.preventDefault(); if (n) select((current + 1) % n); }
     else if (e.key === "ArrowUp") { e.preventDefault(); if (n) select(current < 0 ? n - 1 : (current - 1 + n) % n); }

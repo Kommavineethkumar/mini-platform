@@ -412,3 +412,31 @@ it.each(["Enter", " "])("activates a focused command row only for a deliberate %
     el.remove();
   }
 });
+
+it.each([{ isComposing: true }, { keyCode: 229 }])("does not choose a command while composing in its search field (%j)", async (init) => {
+  const alpha = cmd("alpha", "Alpha"), beta = cmd("beta", "Beta");
+  const onRun = vi.fn();
+  const el = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => { render(h(CommandMenu<CommandContext>, { commands: [alpha, beta], recents: [], onRun, onClose: () => {} }), el); });
+    const input = need(el.querySelector<HTMLInputElement>("input"));
+    const selected = () => el.querySelector('[aria-selected="true"]')?.textContent;
+    const key = async (key: string, opts: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...opts });
+      await act(() => { input.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(selected()).toBe("Alpha");
+    expect(await key("ArrowDown", init)).toBe(false);
+    expect(selected()).toBe("Alpha");
+    expect(await key("Enter", init)).toBe(false);
+    expect(onRun).not.toHaveBeenCalled();
+    expect(await key("ArrowDown")).toBe(true);
+    expect(selected()).toBe("Beta");
+    expect(await key("Enter")).toBe(true);
+    expect(onRun).toHaveBeenCalledExactlyOnceWith(beta);
+  } finally {
+    render(null, el);
+    el.remove();
+  }
+});
