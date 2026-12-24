@@ -24,13 +24,15 @@ describe("Next hour", () => {
   it("leads with the hour running now, then what is next, then the ones still to close", () => {
     const w = nextHourWidget([hour("later", "16:00"), hour("live", "14:00"), hour("early", "09:00"), hour("closed", "10:00", { status: "completed" }), hour("old", "09:00", { date: "2026-12-23" })], [item("b", 15)], NOW);
     sound(w);
-    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now, until 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not closed yet", "check"]]);
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now to 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Not closed", "check"]]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([40, "min left", "40 min left"]);
     // Mini counts down by itself: to the end of this hour, or to the start of the next one when none is on.
     expect(w.endsAt).toBe(NOW + 40 * 60_000);
     expect(nextHourWidget([hour("later", "16:00")], [], NOW).endsAt).toBe(NOW + 100 * 60_000);
     expect(nextHourWidget([], [], NOW)).not.toHaveProperty("endsAt");
     expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.capital", view: "main", params: { closeHourId: "live" } });
+    expect(w.items?.[1]?.open).toMatchObject({ params: { hourId: "later" } });
+    expect(w.footer?.open).toMatchObject({ params: { section: "Today" } });
     expect(w.add).toMatchObject({ id: "capital.hour.plan.v1", field: "intention", input: { date: DAY, startTime: "15:00", category: "Artifact Creation", workMode: "human" }, done: "Planned for 15:00" });
   });
 
@@ -40,11 +42,17 @@ describe("Next hour", () => {
     expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.label])).toEqual([["Item a", "From your backlog · 30 min", "Plan it"]]);
     expect(w.items?.[0]?.action?.input).toEqual({ date: DAY, startTime: "14:20", intention: "Item a", category: "Learning", workMode: "human" });
     expect(w.items?.[0]?.action?.done).not.toContain("Item a");
+    expect(w.items?.[0]?.open).toMatchObject({ params: { backlogId: "a" } });
     const none = nextHourWidget([], [], NOW);
     sound(none);
     expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing is planned. Say what the next hour is for." }, glance: { text: "Nothing planned" } });
     const past = [1, 2, 3].map((n) => hour(`p${n}`, "09:00", { status: "completed", category: "Learning" }));
-    expect(nextHourWidget(past, [], NOW).empty?.text).toContain("hour of learning");
+    const doneDay = nextHourWidget(past, [], NOW);
+    sound(doneDay);
+    expect([doneDay.empty?.text, doneDay.glance?.text]).toEqual(["Today's plan is done: 3 hours closed.", "3 hours closed"]);
+    expect(nextHourWidget(past.map((h) => ({ ...h, date: "2026-12-23" })), [], NOW).empty?.text).toContain("hour of learning");
+    // One still to close is not a day that is done.
+    expect(nextHourWidget([...past, hour("open", "08:00")], [], NOW).glance?.text).toBe("1 to close");
   });
 
   it("plans no hour that would start tomorrow", () => {
@@ -59,6 +67,7 @@ describe("This week", () => {
     const w = weekWidget([hour("a", "09:00", { status: "completed", score: 5 }), hour("b", "10:00", { status: "completed", date: "2026-12-22", score: 2 }), hour("c", "11:00")], NOW);
     sound(w);
     expect(w).toMatchObject({ kind: "chart", value: 2, unit: "hours", glance: { text: "2 hours this week" } });
+    expect(w.footer?.open).toMatchObject({ params: { section: "7-day patterns" } });
     expect(w.series?.[0]).toEqual({ name: "1 scored 4 or 5", points: [["Fri", 0], ["Sat", 0], ["Sun", 0], ["Mon", 0], ["Tue", 1], ["Wed", 0], ["Thu", 1]] });
     const none = weekWidget([], NOW);
     sound(none);

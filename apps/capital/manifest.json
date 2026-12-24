@@ -913,7 +913,7 @@
           {
             "id": "h1",
             "title": "Draft the launch note",
-            "subtitle": "Now, until 15:00",
+            "subtitle": "Now to 15:00",
             "tint": "accent",
             "action": {
               "id": "capital.hour.done.v1",
@@ -945,13 +945,16 @@
             "icon": "clock",
             "open": {
               "app": "dev.mini.capital",
-              "view": "main"
+              "view": "main",
+              "params": {
+                "hourId": "h2"
+              }
             }
           },
           {
             "id": "h3",
             "title": "Review the test plan",
-            "subtitle": "09:00 · Over, not closed yet",
+            "subtitle": "09:00 · Not closed",
             "tint": "warn",
             "action": {
               "id": "capital.hour.done.v1",
@@ -994,7 +997,10 @@
           "text": "Open Capital",
           "open": {
             "app": "dev.mini.capital",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "section": "Today"
+            }
           }
         },
         "glance": {
@@ -1071,7 +1077,10 @@
           "text": "Open Capital",
           "open": {
             "app": "dev.mini.capital",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "section": "7-day patterns"
+            }
           }
         },
         "glance": {

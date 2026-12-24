@@ -5,7 +5,7 @@ import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, explain, namesFrequent, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { categories, closeHourFromParams, explain, namesFrequent, placeFromParams, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
 import { focusSoon } from "./focusSoon";
 import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
@@ -18,6 +18,7 @@ import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { useMinute } from "./TodayGlance";
 import { type TodaySpan, TodayView } from "./TodayView";
+import { useShownRow } from "./showRow";
 import { useStored } from "./useStored";
 import { WantedHours } from "./WantedHours";
 import { firstWeekday } from "./weekPlan";
@@ -66,9 +67,9 @@ export function App() {
   const [said, setSaid] = useState("");
   // Today keeps showing the day or the week while the person looks at another section.
   const [span, setSpan] = useState<TodaySpan>("day");
-  const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   // And which week: this one, or so many before or after it.
   const [ahead, setAhead] = useState(0);
+  const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   // The backlog item or task Mini's launcher opened Capital at (showRow.ts).
   const [shownRow, setShownRow] = useState<ShownRow | null>(null);
   const pickTab = useCallback((t: string) => { setShownRow(null); setTab(t); }, []);
@@ -83,6 +84,7 @@ export function App() {
   // Another section picked: its page settles into place below the section switcher.
   const page = useRef<HTMLDivElement>(null);
   useSettle(page, tab, SETTLE_SM);
+  useShownRow(page, shownRow?.list === "Today" && tab === "Today" ? shownRow : null, hours, () => {});
   const weekly = useMemo(() => (tab === "7-day patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
   // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
@@ -179,9 +181,16 @@ export function App() {
     void refresh();
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
     const openRow = (params: unknown) => { const row = rowFromParams(params); if (row) { setTab(row.list); setShownRow(row); } };
+    // From a widget: an hour of today, or a section. The section already open stays as it is.
+    const openPlace = (params: unknown) => {
+      const { hourId, section } = placeFromParams(params);
+      if (hourId) { setTab("Today"); setSpan("day"); setShownRow({ list: "Today", id: hourId }); }
+      else if ((TABS as readonly string[]).includes(section ?? "")) pickTab(String(section));
+    };
     openCloseOut(mini.view?.params);
     openRow(mini.view?.params);
-    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); if (rowFromParams(args)) void refresh(); });
+    openPlace(mini.view?.params);
+    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); openPlace(args); if (rowFromParams(args) || placeFromParams(args).hourId) void refresh(); });
     let offSettings = () => {};
     try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); setWanting(targetsOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {

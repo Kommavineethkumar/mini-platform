@@ -147,13 +147,20 @@ export function closeHourFromParams(params: unknown): string | undefined {
 }
 
 /** One row Capital is opened at, and the section that lists it. */
-export interface ShownRow { list: "Backlog" | "Agent queue"; id: string }
+export interface ShownRow { list: "Today" | "Backlog" | "Agent queue"; id: string }
 /** `{ backlogId }` or `{ taskId }` in the view params: Mini's launcher found that row and opens Capital at it. */
 export function rowFromParams(params: unknown): ShownRow | undefined {
   if (!params || typeof params !== "object") return undefined;
   const { backlogId, taskId } = params as { backlogId?: unknown; taskId?: unknown };
   if (typeof backlogId === "string" && backlogId) return { list: "Backlog", id: backlogId };
   return typeof taskId === "string" && taskId ? { list: "Agent queue", id: taskId } : undefined;
+}
+
+/** The hour of today a widget's row names, or the section it belongs to. */
+export function placeFromParams(params: unknown): { hourId?: string; section?: string } {
+  if (!params || typeof params !== "object") return {};
+  const { hourId, section } = params as { hourId?: unknown; section?: unknown };
+  return { ...(typeof hourId === "string" && hourId ? { hourId } : {}), ...(typeof section === "string" && section ? { section } : {}) };
 }
 
 /** What a person reads when a call fails: the message itself, never an `Error: ` string. */
