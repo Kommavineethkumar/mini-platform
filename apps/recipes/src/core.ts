@@ -18,6 +18,7 @@ import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
+import type { BarResult } from "./typedResult";
 import { type When, waitWords } from "./when";
 import type { WatchRef } from "./pageChange";
 import type { Missed, RunAgain } from "./whenAgain";
@@ -29,6 +30,7 @@ import { type AfterRef, afterWords } from "./chainWords";
 import { EVENTS, eventLabel } from "./events";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 import type { Asked } from "./asking";
+import { didWithout, plainWhy } from "./whyFailed";
 import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./question";
 import type { RunAnswerInput } from "./waitingRuns";
 import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
@@ -358,6 +360,20 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.sharedcosts": { name: "Shared costs", icon: "users" },
   "dev.mini.spending": { name: "Spending", icon: "chart" },
   "dev.mini.trips": { name: "Trips", icon: "map" },
+  "dev.mini.flashcards": { name: "Flashcards", icon: "layers" },
+  "dev.mini.tables": { name: "Tables", icon: "box" },
+  "dev.mini.canvas": { name: "Canvas", icon: "box" },
+  "dev.mini.people": { name: "People", icon: "users" },
+  "dev.mini.voice": { name: "Voice", icon: "box" },
+  "dev.mini.builder": { name: "Builder", icon: "box" },
+  "dev.mini.capital": { name: "Capital", icon: "box" },
+  "dev.mini.creative": { name: "Creative", icon: "box" },
+  "dev.mini.dashboard": { name: "Dashboard", icon: "box" },
+  "dev.mini.moldable": { name: "Moldable", icon: "box" },
+  "dev.mini.portal": { name: "Portal", icon: "box" },
+  "dev.mini.remote": { name: "Remote", icon: "box" },
+  "dev.mini.testing": { name: "Tests", icon: "box" },
+  "dev.mini.vault": { name: "Vault", icon: "box" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
@@ -419,10 +435,14 @@ export const BUILTIN: Recipe[] = [
     prompt: "",
     steps: [
       { label: "Collect activity", action: "recipes.activity.v1", input: { day: "{{day}}" } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Standup {{today}}\n\nDone ({{day}}):\n{{steps.0.output.text}}\n\nToday:\n{{focus}}" } },
+      { label: "Put it together", action: "recipes.text.join.v1", input: { parts: [
+        { heading: "Done {{day}}", text: "{{steps.0.output.text}}", count: "{{steps.0.output.count}}" },
+        { heading: "Today", text: "{{focus}}" },
+      ] } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Standup, {{date}}\n\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
     ],
     apps: ["dev.mini.notes"],
-    actions: ["recipes.activity.v1", "notes.create.v1"],
+    actions: ["recipes.activity.v1", "recipes.text.join.v1", "notes.create.v1"],
     mode: "ask",
     builtin: true,
     suggested: { kind: "weekdays", at: "09:00" },
@@ -705,6 +725,9 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** A day as people write it, for words a person reads: "24 December 2026". */
+const spelled = (p: { y: number; m: number; d: number }) => `${p.d} ${MONTHS[p.m - 1]} ${p.y}`;
 
 /** Local calendar fields of `ms` at a fixed UTC offset (minutes east of UTC). */
 export function localParts(ms: number, tzOffsetMinutes: number) {
@@ -719,7 +742,8 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
     today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
-    tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
+    date: spelled(p), tomorrowDate: spelled(localParts(now + DAY_MS, tz)),
+    tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgo: ymd(localParts(now - 30 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
     dayStartMs: String(dayStart), dayEndMs: String(dayEnd), weekEndMs: String(dayEnd + ((7 - p.wd) % 7) * DAY_MS),
   };
@@ -855,14 +879,21 @@ export function dayRange(which: "today" | "yesterday", now: number, tz: number):
   return which === "today" ? [start, start + 86_400_000] : [start - 86_400_000, start];
 }
 
-export function digestActivity(rows: ActivityRow[], from: number, to: number, tz: number): { text: string; count: number; apps: string[] } {
+/** Mini's own upkeep, which nobody did: a worker's log lines and the sweep of old records. */
+const UPKEEP = /^(?:schedule|worker|retention)\.|^capability\.call$/;
+/** What happened, as the person would say it: not who did it when that was them, nor an app's version and where it was put. */
+const happened = (r: ActivityRow): string => (r.kind === "app.installed" ? r.summary.replace(/ \S+ \([\w-]+\)$/, "") : r.summary.replace(/^You: /, ""))
+  + (r.result === "ok" || (r.result === "error" && /\bfailed$/.test(r.summary)) ? "" : ` (${r.result === "error" ? "failed" : r.result})`);
+
+/** What was done that day, by app. `looks`: is this an action that only reads? Looking at something is not told as work. */
+export function digestActivity(rows: ActivityRow[], from: number, to: number, tz: number, looks: (action: string) => boolean = () => false): { text: string; count: number; apps: string[] } {
   const by = new Map<string, ActivityRow[]>();
   let count = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
-    if (r.at < from || r.at >= to || r.kind.startsWith("schedule.") || r.kind === "capability.call" || r.appId === APP_ID) continue;
+    if (r.at < from || r.at >= to || UPKEEP.test(r.kind) || r.appId === APP_ID || (r.action && looks(r.action))) continue;
     count++;
-    const k = r.appId ?? "mini";
+    const k = r.appId ?? "dev.mini.platform";
     let list = by.get(k);
     if (!list) { list = []; by.set(k, list); }
     list.push(r);
@@ -873,16 +904,17 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
   for (let e = 0; e < entries.length; e++) {
     const [app, list] = entries[e]!;
     list.sort((a, b) => a.at - b.at);
-    lines.push(`- ${app === "mini" ? "Mini" : appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
+    lines.push(`- ${appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
     const seen = new Set<string>();
     let picked = 0;
     for (let i = 0; i < list.length && picked < 6; i++) {
       const r = list[i]!;
-      if (seen.has(r.summary)) continue;
-      seen.add(r.summary);
+      const said = happened(r);
+      if (seen.has(said)) continue;
+      seen.add(said);
       picked++;
       const p = localParts(r.at, tz);
-      lines.push(`  - ${pad(p.h)}:${pad(p.min)} ${r.summary}${r.result !== "ok" ? ` (${r.result})` : ""}`);
+      lines.push(`  - ${pad(p.h)}:${pad(p.min)} ${said}`);
     }
   }
   return { text: lines.join("\n"), count, apps: [...by.keys()] };
@@ -1436,9 +1468,11 @@ export type RecipesActions = {
   "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
-  "recipes.run.v1": { input: RunInput; output: RunOutput };
+  /** To the person, from Mini: with what the bar says of it, and its way back (typedResult.ts). */
+  "recipes.run.v1": { input: RunInput; output: RunOutput & Partial<BarResult> };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number; busy?: number; later?: number } };
-  "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
+  "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput & { message?: string } };
+  "recipes.run.undo.delete.v1": { input: Pick<RunUndoInput, "runId" | "recipeId" | "routineId">; output: RunUndoOutput & { message?: string } };
   "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
@@ -1448,17 +1482,19 @@ export type RecipesActions = {
   "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
-  "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo } };
-  "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo } };
+  "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo; message: string } };
+  "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo; message?: string } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
+  /** Change one in place: only what is given (routineUpdate.ts). `runs`: when it runs now, in words. `schedule`: the host's entry, when it changed. */
+  "recipes.routine.update.v1": { input: import("./routineUpdate").RoutineUpdateInput; output: { routine: Routine; runs: string; schedule?: unknown; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
-  "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.restore.v1": { input: { id: string; keptAt: number; /** From the undo of a change: the routine is there, and gets back how it was. */ expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.text.list.v1": { input: TextListInput; output: TextListOutput };
   "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };
@@ -1468,6 +1504,7 @@ export type RecipesActions = {
   /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
   "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
   "recipes.widget.recipes.v1": { input: { recipe?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
+  "recipes.launcher.search.v1": { input: { query: string }; output: import("@mini/types").LauncherAnswer };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
@@ -1538,7 +1575,10 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
   const listed = (some: boolean) => steps.filter((s) => s.status === "ok" && s.times && (s.times.done < s.times.of) === some).map((s) => `${stepName(s)}: ${s.note}`);
   const skipped = steps.filter((s) => s.status === "skipped" && !s.quiet).map((s) => `Skipped ${stepName(s)}: ${s.error ?? "not run"}`);
   const asked = steps.filter((s) => !s.quiet).length;
-  const head = asked ? `${ok}/${asked} steps done` : "";
+  const without = status === "ok" ? didWithout(steps) : [];
+  const head = asked ? `${ok}/${asked} ${asked === 1 ? "step" : "steps"} done${without.length ? `, without ${without.length > 1 ? `${without.slice(0, -1).join(", ")} and ` : ""}${without.at(-1)}` : ""}` : "";
+  // The one thing to know of a step whose app is not here.
+  const gone = (s: StepResult) => { const why = s.error ?? "", said = plainWhy(why).replace(/\.$/, ""); return /^No installed app provides /.test(why) && said !== why ? `: ${said}` : ""; };
   switch (status) {
     case "handoff": return [head, "handed to the agent", ...passed, ...again, ...skipped].filter(Boolean).join(", ");
     case "skipped": return "Skipped";
@@ -1547,7 +1587,7 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
     case "partial": {
       const missed = steps.filter((s) => s.status === "ok" && s.missed).map((s) => `${saidOf(s) || stepName(s)} ${s.note ?? ""}`.trim());
       if (missed.length && steps.every((s) => (s.status === "ok" && !(s.times && s.times.done < s.times.of)) || s.quiet)) return missed.join(" ");
-      const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
+      const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : `failed${gone(b)}`}`)), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
     default: { const notes = [...listed(false), ...again], said = steps.map((s) => saidOf(s) || saysOfDocument(s, steps)).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }

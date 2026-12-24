@@ -124,8 +124,8 @@ describe("the dry run says whether Undo can take it back", () => {
     expect(undoLine("recipes.routine.pause.v1", [])).toBeNull(); // refused: no such routine
   });
 
-  it("a run can't be taken back", () => {
-    expect(undoLine("recipes.routine.run.v1", [routine()])).toMatch(/^Undo in the bar can't take a run back/);
-    expect(dryUndo(must(recipesDryRun({ action: "recipes.run.v1", input: { id: "inbox-sweep" } }, ctx([]))).run)).toMatch(/can't take a run back/);
+  it("of a run, only what its steps can take back", () => {
+    expect(undoLine("recipes.routine.run.v1", [routine()])).toMatch(/takes back the steps that can be undone/);
+    expect(dryUndo(must(recipesDryRun({ action: "recipes.run.v1", input: { id: "inbox-sweep" } }, ctx([]))).run)).toMatch(/The others stay as they are/);
   });
 });

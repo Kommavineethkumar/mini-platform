@@ -5,6 +5,7 @@ import type { KinLink } from "@mini/types/sidebar";
 import { agentSidebarState, agentTitle, parseAgent, statusText, type AgentInfo, type WatchedSession } from "./agents";
 import { tidyPath, tildePath } from "@mini/kit/src/nativePath";
 import { fileName } from "./paths";
+import type { Work } from "./atwork/model";
 
 export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
@@ -16,6 +17,8 @@ export interface SessionView {
   agent?: AgentInfo; shellTitle?: string;
   /** The program in the foreground (vim, ssh, ...) while it is not the shell; the title names it. */
   fg?: string;
+  /** Labs, Sessions by what they are doing: what that is. `title` is then said from it, and `plain` is the title without the lab. */
+  work?: Work; plain?: string;
 }
 
 export const basename = (p: string) => fileName(p) || p.slice(0, 1) || "/";
@@ -78,8 +81,8 @@ export function titleFor(s: PtySession): string {
  * summary, else its name, is the title while it runs. An ended session has no agent.
  */
 export function withAgent(v: SessionView, agent: AgentInfo | null): SessionView {
-  const { agent: _was, shellTitle, ...rest } = v;
-  const own = shellTitle ?? v.title;
+  const { agent: _was, shellTitle, work: _work, plain, ...rest } = v;
+  const own = shellTitle ?? plain ?? v.title;
   if (!agent || v.ended) return { ...rest, title: own };
   return { ...rest, title: v.customName?.trim() || agentTitle(agent), agent, shellTitle: own };
 }
@@ -104,6 +107,9 @@ function plainView(s: PtySession): SessionView {
   };
 }
 
+/** What a session is called apart from what it is doing: the name a person gave, else (with the lab) its folder. */
+const placeName = (v: SessionView): string => (v.work ? v.customName?.trim() || basename(v.cwd) || v.title : v.shellTitle ?? v.title);
+
 /** A session that ran at least this long (ms) and ended while you were looking elsewhere is worth an alert in the top bar (AK18). */
 export const ALERT_MIN_RUN_MS = 30_000;
 
@@ -114,7 +120,8 @@ export const ALERT_MIN_RUN_MS = 30_000;
  */
 export function endedAlert(v: SessionView | undefined, code: number | null, now: number, looking: boolean) {
   if (!v || looking || !v.startedAt || now - v.startedAt < ALERT_MIN_RUN_MS) return null;
-  const title = v.title.slice(0, 60);
+  // What it did last is over too: the shell goes by its own name, or its folder.
+  const title = (v.work ? placeName(v) : v.title).slice(0, 60);
   return {
     name: "session.ended",
     data: { title, exit: code === null ? "signal" : code, ran: Math.round((now - v.startedAt) / 1000) },
@@ -141,6 +148,13 @@ function widgetState(v: SessionView, now: number): { rank: number; words: string
     if (a.status === "done") return { rank: 3, words, badge: "Finished", tint: "ok" };
     return { rank: 4, words };
   }
+  if (v.work) {
+    // Labs, at work: the title says what it is, so here is only for how long.
+    const w = v.work, ago = w.at === null ? "" : howLong(now - w.at);
+    if (w.state === "running" || w.state === "up") return { rank: 2, words: ago && `Running for ${ago}`, badge: "Running", tint: "ok" };
+    if (w.state === "failed") return { rank: 1, words: ago && `${ago} ago`, badge: "Failed", tint: "danger" };
+    return { rank: 4, words: w.state === "idle" ? ["Ready", forLong].filter(Boolean).join(" · ") : ago && `${ago} ago` };
+  }
   // The host names the program and not when it started, so the time is the session's.
   if (v.fg || v.running) return { rank: 2, words: [v.fg ? `Running ${v.fg}` : "Running a command", forLong].filter(Boolean).join(" · "), badge: "Running", tint: "ok" };
   if (typeof v.lastExit === "number" && v.lastExit !== 0) return { rank: 1, words: `Last command failed (exit code ${v.lastExit})`, badge: "Failed", tint: "danger" };
@@ -148,10 +162,10 @@ function widgetState(v: SessionView, now: number): { rank: number; words: string
 }
 
 /** The terminal sessions as a widget list (AK8): what each is doing and for how long, the ones that wait for the person first, with a button for a new one. */
-export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}): WidgetData {
+export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}, views: SessionView[] = list.map((s) => toView(s, opts))): WidgetData {
   const title = "Terminals", fresh = { id: "terminal.start.v1", label: "New session", icon: "plus", input: {}, done: "Session started" };
   const home = { text: "Open Terminal", open: { app: "dev.mini.terminal", view: "main" } };
-  const rows = list.map((s, i) => { const v = toView(s, opts); return { v, i, state: widgetState(v, now) }; }).sort((a, b) => a.state.rank - b.state.rank || a.i - b.i);
+  const rows = views.map((v, i) => ({ v, i, state: widgetState(v, now) })).sort((a, b) => a.state.rank - b.state.rank || a.i - b.i);
   if (!rows.length) return { kind: "empty", title, updatedAt: now, empty: { text: "No terminal is open." }, actions: [fresh], footer: home, glance: { text: "No sessions", icon: "term" } };
   const waits = rows.filter((r) => r.state.rank === 0).length, busy = rows.filter((r) => r.state.rank === 2).length, open = rows.filter((r) => !r.v.ended).length;
   const need = `${waits > 99 ? "99+" : waits} ${waits === 1 ? "needs" : "need"} you`;
@@ -209,6 +223,7 @@ export function rowTip(v: SessionView): string {
 /** The dot's state: ended, failed last command, running a command, or idle. */
 export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy" | "idle" {
   if (!v || v.ended) return "ended";
+  if (v.work) return v.work.state === "running" ? "busy" : v.work.state === "failed" ? "failed" : "idle";
   if (v.running) return "busy";
   if (typeof v.lastExit === "number" && v.lastExit !== 0) return "failed";
   return "idle";
@@ -276,6 +291,7 @@ const PROMPT_TITLE = /^[^\s@:]+@[^\s:]+:\s*(\S.*)$/u;
  * the folder, and the program that runs in it: "site", "site · node". Any other title stays as it is.
  */
 export function rowName(v: SessionView): string {
+  if (v.work) return v.title;
   const at = v.agent || v.customName ? null : PROMPT_TITLE.exec(v.title)?.[1]?.trim();
   if (!at) return v.title;
   const folder = at === "/" || at === "~" ? at : basename(at.replace(/[\\/]+$/, "")) || at;
@@ -307,7 +323,7 @@ export function sidebarEntries(list: SessionView[], activeId: string | null, uns
       title: twice(name) ? `${name} ${names.slice(0, i + 1).filter((n) => n === name).length}` : name,
       ...(v.cwd ? { subtitle: v.cwd } : {}),
       ...(v.startedAt ? { openedAt: v.startedAt } : {}),
-      state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : {}) },
+      state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : v.work?.state === "running" ? { loading: true } : {}) },
       ...(from ? { from: [from] } : {}),
     };
   });
@@ -334,7 +350,7 @@ export const sameAgent = (a: SessionView, b: SessionView): boolean => a.shellTit
 
 /** What the watcher (`watchAgents`) needs to know about each session: `front` are the sessions of the tab in front. */
 export function watched(list: readonly SessionView[], front: ReadonlySet<string>, looking: boolean): WatchedSession[] {
-  return list.map((v) => ({ id: v.id, name: v.shellTitle ?? v.title, agent: v.agent ?? null, front: front.has(v.id), viewed: looking && front.has(v.id) }));
+  return list.map((v) => ({ id: v.id, name: placeName(v), agent: v.agent ?? null, front: front.has(v.id), viewed: looking && front.has(v.id) }));
 }
 
 /**

@@ -4,7 +4,7 @@
 // The card says one thing at a time: a job that waits for the person, an answer that came, else what Mini is doing now. It stands in
 // the pane's flow under the page, so it never covers a native page. An answer's words came from a model that read web pages: they are
 // drawn as plain text, and only pages the job opened itself can be pressed.
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, IconButton, PageHead, Spinner, formatShortcut, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { answerText, frontJob, isWorking, type Job } from "../core/jobs";
 import { savedWords } from "../core/readLater";
@@ -13,6 +13,7 @@ import { forgetJob, jobLine, jobNow, jobTab, jobs, jobsStatus, loadJobs, openJob
 import { activeTab } from "../state";
 import { copyAndToast } from "../tabActions";
 import { SiteTile } from "./common";
+import { focusFell } from "./focusFell";
 import "./Jobs.css";
 
 export const JOB_KEY = "Mod+Shift+Enter";
@@ -33,9 +34,25 @@ function JobPages({ job, onOpen }: { job: Job; onOpen: OpenPage }) {
   );
 }
 
+/** The answer. In the card a long one scrolls in a box of its own, which has to be a stop for the keyboard: not every engine makes it one. */
+function Answer({ text }: { text: string }) {
+  const el = useRef<HTMLParagraphElement>(null), [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const p = el.current;
+    if (!p) return;
+    const look = () => setScrolls(p.scrollHeight > p.clientHeight + 1);
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(look);
+    seen.observe(p);
+    return () => seen.disconnect();
+  }, [text]);
+  return <p ref={el} class="job-answer" dir="auto" {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": "Answer" } : {})}>{text}</p>;
+}
+
 function Outcome({ job, onOpen }: { job: Job; onOpen: OpenPage }) {
   return <>
-    {job.answer && <p class="job-answer" dir="auto">{job.answer}</p>}
+    {job.answer && <Answer text={job.answer} />}
     {job.state === "failed" && <p class="job-problem">{job.problem}</p>}
     <JobPages job={job} onOpen={onOpen} />
   </>;
@@ -64,11 +81,17 @@ function WorkingActions({ job, onShowTab }: { job: Job; onShowTab(id: string): v
 }
 
 /** The card under the page. Nothing while there is no job to speak of, and on the tab a job works in, whose own bar says it. */
-export function JobStrip({ onOpen, onShowTab, onAll }: { onOpen: OpenPage; onShowTab(id: string): void; onAll(): void }) {
+export function JobStrip({ onOpen, onShowTab, onAll, onAway }: { onOpen: OpenPage; onShowTab(id: string): void; onAll(): void; /** The last card was put away with the keyboard on it: somewhere for that to go on from. */ onAway?(): void }) {
   const list = jobs.value, now = jobNow.value;
   const waiting = useMemo(() => new Set(Object.keys(now).filter((id) => now[id]?.waiting)), [now]);
   const job = frontJob(list, waiting);
-  const strip = useRef<HTMLElement>(null);
+  const strip = useRef<HTMLElement>(null), away = useRef(false);
+  // While another card takes its place the keyboard stays with that one (KeepPlace).
+  useLayoutEffect(() => {
+    if (!away.current) return;
+    if (!strip.current && focusFell()) onAway?.();
+    if (!strip.current || !focusFell()) away.current = false;
+  });
   if (!job || activeTab.value?.url === "mini://answers" || (isWorking(job) && !!activeTab.value?.agent && jobTab(job) === activeTab.value.id)) return null;
   const others = list.filter((j) => j.id !== job.id && (isWorking(j) || !j.seen)).length;
   const working = isWorking(job), asks = working && waiting.has(job.id);
@@ -85,7 +108,7 @@ export function JobStrip({ onOpen, onShowTab, onAll }: { onOpen: OpenPage; onSho
         {others > 0 && <Button size="sm" kind="ghost" onClick={onAll}>{`${others} more`}</Button>}
         {working ? <WorkingActions job={job} onShowTab={onShowTab} /> : <>
           <EndedActions job={job} />
-          <IconButton icon="x" label="Put this away. It stays in Answers" size={13} onClick={() => void putAway(job.id)} />
+          <IconButton icon="x" label="Put this away. It stays in Answers" size={13} onClick={() => { away.current = true; void putAway(job.id); }} />
         </>}
       </div>
     </section>
@@ -116,7 +139,7 @@ export function AnswersPage({ onOpen, onShowTab }: { onOpen: OpenPage; onShowTab
     <div class="int"><div class="int-in job-list" data-testid="answers">
       <PageHead icon="agent" title={<span ref={heading} tabIndex={-1}>Answers</span>} sub="What you asked Mini to do from the address bar. Kept on this device." />
       {slow && <p role="status">Loading your answers…</p>}
-      {status === "unavailable" && <div><p role="alert">Couldn’t load your answers.</p><Button size="sm" onClick={() => void loadJobs()}>Try again</Button></div>}
+      {status === "unavailable" && <div><p role="alert">Couldn’t load your answers.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadJobs(); }}>Try again</Button></div>}
       {status === "ready" && !list.length && <Empty icon="agent" title="No answers yet" sub={`Type what you want to know in the address bar and press ${formatShortcut(JOB_KEY)}. Mini looks it up while you keep browsing.`} />}
       {list.length > 0 && <ul ref={rows} aria-label="Answers">
         {list.map((job, i) => (

@@ -208,7 +208,7 @@ describe("Replay: a routine a run set up is taken back through Recipes", () => {
     await openAtStep(GONE);
     await click(inPanel("Take back this step"));
     await settleUntil(() => !!inPanel("Take it back"));
-    expect(panel()?.textContent).toContain("Recipes takes it back with its own action, Put back a deleted routine: Put “Invoice sweep” back.");
+    expect(panel()?.textContent).toContain("Recipes takes it back with its own action, Put back a routine: Put “Invoice sweep” back.");
     await click(inPanel("Take it back"));
     await settleUntil(() => !!panel()?.textContent?.includes("Taken back by Recipes."));
     expect(calls.map(([a]) => a)).toEqual(["recipes.routine.restore.v1"]);
