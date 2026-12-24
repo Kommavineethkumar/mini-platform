@@ -674,5 +674,5 @@ export function focusSurface(wvId: string | undefined, opts: { passive?: boolean
   const surface = [...document.querySelectorAll<HTMLElement>(".eng-surface")].find((el) => el.dataset.wv === wvId);
   if (surface) surface.querySelector<HTMLTextAreaElement>(".eng-ime:not(:disabled)")?.focus({ preventScroll: true });
   // A page the system draws is not in this document: the shell has the desktop hand it the keyboard.
-  else if (!opts.passive) postShell({ type: "toolbar.page", op: "focus" });
+  else postShell({ type: "toolbar.page", op: opts.passive ? "shown" : "focus" });
 }

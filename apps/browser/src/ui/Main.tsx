@@ -1712,6 +1712,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       const current = activeTab.peek();
       if (commit !== toolbarCommit.current || current?.id !== tab?.id) return;
       if (c.kind === "switch" && (!pick || !isCurrentTabPick(pick, current, tabs.peek().tabs))) return;
+      // What is typed next is for the page: at once in a tab that has one, else when the new one comes up (the effect on `wvId`).
+      if (c.kind === "switch" || (c.kind === "open" && !c.beside)) toPage.current(false);
       if (c.kind === "ask") ask(text.trim());
       else if (c.kind === "job") void startJob(c.query);
       else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });

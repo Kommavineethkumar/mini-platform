@@ -46,12 +46,23 @@ function settled(then: () => void, at = presses, until = Date.now() + WAIT_MS): 
   else if (Date.now() < until) setTimeout(() => settled(then, at, until), 30);
 }
 
+/** A page that just came up may take this long to be on screen: until then it cannot have the keyboard. */
+const SHOWN_MS = 300;
+
 /** The Browser view `view` asks: the page it shows gets the keyboard, or the band's button that opened what closed. */
-export function pageBack(view: string, op: "focus" | "button"): void {
+export function pageBack(view: string, op: "focus" | "button" | "shown"): void {
+  const free = () => {
+    const a = document.activeElement;
+    if (focused.peek()?.id !== view || editable(a)) return false;
+    return op !== "shown" || !a || a === document.body || a.matches(`iframe[data-item="${CSS.escape(view)}"]`);
+  };
   settled(() => {
-    if (focused.peek()?.id !== view || editable(document.activeElement)) return;
+    if (!free()) return;
     if (op === "button") { returnFocus(button); return; }
-    postDesktop({ type: "window", op: "pageKeyboard", instance: view });
+    const give = () => postDesktop({ type: "window", op: "pageKeyboard", instance: view });
+    give();
+    const at = presses;
+    setTimeout(() => { if (presses === at && pageShows() && free()) give(); }, SHOWN_MS);
   });
 }
 
