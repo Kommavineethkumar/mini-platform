@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { connection } from "../state/connection";
 import { madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, type PollWords } from "@mini/types/teamPolls";
 import { onAskedEvent, resetAskedForTests, wireAsked } from "../state/askedRoom";
 import { closePolls, homesUp, openPolls, pollsSheet, resetPollsForTests, wirePolls } from "../state/pollsStore";
@@ -16,7 +17,7 @@ import { STARTER_PALETTE_COMMANDS } from "./starterCommands";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ room: {} as Record<string, Entry>, seq: 0, down: false, denied: false, slow: 0, tasks: [] as Record<string, unknown>[] }));
+const portal = vi.hoisted(() => ({ room: {} as Record<string, Entry>, seq: 0, down: false, lost: false, denied: false, slow: 0, tasks: [] as Record<string, unknown>[] }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -34,6 +35,7 @@ vi.mock("../api/client", async (orig) => {
       if (op.op === "set") portal.room[op.id] = { value: op.value, seq: portal.seq, by: "u_me", at: Date.now() }; else delete portal.room[op.id];
       applied.push({ i, seq: portal.seq });
     });
+    if (portal.lost) throw new m.HostError(502, { code: "upstream_error", message: "lost" } as never);
     return { applied, rejected };
   };
   const members = { members: [{ userId: "u_me", name: "Ben" }, { userId: "u_asha", name: "Asha" }, { userId: "u_leo", name: "Leo" }] };
@@ -48,9 +50,9 @@ const click = async (el: HTMLElement | null | undefined) => { await act(async ()
 const type = async (el: HTMLInputElement | null | undefined, v: string) => { await act(async () => { must(el).value = v; must(el).dispatchEvent(new Event("input", { bubbles: true })); }); };
 const home = () => root.querySelector<HTMLElement>("[data-home=polls]");
 const answers = (from: ParentNode | null) => [...must(from).querySelectorAll<HTMLElement>(".idisc-ans")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
-const tree = (role = "member") => ({
-  active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
-  accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }],
+const tree = (role = "member", at = "acc/ws") => ({
+  active: { account: "acc", org: "org", workspace: at }, local: [{ id: "local:me", name: "Mine" }],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }, { id: "acc/two", name: "Sales", role, projects: [] }] }] }],
 }) as never;
 const show = async (quiet = false) => { await act(async () => { render(h("div", {}, h(HomePolls, { quiet }), h(PollsDialog, {})), root); }); await flush(); };
 const open = async (how = {}) => { await act(async () => { openPolls(undefined, how); }); await flush(); };
@@ -63,7 +65,7 @@ const heard = async (...ops: object[]) => { await act(async () => { onAskedEvent
 wireAsked(); wirePolls();
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
-  Object.assign(portal, { room: {}, seq: 0, down: false, denied: false, slow: 0, tasks: [] });
+  Object.assign(portal, { room: {}, seq: 0, down: false, lost: false, denied: false, slow: 0, tasks: [] });
   localStorage.clear(); contexts.value = { active: {}, local: [], accounts: [] } as never; readAnew(); resetAskedForTests(); resetPollsForTests();
   status.value = "online" as never; toasts.value = []; layout.value = { mode: 1, items: [] } as never; apps.value = [{ id: TEAMBOARD_APP, enabled: true, manifest: { id: TEAMBOARD_APP, name: "Board" } }] as never;
 });
@@ -135,6 +137,27 @@ describe("on Home", () => {
     await heard(asks("b", "u_gone", { byName: "Mia" }));
     expect(home()?.textContent).toContain("Mia asked");
   });
+  it("reads again after a break in the connection", async () => {
+    asks("a"); await enter();
+    expect(answers(home())[0]).toBe("Tuesday, no one yet");
+    await act(async () => { connection.value = "reconnecting"; }); await flush();
+    portal.room[pollKey("a", "u_asha")].value = pollValue({ question: DAY, byName: "Asha", asked: Date.now(), closed: { people: 0 } }); portal.room[pollKey("a", "u_asha")].seq = ++portal.seq;
+    expect(home()).not.toBeNull();
+    await act(async () => { connection.value = "online"; }); await flush();
+    expect(home()).toBeNull();
+  });
+  it("goes from Home when it was seen in another window", async () => {
+    asks("a"); picks("a", "u_leo", [0]); asks("a", "u_asha", { closed: { people: 1 } });
+    await enter();
+    await click(button("Got it: Which day for the review?", home()));
+    const kept = must(localStorage.getItem("mini.polls.v1"));
+    expect(home()).toBeNull();
+    localStorage.clear(); resetPollsForTests(); await show();
+    expect(home()).not.toBeNull();
+    localStorage.setItem("mini.polls.v1", kept);
+    await act(async () => { window.dispatchEvent(Object.assign(new Event("storage"), { key: "mini.polls.v1" })); }); await flush();
+    expect(home()).toBeNull();
+  });
   it("tells of a teammate's new poll once, and never of one's own or an old one", async () => {
     await enter();
     // Home is in front, and shows it already.
@@ -179,6 +202,45 @@ describe("the dialog", () => {
     portal.down = false;
     await act(async () => { pollsSheet.value = null; }); await flush(); await open({ ask: true });
     expect(dialog()?.querySelector<HTMLInputElement>(".poll-words input")?.value).toBe("Lunch?");
+  });
+  it("asks it once when the answer to the first press was lost", async () => {
+    await enter(); await open({ ask: true });
+    await type(dialog()?.querySelector<HTMLInputElement>(".poll-words input"), "Lunch?"); await click(button("Use Yes and No"));
+    portal.lost = true;
+    await click(button("Ask"));
+    expect(dialog()?.textContent).toContain("Mini cannot reach your team right now.");
+    portal.lost = false;
+    await act(async () => { pollsSheet.value = null; }); await flush(); await open({ ask: true });
+    await click(button("Ask"));
+    expect(Object.keys(portal.room)).toHaveLength(1);
+    expect(dialog()?.querySelectorAll(".poll-list > li")).toHaveLength(1);
+  });
+  it("shows all of a long question", async () => {
+    const text = `${"Which of these would you like us to do first ".repeat(4)}now?`;
+    put(pollKey("a", "u_asha"), pollValue({ question: { ...DAY, text }, byName: "Asha", asked: Date.now() }), "u_asha");
+    await enter(); await open();
+    expect(dialog()?.querySelector(".poll-q")?.textContent).toContain(text);
+  });
+  it("offers to open again only what can be", async () => {
+    const day = 86_400_000;
+    put(pollKey("old", "u_me"), pollValue({ question: DAY, byName: "Ben", asked: Date.now() - 31 * day, closed: { people: 0 } }), "u_me", Date.now() - 5 * day);
+    await enter(); await open();
+    expect(dialog()?.querySelectorAll(".poll-over li[class], .poll-over .poll-list > li").length).toBeGreaterThan(0);
+    expect(button("Open again: Which day for the review?")).toBeUndefined();
+    expect(button("Take out: Which day for the review?")).toBeDefined();
+  });
+  it("takes a poll back after a switch to another workspace, closes with the place, and names the other one", async () => {
+    await enter(); await open({ ask: true });
+    await type(dialog()?.querySelector<HTMLInputElement>(".poll-words input"), "Lunch?"); await click(button("Use Yes and No")); await click(button("Ask"));
+    const undo = must(toasts.value.at(-1)?.onAction), scope = must(pollsSheet.value).scope;
+    expect(Object.keys(portal.room)).toHaveLength(1);
+    await act(async () => { contexts.value = tree("member", "acc/two"); }); await flush();
+    expect(dialog()).toBeNull();
+    await act(async () => { undo(); }); await flush();
+    expect(Object.keys(portal.room)).toEqual([]);
+    await act(async () => { openPolls(scope); }); await flush();
+    expect(dialog()).toBeNull();
+    expect(toasts.value.at(-1)?.text).toBe("This is in Design. Switch to it first.");
   });
   it("closes a poll of one's own, opens it again and takes it out with what people picked", async () => {
     asks("a", "u_me"); picks("a", "u_leo", [0], "u_me");
