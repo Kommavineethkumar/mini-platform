@@ -26028,14 +26028,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.27.0",
+    "version": "0.27.1",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.27.0",
+      "version": "0.27.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39374,8 +39374,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.24.0",
-    "sha256": "da65f316493eae756aaa306f60eaf3d6aa0c4ee46a33a2574e11dfb3881d048b",
-    "size": 1550077,
+    "sha256": "6cded343fbbe5659eb9b2cf3eb7c92524b47b751442863ab551f41a0b13f4aa9",
+    "size": 1555565,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -40127,6 +40127,117 @@
                 }
               }
             }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.arrive.v1",
+          "title": "Receive files from another workspace",
+          "description": "Keeps the files a person copies here from another workspace of theirs (Labs, Copy files to another workspace). Only Files' own screen may call it, after their press: an agent or another app is refused. Never replaces anything: a taken name gets a number. Files of an organisation are taken only from a workspace of the same organisation.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The copy this belongs to, as the first call answered it"
+              },
+              "from": {
+                "type": "object",
+                "description": "First call: the workspace the files are in",
+                "properties": {
+                  "workspace": {
+                    "type": "string"
+                  },
+                  "account": {
+                    "type": "string"
+                  },
+                  "org": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  }
+                }
+              },
+              "parts": {
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "integer"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "From the copied thing's own name on"
+                    },
+                    "dir": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "string",
+                      "description": "The file, or a piece of it, as plain base64: 3 MB at most in one call"
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "description": "More of this file follows"
+                    },
+                    "drop": {
+                      "type": "boolean",
+                      "description": "Forget the unfinished file"
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "path"
+                  ]
+                }
+              },
+              "end": {
+                "type": "boolean",
+                "description": "That was all"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "missed": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "made": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "integer"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "missed"
+            ]
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -42975,6 +43086,13 @@
           "type": "boolean",
           "title": "Labs: See Word, Excel, sound and video",
           "description": "Word documents, Excel sheets and PowerPoint slides show their words in the preview, and sound and video files play there. Files are only read, on this device. Layout, pictures and comments in a document are not shown, and the preview says so. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOtherWorkspace",
+          "type": "boolean",
+          "title": "Labs: Copy files to another workspace",
+          "description": "Adds “Copy to another workspace…” to a file’s or folder’s menu and to picked files. You choose the workspace, and Mini says what goes along and what stays. The original does not change, nothing there is replaced, and one Undo moves the copies to that workspace’s Trash. An organisation’s files stay in its workspaces. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -54784,14 +54902,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.59.0",
+      "version": "1.60.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59042,7 +59160,7 @@
           "key": "labsTemplates",
           "type": "boolean",
           "title": "Labs: Your own templates",
-          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -70344,8 +70462,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.30.0",
-    "sha256": "dccbab17a0229b1b43b8c60a4b17f0a1691bcafde4ea0bef5101ac47feee36ce",
-    "size": 645509,
+    "sha256": "8d6959d6bbec3a463c6a6cb9269d4262c0b422ba74e2bd927c9395a6984cf98a",
+    "size": 645559,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -86940,14 +87058,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.41.0",
+    "version": "1.41.1",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.41.0",
+      "version": "1.41.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
