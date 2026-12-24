@@ -1,6 +1,6 @@
 // The rules of the shared week, without a page or a room.
 import { describe, expect, it } from "vitest";
-import { bringKey, bringsText, cookKey, cooksText, eaters, eatKey, eatsText, type Dinner, dinnerKey, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersValue, DISH_BYTES, dishKey, lostOps, neededOf, planOps, readDinners, removeOps, roomFor, shoppedKey, toShare } from "../src/dinners";
+import { bringKey, bringsText, cookingText, cookKey, cooksText, eaters, eatKey, eatsText, type Dinner, dinnerKey, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersValue, DISH_BYTES, dishKey, lostOps, neededOf, planOps, readDinners, removeOps, roomFor, shoppedKey, toShare } from "../src/dinners";
 import type { Dish } from "../src/dish";
 
 const TODAY = "2026-12-24";
@@ -15,6 +15,8 @@ describe("what is let into the room", () => {
     expect(dinnerProblem(dinnerKey("a1"), dinner("Dal", { serves: 4, minutes: 30 }))).toBeNull();
     expect(dinnerProblem(dishKey("a1"), dal)).toBeNull();
     expect(dinnerProblem(cookKey("a1", "u:ben@x"), { name: "Ben" })).toBeNull();
+    expect(dinnerProblem(cookKey("a1", "ben"), { name: "Ben", ready: "19:30" })).toBeNull();
+    expect(dinnerProblem(cookKey("a1", "ben"), { name: "Ben", ready: "at 7" })).toBe("ready");
     expect(dinnerProblem(shoppedKey("a1"), { serves: 4 })).toBeNull();
     expect(dinnerProblem(eatKey("a1", "u:ben@x"), { name: "Ben", date: TODAY, in: false })).toBeNull();
     expect(dinnerProblem(bringKey("a1", "ben"), { name: "Ben", date: TODAY, what: "Salad" })).toBeNull();
@@ -44,6 +46,11 @@ describe("reading it", () => {
   it("counts only a person's own word that they cook", () => {
     const [d] = readDinners([entry(cookKey("a1", "ben"), { name: "Ben" }, "asha"), entry(cookKey("a1", "asha"), { name: "Asha\u202E" }, "asha"), entry(dinnerKey("a1"), dinner("Dal"))]);
     expect(d?.cooks).toEqual([{ id: "asha", name: "Asha" }]);
+  });
+  it("goes by the cook who last said when it is ready", () => {
+    const [d] = readDinners([entry(dinnerKey("a1"), dinner("Dal")), entry(cookKey("a1", "asha"), { name: "Asha", ready: "19:00" }), entry(cookKey("a1", "ben"), { name: "Ben", ready: "19:30" }, "ben"), entry(cookKey("a1", "kim"), { name: "Kim" }, "kim"), entry(cookKey("a1", "vic"), { name: "Vic", ready: "21:00" })]);
+    expect(d?.ready).toBe("19:30"); expect(d && cookingText(d, "ben")).toMatch(/^You, Asha and Kim cook, ready about 7:30\sPM$/);
+    expect(cookingText({ cooks: [] }, "ben")).toBe("");
   });
   it("counts only a person's own word that they eat along, and only for the day they said it about", () => {
     const word = (name: string, yes: boolean, date = TODAY) => ({ name, date, in: yes });

@@ -114,7 +114,8 @@ An app that keeps lists starts with a line that says `Only you can see these rec
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
 stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
 also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
-you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone. Design and limits:
+you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
+`Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
 
 ## Several apps at once
@@ -159,7 +160,8 @@ what to do.
 
 With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
 Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
-to bring that copy to your newest version ([how it works](../design/builder-carry.md)).
+to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
+offers to put both together where that works ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

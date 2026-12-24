@@ -30,7 +30,7 @@ async function readBoard(today: string): Promise<BoardRead> {
   } catch { return { kind: "failed" }; }
 }
 
-export function PlanDayPanel({ hours, busy: events, backlog, today, now, work, actAll, quiet, onClose }: { hours: Row[]; /** Today's events: nothing is laid over them. */ busy: readonly Busy[]; backlog: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; actAll: ActAll; quiet: boolean; onClose: () => void }) {
+export function PlanDayPanel({ want = null, hours, busy: events, backlog, today, now, work, actAll, quiet, onClose }: { /** What gets the week to the hours wanted (Labs). */ want?: Idea | null; hours: Row[]; /** Today's events: nothing is laid over them. */ busy: readonly Busy[]; backlog: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; actAll: ActAll; quiet: boolean; onClose: () => void }) {
   const [board, setBoard] = useState<BoardRead>({ kind: "none" });
   const [chosen, setChosen] = useState<Placed[]>([]);
   const heading = useRef<HTMLHeadingElement>(null), busy = useRef(false), turn = useRef(0);
@@ -60,9 +60,10 @@ export function PlanDayPanel({ hours, busy: events, backlog, today, now, work, a
 
   const earlier = sameAs(hours, today).map(s => ({ ...s, ideas: notYetToday(s.ideas, hours, today) })).filter(s => s.ideas.length > 0);
   const tasks = board.kind === "tasks" ? notYetToday(board.ideas, hours, today) : [];
-  const open = notYetToday(backlogIdeas(backlog), hours, today);
+  const wanted = want ? notYetToday([want], hours, today) : [];
+  const open = notYetToday(backlogIdeas(backlog), hours, today).filter(i => !wanted.some(w => w.key === i.key));
   const source = (ideas: Idea[]) => ({ ideas, has, onTick: (i: Idea, on: boolean) => (on ? add([i]) : drop([i.key])) });
-  const nothing = earlier.length === 0 && tasks.length === 0 && open.length === 0;
+  const nothing = wanted.length === 0 && earlier.length === 0 && tasks.length === 0 && open.length === 0;
   const full = openStarts(hours, today, at, events, work).length === 0;
   const kept = keptClear(events, planFrom(at, work), work[work.length - 1]?.end ?? 0), picked = board.kind === "tasks" && board.picked;
   const boardTasks = tasks.length > 0 && board.kind === "tasks" && <Source title={board.title} {...source(tasks)}/>;
@@ -73,6 +74,7 @@ export function PlanDayPanel({ hours, busy: events, backlog, today, now, work, a
       <div class="pd-from">
         {/* What the person already picked for today comes before anything else. */}
         {picked && boardTasks}
+        {wanted.length > 0 && <Source title="Toward the hours you want" {...source(wanted)}/>}
         {earlier.length > 0 && <div class="pd-same">{earlier.map(s => {
           const on = s.ideas.every(has);
           return <button key={s.day} type="button" class="intent-chip" aria-pressed={on} onClick={() => (on ? drop(s.ideas.map(i => i.key)) : add(s.ideas))}>{s.label}, {count(s.ideas.length, "hour")}</button>;

@@ -318,7 +318,7 @@ function Work({ node, story, c, masked, openStep, lit, onOpenStep, onRest, steps
       </button>
       {!shut && (
         <>
-          {!loaded && stepsUnavailable && <div class="hs-none"><span role="status">Couldn’t read this sub-agent’s steps.</span> <Button size="sm" kind="ghost" onClick={onRetrySteps}>Retry steps</Button></div>}
+          {!loaded && stepsUnavailable && <div class="hs-none"><span role="status">Couldn’t read this helper’s steps.</span> <Button size="sm" kind="ghost" onClick={onRetrySteps}>Retry steps</Button></div>}
           {empty && <div class="hs-none">{empty}</div>}
           <ol class="hs-beats" key={node.id}>
             {first > 0 && <li class="hs-beat" data-kind="fold"><span class="hs-mark" aria-hidden="true" /><LinkButton onClick={() => setEarlier(true)}>Show {first} earlier</LinkButton></li>}
@@ -423,7 +423,7 @@ export function HelperStory({ c, s, node: given, above, order, conversationId, o
   const quiet = node.state === "done" || node.state === "running";
   return (
     <AgentViewContext.Provider value={viewHere}>
-      <section ref={box} class="ag-agent-detail hs" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
+      <section ref={box} class="ag-agent-detail hs" aria-label={`Helper: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack(); } }}>
         <StoryNav above={above} node={node} order={order} onOpen={onOpen} onBack={onBack} />
         <header class="hs-who">

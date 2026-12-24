@@ -1,18 +1,22 @@
 // Team today: one card above the grid in a team workspace. Each person writes one line for today and everyone in the team sees the
-// lines as they are written; under them, the team's shared events still to come (the reader's own view, never written to the
+// lines as they are written; under them, who is away and whose turn it is (Duties.tsx), and the team's shared events still to come (the reader's own view, never written to the
 // room). App.tsx mounts it only while it is not hidden and nothing else asks for the first look. Words, days and what counts
 // are in core/teamToday.ts, the room in teamTodayState.ts.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, useCollabRoom, useListMotion } from "@mini/kit";
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
+import { awayDays, awayToday } from "../core/duties";
+import { duties } from "../dutiesState";
 import type { Store } from "../store";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
 import { toBar } from "./ctx";
+import { AwayLine, DutyLines } from "./Duties";
 import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
 
-const SHOWN = 6;
+/** Lines before "Show all"; fewer while the team has duties, so the card stays about as high. */
+const SHOWN = 6, SHOWN_BESIDE = 4;
 
 /** The card, once the Dashboard has been on screen: a page opened out of sight joins no room. */
 export function TeamTodayCard({ store, pressed }: { store: Store; /** Opened by a press: the keyboard goes to the box. */ pressed?: boolean }) {
@@ -25,12 +29,16 @@ export function TeamTodayCard({ store, pressed }: { store: Store; /** Opened by 
 function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const team = useMemo(() => new TeamToday(store), [store]);
   useEffect(() => () => team.dispose(), [team]);
+  const round = useMemo(() => duties(store), [store]);
+  useEffect(() => round.hold(), [round]);
   void audience.value; // subscribe: `redact` reads the current audience
-  const now = store.minute.value;
+  const now = store.minute.value, due = (round.rows.value?.length ?? 0) > 0;
   const { entries, peers, readOnly, status, room } = useCollabRoom<TeamLine, never>(team.room.value);
   const scope = team.scope.value;
   useEffect(() => team.prune(), [team, entries, status, now]);
-  useEffect(() => { if (scope) void team.readSchedule(); }, [team, scope, now, store.decls.value]);
+  useEffect(() => { if (scope) void team.readSchedule(due); }, [team, scope, now, store.decls.value, due]);
+  useEffect(() => round.meet(entries), [round, entries]);
+  useEffect(() => round.tick(), [round, round.rows.value, now, round.failed.value]);
   const card = useRef<HTMLElement>(null);
   useEffect(() => { if (pressed) card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine, button")?.focus(); }, []);
 
@@ -41,9 +49,11 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const canWrite = room ? !readOnly : scope.capabilities.canWrite && !!me;
   const read = team.schedule.value;
   const together = read && showsAll(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
+  const away = read && showsAll(read.privacy) ? awayToday(read.out, now) : [], turns = round.list(now);
+  const ahead = read && showsAll(read.privacy) ? awayDays(read.ahead) : [];
   const here = new Set(peers.map((p) => p.id));
   const lines = !canWrite && mine ? [mine, ...others] : others;
-  const some = lines.length > 0 || together.events.length > 0;
+  const some = lines.length > 0 || together.events.length > 0 || turns.length > 0 || away.length > 0;
   if (!canWrite && !some) return null;
   if (team.failed.value && !room) return (
     <section class="tt" aria-labelledby="tt-title" data-testid="team-today">
@@ -64,7 +74,9 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
         {canWrite ? <Mine team={team} mine={mine} now={now} offline={status === "offline"} /> : <p class="tt-view">{VIEW_ONLY}</p>}
         {!some && more}
       </div>
-      {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} />}
+      {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} most={turns.length > 0 ? SHOWN_BESIDE : SHOWN} />}
+      {away.length > 0 && <AwayLine away={away} />}
+      {turns.length > 0 && <DutyLines team={round} list={turns} away={ahead} now={now} />}
       {together.events.length > 0 && (
         <div class="tt-next">
           <h3 class="wu-h" id="tt-next">Together today</h3>
@@ -140,10 +152,10 @@ function Mine({ team, mine, now, offline }: { team: TeamToday; mine: ShownLine |
   );
 }
 
-function Lines({ lines, me, here, now }: { lines: ShownLine[]; me: string | undefined; here: ReadonlySet<string>; now: number }) {
+function Lines({ lines, me, here, now, most }: { most: number; lines: ShownLine[]; me: string | undefined; here: ReadonlySet<string>; now: number }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
-  const shown = all ? lines : lines.slice(0, SHOWN);
+  const shown = all ? lines : lines.slice(0, most);
   useListMotion(list, shown.map((l) => l.id));
   return (
     <>
@@ -164,7 +176,7 @@ function Lines({ lines, me, here, now }: { lines: ShownLine[]; me: string | unde
           );
         })}
       </ul>
-      {lines.length > SHOWN && <span class="tt-all"><Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${lines.length}`}</Button></span>}
+      {lines.length > most && <span class="tt-all"><Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${lines.length}`}</Button></span>}
     </>
   );
 }
