@@ -11,7 +11,7 @@ const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
 const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../webview", () => ({ wv: { hitTest } }));
 vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
 vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children, onClose }: { children: preact.ComponentChildren; onClose(): void }) => h("div", { onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); } }, children) }));

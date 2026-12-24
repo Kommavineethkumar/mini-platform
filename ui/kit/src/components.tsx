@@ -18,7 +18,7 @@ import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, tabStops, useKeepFocus } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, startOnceRead, tabStops, useKeepFocus } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -980,8 +980,13 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
     const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
+    // A body that is still being read (its grey lines show) is no place to start yet: a form would open on Cancel and stay there.
+    const body = Array.isArray(o.first) && !document.activeElement?.closest(".db") ? (o.first as readonly string[]).filter((sel) => !sel.startsWith(".df")) : [];
+    const read = el && o.trap && body.length
+      ? startOnceRead(el, () => !!el.querySelector(".db .mini-skel"), () => { body.some((sel) => focusFirst([...el.querySelectorAll<HTMLElement>(sel)].filter(isTabStop))); })
+      : undefined;
     const letGo = el && !o.menu && o.keep !== false && (o.trap || o.autofocus !== false) ? keepFocusIn(el, { wait: true }) : undefined;
-    return () => { letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
+    return () => { read?.(); letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame

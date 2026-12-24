@@ -7,6 +7,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
 import { type Offer, offerKey } from "./keeper";
+import { type Limit, LIMIT_KEY, limitOf, type LimitRow } from "./limit";
 import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, questionKey, ROOM, type Row, rowsOf, runsOn, sameValue, sameWords, type Sub, subKey, tell, seatsKey, trialKey, type Told, useKey, type Value, type Wish } from "./teamSubs";
 import { explain } from "./useBills";
 import { ask, askedAgain, oldNos, refused, type WishRow, wishesOf } from "./wishes";
@@ -36,6 +37,8 @@ export interface TeamSubs {
   me: Me; rows: Row[];
   /** What somebody asks the team to pay for. */
   wishes: WishRow[];
+  /** What the team may pay in a year, where somebody set that. */
+  limit?: LimitRow;
   /** What the list is doing instead of showing. */
   state: "ready" | "opening" | "slow" | "offline" | "removed";
   /** Shown as it was last read here; the Portal does not answer. */
@@ -67,6 +70,8 @@ export interface TeamSubs {
   start: (row: WishRow, told: Told) => Promise<Back>;
   /** Asks everyone whether they use it, or no longer. */
   question: (row: Row, on: boolean) => Promise<Back>;
+  /** Null takes the limit away. */
+  setLimit: (next: Pick<Limit, "amount" | "currency"> | null) => Promise<Back>;
   /** Undefined: I say nothing about it any more. */
   use: (row: Pick<Row, "key">, uses: boolean | undefined) => Promise<void>;
 }
@@ -103,7 +108,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   const self = scope?.self, name = clean(self?.name ?? "", 120) || "A teammate";
   const me = useMemo<Me>(() => ({ id: self?.id ?? "", name, manages: !!scope && MANAGES.includes(scope.role), ...(scope && !scope.capabilities.canWrite ? { looks: true } : {}) }), [self?.id, name, scope?.role, scope?.capabilities.canWrite]);
   const entries = here ? rs.entries : [];
-  const rows = useMemo(() => rowsOf(entries, today), [entries, today]), wishes = useMemo(() => wishesOf(entries), [entries]);
+  const rows = useMemo(() => rowsOf(entries, today), [entries, today]), wishes = useMemo(() => wishesOf(entries), [entries]), limit = useMemo(() => limitOf(entries), [entries]);
 
   const waits = !!scope && !unopened && (!here || rs.status === "loading" || rs.status === "closed");
   const [slow, setSlow] = useState(false);
@@ -154,7 +159,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
 
   return {
     ...(scope ? { team: placeName(scope) } : {}),
-    me, rows, wishes, viewOnly, can, stale: here && rs.status === "offline",
+    me, rows, wishes, ...(limit ? { limit } : {}), viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),
     share: (told, bill) => run(async (r) => {
@@ -236,6 +241,13 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       if (!on && was) await r.remove(id, { ifSeq: was.seq });
       if (on) did(row.key, row.sub, "asked who uses it");
       return () => run(async (p) => { if (on) await p.remove(id, { ifSeq: seq }); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }, { ifSeq: p.get(id)?.seq ?? 0 }); });
+    }),
+    setLimit: (next) => run(async (r) => {
+      const was = limit?.limit, now = r.get(LIMIT_KEY), ifSeq = now && was && sameValue(now.value, was) ? now.seq : limit?.seq ?? 0, say = (words: string) => mini.shared?.did?.(words);
+      const seq = next ? (await r.update(LIMIT_KEY, { kind: "limit", ...next, by: { id: me.id, name: me.name }, on: today }, { ifSeq })).seq : 0;
+      if (!next && now) await r.remove(LIMIT_KEY, { ifSeq });
+      say(!next ? "took away the limit for a year" : was ? "changed the limit for a year" : "set a limit for a year");
+      return () => run(async (q) => { if (was) await q.update(LIMIT_KEY, was, { ifSeq: seq }); else if (next) await q.remove(LIMIT_KEY, { ifSeq: seq }); say("undid the change to the limit"); });
     }),
     // Not told in "What changed": twelve people answering is no news, and whoever decides sees the count on the row.
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),

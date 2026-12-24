@@ -170,7 +170,7 @@ export function App() {
     return (
       <main class="page mini-root" aria-busy={!error}><div class="column">
         <h1 class="sr-only">Spending</h1>
-        {error ? <EmptyPanel kind="error" title="Your spending could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} /><Skeleton width="40%" height={24} /><Skeleton width="82%" /><Skeleton width="68%" /></div>}
+        {error ? <EmptyPanel fill kind="error" title="Your spending could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} radius={8} /><Skeleton width="40%" height={24} /><Skeleton width="82%" /><Skeleton width="68%" /></div>}
       </div></main>
     );
   }

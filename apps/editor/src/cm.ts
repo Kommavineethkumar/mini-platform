@@ -17,6 +17,7 @@ import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { runErrorsSlot } from "./runerrors/runErrorsField";
+import { siteErrorsSlot } from "./site/siteField";
 import { rewindGhostExtension } from "./rewindGhostField";
 import { type TextMark, toggleMark } from "./textMarks";
 import { runMarksSlot } from "./run/marksSlot";
@@ -218,6 +219,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     problemsSlot.of([]),
     codeSlot.of([]),
     runErrorsSlot.of([]),
+    siteErrorsSlot.of([]),
     guidesSlot.of([]),
     conflictsSlot.of([]),
     runSlot.of([]),
