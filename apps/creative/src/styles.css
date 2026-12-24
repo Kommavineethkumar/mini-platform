@@ -584,17 +584,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work { flex: none; }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
-/* One lane at a time in a narrow window (LaneSwitch.tsx): the lane names sit above it as tabs, each with its count; the
-   one shown is also bold and ticked. A finger swiping sideways changes the lane, so the browser keeps only up and down. */
+/* One lane at a time in a narrow window (LaneSwitch.tsx): the lane names sit above it as tabs, each with its mark and count; the
+   one shown is also bold, on a raised pill. Names too long for the pane scroll sideways. A finger swiping sideways changes the lane, so the browser keeps only up and down. */
 .creative-app .lane[hidden] { display: none; }
 .creative-app .lanes.one { touch-action: pan-y pinch-zoom; }
 /* The tab above names the lane shown, so its heading steps out of sight but stays for people who move by headings. */
 .creative-app .lanes.one > .lane > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.creative-app .lane-switch { position: relative; display: flex; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
-.creative-app .lane-switch > button { position: relative; z-index: 1; /* style-ok: local stacking, keeps the tab above the gliding pill */ flex: 1 1 0; min-width: 0; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.creative-app .lane-switch { position: relative; display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
+.creative-app .lane-switch > button { position: relative; z-index: 1; /* style-ok: local stacking, keeps the tab above the gliding pill */ flex: 1 0 0; min-width: max-content; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .lane-switch > button:hover { color: var(--ink); }
 .creative-app .lane-switch > button.on { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); color: var(--ink); font-weight: var(--fw-semibold); }
-.creative-app .lane-switch > button.on svg { flex: none; color: var(--k-ink); }
+.creative-app .lane-switch > button > svg { flex: none; }
+.creative-app .lane-switch > button.on > svg { color: var(--k-ink); }
 /* Once measured, one raised pill sits behind the shown tab and glides to the next (LaneSwitch.tsx); transform only. */
 .creative-app .lane-switch.measured > button.on { background: transparent; box-shadow: none; }
 .creative-app .lane-thumb { position: absolute; z-index: 0; /* style-ok: local stacking, under the tab labels */ top: 0; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); pointer-events: none; }

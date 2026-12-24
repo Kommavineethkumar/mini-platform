@@ -76,7 +76,7 @@ The rules are one entry of the session's room (`rules`, validated in `model.ts`)
 
 ### One lane at a time
 
-At 760 px wide or less, the board shows one lane at a time, with a row of lane tabs above it (each with its card count). Swipe the board sideways with one finger to go to the next or previous lane. A card you move to another lane is followed there.
+At 760 px wide or less, the board shows one lane at a time, with a row of lane tabs above it (each with its lane's mark and card count; the shown one scrolls into sight when they do not all fit). Swipe the board sideways with one finger to go to the next or previous lane. A card you move to another lane is followed there.
 With `Life on the lane tabs` (Labs) on, the hidden lanes' tabs also show who is there and what is new.
 With `Within thumb reach` (Labs) on, a small dock at the foot of the screen holds the lane before and after, `Add a card` and, once live, Raise hand.
 
