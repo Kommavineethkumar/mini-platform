@@ -4,7 +4,7 @@ import { parseAddress } from "@mini/types";
 import { bringUpdateSpec } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
-import { costPlatform, CostLimit, addCost, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
+import { costPlatform, CostLimit, addCost, offCostLimit, onCostLimit, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
@@ -1952,6 +1952,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       error = PROVIDER_LOST;
     }
     execution?.stop();
+    if (!isSub) offCostLimit(opts);
     run.status = status;
     run.reason = reason;
     run.endedAt = now();
@@ -3975,6 +3976,24 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return changed;
   };
   /** True when the run may go on. At the budget the person decides (UI); a headless run just ends. */
+  const budgetAsks = new Mutex();
+  if (p.askBudget && !isSub) onCostLimit(opts, (shortBy) => budgetAsks.run(async () => {
+    const limit = run.costBudgetUsd ?? 0, used = paid(), step = opts.costBudgetUsd ?? 0;
+    // Another budget's worth, or what the next step needs when that is more.
+    const more = Math.max(step, Math.ceil(shortBy * 100) / 100), raised = Math.round((limit + more) * 100) / 100;
+    run.status = "waiting";
+    run.pause = { kind: "budget", used, limit, money: true };
+    await saveRun();
+    island("needs", `${run.title} · spending limit reached`);
+    const answer = await p.askBudget!({ runId, used, limit, money: { raised, ...(run.cost?.unpriced ? { about: true as const } : {}) } }, signal).catch(() => "stop" as const);
+    run.pause = undefined;
+    run.status = "running";
+    if (answer !== "continue" || signal?.aborted) return 0;
+    run.costBudgetUsd = raised;
+    await saveRun();
+    island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+    return raised - limit;
+  }), conv.goal);
   const withinBudget = async (): Promise<boolean> => {
     const limit = run.budget ?? 0;
     if (limit <= 0 || tokensUsed() < limit) return true;
@@ -3984,7 +4003,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       run.pause = { kind: "budget", used, limit };
       await saveRun();
       island("needs", `${run.title} · token budget reached`);
-      const answer = await p.askBudget({ runId, used, limit }, signal).catch(() => "stop" as const);
+      const answer = await budgetAsks.run(() => p.askBudget!({ runId, used, limit }, signal)).catch(() => "stop" as const);
       run.pause = undefined;
       run.status = "running";
       if (answer === "continue" && !signal?.aborted) {
@@ -4589,6 +4608,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           promptCacheKey: cacheKey,
           stream: true as const,
         };
+        // A run at its money limit asks here: nothing has gone out yet, and the clock of a silent stream has not started.
+        await pricedPlatform.room(req);
+        if (signal?.aborted) return await finish("stopped", "stopped");
         // Dispatch is a durable boundary of its own. A failed checkpoint must never reach the
         // provider or the model retry loop, even when no external report has arrived yet.
         mStep.providerAttemptId = globalThis.crypto.randomUUID();
