@@ -175,7 +175,7 @@ export interface MiniEnv {
   root?: {
     classList: { toggle(c: string, on?: boolean): unknown };
     dataset?: Record<string, string | undefined>;
-    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown };
+    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown; colorScheme?: string };
     setAttribute?(k: string, v: string): void;
     removeAttribute?(k: string): void;
   } | null;
@@ -286,6 +286,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
+    // The boot script wrote it on the root for the first frame (vite.ts), where the kit's own rule can't change it. Left as it was, a
+    // page whose theme changed keeps the old scheme: its see-through parts and native controls stay light in the dark.
+    if (root?.style?.colorScheme) root.style.colorScheme = t;
     if (!root?.dataset) return;
     if (material) root.dataset.material = material; else delete root.dataset.material;
   }
