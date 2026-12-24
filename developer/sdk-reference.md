@@ -104,8 +104,10 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.shared: MiniShared` | Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". |
 | `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". |
 | `mini.phone: MiniPhone` | A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". |
+| `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
+| `mini.links: MiniLinks` | Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". |
 | `mini.addOns: MiniAddOns` | The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. |
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
@@ -634,7 +636,7 @@ export default defineWorker<Actions>({
 <!-- sdk:end -->
 
 - `ctx.cap` passes the capability's result through unchanged: `storage.kv/get` resolves to `{value}`, not the bare value. A streaming op such as `model/complete` resolves to an **array of chunks**. A host error rejects with an `Error` that has `code` and `detail`.
-- `ctx.invoke` resolves to the called action's **output** and rejects with the error `code` if the call is denied; if a person has not decided within the remaining time it rejects with `code: "timeout"` and `detail.request`. The declared type says `Promise<InvokeResponse>`, which is wrong for the current host; cast it (see [the FAQ](faq.md#why-does-ctxinvoke-not-return-the-status)).
+- `ctx.invoke` resolves to the called action's **output** and rejects with the error `code` if the call is denied; if a person has not decided within the remaining time it rejects with `code: "timeout"` and `detail.request`. Pass the output as the type argument: `ctx.invoke<{ id: string }>("notes.create.v1", { text })` (see [the FAQ](faq.md#why-does-ctxinvoke-not-return-the-status)).
 - Limits: 30 seconds per call (up to 10 minutes with `timeoutMs`), 64 MB heap, no DOM, no `fetch`, no Node, no direct filesystem. The worker must be one module with no imports; the Vite preset bundles it and fails the build otherwise.
 - Throw an `Error` with a message that makes sense to a person: it reaches them as written.
 
