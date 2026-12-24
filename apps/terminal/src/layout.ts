@@ -17,7 +17,13 @@ export interface Tab {
   focus: string;
   /** Type into every pane of this tab at once. */
   broadcast?: boolean;
+  /** The pane with the keyboard fills the tab, and the others wait behind it. Not kept: Terminal opens with every pane showing. */
+  filled?: boolean;
 }
+
+export const isFilled = (t: Tab): boolean => t.filled === true && t.layout.kind === "split";
+/** What of the tab is on screen: its whole layout, or the one pane that fills it. */
+export const onScreen = (t: Tab): Layout => (isFilled(t) ? pane(t.focus) : t.layout);
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
