@@ -1,4 +1,5 @@
 import { checkWidgetData } from "@mini/sdk";
+import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -309,5 +310,29 @@ describe("what is due, for the Agent and the widget", () => {
     expect((await list()).decks).toHaveLength(1);
     expect((await run("flashcards.deck.get.v1", { deck: "Y" })).cards).toEqual([]);
     expect(await review()).toEqual([]);
+  });
+});
+
+describe("on Notes' shelf", () => {
+  const shelf = async (input = {}) => { const r = await run("flashcards.kept.list.v1", input); expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r); return r; };
+  it("lists the decks, the one used last first, and never a card", async () => {
+    expect(await shelf()).toEqual({ sources: [{ id: "decks", label: "Flashcard decks", icon: "layers", count: 0 }], items: [], total: 0 });
+    await add("Spanish", 1); host.clock.advance(1000); await add("French", 12);
+    const { items } = await shelf();
+    expect(items).toMatchObject([{ title: "French", snippet: "12 cards, 10 to review" }, { title: "Spanish", snippet: "1 card, 1 to review" }]);
+    expect(items[0]?.open).toEqual({ view: "main", params: { deck: items[0]?.id } });
+    expect(JSON.stringify(items)).not.toContain("front 1");
+    expect((await shelf({ query: "span" })).items.map((i) => i.title)).toEqual(["Spanish"]);
+    expect(await shelf({ limit: 1 })).toMatchObject({ total: 2, nextCursor: "1" });
+    expect((await shelf({ limit: 1, cursor: "1" })).items.map((i) => i.title)).toEqual(["Spanish"]);
+    expect((await shelf({ source: "cards" })).items).toEqual([]);
+    await expect(run("flashcards.kept.list.v1", { limit: 101 })).rejects.toThrow("limit must be");
+  });
+  it("says which deck was used last", async () => {
+    expect((await list()).latest).toBeNull();
+    const a = await add("B", 1); host.clock.advance(1000); const b = await add("A", 1);
+    expect((await list()).latest).toBe(b.deck.id);
+    host.clock.advance(1000); await add("B", 1, 5);
+    expect((await list()).latest).toBe(a.deck.id);
   });
 });
