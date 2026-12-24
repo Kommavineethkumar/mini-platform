@@ -304,7 +304,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, idea, ready
           : <InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={composing} />}
       </div>}
 
-      <OnlyMe recipe={recipe} event={onEvent ? event : trigger} />
+      <OnlyMe recipe={recipe} event={typeof event === "string" ? event : ""} />
 
       {onEvent ? null : formError ? <div class="rc-err">{formError}</div> : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>

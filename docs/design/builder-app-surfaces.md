@@ -89,6 +89,12 @@ root, so the app's page is not touched. A record that is gone says "That custome
 
 An app installed before this gets all of it the next time it is changed and added again.
 
+## Starting recipes
+
+Recipes can start when a record of an app with tables is added, reaches a stage, or has its day, and offers the tables' actions as steps
+([recipes-made-apps.md](recipes-made-apps.md)). The app does nothing for it and gets no permission: Recipes reads the list action every few
+minutes. The list action says its table in words (`x-record` in its output schema) and gives each record's `createdAt` and `updatedAt`.
+
 ## Files
 
 Nothing in the checks, the sanitiser or either CSP blocked a file input or a Blob download. The one thing missing was

@@ -17,6 +17,9 @@ schedule", "When something happens"), the same way to take an answer from what h
 | A download finishes | the Browser (`recipes.trigger.event.v1`), never for a private tab | file name, site |
 | Something in an app | the app, as in cross-app-flow.md | what that app sends |
 
+"Something in an app" also has the apps the person made: a record is added, reaches a stage or has its day. Those apps can't tell, so Recipes
+looks: [recipes-made-apps.md](recipes-made-apps.md).
+
 With the lab on, "When something happens" shows these four and the sheet reads as one sentence: "When a PDF arrives in Invoices, do
 Review a file". The fourth is the picker everybody has, and keeps what it always kept. With the lab off the sheet has only that
 picker; a routine made with the lab on keeps working and its own sheet still shows the four.
