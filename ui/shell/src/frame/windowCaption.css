@@ -3,7 +3,7 @@
    (they are shown), `data-win-maximized` and `--win-cap-h` (their height) on <html>. */
 
 /* ───────────── their room in the bar ───────────── */
-.shell.frameless .topband { padding-right: 0; }
+:root .shell.frameless .topband { padding-right: 0; }
 /* As wide as the three buttons, less what the bar already keeps off the window's edge (--card-gap), so the last control of the
    bar stands one gap from Minimize. */
 .win-room { flex: none; align-self: stretch; width: calc(138px - var(--card-gap, 0px)); pointer-events: none; }
@@ -21,8 +21,8 @@
    sheet and dialog, as native ones are: the window can be minimised or closed whatever is open. */
 .win-caption { position: fixed; top: 0; right: 0; z-index: 10060; /* style-ok: above the kit's highest scrim (--z-modal-scrim, 10050), under the launch opening */
   display: flex; height: var(--win-cap-h, 32px); color: var(--card-ink, var(--ink)); -webkit-app-region: no-drag; }
-/* A screen over the shell, and the Agent panel's plane, are not painted in the page's own colour. */
-.win-caption[data-cover], :root:has(.shell > .main .panes > .pane[data-plane]) .win-caption { color: var(--ink); }
+/* A screen over the shell, Liquid Glass, a theme frame and the Agent panel's plane are not painted in the page's own colour. */
+.win-caption[data-cover], :root:is([data-material="liquid"], [data-frame]:not([data-frame="classic"])) .win-caption, :root:has(.shell > .main .panes > .pane[data-plane]) .win-caption { color: var(--ink); }
 .win-host[inert] { display: none; }
 .win-cap { width: 46px; height: 100%; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background-color: transparent; color: inherit; cursor: default;
   transition: background-color var(--dur-enter) var(--ease), color var(--dur-enter) var(--ease); }

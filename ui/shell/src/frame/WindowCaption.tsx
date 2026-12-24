@@ -21,8 +21,6 @@ export function BootDrag() {
   return <div class="boot-drag" {...{ [WINDOW_DRAG_ATTR]: "" }}><WindowCaption cover /></div>;
 }
 
-/** The three buttons, 46px each (windowCaption.css). */
-export const CAPTION_W = 138;
 /** The window buttons' height where the bar they end does not say (a skin or a frame with no bar): Windows' own. */
 const CAPTION_H = 32;
 

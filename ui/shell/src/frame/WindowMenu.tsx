@@ -4,12 +4,10 @@
 import { MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { fullScreen, requestFullScreen } from "../state/fullScreen";
 import { postWindowOp } from "../state/windowOps";
-import { windowMaximized, windowMenuAt } from "../state/windowState";
+import { CAPTION_W, windowMaximized, windowMenuAt } from "../state/windowState";
 import { closeMainWindow } from "./closeMain";
 
 const WIDTH = 220;
-/** The three window buttons (windowCaption.css, 3 × 46 px). */
-const BUTTONS = 138;
 
 export function WindowMenu({ barHeight }: { barHeight: number }) {
   const at = windowMenuAt.value;
@@ -18,7 +16,7 @@ export function WindowMenu({ barHeight }: { barHeight: number }) {
   const max = windowMaximized.value;
   const full = fullScreen.value;
   // The window buttons stay above every menu, so one that would reach under them opens below the bar.
-  const y = at.x + WIDTH + 8 > window.innerWidth - BUTTONS ? Math.max(at.y, barHeight + 2) : at.y;
+  const y = at.x + WIDTH + 8 > window.innerWidth - CAPTION_W ? Math.max(at.y, barHeight + 2) : at.y;
   return (
     <Popover x={at.x} y={y} width={WIDTH} label="Window" onClose={() => { windowMenuAt.value = null; }}>
       {full

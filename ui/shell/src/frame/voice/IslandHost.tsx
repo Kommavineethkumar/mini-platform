@@ -29,7 +29,7 @@ import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
 import { fullScreen } from "../../state/fullScreen";
 import { windowChromePlatform } from "../../state/windowOps";
-import { CAPTION_W } from "../WindowCaption";
+import { CAPTION_W } from "../../state/windowState";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
 import { tailShown } from "../../state/pointerTailStore";

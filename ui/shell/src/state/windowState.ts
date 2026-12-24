@@ -28,5 +28,8 @@ export function watchMaximized(w: Window = window): () => void {
   return () => w.removeEventListener("resize", check);
 }
 
+/** The width of the three window buttons, 46px each (frame/windowCaption.css). */
+export const CAPTION_W = 138;
+
 /** Where the window menu is open (frame/WindowMenu.tsx), in window px, or null. */
 export const windowMenuAt = signal<{ x: number; y: number } | null>(null);
