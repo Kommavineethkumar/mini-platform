@@ -7,6 +7,8 @@ export type CursorStyle = "block" | "bar" | "underline";
 export type RendererPref = "auto" | "webgl" | "dom";
 
 export interface TermSettings {
+  /** Put the screen and new output where a screen reader can read them (xterm draws on a canvas, which it cannot). */
+  screenReader: boolean;
   /** Extra font family tried before the platform defaults ("" = platform defaults only). */
   fontFamily: string;
   fontSize: number;
@@ -52,6 +54,7 @@ export const SCROLLBACK_MAX = 100_000;
 export const LINE_HEIGHT = 1.2;
 
 export const DEFAULTS: TermSettings = {
+  screenReader: false,
   fontFamily: "",
   fontSize: 13,
   cursorStyle: "block",
@@ -145,6 +148,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
   const r = raw ?? {};
   const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (typeof v === "string" && (ok as readonly string[]).includes(v) ? (v as T) : d);
   return {
+    screenReader: typeof r.screenReader === "boolean" ? r.screenReader : DEFAULTS.screenReader,
     fontFamily: typeof r.fontFamily === "string" ? r.fontFamily.slice(0, 200) : DEFAULTS.fontFamily,
     fontSize: isNum(r.fontSize) ? clampFont(r.fontSize) : DEFAULTS.fontSize,
     cursorStyle: pick(r.cursorStyle, ["block", "bar", "underline"] as const, DEFAULTS.cursorStyle),
@@ -172,6 +176,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
 /** The xterm options that follow from the settings (everything that can change on a live terminal). */
 export function xtermOptions(s: TermSettings, os: OsKind) {
   return {
+    screenReaderMode: s.screenReader,
     fontFamily: fontStack(s.fontFamily, os),
     fontSize: s.fontSize,
     lineHeight: LINE_HEIGHT,

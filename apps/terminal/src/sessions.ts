@@ -128,6 +128,17 @@ export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy
   return "idle";
 }
 
+/** A tab's name in words: what its dot, its marks and its count draw, and not the close button inside it. */
+export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean }): string {
+  return [
+    t.name,
+    t.sessions > 1 ? `${t.sessions} sessions` : "",
+    t.agent || { ended: "ended", failed: "last command failed", busy: "running a command", idle: "" }[t.state],
+    t.broadcast ? "typing goes to every pane" : "",
+    t.bell ? "rang the bell" : "",
+  ].filter(Boolean).join(", ");
+}
+
 /** Last `n` lines of a text block, trailing blank lines removed. */
 export function lastLines(text: string, n: number): string {
   const lines = text.replace(/\s+$/, "").split("\n");

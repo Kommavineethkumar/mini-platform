@@ -2,7 +2,7 @@ import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
-import { cmdPill, commandAlert, type CmdRun } from "./cmdStatus";
+import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -24,7 +24,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowTip, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowTip, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
@@ -241,6 +241,8 @@ export function App() {
   const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
+  /** Setting "Screen reader support", for the button that turns it on from here. */
+  const [reading, setReading] = useState(settingsRef.current.screenReader);
   const findRef = useRef<FindState>(FIND_CLOSED);
   findRef.current = find;
   const findSeq = useRef(0);
@@ -1177,6 +1179,7 @@ export function App() {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
       settingsRef.current = next;
+      setReading(next.screenReader);
       live.current.forEach((s) => { s.apply(next); });
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
@@ -1418,6 +1421,15 @@ export function App() {
   const takenBanner = ptyTakenBanner(taken, (sessions ?? []).filter((s) => !s.ended).length, held);
   const noStart = busy || !!takenBanner;
   const run = activeId ? cmdRuns[activeId] : undefined;
+  // A command that ends says so, for the session in front only, and never for one that had ended before it came to the front.
+  const [cmdSaid, setCmdSaid] = useState("");
+  const running = useRef<{ id: string; since: number } | null>(null);
+  useEffect(() => {
+    const was = running.current;
+    running.current = activeId && run && run.took === undefined ? { id: activeId, since: run.since } : null;
+    if (running.current) setCmdSaid("");
+    else if (was && run && was.id === activeId && was.since === run.since) setCmdSaid(commandSaid(run));
+  }, [activeId, run]);
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
   const actions = (
     <>
@@ -1463,7 +1475,7 @@ export function App() {
         const bell = ids.some((id) => bells.has(id));
         const ta = tabAgent(ids.map((id, k) => ({ agent: views[k]?.agent, unseen: unseen.has(id) })));
         return (
-          <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+          <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : "", broadcast: !!t.broadcast, bell })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={() => { dragTab.current = i; }} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveTab(tabsRef.current, dragTab.current, i)); dragTab.current = null; }}
             onClick={() => setTabs(tabsRef.current, t.key)}
@@ -1526,7 +1538,11 @@ export function App() {
 
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
-      <div class="main">
+      <main class="main">
+        <h1 class="sr-only">Terminal</h1>
+        {/* The screen is a picture to a screen reader until this is on. It is for the reader's own cursor, so Tab passes it. */}
+        <button type="button" class="sr-only" tabIndex={-1} aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
+        <div class="sr-only" role="status">{cmdSaid}</div>
         {tabBar}
         {takenBanner
           ? (
@@ -1582,7 +1598,7 @@ export function App() {
             )}
           </div>
         </div>
-      </div>
+      </main>
 
       {!compact && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
