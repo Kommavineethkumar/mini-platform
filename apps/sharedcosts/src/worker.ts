@@ -46,7 +46,7 @@ export type Actions = FileActions & {
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
@@ -428,9 +428,12 @@ export default defineWorker<Actions>({
       }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;
+        // An undo starts on the day that it had, and not today: what came in between is not left out.
+        const from = spend ?? (isDay(input.spendFrom) && input.spendFrom < today() ? input.spendFrom : today());
         before.intoSpending = spend !== undefined;
-        d.group = input.intoSpending ? { ...rest, spend: spend ?? today() } : rest;
-        said = input.intoSpending ? "From today, your shares go into Spending:" : "Your shares no longer go into Spending by themselves:";
+        if (spend) before.spendFrom = spend;
+        d.group = input.intoSpending ? { ...rest, spend: from } : rest;
+        said = input.intoSpending ? `From ${dayInWords(from, today())}, your shares go into Spending:` : "Your shares no longer go into Spending by themselves:";
       }
       return groupSaved(d, `${said} ${d.group.name}.${also}`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
     });

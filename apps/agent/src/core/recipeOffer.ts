@@ -7,8 +7,12 @@ import type { ActionInfo, Run } from "./types";
 export const RECIPES_APP = "dev.mini.recipes";
 export const RECIPE_FIND = "recipes.find.v1";
 export const RECIPE_OFFER = "recipes.offer.v1";
-/** Loaded from the start when there are many tools: a chore is looked up before anything else is tried. */
-export const RECIPE_LOOKUPS: ReadonlySet<string> = new Set([RECIPE_FIND, RECIPE_OFFER]);
+/**
+ * With many tools only the search is there from the start: a chore is looked up before anything else is tried. The offer needs an
+ * id from it, so it is loaded with the first search that finds a recipe (core/loop.ts) and not sent with every step of every chat.
+ */
+export const foundRecipes = (action: string, output: unknown): boolean =>
+  action === RECIPE_FIND && isRec(output) && Array.isArray(output.recipes) && output.recipes.length > 0;
 
 /** What the prompt says of them, in the tool names the model sees. Empty unless both are offered. */
 export function recipePrompt(actions: readonly Pick<ActionInfo, "id" | "appId">[], toolName: (id: string) => string): string[] {

@@ -113,6 +113,7 @@ import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
 import { briefHeader, briefResult } from "./brief-result";
+import { RECIPE_OFFER, foundRecipes } from "./recipeOffer";
 import { RESULT_INLINE_CHARS } from "./prompt";
 import { changedLines, linesChanged, nearlySameNote } from "./same-result";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
@@ -4404,7 +4405,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const resultContent: string | ToolResultContentBlock[] = extracted.images.length
         ? [{ type: "text", text: content }, ...extracted.images]
         : content;
-      return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked || failedInside ? { isError: true } : {}) };
+      // A recipe was found: the tool that offers it comes with the answer (core/recipeOffer.ts).
+      const next = progressive && !blocked && !failedInside && foundRecipes(action.id, res.output) ? activateActions(offered.filter((a) => a.id === RECIPE_OFFER), allTools, tools, activeActionIds) : [];
+      if (next.length) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
+      return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked || failedInside ? { isError: true } : {}), ...(next.length ? { tools: next } : {}) };
     }
     // The host had already run this very call (its retry key has a receipt): it says so instead of running it again.
     const replayed = replayOutcome(res);
