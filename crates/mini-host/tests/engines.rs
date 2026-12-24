@@ -594,10 +594,17 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
     t.wv(&tok, "show", json!({ "id": id })).await;
     let mut unacked = Vec::new();
     let mut mimes = Vec::new();
+    let mut generation = None;
     let t1 = Instant::now();
     while t1.elapsed() < Duration::from_millis(1500) {
         if let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(200), ev.recv()).await {
             if e["type"] == "webview.frame" && e["id"] == id.as_str() {
+                // A last picture of the stream before `show` can still be on its way: only the newest stream counts.
+                if e["generation"].as_u64() > generation {
+                    generation = e["generation"].as_u64();
+                    unacked.clear();
+                    mimes.clear();
+                }
                 unacked.push(e["seq"].as_u64().unwrap());
                 mimes.push(e["mime"].as_str().unwrap_or("").to_owned());
             }
@@ -1256,10 +1263,15 @@ async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
     let error=wait_for(&mut events,"late navigation error",20,|e|e["event"]=="loadError"&&e["id"]==id).await;
     assert_eq!(error["url"],url);
     assert!(error["error"].as_str().unwrap().contains("net::ERR_"),"{error}");
-    // Stopped before the site speaks, the page says that it stays and is not loading.
-    assert_eq!(t.wv(&tok,"navigate",json!({"id":id,"url":url})).await.status,200);
-    assert_eq!(t.wv(&tok,"stop",json!({"id":id})).await.status,200);
-    wait_for(&mut events,"the stopped page to say it stays",2,|e|e["event"]=="navigated"&&e["id"]==id&&e["loading"]==false).await;
+    // Chrome puts its own error page up after it says so.
+    wait_for(&mut events,"Chrome's error page",10,|e|e["event"]=="loaded"&&e["id"]==id).await;
+    // Stopped before a site speaks (this one never takes the connection up), the page says that it stays and is not loading.
+    let silent=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let r=t.wv(&tok,"navigate",json!({"id":id,"url":format!("http://127.0.0.1:{}/",silent.local_addr().unwrap().port())})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let r=t.wv(&tok,"stop",json!({"id":id})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    wait_for(&mut events,"the stopped page to say it stays",10,|e|e["event"]=="navigated"&&e["id"]==id&&e["loading"]==false).await;
     t.host.shutdown.shutdown();
 }
 

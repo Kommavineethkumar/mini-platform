@@ -1094,19 +1094,30 @@ impl Chromium {
     // ------------------------------------------------------------ cookies
 
     pub async fn export_cookies(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Vec<Value>> {
-        let b = self.browser(launch, store).await?;
-        b.touch();
-        let r = cookies::export(&b.cdp).await;
-        b.touch();
-        r
+        loop {
+            let b = self.browser(launch, store).await?;
+            b.touch();
+            let r = cookies::export(&b.cdp).await;
+            b.touch();
+            // The idle stop can pick this very moment: the next one has the same cookies, and with one just started there is no such stop.
+            if r.is_err() && b.stopping() {
+                continue;
+            }
+            return r;
+        }
     }
 
     pub async fn import_cookies(self: &Arc<Self>, launch: &Launch, store: Store, list: &[Value]) -> MiniResult<(usize, usize)> {
-        let b = self.browser(launch, store).await?;
-        b.touch();
-        let r = cookies::import(&b.cdp, list).await;
-        b.touch();
-        r
+        loop {
+            let b = self.browser(launch, store).await?;
+            b.touch();
+            let r = cookies::import(&b.cdp, list).await;
+            b.touch();
+            if r.is_err() && b.stopping() {
+                continue; // As above; setting a cookie twice is setting it once.
+            }
+            return r;
+        }
     }
 
     // ------------------------------------------------------------ pages
