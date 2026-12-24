@@ -84,6 +84,13 @@
       "default": false
     },
     {
+      "key": "labsHostNotes",
+      "type": "boolean",
+      "title": "Labs: How it went, for the host",
+      "description": "Once a live session ends, whoever hosted it gets How it went in the recap: a few notes for the host only, on who took part, how evenly the cards came from the people here, which ideas drew the most people in, how the time flowed, and one or two things to try next time. Nobody is ranked or named as quiet, and hidden votes stay hidden. Who was here is kept on the host's device only, and the notes are worked out there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFanOut",
       "type": "boolean",
       "title": "Labs: Fan out in Builder",
