@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Tests, layer 2</title>
+<defs>
+  <linearGradient id="testing-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="8" x2="38" y2="60">
+    <stop offset="0" stop-color="#CFD4FF"/>
+    <stop offset="0.5" stop-color="#9398FF"/>
+    <stop offset="1" stop-color="#6E6AF0"/>
+  </linearGradient>
+</defs>
+<path d="M24 10H40V23L58 49Q63 60 51 60H13Q1 60 6 49L24 23Z" fill="url(#testing-body-2)"/>
+</svg>

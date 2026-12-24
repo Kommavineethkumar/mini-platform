@@ -4,7 +4,7 @@
 // available as a table (the card's "Show as table" switch).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { areaPath, linePath, nearestIndex, niceMax, ticks, innerH, xAt, yAt, type Box } from "../core/chart";
-import { ago, clock } from "../core/format";
+import { ago, clock, duration } from "../core/format";
 import type { Series } from "../core/model";
 
 export const seriesColor = (slot: number) => (slot < 0 ? "var(--series-rest)" : `var(--s${slot + 1})`);
@@ -25,6 +25,8 @@ interface Props {
   format: (v: number) => string;
   /** Smallest top of the axis, so an idle chart is not stretched into noise. */
   floor: number;
+  /** Where the value axis ends for this highest value: `niceBytes` for memory. */
+  axisEnd?: (highest: number, floor: number) => number;
   label: string;
   height?: number;
 }
@@ -33,7 +35,7 @@ interface Props {
 const MIN_LEFT = 44;
 const BOX = (w: number, h: number, left = MIN_LEFT): Box => ({ w, h, left, right: 14, top: 10, bottom: 24 });
 
-export function LineChart({ times, series, format, floor, label, height = 180 }: Props) {
+export function LineChart({ times, series, format, floor, axisEnd = niceMax, label, height = 180 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const rectRef = useRef<{ left: number; width: number } | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -64,8 +66,8 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
     for (const s of series) {
       for (const v of s.values) if (v !== null && v > maxVal) maxVal = v;
     }
-    return niceMax(maxVal, floor);
-  }, [series, floor]);
+    return axisEnd(maxVal, floor);
+  }, [series, floor, axisEnd]);
   const grid = useMemo(() => ticks(top, 4), [top]);
   const at = hover ?? (n ? n - 1 : null);
   const x1 = n ? times[n - 1]! : 0;
@@ -131,7 +133,7 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
           </g>
         ))}
         {xTicks.map((i, k) => (
-          <text key={i} class="axis" x={xAt(b, i, n)} y={height - 6} text-anchor={k === 0 ? "start" : k === xTicks.length - 1 ? "end" : "middle"}>{k === xTicks.length - 1 ? "now" : ago(times[i]!, x1)}</text>
+          <text key={i} class="axis" x={xAt(b, i, n)} y={height - 6} text-anchor={k === 0 ? "start" : k === xTicks.length - 1 ? "end" : "middle"}>{k === xTicks.length - 1 ? "now" : `${duration(x1 - (times[i] ?? x1))} ago`}</text>
         ))}
         {area !== null && series[0] && <path class="area" d={area} fill={seriesColor(series[0].slot)} />}
         {lines.map((l) => <path key={l.id} class="line" d={l.d} stroke={seriesColor(l.slot)} stroke-dasharray={series.length > 1 ? seriesDash(l.slot) : undefined} />)}

@@ -70,8 +70,8 @@ export async function refreshInbox(): Promise<void> {
  * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
  * across reopen, reconnect and other devices.
  */
-export async function markInboxRead(key: string): Promise<void> {
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null);
+export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY): Promise<void> {
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo);
   if (!unread.length) return;
   const at = Date.now();
   let next = inboxItems.peek();
