@@ -413,6 +413,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 }
 .sidebar.rail .app-row { flex-direction: column; align-items: center; gap: var(--sp-05); }
 .sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: var(--r-lg); }
+/* The rail's buttons are wider than their icons: a mark sits on the icon's corner, not out at the button's. */
+.sidebar.rail .app-btn .dot { right: 9px; top: 5px; }
+.sidebar.rail .app-btn .cnt { right: 1px; bottom: -1px; background: linear-gradient(var(--sb-fill2), var(--sb-fill2)), var(--sb-ring); }
+.sidebar.rail .app-btn > .sb-meta { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
