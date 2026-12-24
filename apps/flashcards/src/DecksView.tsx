@@ -8,9 +8,9 @@ import { More, Words } from "./parts";
 const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean).join(" · ");
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit }: {
+export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onSample, onLimit }: {
   library: Library | null; focusDeck: string | null; limit: number;
-  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onSample: () => void; onLimit: () => void;
+  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; onSample: () => void; onLimit: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -30,6 +30,7 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
           action={<Button kind="primary" onClick={() => onNewDeck("one")}>Make a deck</Button>} />
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
+          <Button icon="upload" onClick={onImport}>Import a file</Button>
           <Button icon="globe" onClick={onSample}>Try a sample: countries and capitals</Button>
         </div>
       </div>
@@ -45,6 +46,8 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
         <More label="More" items={[
           { label: "New deck", icon: "layers", onSelect: () => onNewDeck("one") },
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
+          { label: "Import", icon: "upload", onSelect: onImport },
+          { label: "Export", icon: "download", onSelect: onExport },
           { label: `New cards a day: ${limit}`, icon: "sliders", onSelect: onLimit },
         ]} />
       </header>

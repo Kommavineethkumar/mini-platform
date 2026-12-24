@@ -13,8 +13,8 @@ type Open = { kind: "edit" | "move"; card: Card } | { kind: "rename" | "export" 
 const SEARCH_FROM = 8;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, onAdd }: {
-  id: string; stamp: number; decks: DeckRow[]; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; onAdd: (how: "one" | "list") => void;
+export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, onAdd, onExport }: {
+  id: string; stamp: number; decks: DeckRow[]; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: Card[] } | null>(null);
   const [error, setError] = useState("");
@@ -68,7 +68,7 @@ export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, on
         <Button icon="plus" onClick={() => onAdd("one")}>Add cards</Button>
         <More label="More" items={[
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
-          ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }] : []),
+          ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
           { label: "Delete deck", icon: "trash", danger: true, onSelect: removeDeck },
         ]} />
