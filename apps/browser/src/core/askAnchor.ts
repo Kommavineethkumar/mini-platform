@@ -428,6 +428,8 @@ const NAMES: Record<string, string> = {
 const nameOf = (p: string) => NAMES[p.toLowerCase()] ?? p.replace(/[-_]/g, " ");
 /** A permission's short name for the marks in the address ("location" for geolocation). */
 export const markNoun = nameOf;
+/** The same name at the start of a line, for the lists in site information: "Location", never "Geolocation". */
+export const permissionName = (p: string): string => nameOf(p).replace(/^./, (c) => c.toUpperCase());
 const listed = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /**

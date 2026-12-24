@@ -242,6 +242,10 @@ export function withWayBack(answer: CreateAnswer, typed = false): CreateAnswer {
   return { ...answer, version: last.version, ...(typed ? {} : { undo: { action: UNDO_ACTION, input: { id: last.id, version: last.version }, title: "Take it off your schedule" } }) };
 }
 
+/** The event an answer says was added, while it is the last one and its write is through. */
+export const addedNow = (answer: CreateAnswer): { id: string; version: number; value: ScheduleEvent } | null =>
+  answer.created && last && last.id === answer.id && last.version !== undefined ? { id: last.id, version: last.version, value: last.value } : null;
+
 export interface UndoAnswer { removed: boolean; message?: string }
 /** The part of a collab room it needs. */
 export type UndoRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "remove">;
@@ -266,7 +270,7 @@ export async function undoAsked(input: unknown, app: string | null, room: UndoRo
   return { removed: true };
 }
 
-/** `app`: undefined for an assistant, who takes back what an ask changed (askedChange.ts) and nothing else. */
+/** `app`: undefined for an assistant, who takes back what an ask added, changed or took off (askedChange.ts) and nothing else. */
 export type Undoer = (input: unknown, app: string | null | undefined) => Promise<UndoAnswer | null>;
 export const NOT_YOURS = "Only you, or the app that added an event, can take it back.";
 let undoer: Undoer | null = null;
