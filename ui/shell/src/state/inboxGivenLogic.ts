@@ -59,5 +59,8 @@ export function givenOrder(list: readonly GivenTask[], now: number): GivenTask[]
   const today = dayOf(now), late = (t: GivenTask) => (t.due && t.due < today ? t.due : "9");
   return [...list].sort((a, b) => (late(a) < late(b) ? -1 : late(a) > late(b) ? 1 : a.item.note.createdAt - b.item.note.createdAt));
 }
-/** "Waiting on others · 3", "Waiting on others · 3, 1 past its date". */
-export const givenTitle = (rows: readonly GivenView[]): string => { const late = rows.filter((r) => r.late).length; return `Waiting on others · ${rows.length}${late ? `, ${late} past ${late === 1 ? "its" : "their"} date` : ""}`; };
+/** "Waiting on others · 3", "Waiting on others · 3, 1 past its date". `asked`: open questions, which are counted with the tasks. */
+export const givenTitle = (rows: readonly GivenView[], asked = 0): string => { const late = rows.filter((r) => r.late).length; return `Waiting on others · ${rows.length + asked}${late ? `, ${late} past ${late === 1 ? "its" : "their"} date` : ""}`; };
+/** What the list holds, and when a row leaves it. */
+export const givenNote = (tasks: number, asked: number): string =>
+  tasks && asked ? "Tasks you gave a teammate and questions you asked. They leave when they are done or closed." : asked ? "Questions you asked. They leave when you close them." : "Tasks you gave a teammate. They leave when they are done.";

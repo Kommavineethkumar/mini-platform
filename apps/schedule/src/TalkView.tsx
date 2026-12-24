@@ -20,6 +20,7 @@ import { copyText } from "./copyText";
 import { earlierTimes, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { stepsOf, type StepOf } from "./nextSteps";
+import { allSaid, type Said } from "./saidFound";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
@@ -90,6 +91,8 @@ export interface TalkRoomView {
   finishStep: (s: NextStep, done: boolean) => Promise<void>;
   /** Every next step in the room with the time of the event it comes from. */
   steps: () => StepOf[];
+  /** Everything written down in the room's meetings, to search through (saidFound.ts). */
+  said: () => Said[];
   /** Answers what puts it back, when it was this person's own. */
   removeStep: (s: NextStep) => Promise<(() => Promise<void>) | null>;
   /** The Board can take a task here. False until it was asked (`lookForBoard`). */
@@ -298,6 +301,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
       await write(at.mine, done ? [{ op: "set", id, value: { done: true, at: Date.now(), name: cut(at.self.name, NAME_MAX) } }] : at.mine.get(id) ? [{ op: "del", id }] : []);
     },
     steps: () => stepsOf(left, events),
+    said: () => (ready ? allSaid(talk, left, events) : []),
     removeStep: async (s) => {
       const at = here(), ids = [s.id, taskId(s.id), doneId(s.id)].filter((id) => at.mine.get(id));
       if (!ids.includes(s.id)) return null;
@@ -597,7 +601,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   // Lines that did not fit stay in sight, full or not.
   const field = adding && (canAdd || (canWrite && full && !!draft));
   const lines = linesOf(draft);
-  const offer = last && <Button size="sm" kind="ghost" icon="down" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
+  const offer = last && <Button size="sm" kind="ghost" icon="history" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
   const headed = points.length > 0 || adding || !isEmpty(left) || !!stepping || !!deciding;
   // Before and during it, what there is to talk about; afterwards, or with nothing but results, what came of it.
   const name = (over && !isEmpty(left)) || (headed && points.length === 0 && !adding) ? "What came of it" : "What to talk about";

@@ -15,6 +15,91 @@ export interface CapInfo { id: string; title: string; sentence: string; sensitiv
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const join = (xs: string[], max = 3) => (xs.length <= max ? xs.join(", ") : `${xs.slice(0, max).join(", ")} and ${xs.length - max} more`);
 
+/** An action as a person reads it: the app it belongs to and what it does there. */
+export interface ActionName { app: string; title: string }
+
+/** "Add an entry" reads "add an entry" inside a sentence; "AI model" keeps its case. */
+const inside = (t: string): string => (/^\p{Lu}(?!\p{Lu})/u.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+
+/** Without the app that offers it, an id still reads as words: `spending.linked.update.v1` is Spending, "linked update". */
+function readableAction(id: string): ActionName {
+  const [first = "", ...rest] = id.split(".").slice(0, -1);
+  return { app: first === "*" ? "" : first.charAt(0).toUpperCase() + first.slice(1), title: rest.join(" ").replace(/[_-]/g, " ") };
+}
+
+const ANY_APP = "any app that has it";
+
+/** Action ids by app, in the order given. An id nobody can name is read as words; a `*.` pattern is any app that has it. */
+function byApp(ids: readonly string[], names: Readonly<Record<string, ActionName>>): [app: string, titles: string[]][] {
+  const apps = new Map<string, string[]>();
+  for (const id of ids) {
+    const n = Object.hasOwn(names, id) ? names[id] : undefined;
+    const { app, title } = n ? { app: n.app, title: inside(n.title) } : readableAction(id);
+    apps.set(app || ANY_APP, [...(apps.get(app || ANY_APP) ?? []), title]);
+  }
+  return [...apps];
+}
+const and = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * Action ids in plain words, by app: "Spending (add an entry, see linked entries) and Notes (list notes)", made as the host's
+ * review makes it (mini_contract::invoke_scope `in_words`). `names` are the actions someone could name. Never an id.
+ */
+export const actionsInWords = (ids: readonly string[], names: Readonly<Record<string, ActionName>> = {}): string =>
+  and(byApp(ids, names).map(([app, titles]) => `${app} (${join(titles, 4)})`));
+
+/** Only the apps those actions belong to, for a short line: "Spending, Notes and other apps". */
+export const actionApps = (ids: readonly string[], names: Readonly<Record<string, ActionName>> = {}): string => {
+  const apps = byApp(ids, names).map(([app]) => app);
+  const known = apps.filter((a) => a !== ANY_APP);
+  return and(known.length < apps.length ? [...known, "other apps"] : known);
+};
+
+/**
+ * What an app does with a capability, as a refusal says it. The same words as the host's (mini_contract `capability_use`);
+ * sdk/js/test/testing.test.ts pins this table to that source.
+ */
+const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
+  "storage.kv": "use its own storage",
+  "storage.docs": "use its own search index",
+  "storage.person": "use your own data across workspaces",
+  "host.fs": "use your files",
+  "host.git": "use Git",
+  "host.pty": "use the terminal",
+  "host.process": "run programs on this computer",
+  "net.fetch": "use the network",
+  "host.webview": "show web pages",
+  "vault": "use the vault",
+  "model": "use AI models",
+  "condense": "shorten or translate text",
+  "actions.invoke": "use other apps' actions",
+  "notify": "show notifications",
+  "portal.api": "use your organisation's portal",
+  "shell.views": "open other apps",
+  "activity.read": "read the activity log",
+  "browser.data": "use browser data",
+  "schedule": "use reminders and schedules",
+  "speech": "use speech on this device",
+  "device.microphone": "use the microphone",
+  "shell.sidebar": "use the sidebar",
+  "host.service": "run a helper program",
+  "host.metrics": "see Mini's own resource use",
+  "system.read": "see this computer's resource use",
+  "collab.messages": "use team messages",
+  "channels.read": "see your connected chats",
+  "channels.send": "send messages to your chats",
+  "host.desktop": "use other programs",
+  "skills.write": "save skills",
+  "shell.launcher": "change the launcher",
+  "web.pdf": "save PDFs from the web",
+};
+
+/** The host's refusal of an access the person declined or took back: what it is in plain words, and where to allow it. */
+export function notAllowedText(appName: string, id: string): string {
+  const what = Object.hasOwn(CAPABILITY_USE, id) ? CAPABILITY_USE[id as keyof typeof CAPABILITY_USE] : "do this";
+  return `${appName} is not allowed to ${what}. You can allow it on ${appName}${/s$/i.test(appName) ? "'" : "'s"} page in the Library.`;
+}
+
 /** What a person is told about one capability request: a title, a plain sentence, and whether it is lit as sensitive. */
 export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { constraints?: unknown } = {}): CapInfo {
   const k: Record<string, unknown> = { ...((c.constraints as object) ?? {}), ...c };
@@ -46,7 +131,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "actions.invoke": {
       // Narrowed with `actions` (mini_contract::invoke_scope): the same words as the host's install review.
       const only = list(k.actions);
-      return { id, title: "Other apps", sentence: only.length ? `Use only these actions of other apps: ${join(only, 4)}` : "Use actions that other apps offer", sensitive: false };
+      return { id, title: "Other apps", sentence: only.length ? `Use only these actions of other apps: ${actionsInWords(only, (k.actionNames ?? {}) as Record<string, ActionName>)}` : "Use actions that other apps offer", sensitive: false };
     }
     case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };

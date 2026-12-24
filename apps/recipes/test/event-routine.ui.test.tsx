@@ -85,7 +85,7 @@ it("goes back to a schedule without keeping the event on unseen", async () => {
   const t = await sheet(undefined, { ...recipe, inputs: [] });
   await press("When something happens");
   await press("A focus block ends");
-  await press("On a schedule");
+  await press("At a time");
   await press("Save");
   expect(t.saved().schedule.kind).toBe("weekdays");
   expect(t.saved().triggerOnEvent).toBeUndefined();

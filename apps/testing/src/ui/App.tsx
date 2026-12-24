@@ -139,7 +139,7 @@ function Hero({ m, onOpenFile }: { m: Tests; onOpenFile: () => void }) {
             onInput={(e) => { setText(e.currentTarget.value); setError(""); }} onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (!text && looksLikeCurl(t)) { e.preventDefault(); setText(t); go(t); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } }} />
           <Button kind="primary" size="lg" type="submit" icon={curl ? undefined : "send"}>{curl ? "Open request" : "Send"}</Button>
         </form>
-        <p id="ts-hero-sub" class={error ? "ts-hero-bad" : "muted"} role={error ? "alert" : undefined}>{error || "Send a request, press what you see to turn it into a check, then run it all again whenever you like."}</p>
+        <p id="ts-hero-sub" class={error ? "ts-hero-bad" : "muted"} role={error ? "alert" : undefined}>{error || "For people who build websites and apps. Send a request, turn what comes back into checks, and run them again whenever you like."}</p>
         <div class="ts-hero-or">
           <button type="button" class="ts-card" onClick={() => m.addPractice()}><Icon name="play" size={18} /><span><b>Try it on a tea shop</b><span>Four ready requests, answered inside this app. No internet needed.</span></span></button>
           <button type="button" class="ts-card" onClick={onOpenFile}><Icon name="upload" size={18} /><span><b>Open a collection file</b><span>From Tests, or exported from Postman.</span></span></button>

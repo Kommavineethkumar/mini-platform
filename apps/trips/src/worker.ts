@@ -128,14 +128,18 @@ function outOf({ by, keeper, mine, who, taker, for: its, ...b }: Booking, day: s
     ...(self && !b.open && (who ?? by) ? { who: (who ?? by)?.id } : {}), ...(self && taker ? { taker: taker.id } : {}), ...(self && its ? { for: its.map((p) => p.id) } : {}),
   };
 }
-const itemOut = ({ by: _by, wants: _wants, ...p }: PlanItem): PlanItem => p;
+const itemOut = ({ by: _by, wants: _wants, out: _out, ...p }: PlanItem): PlanItem => p;
 /** On a shared trip a code or phone number stays with the person who types it, until they say otherwise. */
 function held(b: Booking, { team }: Trip, onlyMe: boolean | undefined, was?: Booking): Booking {
   if (!team) return b;
-  const { mine: _mine, keeper, ...rest } = b, next: Booking = { ...rest, by: was ? was.by : team.self }, own = onlyMe ?? (was && (was.code || was.phone) ? !!was.mine : true);
+  const { mine: _mine, keeper, ...rest } = b, next: Booking = { ...rest, by: was ? was.by : team.self };
+  // A code typed beside a phone number that everyone sees, or the other way round, is a new one of the person's own.
+  const added = was && !was.mine ? (["code", "phone"] as const).filter((k) => b[k] && !was[k]) : [], beside = added.length === 1 && b.code && b.phone ? added[0] : undefined;
+  const own = onlyMe ?? (was && (was.code || was.phone) && !added.length ? !!was.mine : true);
   // Who else has the code still does, whatever becomes of the phone number.
   const theirs = !b.code && keeper && keeper.id !== team.self.id ? { keeper } : {};
   if (!own || (!b.code && !b.phone)) return { ...next, ...theirs };
+  if (beside) return { ...next, keeper: team.self, ...theirs, mine: beside };
   // Of the two, one that the team knows already and that stays as it is stays with the team.
   const known = was?.mine === "code" ? "phone" : was?.mine === "phone" ? "code" : null;
   if (known && was && b[known] && b[known] === was[known]) return b[known === "code" ? "phone" : "code"] ? { ...next, keeper: team.self, ...theirs, mine: was.mine } : { ...next, ...theirs };
@@ -180,11 +184,11 @@ function bare(e: Entry): Entry {
   const { code: _code, place: _place, ...rest } = e;
   return rest;
 }
-/** `self`: who the person is on a shared trip. What they bring for everyone is theirs to pack too, and a booking for others alone is not theirs. */
+/** `self`: who the person is on a shared trip. What they bring for everyone is theirs to pack too, and a booking for others alone, or a thing they sit out, is not theirs. */
 function glimpse(row: TripRow, all: Contents, day: string, self?: string): Glimpse {
   const c = forSelf(all, self);
   const forAll = bringsOf(c.bring, self).map((p) => ({ ...p, forAll: true as const })), packs = [...c.packing, ...forAll];
-  return { row, next: nextEntries(layOut(row, c, day), day, localTime(Date.now()), NEXT_SHOWN), packing: progressOf(packs), bookings: c.bookings, toBook: leftToBook(c.bookings, self).length, toPack: packs.filter((p) => !p.packed) };
+  return { row, next: nextEntries(layOut(row, c, day), day, localTime(Date.now()), NEXT_SHOWN), packing: progressOf(packs), bookings: c.bookings, toBook: leftToBook(all.bookings, self).length, toPack: packs.filter((p) => !p.packed) };
 }
 const selvesOf = (trips: readonly Trip[]): Map<string, string> => new Map(trips.flatMap((t) => (t.team ? [[t.id, t.team.self.id] as const] : [])));
 
@@ -229,9 +233,9 @@ export default defineWorker<Actions>({
 
   async "trips.next.v1"(_input, ctx) {
     const day = today(), all = await readTrips(ctx), first = all.map((t) => rowOf(t, day)).sort(compareTrips)[0], row = isAhead(first) ? first : undefined;
-    const self = row && selvesOf(all).get(row.id), c = forSelf(row ? await readOne(ctx, row.id) : emptyContents(), self), l = layOut(row ?? {}, c, day);
+    const self = row && selvesOf(all).get(row.id), whole = row ? await readOne(ctx, row.id) : emptyContents(), c = forSelf(whole, self), l = layOut(row ?? {}, c, day);
     const packs = [...c.packing, ...bringsOf(c.bring, self)];
-    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(packs), progressOf(packs), day, leftToBook(c.bookings, self).length);
+    return nextTrip(row, { days: l.days.map((d) => ({ ...d, entries: d.entries.map(bare) })), outside: l.outside.map(bare), ideas: l.ideas.map(bare) }, groupsOf(packs), progressOf(packs), day, leftToBook(whole.bookings, self).length);
   },
 
   async "trips.add.v1"(input, ctx) {
@@ -419,7 +423,7 @@ export default defineWorker<Actions>({
   async "trips.remind.v1"(_input, ctx) {
     return remind(ctx, async (day) => {
       const all = await readTrips(ctx), selves = selvesOf(all), near = all.map((t) => rowOf(t, day)).filter((r) => isAhead(r) && r.status !== "open"), inside = await readIn(ctx, near.map((r) => r.id));
-      return reminderText(near.map((row) => { const self = selves.get(row.id), c = forSelf(inside.get(row.id) ?? emptyContents(), self); return { row, self, contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day);
+      return reminderText(near.map((row) => { const self = selves.get(row.id), whole = inside.get(row.id) ?? emptyContents(), c = forSelf(whole, self); return { row, toBook: leftToBook(whole.bookings, self).length, contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day);
     });
   },
 

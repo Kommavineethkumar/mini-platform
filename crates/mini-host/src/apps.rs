@@ -735,12 +735,43 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     v
 }
 
+/// What an action of one of Mini's own apps is called, installed or not: the bundled catalogue's titles, read once.
+pub(crate) fn bundled_action_name(id: &str) -> Option<mini_contract::invoke_scope::ActionName> {
+    type Names = std::collections::HashMap<String, (std::sync::Arc<str>, String)>;
+    static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        parse_local_catalog()
+            .into_iter()
+            .flat_map(|p| {
+                let app: std::sync::Arc<str> = p.manifest.name.as_str().into();
+                p.manifest.actions.into_iter().map(move |a| (a.id, (app.clone(), a.title)))
+            })
+            .collect()
+    });
+    names.get(id).map(|(app, title)| mini_contract::invoke_scope::ActionName { app: app.to_string(), title: title.clone() })
+}
+
+/// The names of the actions `c` lists, for the shell's own sentence (`actionNames`: id to `{app, title}`). `None` for every
+/// other capability. An action of an app that is not in the bundled catalogue is left out; the shell knows the installed ones.
+pub(crate) fn action_names(c: &mini_contract::CapabilityRequest) -> Option<Value> {
+    if c.id != "actions.invoke" {
+        return None;
+    }
+    let list = c.constraints.get(mini_contract::invoke_scope::KEY)?.as_array()?;
+    let named: serde_json::Map<String, Value> = list
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|id| bundled_action_name(id).map(|n| (id.to_string(), json!({ "app": n.app, "title": n.title }))))
+        .collect();
+    (!named.is_empty()).then_some(Value::Object(named))
+}
+
 pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
     let as_agent = c.constraints.get("as").and_then(|v| v.as_str()) == Some("agent");
     match c.id.as_str() {
         "actions.invoke" if as_agent => "Can act as your agent".into(),
         "actions.invoke" if c.constraints.contains_key(mini_contract::invoke_scope::KEY) => {
-            mini_contract::invoke_scope::review_label(&c.constraints).unwrap_or_else(|| "Can use actions of other apps".into())
+            mini_contract::invoke_scope::review_label(&c.constraints, bundled_action_name).unwrap_or_else(|| "Can use actions of other apps".into())
         }
         "actions.invoke" => "Can use actions of other apps".into(),
         id if id == mini_contract::topbar_activities::CONSENT_ID => mini_contract::topbar_activities::CONSENT_LABEL.into(),
@@ -833,7 +864,7 @@ pub fn capability_lines(m: &Manifest, source: &str) -> Vec<Value> {
         .capabilities
         .iter()
         .map(|c| {
-            json!({
+            let mut line = json!({
                 "id": c.id,
                 "reason": c.reason,
                 "constraints": c.constraints,
@@ -841,7 +872,11 @@ pub fn capability_lines(m: &Manifest, source: &str) -> Vec<Value> {
                 "autoGranted": AUTO_GRANTED.contains(&c.id.as_str()),
                 // Accepting it does not allow silent use: each use raises a request (CONTRACT § 3).
                 "perUse": c.id == "vault",
-            })
+            });
+            if let Some(names) = action_names(c) {
+                line["actionNames"] = names;
+            }
+            line
         })
         .collect();
     // AK18: proactive alerts are consent-gated; the line is derived from `topbar.activities`, not declared as a capability.
@@ -1475,6 +1510,59 @@ struct InstallTarget<'a> {
     update: Option<crate::updates::UpdateInfo>,
 }
 
+/// One decision about what `app` asks for, as a review writes it. `constraints` are always the manifest's own.
+fn decision_grant(app: &InstalledApp, capability: &str, constraints: Value, decision: RuleDecision, granted_by: String, expires_at: Option<i64>) -> Grant {
+    Grant {
+        id: new_id("gr"),
+        app_id: app.id.clone(),
+        capability: capability.into(),
+        constraints,
+        scope: app.scope.clone(),
+        decision,
+        granted_by,
+        created_at: now_ms(),
+        expires_at,
+    }
+}
+
+/// The person allows one capability of an installed app from its page in the Library, after they had declined or revoked it
+/// (`POST /apps/{id}/grants`, shell only). It writes what the review would have written had they said yes there: the installed
+/// version must declare the capability, and the limits are read from that manifest, never from the caller. What the
+/// organisation switched off stays off. A capability the app can already use is left as it is, and the answer's `false` says
+/// nothing changed. Blocking (SQLite).
+pub fn allow_capability(state: &HostState, id: &str, capability: &str) -> MiniResult<(Grant, bool)> {
+    // The same lock as an install, update, rollback and uninstall: the manifest read here is the one the decision is for.
+    let lock = app_lock(id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    let name = &app.manifest.name;
+    let alerts = mini_contract::topbar_activities::CONSENT_ID;
+    let constraints = if capability == alerts && mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
+        json!({})
+    } else {
+        let declared = app.manifest.declares(capability).ok_or_else(|| {
+            MiniError::new(ErrorCode::CapabilityNotDeclared, format!("{name} does not ask for this, so there is nothing to allow."))
+        })?;
+        if AUTO_GRANTED.contains(&capability) {
+            return Err(MiniError::invalid(format!("{name} already has this. Mini gives it to every app that asks.")));
+        }
+        Value::Object(declared.constraints.clone())
+    };
+    if crate::policy::capability_blocked(state, capability)? {
+        let what = mini_contract::capability_use(capability).unwrap_or("do this");
+        return Err(MiniError::new(ErrorCode::DeniedByRule, format!("Your organisation does not let apps {what}, so it can't be allowed here."))
+            .with_detail(json!({ "reason": "org_policy", "capability": capability })));
+    }
+    let own = |g: &&Grant| g.capability == capability && g.scope == app.scope && g.granted_by != crate::dispatch::GRANTED_BY_REQUEST;
+    let live = state.store.grants_for(&app.id, capability)?;
+    if let Some(g) = live.iter().find(own).filter(|g| g.decision == RuleDecision::Allow) {
+        return Ok((g.clone(), false));
+    }
+    let grant = decision_grant(&app, capability, constraints, RuleDecision::Allow, "user".into(), None);
+    state.store.grant_replace(&grant, crate::dispatch::GRANTED_BY_REQUEST)?;
+    Ok((grant, true))
+}
+
 fn finish_authorized_install(
     state: &HostState,
     pkg: ParsedPackage,
@@ -1529,17 +1617,7 @@ fn finish_authorized_install(
                 None => (RuleDecision::Deny, "user".to_string(), None),
             },
         };
-        candidate_grants.push(Grant {
-            id: new_id("gr"),
-            app_id: app.id.clone(),
-            capability: c.id.clone(),
-            constraints: Value::Object(c.constraints.clone()),
-            scope: scope.clone(),
-            decision,
-            granted_by,
-            created_at: now_ms(),
-            expires_at,
-        });
+        candidate_grants.push(decision_grant(&app, &c.id, Value::Object(c.constraints.clone()), decision, granted_by, expires_at));
     }
     // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
     if previous.as_ref().is_some_and(|p| p.source == app.source) {
@@ -1557,17 +1635,7 @@ fn finish_authorized_install(
             Accepted::KeepAndAllowReviewed(_) => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
         };
         if let Some(decision) = decision {
-            candidate_grants.push(Grant {
-                id: new_id("gr"),
-                app_id: app.id.clone(),
-                capability: id.into(),
-                constraints: json!({}),
-                scope: scope.clone(),
-                decision,
-                granted_by: "user".into(),
-                created_at: now_ms(),
-                expires_at: None,
-            });
+            candidate_grants.push(decision_grant(&app, id, json!({}), decision, "user".into(), None));
         }
     }
     // On a refusal below, drop the unpacked files of the new version (unless the installed copy uses the same folder).

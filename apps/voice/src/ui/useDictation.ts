@@ -1,11 +1,38 @@
 // Speaking into a box in Voice's own view, over the same session as any talk: it has the microphone, the chosen speech model and the
 // words Voice was taught. What was said comes back here as words (core/ownCalls.ts `dictate`) and goes nowhere else.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
 import { errorCard } from "../core/errors";
 import type { DictateResult } from "../core/ownCalls";
 import type { VoiceView } from "./useVoice";
 
-export type Speech = Pick<VoiceView, "state" | "call">;
+export type Speech = Pick<VoiceView, "state" | "call"> & {
+  /** The box went away while the session `n` still listened or wrote: its words go to `onWords` when they come (useLateWords). */
+  late?(n: number, onWords: (words: string) => void): void;
+};
+const wordsIn = (r: unknown): string => { const { text } = (r ?? {}) as { text?: unknown }; return typeof text === "string" ? text : ""; };
+
+/** Looks after what somebody was still saying when the box they said it into was closed. For as long as Voice's view is open. */
+export function useLateWords({ state: s, call }: Pick<VoiceView, "state" | "call">): Speech {
+  const wait = useRef<{ n: number; onWords: (words: string) => void } | null>(null);
+  const look = () => {
+    const w = wait.current;
+    if (!w || s.n < w.n || (s.n === w.n && s.phase !== "off" && s.phase !== "error")) return;
+    wait.current = null;
+    if (s.n === w.n && s.phase === "error") { mini.ui.toast("Voice could not write down the last thing you said."); void call("end"); return; }
+    void call("dictated", { n: w.n }).then((r) => { const words = wordsIn(r); if (words) w.onWords(words); });
+  };
+  useEffect(look, [s.n, s.phase]);
+  return {
+    state: s, call,
+    late(n, onWords) {
+      // Before it listens nothing was said yet, and one that is writing already is let finish.
+      if (s.n !== n || s.phase === "starting") { void call("end"); return; }
+      wait.current = { n, onWords };
+      if (s.phase === "listening") void call("done");
+    },
+  };
+}
 export interface Dictation {
   phase: "off" | "listening" | "working";
   /** The words so far, where the speech model gives them while they are said. */
@@ -18,19 +45,25 @@ export interface Dictation {
   done(): void;
 }
 
-export function useDictation({ state: s, call }: Speech, onWords: (words: string) => void): Dictation {
+/** `onLeft`: asked when the box goes while words are still coming: where they go then, or null to let go of them. */
+export function useDictation({ state: s, call, late }: Speech, onWords: (words: string) => void, onLeft: () => ((words: string) => void) | null = () => null): Dictation {
   /** The session that listens for this box, 0 for none. */
   const [n, setN] = useState(0);
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState("");
-  const now = useRef({ n, call, onWords, gone: false });
-  now.current = { ...now.current, n, call, onWords };
-  useEffect(() => () => { now.current.gone = true; if (now.current.n) void now.current.call("end"); }, []);
+  const now = useRef({ n, call, late, onWords, onLeft, failed: false, gone: false, left: null as ((words: string) => void) | null });
+  now.current = { ...now.current, n, call, late, onWords, onLeft };
+  useEffect(() => () => {
+    const w = now.current;
+    w.gone = true; w.left = w.onLeft();
+    if (!w.n) return;
+    if (w.left && w.late && !w.failed) w.late(w.n, w.left); else void w.call("end");
+  }, []);
   const over = n > 0 && (s.n > n || (s.n === n && s.phase === "off"));
   useEffect(() => {
     if (!over) return;
     setN(0); now.current.n = 0;
-    void call("dictated", { n }).then((r) => { const words = (r as { text?: unknown } | undefined)?.text; if (typeof words === "string" && words && !now.current.gone) now.current.onWords(words); });
+    void call("dictated", { n }).then((r) => { const words = wordsIn(r), w = now.current; if (words) (w.gone ? w.left : w.onWords)?.(words); });
   }, [over]);
   // The session that listens is gone (Voice started again): nothing more comes from it.
   const known = useRef(false);
@@ -40,6 +73,7 @@ export function useDictation({ state: s, call }: Speech, onWords: (words: string
     if (!n) known.current = false;
   }, [n, s.n]);
   const mine = n > 0 && s.n === n, failed = mine && s.phase === "error" ? s.error : null;
+  now.current.failed = !!failed;
   return {
     phase: asking || (n > 0 && !mine) || (mine && s.phase === "starting") ? "working" : mine && s.phase === "listening" ? "listening" : mine && s.phase === "thinking" ? "working" : "off",
     interim: mine && s.phase === "listening" ? s.interim : "",

@@ -18,7 +18,7 @@ use tokio::process::Command;
 pub struct Confine {
     /// Folders the program may read besides the system's own and the program's install folder.
     pub read: Vec<PathBuf>,
-    /// Folders the program may read and change.
+    /// Folders the program may read and change, as real paths. One that has become a link since is refused.
     pub write: Vec<PathBuf>,
     /// The ports it may listen on, and reach on this computer. None: no port at all.
     pub ports: Vec<u16>,
@@ -102,6 +102,40 @@ pub fn command(program: &Path, limits: &Confine) -> MiniResult<Command> {
         let _ = (program, limits, program_paths as fn(&Path) -> Vec<PathBuf>);
         Err(cannot("This works on Linux today, and is written for macOS."))
     }
+}
+
+/// For a program that keeps running: at most `memory` bytes for each of its processes, files of at most `file` bytes, 512 open
+/// files, a limit on new processes and threads, and the end when Mini ends. Call it after [`command`]. The limits are per process:
+/// whoever starts the program watches the whole family.
+pub fn hold_down(cmd: &mut Command, memory: u64, file: u64) {
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "linux")]
+        let threads = linux::threads_of_this_person().map(|n| n + 512);
+        // SAFETY: only async-signal-safe calls between fork and exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                #[cfg(target_os = "linux")]
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                let set = |what, most: u64| {
+                    let most = libc::rlimit { rlim_cur: most as libc::rlim_t, rlim_max: most as libc::rlim_t };
+                    if libc::setrlimit(what, &most) != 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+                };
+                set(libc::RLIMIT_DATA, memory)?;
+                set(libc::RLIMIT_FSIZE, file)?;
+                set(libc::RLIMIT_NOFILE, 512)?;
+                set(libc::RLIMIT_CORE, 0)?;
+                // The kernel counts everything this person runs, so the limit is what runs now and room for more.
+                #[cfg(target_os = "linux")]
+                if let Some(most) = threads {
+                    set(libc::RLIMIT_NPROC, most)?;
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (cmd, memory, file);
 }
 
 /// The macOS sandbox profile: nothing, then what a language needs to start, then this program's own. No service of the desktop
@@ -312,6 +346,23 @@ mod tests {
 
         fn watchers() -> usize {
             std::fs::read_dir("/proc/self/task").unwrap().flatten().filter(|t| std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim() == "mini-held")).count()
+        }
+
+        #[tokio::test]
+        async fn a_program_that_stays_gets_a_share_and_no_more() {
+            let dir = tempfile::tempdir().unwrap();
+            let run = async |code: &str| {
+                let mut cmd = command(&on_path("python3").unwrap(), &Confine { write: vec![dir.path().to_path_buf()], alone: true, ..Confine::default() }).unwrap();
+                hold_down(&mut cmd, 128 << 20, 1 << 20);
+                let out = cmd.args(["-c", code]).current_dir(dir.path()).stdin(Stdio::null()).output().await.unwrap();
+                (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+            };
+            let (ok, err) = run("b=bytearray(20<<20);open('small','wb').write(b'x'*1000)").await;
+            assert!(ok, "{err}");
+            assert!(run("b=bytearray(300<<20)").await.1.contains("MemoryError"));
+            assert!(!run("f=open('big','wb');f.write(b'x'*(3<<20));f.flush()").await.0);
+            // Nor may it lift the limit again.
+            assert!(!run("import resource;resource.setrlimit(resource.RLIMIT_DATA,(1<<30,1<<30))").await.0);
         }
 
         #[tokio::test]

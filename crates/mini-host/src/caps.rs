@@ -126,7 +126,7 @@ async fn call_as(
     };
     // A process, and the skills a run lists or reads (CONTRACT § 3.9), may name the run's own workspace and project:
     // checked like any context, so a run never lists the skills of a project the person cannot see.
-    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
+    let ctx = if cap == "host.process" && matches!(op, "run" | "start" | "runClosed" | "startClosed" | "runOnline" | "startOnline") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
         process_context(state, &ctx, &app_id, &args)?
     } else { ctx };
     if !mini_contract::CAPABILITIES.contains(&cap) {
@@ -579,7 +579,7 @@ async fn ask_for_capability(
             // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
             let (who, through) = match actor {
                 Actor::App { app_id } if app_id != &app.id => {
-                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name);
+                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| crate::app_words::name_from_id(app_id), |a| a.manifest.name);
                     (caller, format!(", through {}", app.manifest.name))
                 }
                 _ => (who.clone(), String::new()),
@@ -824,6 +824,9 @@ fn shell_views(
         // Other apps' views need an explicit (non-automatic) grant.
         let explicit = state.store.grants_for(&app.id, "shell.views")?.iter().any(|g| g.decision == mini_contract::RuleDecision::Allow);
         if !explicit {
+            if app.manifest.declares("shell.views").is_some() {
+                return Err(dispatch::not_allowed(app, "shell.views"));
+            }
             return Err(MiniError::new(ErrorCode::CapabilityNotGranted, "Apps can only open their own views."));
         }
     }
