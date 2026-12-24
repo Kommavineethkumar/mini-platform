@@ -71,7 +71,7 @@ try {
 | [Flashcards](app-actions/flashcards.md) | Learn words, names and facts with cards that come back when it is time. | 18 |
 | [Focus](app-actions/focus.md) | A calm focus timer. | 17 |
 | [Habits](app-actions/habits.md) | Keep a few things you want to do regularly, tick them when they are done, and see how it is going. | 17 |
-| [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 18 |
+| [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 20 |
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
 | [Notes](app-actions/notes.md) | Markdown notes for each workspace, with checklists, #tags and [[links]]. | 40 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |

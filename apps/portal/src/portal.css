@@ -33,6 +33,9 @@
   --fs-micro: var(--pt-fs-sm);
   --fs-meta: var(--pt-fs-sm);
 }
+/* A note with a button: the words, then the button, on one line while both fit. */
+.pt-note-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); }
+.pt-note-act > div:first-child { flex: 1 1 14rem; min-width: 0; }
 .pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
 .pt-lead { font-size: var(--pt-fs-lead); line-height: var(--lh); }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
@@ -67,7 +70,7 @@
 .pt-need-body p { margin: var(--sp-05) 0 0; }
 .pt-need-due { display: block; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); }
 .pt-need-due[data-overdue] { color: var(--danger-ink); }
-.pt-need-dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); forced-color-adjust: none; }
+.pt-need-dot { flex: none; align-self: flex-start; margin-top: calc((var(--hit-sm) - var(--sp-2)) / 2); width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); forced-color-adjust: none; }
 .pt-outlink { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
@@ -104,6 +107,7 @@
 }
 
 /* One number alone is a tile, not a banner across the page. */
+.portal-stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); } /* three stay in one row on a phone too, not two and one */
 .portal-stats > :only-child { width: min(100%, 220px); box-sizing: border-box; }
 /* The panel under a tab or a switch (moves.tsx, Panel): a column with the gap of the page or sheet around it. */
 .portal-view { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
@@ -139,12 +143,29 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }
 
+/* A sheet or dialog that is taller than the window scrolls; its parts keep their height. Without this a tab strip, a table or a list
+   with its own scroll was squeezed to a line, so a project's tabs were gone on a phone. */
+:is(.mini-sheet, .mini-dialog) > .db > * { flex-shrink: 0; }
+/* A sheet with more below fades its foot with a mask, and a mask cuts off a dialog opened from inside the sheet: its title was gone
+   on a phone. While a dialog is open over the sheet, there is no fade. */
+.mini-sheet > .db:has(.mini-dialog) { -webkit-mask-image: none; mask-image: none; }
+/* A section's long explanation goes under its heading when the two do not fit on one line, instead of standing in a thin column beside it. */
+.portal-page section > div:first-child:has(> h3:first-child):not(:has(> :nth-child(4))) { flex-wrap: wrap; row-gap: var(--sp-05); }
+
+
 .portal-toolbar {
   display: flex;
   gap: var(--sp-2);
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
+}
+.portal-searchbox { position: relative; flex: 1; min-width: 160px; max-width: 320px; }
+/* In a narrow pane the search field takes the whole row, so its words are not cut and its edge is the page's. */
+@container (max-width: 560px) {
+  .portal-toolbar > .portal-searchbox:not(.mini-seg + *) { flex-basis: 100%; max-width: none; }
+  .portal-toolbar > .mini-seg + .portal-searchbox { max-width: none; }
+  .portal-toolbar > .portal-searchbox ~ div:has(> select) { flex: 1 1 140px; } /* the choices under it share its width */
 }
 
 /* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
@@ -170,6 +191,21 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   flex-direction: column;
 }
 
+/* Workspaces to open or ask for: what a row lets you do is in sight, at one width, so how each row stands lines up; on a phone it goes under the words. */
+.pt-asks .mini-lr-actions { opacity: 1; gap: var(--sp-3); box-sizing: border-box; min-width: 8em; justify-content: flex-end; padding-left: var(--sp-2); }
+.pt-asks[aria-label="Workspaces you are in"] .mini-lr-actions { min-width: 0; }
+@container (max-width: 520px) {
+  .pt-asks .mini-lr[data-actions] { flex-wrap: wrap; }
+  .pt-asks .mini-lr-main { flex-basis: 100%; }
+  .pt-asks .mini-lr-actions { flex: 1; min-width: 0; justify-content: flex-start; padding: 0 0 var(--sp-15) calc(var(--sp-4) + 2 * var(--sp-2)); } /* the row's edge, its icon and its gap */
+}
+/* A team bot's card: Edit and Delete stand at the end of its name's line, and what it does has the card's whole width under it. */
+.pt-bothead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); }
+.pt-bothead > :first-child { grid-row: 1 / span 2; align-self: start; }
+.pt-bothead-acts { display: flex; grid-column: 3; }
+.pt-bothead-words { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; }
+/* A quiet button that starts a line: its words, not its unseen edge, stand on the page's edge. */
+.btn.ghost.sm.pt-flush { margin-inline-start: calc(-1 * var(--sp-2) - 1px); }
 .portal-list.gap { gap: var(--sp-15); }
 /* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
@@ -230,6 +266,14 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   min-height: 32px;
   transition: background-color var(--dur-fast) var(--ease);
 }
+/* What a row is tagged with, at its end; in a narrow pane under its name, on the name's own edge, so the tags never squeeze the name out. */
+.pt-row-tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); }
+.pt-row-tags:empty { display: none; }
+@container (max-width: 520px) {
+  .portal-rowbtn:has(> .pt-row-tags:not(:empty)) { flex-wrap: wrap; row-gap: var(--sp-1); }
+  .portal-rowbtn > .pt-row-tags { flex-basis: 100%; }
+  .portal-rowbtn > svg:first-child ~ .pt-row-tags { box-sizing: border-box; padding-left: calc(var(--sp-4) + var(--sp-25)); } /* the row's icon and its gap */
+}
 .portal-rowbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
 
 /* Org chart: nested lists, each level indented on a hairline so a branch reads as one group. */
@@ -237,6 +281,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-chart ul { margin: var(--sp-05) 0 var(--sp-1) calc(var(--icon-hit) / 2); padding-left: calc(var(--icon-hit) / 2 + 2px); border-left: 1px solid var(--hair2); }
 .portal-chart-node { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-chart-spacer { width: var(--icon-hit); flex: none; }
+.portal-chart:not(:has([aria-expanded])) .portal-chart-spacer { display: none; } /* nobody has reports to open, so names start on the page's edge */
 /* A name that opens another person: a real button that reads as a link. */
 .portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .portal-linkbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
@@ -310,6 +355,9 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-table .tbl td { height: 36px; }
 .portal-table .tbl tbody tr td:first-child, .portal-table .tbl tbody tr td:last-child { border-radius: 0; }
 
+/* A long word in a table cell is cut before it widens the table past the page. */
+.pt-cell { display: block; max-width: clamp(8ch, 20cqi, 36ch); }
+
 /* Narrow-pane shell: section picker on top instead of the 224 px side nav. */
 .portal-topbar {
   display: flex;
@@ -323,6 +371,10 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 /* The page beside the side nav: the nav item's tab strip (when it owns more than one section) over the open section. */
 .portal-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .portal-pane[hidden] { display: none; }
+/* An open sheet stands in the pane and not in the page that scrolls inside it: opened from far down a long page, its head and Close were
+   above the window, out of reach. */
+.portal-pane:has(> main .mini-sheet) { position: relative; overflow: clip; }
+.portal-pane > main:has(.mini-sheet) { position: static !important; } /* style-ok: the page is positioned by its own style attribute */
 /* Page-level tabs. They line up with .portal-page's side padding; the kit's Tabs scrolls sideways when they do not fit,
    so a narrow pane never scrolls the page. Tabs inside a section are a Segmented control, one level down. */
 .portal-navtabs { flex: none; min-width: 0; padding: var(--sp-2) 26px 0; } /* style-ok: lines the tabs up with the page's 26px side padding */
@@ -343,7 +395,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-drill-back {
   display: inline-flex; align-items: center; gap: var(--sp-1); flex: none;
   padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md);
-  background: transparent; color: var(--accent-text); font: inherit; cursor: pointer;
+  background: transparent; color: var(--accent-text); font: inherit; cursor: pointer; min-height: var(--hit);
 }
 .portal-drill-back:hover { background: var(--hover); }
 .portal-drill-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1038,6 +1090,7 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-field-go { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .pt-field-go > :first-child { flex: 1; min-width: 0; }
 .pt-field-go > .btn:not(.sm):not(.lg) { min-height: var(--field-h); }
+@media (max-width: 520px), (pointer: coarse) { .pt-field-go > .btn:not(.sm):not(.lg) { min-height: 44px; } } /* as tall as its field there too */
 
 /* Five roles in two columns: the last one alone takes the row instead of leaving a hole beside it. */
 .portal-rolecards > .portal-cardbtn:last-child:nth-child(odd) { grid-column: 1 / -1; }

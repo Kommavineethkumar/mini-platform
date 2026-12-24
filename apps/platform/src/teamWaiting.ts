@@ -9,6 +9,7 @@ import { itemLink } from "@mini/types/itemLink";
 import { bounded, coded } from "./core";
 import { BOARD, TEAM_WORDS, askedPerson, kept, linkTo, named, orgPath, peopleNamed, personNamed, placeOf, portal, readRoom, whereabouts, words, type Place, type Untrusted } from "./team";
 import { coverFor } from "./teamCover";
+import { meetingsAhead, type Ahead } from "./teamMeetings";
 import { openQuestions, type AskedQuestion } from "./teamQuestion";
 import { statuses, type Says } from "./teamStatus";
 import { COMMENT_MAX, flat, saidBy } from "./teamWrite";
@@ -20,6 +21,8 @@ export interface GivenOut extends Talk { task: string; title: string; to: string
 export interface MyTask { task: string; title: string; addedBy: string; since: string; column?: string; due?: string; late?: true; where?: string; link?: string }
 export interface GivenItem extends Talk { app: string; key: string; title: string; to?: string; from?: string; since: string; link?: string }
 export interface Covering { for: string; /** Their words for being away. */ says: string; until?: string; /** What they want the person to know. */ note?: string; /** What the person keeps for them so far. */ kept?: string; /** Their tasks that are due before they are back: they stay theirs. */ tasks: { task: string; title: string; due?: string; late?: true; where?: string; link?: string }[] }
+/** A meeting of the next two weeks somebody has not answered: the person, or, when they host it, `notYet`. */
+export interface Invitation { event: string; title: string; start: string; end: string; host?: string; notYet?: string[]; /** They answered, and the time changed since. */ again?: true }
 export interface Waiting {
   place: { kind: Place["kind"]; name: string };
   /** Those asked about with `people`, and what they say of themselves now. */
@@ -27,9 +30,9 @@ export interface Waiting {
   /** Names of `people` that nobody in this organization has, like a guest in a meeting. */
   notHere?: string[];
   /** What the person gave or asked, and still waits for. */
-  onOthers: { tasks: GivenOut[]; items: GivenItem[]; questions: AskedQuestion[] };
+  onOthers: { tasks: GivenOut[]; items: GivenItem[]; questions: AskedQuestion[]; meetings?: Invitation[] };
   /** What is with the person, or asked of them. */
-  onYou: { tasks: MyTask[]; items: GivenItem[]; questions: AskedQuestion[] };
+  onYou: { tasks: MyTask[]; items: GivenItem[]; questions: AskedQuestion[]; meetings?: Invitation[] };
   /** Teammates who are away and whose work the person looks after until they are back. */
   covering?: Covering[];
   /** How many more there are than are listed. */
@@ -106,12 +109,13 @@ export async function teamWaiting(ctx: WorkerCtx, input: { person?: unknown; peo
   const them = several ? new Set(several.people.map((p) => p.id)) : one ? new Set([one.id]) : null, about = (id: unknown): boolean => !them || them.has(String(id));
   const gaps: string[] = [...(several?.unsure ?? [])], failures: unknown[] = [], more: Record<string, number> = {};
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => { try { return await read; } catch (e) { failures.push(e); gaps.push(`${what} could not be read: ${(e as Error).message}`); return null; } };
-  const [tree, given, mine, items, asked, asks, says, cover] = await Promise.all([
+  const [tree, given, mine, items, asked, asks, says, cover, ahead] = await Promise.all([
     whereabouts(ctx).catch(() => null), part("Tasks given to others", givenTasks(ctx, at)), part("The person's own tasks", portal<{ tasks?: unknown }>(ctx, "GET", orgPath(at, "tasks?assignee=me"))),
     part("Items handed over", readRoom(ctx, at, "items").then((d) => kept(d, parseEntry).filter((e) => e.with && !e.resolved))),
     part("Questions the person asked", openQuestions(ctx, at, "asked", limit, them)), part("Questions for the person", openQuestions(ctx, at, "waiting", limit, them)),
     several?.people.length ? statuses(ctx, at, now).catch(() => { gaps.push("What people say of themselves could not be read just now."); return null; }) : null,
     coverFor(ctx, at, now).catch((e: Error) => { gaps.push(`Whose work the person looks after could not be read: ${e.message}`); return null; }),
+    meetingsAhead(ctx, at, { now }).catch((e: Error) => { gaps.push(`Invitations could not be read: ${e.message}`); return null; }),
   ]);
   if (failures.length === 5) throw failures[0];
   const top = <T>(name: string, rows: T[]): T[] => { if (rows.length > limit) more[name] = rows.length - limit; return rows.slice(0, limit); };
@@ -124,13 +128,17 @@ export async function teamWaiting(ctx: WorkerCtx, input: { person?: unknown; peo
   const inItems = (items ?? []).filter((e) => e.with?.to.id === me && about(e.with.by.id)).map((e) => itemRow(at, e));
   if (asked?.more) more["onOthers.questions"] = asked.more;
   if (asks?.more) more["onYou.questions"] = asks.more;
-  gaps.push(...(asks?.gaps ?? []));
+  gaps.push(...(asks?.gaps ?? []), ...(ahead?.gaps ?? []));
+  // Of a meeting that repeats, only the next time is told: the later ones would push everything else out.
+  const nextOnly = (rows: Ahead[]): Ahead[] => rows.filter((r, i) => rows.findIndex((x) => x.meeting.event === r.meeting.event) === i), when = ({ meeting: m }: Ahead) => ({ event: m.event, title: m.title, start: m.start, end: m.end });
+  const invited = nextOnly((ahead?.rows ?? []).filter((r) => r.meeting.asks && about(r.host.id))).map((r): Invitation => ({ ...when(r), host: r.meeting.host, ...(r.meeting.yours ? { again: true as const } : {}) }));
+  const hosting = nextOnly((ahead?.rows ?? []).filter((r) => r.meeting.hosting && r.open.some((p) => about(p.id)))).map((r): Invitation => ({ ...when(r), notYet: r.open.filter((p) => about(p.id)).map((p) => p.name) }));
   const covering = (cover ?? []).filter((c) => about(c.id)).map((c): Covering => ({ for: c.name, says: c.says, ...(c.until ? { until: c.until } : {}), ...(c.note ? { note: c.note } : {}), ...(c.kept ? { kept: c.kept } : {}), tasks: top(`covering.${c.name}`, c.due.filter((t) => str(t.id)).map((t) => ({ task: str(t.id), title: str(t.title) || "A task", ...dated(t.due, now), ...boardOf(tree, at, t) }))) }));
   return {
     place: { kind: at.kind, name: at.name },
     ...(several ? { people: several.people.map((p) => { const s = says?.get(p.id); return { name: p.name, ...(s ? { status: s } : {}) }; }) } : {}), ...(several?.notHere.length ? { notHere: several.notHere } : {}),
-    onOthers: { tasks: top("onOthers.tasks", out.sort(byWait)), items: top("onOthers.items", outItems.sort(byWait)), questions: asked?.questions ?? [] },
-    onYou: { tasks: top("onYou.tasks", own.sort(byWait)), items: top("onYou.items", inItems.sort(byWait)), questions: asks?.questions ?? [] },
+    onOthers: { tasks: top("onOthers.tasks", out.sort(byWait)), items: top("onOthers.items", outItems.sort(byWait)), questions: asked?.questions ?? [], ...(hosting.length ? { meetings: top("onOthers.meetings", hosting) } : {}) },
+    onYou: { tasks: top("onYou.tasks", own.sort(byWait)), items: top("onYou.items", inItems.sort(byWait)), questions: asks?.questions ?? [], ...(invited.length ? { meetings: top("onYou.meetings", invited) } : {}) },
     ...(covering.length ? { covering } : {}),
     ...(Object.keys(more).length ? { more } : {}), gaps, untrusted: TEAM_WORDS,
   };
