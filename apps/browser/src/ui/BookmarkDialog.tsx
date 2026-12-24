@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import type { BookmarkFolder } from "../core/types";
 import { suggestFolder } from "../core/bookmarkFolderHint";
+import { displayHost } from "../core/url";
 import { useOcclusion } from "../tabActions";
 
 const NO_FOLDER = "";
@@ -21,11 +22,15 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
 }
 
 export function BookmarkDialog(props: {
-  title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | BookmarkSaveProblem>; onClose: () => void;
+  title: string;
+  /** The page being saved: its site shows under the name, so a renamed bookmark still says where it goes. */
+  url?: string;
+  folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | BookmarkSaveProblem>; onClose: () => void;
   /** Editing a saved bookmark: its folder now, and Remove. */
   editing?: { folder: string | null; onRemove: () => unknown };
 }) {
   useOcclusion(true, "bookmark");
+  const site = props.url ? displayHost(props.url) : "";
   const startFolder = props.editing?.folder ?? NO_FOLDER;
   const [name, setName] = useState(props.title);
   const draft = useRef({ name: props.title, folder: startFolder });
@@ -99,6 +104,7 @@ export function BookmarkDialog(props: {
       <div ref={nameBox}>
         <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />
+        {site && <div class="bm-site muted" title={site}><span class="sr-only">Site: </span>{site}</div>}
       </div>
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />

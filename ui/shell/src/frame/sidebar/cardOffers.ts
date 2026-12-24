@@ -4,7 +4,7 @@
 // Disturb or a focus block, and not with the sidebar put away.
 import { effect, signal, untracked } from "@preact/signals";
 import { announce } from "../../state/announce";
-import { LEFT_MS, OFFER_ACTION, OFFER_STAYS_MS, readOffer, type CardOffer } from "../../state/cardOffer";
+import { LEFT_MS, OFFER_ACTION, OFFER_STAYS_MS, OFFER_WAIT_MS, readOffer, type CardOffer } from "../../state/cardOffer";
 import { focusRun } from "../../state/focusDim";
 import { BROWSER_APP } from "../../state/labs";
 import { labSiteCards } from "../../state/labSignals";
@@ -28,7 +28,7 @@ const mayShow = (): boolean => liveCardsShown.peek() && !dnd.peek() && !focusRun
 /** Tell the Browser that a look at a tab ended, and take the card it may answer with. */
 async function tellLeft(id: string, url: string, ms: number): Promise<void> {
   if (untracked(() => row(id))?.url !== url || !labSiteCards.peek()) return;
-  const got = readOffer(await sidebarQuery(BROWSER_APP, "action", { id, action: OFFER_ACTION, ms, may: mayShow() }, 6_000).catch(() => null));
+  const got = readOffer(await sidebarQuery(BROWSER_APP, "action", { id, action: OFFER_ACTION, ms, may: mayShow() }, OFFER_WAIT_MS).catch(() => null));
   if (!got || !mayShow() || untracked(() => row(id))?.url !== url) return;
   offered.value = { ...got, id, url, since: Date.now() };
   announce(`Mini suggests a live card for ${got.host}. It is at the end of the sidebar.`);

@@ -15,6 +15,7 @@ import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
+import { AGENT_APP } from "../../state/labs";
 import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
 import {
@@ -31,7 +32,8 @@ import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
 import { EnvironmentLine } from "./ProjectEnvironment";
 import { LooseRow } from "./ProjectsLoose";
-import { askAboutProject, canAskAboutProject } from "./projectAsk";
+import { askAboutProject, canAskAboutProject, startChat } from "./projectAsk";
+import { canStartTerminal, startTerminal } from "./projectSetup";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
 /** Projects in sight before "More". */
@@ -363,6 +365,14 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
   );
 }
 
+/** The plus beside an app inside a project: what it makes goes in the project, and a chat or a terminal starts with its environment. */
+function makeHere(p: Project, appId: string) {
+  if (appId === AGENT_APP && (p.env || p.about) && canAskAboutProject()) return startChat(p);
+  if (appId === "dev.mini.terminal" && p.env && canStartTerminal(p.env)) return void startTerminal(p, p.env);
+  expectMade(p.id, appId);
+  void sidebarCreate(appId);
+}
+
 function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held: readonly Held[]; onMenu: (m: MenuAt) => void }) {
   const id = `pj:${p.id}:${appId}`;
   const isOpen = useOpen(id);
@@ -374,7 +384,7 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
   return (
     <>
       <SectionHead id={id} title={appName(appId)} count={isOpen ? undefined : held.length}>
-        {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => { expectMade(p.id, appId); void sidebarCreate(appId); }}><Icon name="plus" size={12} stroke={1.7} /></button>}
+        {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} stroke={1.7} /></button>}
       </SectionHead>
       {isOpen && live.map((h) => <EntryRow key={h.key} node={{ entry: h.entry, children: [] }} onMenu={onMenu} sibs={`project:${p.id}:${appId}`} />)}
       {isOpen && early.map((h) => <KeptRow key={itemKey(h.item)} p={p} h={h} />)}

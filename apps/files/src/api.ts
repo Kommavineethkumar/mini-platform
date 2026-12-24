@@ -12,6 +12,7 @@ export const api = {
   read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),
   write: (path: string, content: string, expectedRevision: string) => files.call("files.write.v1", { path, content, expectedRevision }),
   create: (path: string, content = "") => files.call("files.create.v1", { path, content }),
+  createFolder: (path: string) => files.call("files.folder.create.v1", { path }),
   rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
   trashItem: (path: string) => files.call("files.trash.v1", { path }),
   trash: () => files.call("files.trash.list.v1", undefined),

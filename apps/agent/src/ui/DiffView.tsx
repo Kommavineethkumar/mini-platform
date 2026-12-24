@@ -222,7 +222,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
                     <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre" }}>
                       {r.text}
-                      {r.kind === "hunk" && onStageHunk && <button type="button" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
+                      {r.kind === "hunk" && onStageHunk && <button type="button" class="diff-hunk-act" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
                         <button type="button" class="diff-hunk-open" style={hunkOpen} aria-label={`Open ${name} in Editor at line ${hunkLine(r.text)}`} title={`Open in Editor at line ${hunkLine(r.text)}`} onClick={() => onOpenInEditor!(diff.path, hunkLine(r.text))}>
                           <Icon name="popout" size={11} />
@@ -232,8 +232,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   </tr>
                 ) : (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, rows[i]?.text ?? r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
-                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, rows[i]?.text ?? r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
+                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" class="diff-no" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, rows[i]?.text ?? r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
+                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" class="diff-no" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, rows[i]?.text ?? r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
                     <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
                       <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}
@@ -246,7 +246,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
           </table>
         </div>
       )}
-      {comment && onComment && <form onSubmit={(e) => {
+      {comment && onComment && <form class="diff-comment" onSubmit={(e) => {
         e.preventDefault();
         if (activeComment.current !== comment) return;
         const value = String(new FormData(e.currentTarget).get("line-comment") ?? "").trim();
@@ -254,11 +254,11 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         setComment();
         onComment({ ...comment, text: value });
       }}>
-        <textarea ref={commentBox} aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)}
+        <textarea ref={commentBox} class="inp" aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)}
           onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
         {kept && <div class="muted" role="status">Finish or cancel this line comment before choosing a line.</div>}
-        <button type="button" onClick={() => { if (activeComment.current === comment) setComment(); }}>Cancel</button>
-        <button type="submit" disabled={!text.trim()}>Add comment</button>
+        <button type="button" class="btn sm ghost" onClick={() => { if (activeComment.current === comment) setComment(); }}>Cancel</button>
+        <button type="submit" class="btn sm primary" disabled={!text.trim()}>Add comment</button>
       </form>}
       {long && (
         <button type="button" class="lnk diff-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}

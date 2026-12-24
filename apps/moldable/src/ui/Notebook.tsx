@@ -101,7 +101,7 @@ export function Notebook(p: SurfaceProps) {
         {!page && <div class="sf-center"><Empty icon="book" title="No page open. Choose one from the list, or make a new one." /></div>}
         {page && (
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} markdown={markdown} onMarkdown={setMarkdown} onChange={change}
-            onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }} onImport={add} onDelete={() => remove(page)} />
+            onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }} onAdd={add} onDelete={() => remove(page)} />
         )}
       </Panel>
     </div>
