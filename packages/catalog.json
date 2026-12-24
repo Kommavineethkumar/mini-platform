@@ -19161,14 +19161,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "sha256": "c20277de15a9987a565d6ac252016a472e075d2b00c06091a83cc66390232ef9",
     "size": 744071,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19228,7 +19228,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
