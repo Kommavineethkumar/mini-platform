@@ -92,7 +92,7 @@ it("keeps the files of each project's branches apart, though both have the same 
   await soon(() => expect(root.querySelector(".ed-branch")?.textContent).toBe("api, side"));
   await click(root.querySelector<HTMLElement>('.tab[title="api/a.txt"] .x')); await wait(300);
   mocks.repos.api?.run("switch", "-q", "main"); await open("api/b.txt"); await back();
-  await soon(() => expect(line()).toContain("api is on main now. Reopen the file you had here?"));
+  await soon(() => expect(line()).toContain("api is on main now. Reopen the file you had here? The other open file of api closes until it is back on side."));
   await click(button("Reopen"));
   await soon(() => expect(tabs()).toEqual(expect.arrayContaining(["api/a.txt", "web/b.txt"])));
   expect(tabs()).not.toContain("api/b.txt"); // of this project, and not of this branch

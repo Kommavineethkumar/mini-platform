@@ -79,6 +79,7 @@ export function useChanged(host: ChangedHost): Changed {
   /** Of several projects: the one this path is in, and those in the folder on screen. */
   const kept = (path: string) => !git.projects.length || holderOf(path, git.projects) !== null;
   const inside = git.projects.filter((d) => !folder || d.startsWith(`${folder}/`)), several = inside.length > 1 && !kept(`${folder}/`);
+  const of = several ? inside.filter((d) => (counts.get(d) ?? 0) > 0) : [];
 
   const change = selection === null ? undefined : changes.get(selection);
   const gone = change?.mark === "deleted" && !preview;
@@ -128,7 +129,7 @@ export function useChanged(host: ChangedHost): Changed {
       : git.ready && !here.length && !inside.length && !kept(`${folder}/`) ? <EmptyPanel size="compact" fill icon="info" title="No changes to show" body={NOT_IN_GIT.words} />
       : git.ready && !here.length ? <EmptyPanel size="compact" fill icon="check" title={folder ? "Nothing in this folder has changed" : "Nothing has changed"} body={several ? "Every project here is as in its last commit." : "Everything is as in your last commit."} />
       : !git.rows ? <p class="muted" role="status">Reading what changed…</p> : null,
-    summary: `${filesWord(here.length)} changed ${several ? `in ${inside.length} projects, each since its last commit` : "since your last commit"}${here.length > TIMED ? `. Only the first ${TIMED} are in order of time.` : ""}`,
+    summary: `${filesWord(here.length)} changed ${!several ? "since your last commit" : of.length === 1 ? `in ${of[0]} since its last commit` : `in ${of.length} projects, each since its last commit`}${here.length > TIMED ? `. Only the first ${TIMED} are in order of time.` : ""}`,
     layer: history && history.workspace === workspace && git.on && <FileHistory path={history.path} was={history.was} onClose={() => setHistory(undefined)} />,
   };
 }

@@ -35,7 +35,7 @@ export function offerWords(o: Offer, now: OpenNow): { ask: string; more: string[
   const n = o.reopen.length, more: string[] = [];
   if (n && o.missing) more.push(o.missing === 1 ? "1 more is not on this branch now." : `${o.missing} more are not on this branch now.`);
   if (o.closed) more.push(`${o.closed === 1 ? "1 open file is" : `${o.closed} open files are`} not on this branch, so ${o.closed === 1 ? "it was" : "they were"} closed.`);
-  if (n && now.others) more.push(`${now.others === 1 ? "The other open file closes" : `The ${now.others} other open files close`} until ${o.project ? `it is` : "you are"} back on ${o.from}.`);
+  if (n && now.others) more.push(`${now.others === 1 ? "The other open file" : `The ${now.others} other open files`}${o.project ? ` of ${o.project}` : ""} ${now.others === 1 ? "closes" : "close"} until ${o.project ? `it is` : "you are"} back on ${o.from}.`);
   if (now.unsaved) more.push(`${filesWord(now.unsaved)} with unsaved changes ${now.unsaved === 1 ? "stays" : "stay"} open.`);
   return { ask: `${onWords(o.branch, o.project)}${n ? ` Reopen the ${n === 1 ? "file" : filesWord(n)} you had here?` : ""}`, more };
 }

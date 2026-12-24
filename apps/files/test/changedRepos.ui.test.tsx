@@ -101,6 +101,8 @@ it("marks what changed in each project, and lists all of it together with the pr
   await soon(() => expect(names()).toEqual(["new.txt", "cart.ts"]));
   expect(rowEls().map((r) => r.querySelector(".file-sub")?.textContent)).toEqual(["api", "web/src"]);
   expect(root.querySelector(".folder-summary")?.textContent).toBe("2 files changed in 2 projects, each since its last commit");
+  m.disk.remove("api/new.txt"); await back();
+  await soon(() => expect(root.querySelector(".folder-summary")?.textContent).toBe("1 file changed in web since its last commit"));
   // Against the last commit of its own project.
   await click(row("cart.ts"));
   await soon(() => expect(differ()).toEqual([["Changed. In your last commit: line 20", "In the file now: line twenty"]]));
