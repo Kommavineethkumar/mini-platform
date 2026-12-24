@@ -320,10 +320,11 @@ export function RiskPill({ risk }: { risk: string }) {
 const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
 
 /** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok. Neutral has no tint: muted text and its
- *  icon, so only notes that need attention stand out; with no box to fill, it starts on the page's own left edge. */
-export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
+ *  icon, so only notes that need attention stand out; with no box to fill, it starts on the page's own left edge.
+ *  `action` is its one button: beside the words, under them when there is no room. */
+export function Note({ children, icon = "info", tone = "neutral", action }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE; action?: ComponentChildren }) {
   const [bg, fg] = NOTE_TONE[tone];
-  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div class={action ? "pt-note-act" : undefined} style={{ flex: 1, minWidth: 0 }}>{action ? <><div>{children}</div>{action}</> : children}</div></div>;
 }
 
 /** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a
@@ -375,7 +376,7 @@ export function PageHead(props: PageHeadProps) {
     <div class="portal-head embedded">
       <h1 class="sr-only">{title}</h1>
       {count !== undefined && <Badge><Count n={count} /></Badge>}
-      {sub && <div class="muted portal-head-sub" data-short={typeof sub === "string" && sub.length <= 36 ? "" : undefined}>{sub}</div>}
+      {sub && <div class="muted portal-head-sub">{sub}</div>}
       {right && <div class="portal-head-right">{right}</div>}
     </div>
   );

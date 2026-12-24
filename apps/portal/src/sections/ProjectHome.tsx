@@ -142,9 +142,8 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
   const checkingLinkedWork = current() && checking;
   if (!rows.length && !data?.incomplete && !data?.bounded && !links.error && !checkingLinkedWork) return null;
   return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${shown} of ${rows.length} loaded` : undefined}>
-    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn">
-      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}{" "}
-      <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
+    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn" action={<Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>}>
+      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
     {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>

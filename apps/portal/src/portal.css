@@ -33,6 +33,9 @@
   --fs-micro: var(--pt-fs-sm);
   --fs-meta: var(--pt-fs-sm);
 }
+/* A note with a button: the words, then the button, on one line while both fit. */
+.pt-note-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); }
+.pt-note-act > div:first-child { flex: 1 1 14rem; min-width: 0; }
 .pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
 .pt-lead { font-size: var(--pt-fs-lead); line-height: var(--lh); }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
