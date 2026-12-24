@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -40,7 +40,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Return to Capital"
+      "reason": "Return to Capital, and open a page that waited for you in the Browser"
     },
     {
       "id": "actions.invoke",
@@ -519,6 +519,69 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.sites.now.v1",
+      "title": "Which sites wait now",
+      "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "waits": {
+            "type": "object"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.sites.keep.v1",
+      "title": "Keep a page for later",
+      "description": "Mini's Browser hands over the address and title of a page that waited during your focus block, or takes it back once you opened it. Focus keeps them on this device for a day at most. It takes them only from the Browser, never from an agent or another app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "One time you reached for a page."
+          },
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "opened": {
+            "type": "boolean",
+            "description": "You opened it after all, so it is no longer kept."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
       "handler": "worker"
     }
   ],
