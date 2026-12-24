@@ -30,7 +30,7 @@ export function Sentence({ sheet, question: q, onChange }: SentenceProps) {
   const word = (what: What, label: ComponentChildren, slot = "") => {
     // "Highest first" and "top 5" open the same choices, and only the one that was pressed is marked.
     const key = slot || keyOf(what), on = open?.key === key;
-    return <button key={key} type="button" class="tb-word" aria-haspopup={what === "add" || typeof what === "object" ? "dialog" : "listbox"} aria-expanded={on} title={typeof what === "object" ? "Change this condition" : TITLE[what]} onClick={press(what, key)}>{label}</button>;
+    return <button key={key} type="button" class="tb-word" aria-haspopup={what === "add" || typeof what === "object" ? "dialog" : "listbox"} aria-expanded={on} aria-label={what === "add" ? TITLE.add : undefined} title={typeof what === "object" ? "Change this condition" : TITLE[what]} onClick={press(what, key)}>{label}</button>;
   };
   const draw = (p: Part, i: number) => {
     const slot = p.slot, next = parts[i + 1];
@@ -95,7 +95,7 @@ export function Sentence({ sheet, question: q, onChange }: SentenceProps) {
       {parts.map(draw)}{" "}
       <span class="tb-adds">
         {!q.by && canGroup && word("by", "For each…")}
-        {q.only.length < 8 && word("add", <><Icon name="plus" size={11} />{q.only.length ? "Another condition" : "Add a condition"}</>)}
+        {q.only.length < 8 && word("add", <><Icon name="plus" size={11} />{q.only.length ? "Another" : "Add a condition"}</>)}
         {q.by && !hasOrder && word("order", "Order")}
       </span>
       {panel()}

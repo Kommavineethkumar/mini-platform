@@ -106,7 +106,7 @@ describe("one table", () => {
     await key("f");
     const box = document.querySelector<HTMLInputElement>('[aria-label="Find in this table"]');
     await fill(box, "p");
-    expect([all("tbody tr").length, document.querySelector(".foot")?.textContent]).toEqual([2, "2 of 3 rows"]);
+    expect([all("tbody tr").length, document.querySelector(".tables > [role=status]")?.textContent]).toEqual([2, "2 of 3 rows"]);
     await fill(box, "zzz");
     expect(root.textContent).toContain("No row has “zzz”.");
     await press("Show every row");

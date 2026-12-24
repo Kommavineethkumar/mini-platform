@@ -102,6 +102,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
   .line .mini-banner-text { flex: 1 1 70%; }
   .line .mini-banner-actions { max-width: none; }
   /* One group's rows take the place of the answer, and "Show all" goes back to it. */
+  .work[data-answer] > .ask { max-height: calc(100% - 118px); }
   .work[data-rows] > .ask { display: none; }
   .rows-all svg { display: block; }
   .start { padding-top: var(--sp-5); }

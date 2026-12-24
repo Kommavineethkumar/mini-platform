@@ -110,9 +110,11 @@ export function leftWords(sheet: Sheet, a: Answer): string {
   return `${empty ? what : what.replace("something there", `something in ${name}`)}, so ${all === 1 ? "it is" : "they are"} not counted in this.`;
 }
 
+/** The minus of print is no minus to a spreadsheet, which would take the figure for words. */
+const typed = (s: string): string => s.replace(/^−/, "-");
 /** An answer as a table of words, its headings first: what is copied, and what a file of it holds. */
 export function answerTable(sheet: Sheet, a: Answer, together = true): string[][] {
   const title = figureTitle(sheet, a.question.measure), by = a.question.by ? sheet.columns[a.question.by.column]?.name ?? "" : null;
-  if (by === null) return [[title], [a.all.shown]];
-  return [[by, title], ...a.groups.map((g) => [g.label, g.shown]), ...(together ? [["All together", a.all.shown]] : [])];
+  if (by === null) return [[title], [typed(a.all.shown)]];
+  return [[by, title], ...a.groups.map((g) => [g.label, typed(g.shown)]), ...(together ? [["All together", typed(a.all.shown)]] : [])];
 }

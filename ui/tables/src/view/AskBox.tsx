@@ -36,7 +36,8 @@ export function AskBox({ sheet, onAsk, starters, onStart, busy = false, wait, on
   const [own, setOwn] = useState(""), id = useId(), slow = useDelayed(busy), long = useDelayed(busy, PATIENCE), list = useRef<HTMLUListElement>(null);
   const [asked, setAsked] = useState(""), words = given ?? own, setWords = (w: string): void => { if (given === undefined) setOwn(w); onWords?.(w); };
   const ready = useMemo(() => starters.slice(0, 3).map((q) => ({ q, text: shortSay(sheet, q) })), [sheet.columns, starters]);
-  const ask = (): void => { const now = words.trim(); if (now && !busy) { setAsked(now); onAsk(now); } };
+  // The same words again would only start the work over. Other words may be asked at any time.
+  const ask = (): void => { const now = words.trim(); if (now && (!busy || now !== asked)) { setAsked(now); onAsk(now); } };
   // The ones that would begin a second line are left out, for the keyboard too.
   useLayoutEffect(() => {
     const ul = list.current;
@@ -56,7 +57,7 @@ export function AskBox({ sheet, onAsk, starters, onStart, busy = false, wait, on
           <input ref={inputRef} class="inp" type="text" value={words} maxLength={LONGEST} placeholder="Ask about this table" aria-label="Ask about this table" aria-describedby={said ? id : undefined} autocomplete="off" enterkeyhint="go"
             onInput={(e) => setWords(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && words && given === undefined) { e.stopPropagation(); setWords(""); } else if (e.key === "Enter" && (e.isComposing || e.keyCode === 229)) e.preventDefault(); }} />
           <span class="tb-ask-end">
-            {slow ? <Spinner size={13} color="var(--muted)" label="Working it out" /> : words.trim() && words.trim() !== asked && !busy ? <button type="submit" class="tb-go" aria-label="Ask" title="Ask"><Icon name="right" size={14} /></button> : hint && !words ? <span class="tb-hint"><Kbd silent>{hint}</Kbd></span> : null}
+            {slow && words.trim() === asked ? <Spinner size={13} color="var(--muted)" label="Working it out" /> : words.trim() && words.trim() !== asked ? <button type="submit" class="tb-go" aria-label="Ask" title="Ask"><Icon name="right" size={14} /></button> : hint && !words ? <span class="tb-hint"><Kbd silent>{hint}</Kbd></span> : null}
           </span>
         </form>
         {ready.length > 0 && <ul ref={list} class="tb-starters" aria-label="Questions to start with">{ready.map(({ q, text }) => <li key={text}><button type="button" class="tb-start" title={text} onClick={() => onStart(q)}>{text}</button></li>)}</ul>}

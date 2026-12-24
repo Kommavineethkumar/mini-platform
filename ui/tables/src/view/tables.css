@@ -118,6 +118,7 @@
 /* A word and the comma after it. */
 .tb-hold { white-space: nowrap; }
 .tb-hold > * { white-space: normal; }
+.tb-hold > .tb-word, .tb-hold > .tb-cond { max-width: calc(100% - 1ch); }
 /* A word that can be pressed stands on a faint wash, as a word marked with a pen does, and sits on the sentence's own line. */
 .tb-word, .tb-drop { font: inherit; letter-spacing: inherit; border: 0; background: transparent; color: var(--ink); }
 .tb-word { display: inline-block; max-width: 100%; padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); line-height: 1.6; vertical-align: baseline; text-align: start; overflow-wrap: anywhere; cursor: default; }

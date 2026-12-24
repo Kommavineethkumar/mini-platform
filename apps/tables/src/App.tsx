@@ -49,16 +49,17 @@ export function App() {
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
   const grid = useRef<Reveal | null>(null), askInput = useRef<HTMLInputElement>(null), answerBox = useRef<HTMLElement>(null);
-  const [heading, setHeading] = useState<{ column: number; anchor: HTMLElement } | null>(null);
+  const [heading, setHeading] = useState<{ column: number; anchor: HTMLElement; at: number } | null>(null);
   useKeepFocus(root);
 
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
   useEffect(() => setHeading(null), [file?.id, file?.sheet]);
-  // The rows behind a figure come with the column it was worked out from in sight.
+  // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
+  // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
-  useEffect(() => { if (measured < 0) return; const frame = requestAnimationFrame(() => grid.current?.show(measured)); return () => cancelAnimationFrame(frame); }, [measured, view?.chosen]);
+  useEffect(() => { if (measured < 0 || window.innerWidth < 560) return; const frame = requestAnimationFrame(() => grid.current?.show(measured)); return () => cancelAnimationFrame(frame); }, [measured, view?.chosen]);
 
   useEffect(() => { const offs = [desk.subscribe(() => paint(0)), gate.subscribe(() => paint(0))]; return () => { for (const off of offs) off(); }; }, [desk, gate]);
 
@@ -222,11 +223,11 @@ export function App() {
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
                       : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid}
-                        place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor })}
+                        place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
                         {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
                   </div>
                 </div>
-                {heading && view.shown.columns[heading.column] && <ColumnMenu sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }} onClose={() => setHeading(null)} />}
+                {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }} onClose={() => setHeading(null)} />}
               </>}
       </main>
       {ready && view && <span class="sr-only" role="status">{view.rows.length !== view.shown.rows ? `${view.rows.length.toLocaleString("en-US")} of ${count(view.shown.rows, "row")}` : count(view.shown.rows, "row")}</span>}

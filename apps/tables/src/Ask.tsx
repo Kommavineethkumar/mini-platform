@@ -18,7 +18,7 @@ type Say = { toast(text: string): void; error(text: string): void };
 export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, onAway, say }: {
   desk: Desk; asker: Asker; file: OpenFile; view: SheetView; canSave: boolean; fieldRef: Ref<HTMLInputElement>; answerRef: Ref<HTMLElement>; onAway: () => void; say: Say;
 }) {
-  const question = questionOf(v), a = v.answer, sheet = v.shown;
+  const question = questionOf(v), a = v.answer, sheet = v.shown, note = useMemo(() => caveat(v), [a]);
   return (
     <section class="ask" aria-label="Ask about this table" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && (question || v.talk.busy || v.talk.words || v.talk.note)) { e.preventDefault(); onAway(); } }}>
       <AskBox sheet={sheet} inputRef={fieldRef} hint="/" words={v.talk.words} onWords={(words) => desk.say({ ...v.talk, words })} onAsk={(words) => void asker.ask(words)}
@@ -27,7 +27,7 @@ export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, 
       {question && <section class="answer" ref={answerRef} tabIndex={-1} aria-label="The question and its answer">
         <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} say={say} />
         <Sentence sheet={sheet} question={question} onChange={(q) => { asker.drop(); desk.change(q); }} />
-        {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} note={caveat(v)} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
+        {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} note={note} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
         <p class="sr-only" role="status">{a ? `${a.all.shown}, from ${a.rows.length} of ${sheet.rows} rows` : ""}</p>
       </section>}
     </section>
@@ -41,7 +41,8 @@ export function caveat(v: SheetView): string | undefined {
   const out: string[] = [], { base } = v;
   if (!base.whole) out.push(`${base.notes.find((n) => /^Only the first/.test(n)) ?? "Not all of the file is open."} The figures cover only what is open.`);
   if (m.of !== "rows" && a.rows.includes(base.rows - 1)) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
-  if (m.of !== "rows" && base.formulas) out.push(...base.notes.filter((n) => /worked out by formulas/.test(n)));
+  // Only when the figure is made of such cells: a note about another column would cast doubt where there is none.
+  if (m.of !== "rows" && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => r < base.rows && base.formula(r, m.column) !== null)) out.push(...note); }
   return out.join(" ") || undefined;
 }
 

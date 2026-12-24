@@ -227,3 +227,52 @@ it("fits a column to what it holds when its edge is pressed twice", () => {
   act(() => { heading("Item").querySelector(".tb-grip")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
   expect(width()).toBe(before);
 });
+
+it("begins where it was left, says where it goes, and goes where it is told when another place is given", () => {
+  const onPlace = vi.fn(), sheet = huge(5_000, 40), rows = all(5_000);
+  show({ sheet, rows, place: { top: 2_800, left: 300 }, onPlace });
+  expect([grid().scrollTop, grid().scrollLeft]).toEqual([2_800, 300]);
+  expect(root.textContent).toContain("row 101");
+  grid().scrollTop = 5_600;
+  act(() => { grid().dispatchEvent(new Event("scroll")); });
+  expect(onPlace).toHaveBeenLastCalledWith({ top: 5_600, left: 300 });
+  const place = { top: 1_400, left: 0 };
+  show({ sheet, rows: rows.slice(1), place, onPlace });
+  expect(grid().scrollTop).toBe(1_400);
+  // The same place again is no order to go back there: other rows are read from the top.
+  show({ sheet, rows: rows.slice(9), place, onPlace });
+  expect(grid().scrollTop).toBe(0);
+});
+
+it("begins with the widths the person gave, and says the new ones", () => {
+  const onWidths = vi.fn();
+  show({ widths: [undefined, 222], onWidths });
+  expect(heading("Category").style.width).toBe("222px");
+  start(); key("ArrowRight"); key("ArrowRight", { altKey: true });
+  expect(onWidths.mock.lastCall?.[0][1]).toBe(238);
+});
+
+it("says that a formula has no result in the file, rather than showing an empty cell", () => {
+  const sheet = spending(), blank = { ...sheet, formula: (r: number, c: number) => (r === 4 && c === 4 ? "D6/10" : null), formulas: true };
+  show({ sheet: blank });
+  start(); for (let i = 0; i < 4; i++) { key("ArrowDown"); key("ArrowRight"); }
+  expect(root.querySelector(".tb-foot")?.textContent).toBe("TaxBlank: the file holds no result for this formulaWorked out by D6/10");
+});
+
+it("opens a cell with its text and the caret at its end, and typing over a cell replaces it", () => {
+  const onEdit = vi.fn();
+  show({ onEdit });
+  start(); key("Enter");
+  expect([field().value, field().selectionStart, field().selectionEnd]).toEqual(["Bread", 5, 5]);
+  key("Escape", {}, field());
+  key("t"); expect(field().value).toBe("");
+  type("tea"); key("Enter", {}, field());
+  expect(onEdit).toHaveBeenLastCalledWith(0, 0, "tea");
+});
+
+it("steps the colour back when every row on screen is behind the figure", () => {
+  show({ lit: new Set([0, 1]) });
+  expect(root.querySelector(".tb-grid")?.classList.contains("all-lit")).toBe(false);
+  show({ rows: [0, 1], lit: new Set([0, 1]) });
+  expect(root.querySelector(".tb-grid")?.classList.contains("all-lit")).toBe(true);
+});

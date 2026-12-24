@@ -47,9 +47,11 @@ export class Asker {
     if (this.job !== job) return;
     this.job = null;
     const sent = went !== "unasked";
-    if (question) { desk.ask(question, { words: typed, byModel: true }, f, v); return; }
+    // What the person has typed meanwhile stays in the field.
+    const field = v.talk.words;
+    if (question) { desk.ask(question, { words: field, byModel: true }, f, v); return; }
     const note = unsure(mine.missed, went, !!mine.question, headings(v.shown, v.starters));
-    if (mine.question) desk.ask(mine.question, { words: typed, note, sent }, f, v); else desk.putAway({ words: typed, note, sent }, f, v);
+    if (mine.question) desk.ask(mine.question, { words: field, note, sent }, f, v); else desk.putAway({ words: field, note, sent }, f, v);
   }
 
   private async model(job: Job, sheet: Sheet, words: string, typed: string, at: number): Promise<{ went: ModelWent; question?: Question }> {
@@ -63,7 +65,7 @@ export class Asker {
     try {
       if (!(await Promise.race([door.ready(), over])) || this.job !== job) return { went: "unasked" };
       sent = true;
-      desk.say({ words: typed, busy: true, wait: WORKING, sent }, job.v);
+      desk.say({ words: job.v.talk.words, busy: true, wait: WORKING, sent }, job.v);
       const reply = await Promise.race([door.ask(modelRequest(sheet, words, at), job.stop.signal), over]);
       // The table may have been changed meanwhile: the question has to fit it as it is now.
       const question = modelAnswer(job.v.shown, reply);
@@ -75,5 +77,5 @@ export class Asker {
 /** Two headings to name as examples: the ones a question would most likely be about. */
 function headings(sheet: Sheet, starters: readonly Question[] | null): string[] {
   const q = starters?.[0], at = q ? [q.by?.column, q.measure.of === "rows" ? undefined : q.measure.column] : [];
-  return [...new Set([...at.filter((c): c is number => c !== undefined), 0, 1])].map((c) => sheet.columns[c]?.name).filter((n): n is string => !!n).slice(0, 2);
+  return [...new Set([...at.filter((c): c is number => c !== undefined), 0, 1])].map((c) => sheet.columns[c]?.name).filter((n): n is string => !!n && n.length <= 24).slice(0, 2);
 }
