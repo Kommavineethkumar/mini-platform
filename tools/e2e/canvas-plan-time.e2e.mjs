@@ -72,7 +72,7 @@ try {
     first = (await times(frame).first().textContent()).trim();
     await times(frame).first().click();
     await mark(frame).waitFor();
-    await frame.getByText("Only you see it.").waitFor();
+    await frame.locator(".mini-toast, [role=status]").getByText("Only you see it.").first().waitFor();
     await snap(page, "plan-mark-light");
     const said = await words(frame);
     assert.ok(first.replace(/^\w{3}, /, "").startsWith(said.replace(/ [AP]M$/, "")), `${said} is the start of ${first}`);

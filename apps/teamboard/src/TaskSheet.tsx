@@ -43,6 +43,7 @@ import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
+import { useInboxSeen } from "./inboxSeen";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
@@ -634,6 +635,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   handWords.current = () => hand.words() || how.words();
   useEffect(() => { if (comments) onHeard?.(task.id, comments); }, [comments]);
   const news = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
+  useInboxSeen({ on: !personal, api, taskId: task.id, comments, meId, end: listEnd });
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||

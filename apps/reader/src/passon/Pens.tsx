@@ -27,6 +27,8 @@ export interface Pen {
   pending?: boolean;
   /** The words of a slip that is still open: a pencil line, and no note. */
   draft?: boolean;
+  /** A date that is kept (dates/): its ring, and no note. */
+  bare?: boolean;
 }
 export type OnPen = (id: string, at: { x: number; y: number }, from: HTMLElement | null) => void;
 
@@ -107,7 +109,7 @@ export function PagePens({ drawn, pens, rotation, onOpen }: { drawn: DrawnPage; 
   useWordPress(el, at?.drawn ?? [], onOpen);
   const taken = useMarksOn(el, ".paper-tag");
   if (!at) return null;
-  const { size } = at, noted = at.drawn.filter((d) => !d.pen.draft && (d.lines.length || !d.pen.pending)), first = at.drawn.find((d) => d.lines.length)?.lines[0];
+  const { size } = at, noted = at.drawn.filter((d) => !d.pen.draft && !d.pen.bare && (d.lines.length || !d.pen.pending)), first = at.drawn.find((d) => d.lines.length)?.lines[0];
   const down = first && runsDown({ w: first.w / size.w, h: first.h / size.h }, size, rotation) ? (rotation === 90 ? "left" as const : "right" as const) : undefined;
   const places = notesBeside(noted.map(({ pen, lines }) => ({ lines, words: noteWords(pen.kind, pen.status) })), at.words ?? [{ x: 0, y: 0, w: 1, h: 1 }], size, taken);
   return (

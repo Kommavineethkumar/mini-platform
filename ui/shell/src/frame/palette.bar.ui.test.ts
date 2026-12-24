@@ -95,7 +95,7 @@ describe("the bar knows the pane: switch off", () => {
     expect(root.querySelector(".pal-bar-tail")).toBeNull();
     expect(sections()[0]).toBe("Actions");
     expect(sections()).not.toContain("In Notes");
-    expect(rows().slice(0, 5)).toEqual(["Open file", "Find file", "New note", "Find in notes", "Recently opened file"]);
+    expect(rows().slice(0, 3)).toEqual(["Open file", "Find file", "New note"]); // three of each kind until something is typed
     expect(barAnchorPane.value).toBeNull();
     await type("find");
     expect(rows().slice(0, 2)).toEqual(["Find file", "Find in notes"]);

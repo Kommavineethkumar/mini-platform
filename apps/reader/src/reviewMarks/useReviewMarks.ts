@@ -5,7 +5,7 @@ import type { ActiveReview } from "../ReviewPanel";
 import type { ReadingModel } from "../reading/model";
 import { locate, type Note } from "../review";
 import type { PageScrollerHandle } from "../view/PageScroller";
-import { indexMarks, type MarkIndex, type NoteMark } from "./marks";
+import { indexMarks, type MarkIndex, type NoteMark, withDone } from "./marks";
 
 /** The marks of one page of the reading view: those by a block of its text, and those for the page as a whole. */
 export interface ReadingMarks { top: readonly NoteMark[]; blocks: ReadonlyMap<string, readonly NoteMark[]> }
@@ -32,15 +32,19 @@ export function useReviewMarks(p: {
   scroller: { current: PageScrollerHandle | null };
   view(): "page" | "reflow";
   openPanel(): void;
+  /** Comments whose task is done (Labs; reviewwork/): their marker has a tick. */
+  settled?: ReadonlySet<string> | undefined;
 }): ReviewMarks | null {
   const { on, active, pages, model } = p;
   const latest = useRef(p);
   latest.current = p;
   const view = active?.view, revision = active?.revision, texts = active?.pages, generation = active?.generation;
-  const index = useMemo(() => {
+  const placed = useMemo(() => {
     const hash = view?.revisions.find((r) => r.revision === revision)?.sha256;
     return on && view && revision !== undefined && texts && hash ? indexMarks(view, revision, hash, texts, pages) : null;
   }, [on, view, revision, texts, pages]);
+  const { settled } = p;
+  const index = useMemo(() => placed && withDone(placed, settled), [placed, settled]);
 
   const [chosen, setChosen] = useState<{ key: string; generation?: number; seek: boolean } | null>(null);
   const [reveal, setReveal] = useState<{ id: string } | null>(null);

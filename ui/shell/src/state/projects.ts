@@ -401,6 +401,8 @@ export function followMoves(s: ProjectsState, from: string, to: string): Project
 
 export interface TeamProject { id: string; name: string }
 export const teamId = (id: string) => `team:${id}`;
+/** A project's name in what is kept about it elsewhere (a set of widgets): the same before and after the person puts the first thing in a team's one. */
+export const placeKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
 /** A team's project keeps answering to the id it had before the person put the first thing in it, so a panel that is open stays open. */
 export const byId = (list: readonly Project[], id: string): Project | undefined => list.find((p) => p.id === id) ?? list.find((p) => !!p.team && teamId(p.team) === id);
 /**

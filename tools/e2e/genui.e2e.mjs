@@ -434,7 +434,7 @@ try {
   // -------------------------------------------------------------------------------------- 8. improvements, and one fix
   await pictured("improve", "improve: the readiness pane lists what the draft's page could do better, and a fix changes the saved draft", async () => {
     await openApp("Builder");
-    await pane("Readiness");
+    await pane("Check before sharing");
     const found = builder.locator('section[aria-label="Interface improvements"]');
     await found.waitFor();
     const twice = found.locator("li", { hasText: "The same heading twice" });
@@ -464,14 +464,14 @@ try {
   const takeKeys = () => builder.locator("li.rp-take").evaluateAll((all) => all.map((li) => li.getAttribute("data-take")));
   await pictured("rapid", "rapid: off there is no Rapid; on, one sentence gives four takes, More like this replaces the others, Use this one becomes the draft", async () => {
     await openApp("Builder");
-    await pane("Compose");
+    await pane("Set up your app");
     await builder.locator('section[aria-label="Draft with Agent"]').waitFor();
     assert.equal((await settingsOf(BUILDER)).labsRapid ?? false, false, "the setting starts off");
     assert.equal(await builder.getByRole("button", { name: "Rapid", exact: true }).count(), 0, "off: no Rapid button beside the draft bar");
 
     await setLab("rapid", BUILDER, "labsRapid", true);
     await openApp("Builder");
-    await pane("Compose");
+    await pane("Set up your app");
     await builder.getByRole("button", { name: "Rapid", exact: true }).click();
     const rapid = builder.locator('section[aria-label="Rapid"]');
     await rapid.locator("#rp-in").fill("A habit tracker with a weekly chart");
