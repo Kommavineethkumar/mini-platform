@@ -44,6 +44,7 @@ import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
+import { useFill } from "./fill/useFill";
 import { useStudy } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -235,7 +236,10 @@ export function App() {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
-  const view = effectiveView(prefs.view, width);
+  // Fill in and sign (Labs: the Reader's `labsFillSign`; fill/): a form is filled in on its pages, whatever view is kept.
+  const fill = useFill({ session, pages: pagesHandle, say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }),
+    busy: !!notice || findOpen || !!presented }, s);
+  const view = fill.on ? "page" : effectiveView(prefs.view, width);
   const reading = effectiveMode(prefs.mode, miniTheme);
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
@@ -531,7 +535,7 @@ export function App() {
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
     leaving: (page: number) => jump.leave(page),
-    view: () => effectiveView(prefsRef.current.view, widthRef.current),
+    view: () => (fill.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current)),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
   });
   const widthRef = useRef(width); widthRef.current = width;
@@ -1514,7 +1518,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={labs.on.tables && !presenting ? overPage : undefined} overDrawn={overDrawn} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={presenting ? undefined : fill.over ?? (labs.on.tables ? overPage : undefined)} forms={fill.on && !presenting} overDrawn={overDrawn} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1601,6 +1605,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {fill.row(() => setPopover(""))}
           {study.lab && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);
@@ -1703,6 +1708,7 @@ export function App() {
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
       {!presenting && labs.tables.shown && <TableDialog table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
         onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
+      {ready && !presenting && fill.layer}
       {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && <FollowStrip follow={follow} />}

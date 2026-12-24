@@ -228,7 +228,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-2) var(--sp-15); display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); }
-.thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
+.thumbs .thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
 .thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
 .thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
 .thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -773,3 +773,12 @@ button.reader-at:hover { background: var(--hover); }
   .studyMarks[data-peer-hue] .studyMark { border-bottom-color: Highlight; box-shadow: none; }
   .studyMarks[data-peer-hue] .studyDot { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
 }
+
+/* Fill in and sign (Labs; fill/): the quiet offer on a PDF that is a form. The rest is fetched with it (fill/fill.css). */
+.fill-offer { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); /* style-ok: where the bar it opens will be */ }
+.fill-offer > span { min-width: 0; }
+.fill-offer .tool { color: var(--ink); }
+.fill-offer .tool:hover { background: var(--hover); }
+.reader:has(.notices) .fill-offer { display: none; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .fill-offer { animation: jump-back-in var(--dur-base) var(--ease) both; } }
+@media print { .fill-offer { display: none; } }

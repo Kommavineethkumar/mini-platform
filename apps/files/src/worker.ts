@@ -1,6 +1,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
@@ -26,6 +27,7 @@ export type FilesActions = TidyActions & WriteManyActions & {
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.picture.keep.v1": { input: { name: string; mediaType: PictureType; data: string; source?: { url?: string; title?: string } }; output: { path: string; name: string; bytes: number } };
+  "files.pdf.keep.v1": { input: { beside: string; name: string; data: string }; output: { path: string; name: string; bytes: number } };
   "files.picture.read.v1": { input: { path: string }; output: { path: string; mediaType: PictureType; data: string; bytes: number } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
@@ -760,6 +762,30 @@ export default defineWorker<FilesActions>({
       const path = requireOutsideTrash(joinPath(PICTURES_FOLDER, free));
       try {
         // "create" never replaces, and the host decodes the whole picture before it makes the file.
+        await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+        return { path, name: free, bytes: bytesOf(data) };
+      } catch (error) {
+        const failure = error as { code?: unknown; message?: unknown } | null;
+        if (failure?.code === "invalid_input" && /base64/i.test(String(failure.message))) throw damaged();
+        // Something took the name first: nothing was written under it, so try the next one.
+        if (attempt >= 4 || !(await stat(ctx, path)).exists) throw error;
+      }
+    }
+  },
+
+  async "files.pdf.keep.v1"(input, ctx) {
+    if (typeof input?.name !== "string") throw coded("invalid_input", "Give the PDF a name.");
+    const beside = requireOutsideTrash(input.beside), data: unknown = input.data;
+    if (!/\.pdf$/i.test(beside) || !(await stat(ctx, beside)).exists) throw coded("not_found", "The PDF this copy goes beside is not there any more.");
+    if (typeof data !== "string" || !data) throw coded("invalid_input", "There is no PDF to keep.");
+    if (bytesOf(data) > MAX_PDF_BYTES) throw coded("invalid_input", `This PDF is larger than ${formatBytes(MAX_PDF_BYTES)}, the most Files can keep.`);
+    const damaged = () => coded("invalid_input", "This PDF arrived damaged, so it was not kept.");
+    const head = data.length % 4 ? null : firstBytes(data, 8);
+    if (!isPdfHead(head)) throw damaged();
+    const folder = beside.includes("/") ? beside.slice(0, beside.lastIndexOf("/")) : "", name = pdfName(input.name);
+    for (let attempt = 0; ; attempt++) {
+      const free = nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name)), path = requireOutsideTrash(joinPath(folder, free));
+      try {
         await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
         return { path, name: free, bytes: bytesOf(data) };
       } catch (error) {
