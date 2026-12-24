@@ -106,6 +106,20 @@ describe("first load", () => {
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
   }, 30_000); // The first import reads the whole shell from disk, several seconds on a busy computer.
 
+  it("shows what was installed and asked between the first read and the first connection", async () => {
+    const sockets: { onopen?: () => void }[] = [];
+    vi.stubGlobal("WebSocket", class { onopen?: () => void; constructor() { sockets.push(this); } send() {} close() {} });
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [], layout: null, requests: [] };
+    const { s } = await boot();
+    expect(s.apps.value).toEqual([]);
+    responses["/api/v1/apps"] = BOOTSTRAP.apps;
+    responses["/api/v1/requests"] = [REQUEST];
+    sockets[0]?.onopen?.();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(s.apps.value.map((a) => a.id)).toEqual(["dev.mini.notes"]);
+    expect(s.pendingRequests.value.map((r) => r.id)).toEqual(["req_1"]);
+  });
+
   const tab = { appId: "dev.mini.browser", kind: "tab" as const, id: "t1", title: "Docs", openedAt: 10 };
 
   it("shows a newly closed tab without waiting for the next clock tick, never a future one", async () => {
