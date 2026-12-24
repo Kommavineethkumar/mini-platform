@@ -377,6 +377,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
+  // Notes
+  printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
+  teamnote: "One note a day that everyone in the team writes in.",
+  // Files
+  foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
