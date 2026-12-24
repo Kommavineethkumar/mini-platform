@@ -24,3 +24,6 @@ div.rh-row > .rh-meta:last-child { margin-inline-end: calc(12px + var(--sp-25));
 .run-next > .btn { width: auto; }
 /* What it can touch and the receipt belong to the technical part: they stand beside it when that is open. */
 .run-body:not([data-tech]) > .run-side { display: none; }
+.rh-save { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.rh-save .rh-note { font-size: var(--fs-body); }
+.rh-save-text { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); color: var(--ink2); font: inherit; font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

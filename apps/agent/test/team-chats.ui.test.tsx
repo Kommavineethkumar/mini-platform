@@ -15,6 +15,7 @@ import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
 import { headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
+import { teamMessages } from "./teamMessages";
 import { type Person, type Team, teamRooms } from "./teamRooms";
 
 const AT = Date.now() - 60_000;
@@ -29,7 +30,8 @@ const PLAN = chatOf([said("u1", "Is Tuesday right?"), answered("i1", "r1"), said
 const RUNS = [run("r1", "# Yes\n\nTuesday is **free**."), run("r2", "Noted.")];
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "acc_1/ws_1" }, theme: "light" } as never;
-let team: Team;
+let team: Team, net: ReturnType<typeof teamMessages>;
+const inbox = (who: string) => net.inbox(`user:${who}`);
 const open: { root: HTMLElement; c: Controller }[] = [];
 const settle = async (turns = 6) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((r) => setTimeout(r, 8)); }); };
 const until = async (what: () => unknown) => { await vi.waitFor(async () => { await settle(1); if (!what()) throw new Error("not yet"); }, { timeout: 4000 }); };
@@ -43,7 +45,7 @@ function stub(who: Person) {
   };
   const toast = vi.fn();
   const mini = {
-    context: { workspace: "acc_1/ws_1" }, settings: {}, on: () => () => {}, kv, collab: who.collab, shared,
+    context: { workspace: "acc_1/ws_1" }, settings: {}, on: () => () => {}, kv, collab: who.collab, shared, messages: net.as(`user:${who.id}`),
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
     cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) =>
       cap === "storage.kv" && op === "compareExchange" ? { swapped: await kv.compareExchange(arg.key, arg.expected.present ? arg.expected.value : undefined, arg.replacement.present ? arg.replacement.value : undefined) } : { actions: [] },
@@ -72,7 +74,7 @@ const pane = () => document.querySelector<HTMLElement>(".tc-pane");
 const list = () => team.held(CHATS_ROOM).map((e) => e.value as SharedChat);
 
 beforeAll(async () => { await preloadLazyModules(); });
-beforeEach(() => { team = teamRooms(); Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 }); });
+beforeEach(() => { team = teamRooms(); net = teamMessages(); net.state.clock = AT; Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 }); });
 afterEach(async () => { for (const { root, c } of open.splice(0)) { await act(() => render(null, root)); root.remove(); c.dispose(); } });
 
 /** Amy shares her chat, as she would from the More menu. */
@@ -545,6 +547,11 @@ describe("suggesting a message", () => {
     await benSuggests("Is Wednesday\ncheaper?", "Who books it?");
     expect(ben.toast).toHaveBeenCalledWith("Amy can see your suggestion");
     await until(() => pane()?.querySelectorAll(".tc-tip").length === 2);
+    // Amy's Agent is closed, so her inbox has it, with nothing of the chat or of what Ben wrote.
+    await until(() => inbox("usr_amy").length === 2);
+    expect(inbox("usr_amy")[0]).toBe(`user:usr_ben in chats shared by Amy: @{user:usr_amy} Suggested a message for your chat.\nmini://open?app=dev.mini.agent&item=${list()[0]?.id}&ws=ws_1`);
+    expect(net.everything()).not.toMatch(/Launch|Wednesday|books/);
+    expect(inbox("usr_ben")).toEqual([]);
     expect(button("Use in my chat", pane())).toBeUndefined();
     expect(button("Dismiss", pane())).toBeUndefined();
     expect(button("Take back", pane())).toBeDefined();
@@ -562,12 +569,26 @@ describe("suggesting a message", () => {
     expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
     await until(() => line()?.textContent?.includes("Who books it?"));
     await press("Dismiss this suggestion", line());
+    expect(inbox("usr_amy")).toHaveLength(2);
     await until(() => !line());
+    await until(() => inbox("usr_amy").length === 0);
     await amy.hide();
 
     await ben.show();
     await opens();
     await until(() => pane()?.textContent?.includes("Amy used this just now"));
+    expect(pane()?.querySelectorAll(".tc-tip")).toHaveLength(1);
+  });
+
+  it("stays when Amy can't be told in her inbox, and says so to Ben", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    net.state.up = false;
+    await benSuggests("Is Wednesday cheaper?");
+    await until(() => ben.toast.mock.calls.length === 2);
+    expect(ben.toast).toHaveBeenLastCalledWith("Amy wasn't told in their inbox. They see it when they open Agent.");
     expect(pane()?.querySelectorAll(".tc-tip")).toHaveLength(1);
   });
 
@@ -1013,6 +1034,9 @@ describe("asking the team what the agent asked", () => {
     await press("Send answer", pane());
     await until(() => pane()?.textContent?.includes("You"));
     expect(ben.toast).toHaveBeenCalledWith("Amy can see your answer");
+    await until(() => inbox("usr_amy").length === 1);
+    expect(inbox("usr_amy")[0]).toMatch(/^user:usr_ben in questions from Amy: @\{user:usr_amy\} Answered your question\.\n/);
+    expect(net.everything()).not.toMatch(/launch|Tuesday|Wednesday|Mornings/i);
     return ben;
   }
 
@@ -1062,8 +1086,15 @@ describe("asking the team what the agent asked", () => {
     expect(document.querySelector(".tc-row")?.textContent).toContain("You answered");
     expect(button("Change answer", pane())?.disabled).toBe(true);
     await ben.hide();
+    const there = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     await amy.show();
     await until(() => card()?.textContent?.includes("Wednesday. Mornings only"));
+    // The answer is on a screen nobody looks at, so it waits in her inbox until she is there.
+    await settle(130);
+    expect(inbox("usr_amy")).toHaveLength(1);
+    await act(async () => { window.dispatchEvent(new Event("pointermove")); });
+    await until(() => inbox("usr_amy").length === 0);
+    there.mockRestore();
     expect(told()).toEqual([]);
     await press("Use the answer from Ben", card());
     expect(card()?.querySelector<HTMLInputElement>("input")?.value).toBe("Wednesday. Mornings only");

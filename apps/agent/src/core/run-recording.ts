@@ -2,12 +2,14 @@
 // what each step gave back, read from the run and its chat when somebody asks for the file. Nothing is recorded ahead of
 // time, and the file goes only where the person puts it. Secrets are taken out first (core/redact-run.ts).
 //
-// It holds this one run: not the chat around it, not what memory added, not the settings. What a replay has to do without is
-// listed in `gaps`, in plain words, so a difference can be told from a gap.
+// It holds this one run, the settings it started with and what sent it on, not the chat around it. What memory put in front of
+// it goes in only when the person says so. What a replay has to do without is listed in `gaps`, in plain words, so a
+// difference can be told from a gap.
 import { COMING_UP, SOURCES } from "./coming-up";
-import { virtualActionId } from "./gate";
+import { SCRIPT_ACTION, virtualActionId } from "./gate";
 import { withoutFence } from "./old-results";
-import { hiddenIn, redactRun } from "./redact-run";
+import type { RanWith } from "./ran-with";
+import { hiddenIn, hider, secretsIn } from "./redact-run";
 import { searchedBy } from "./search-apps";
 import { sanitizeToolName } from "./tools";
 import { AGENT_APP_ID } from "./types";
@@ -39,12 +41,19 @@ export interface RecordedUse {
   /** Absent when no step of the run belongs to the call: the loop answers it by itself. */
   action?: string;
   result?: RecordedResult;
-  /** The changes a list of changes made by itself (core/together.ts), each with its own result. */
+  /** The calls a list of changes (core/together.ts) or a script made by itself, each with its own result. */
   parts?: { id: string; action: string; input: unknown; result: RecordedResult }[];
   /** The helper this call started, in `helpers`. */
   helpers?: string[];
 }
-export interface RecordedTurn { text: string; uses: RecordedUse[]; usage?: Usage; ms?: number }
+export interface RecordedTurn {
+  text: string;
+  uses: RecordedUse[];
+  usage?: Usage;
+  ms?: number;
+  /** An automatic check or the goal sent the agent on after this reply, with these words. */
+  sentOn?: { by: "check" | "goal"; said: string };
+}
 export interface RecordedRun {
   id: string;
   prompt: string;
@@ -54,6 +63,8 @@ export interface RecordedRun {
   /** The last model call failed like this, and that ended the run. */
   failed?: { message: string; errorClass?: ErrorClass };
   turns: RecordedTurn[];
+  /** What the person wrote while it worked, and after which turn (0: before the first). */
+  steers?: { after: number; text: string }[];
   /** What the person answered to each question, in order. */
   answers: ({ status: "answered"; text: string } | { status: "cancelled" } | { status: "expired" })[];
 }
@@ -80,6 +91,12 @@ export interface RunRecording extends RecordedRun {
   /** The person asked for it in this chat, in words of their own. */
   asked?: true;
   contextWindow?: number;
+  /** The settings it started with (core/ran-with.ts), without the ids of notes. Absent in files made before they were kept. */
+  with?: Omit<RanWith, "notes">;
+  /** Of the actions it used, those it called before they were loaded, by the model's name for them. */
+  late?: string[];
+  /** What memory put in front of it, when the person chose to add it. */
+  notes?: { text: string; type?: string }[];
   tokens: Usage;
   cost?: Run["cost"];
   /** The actions the run used, as the model was offered them. */
@@ -87,6 +104,8 @@ export interface RunRecording extends RecordedRun {
   helpers: RecordedRun[];
   /** Passwords, card numbers and the like that were taken out. */
   hidden: number;
+  /** People's mail addresses, phone numbers and home folders that were swapped for made-up ones. */
+  swapped?: number;
   gaps: string[];
 }
 
@@ -98,6 +117,10 @@ export interface RecordingSource {
   actions: readonly ActionInfo[];
   /** The whole of an output the run keeps apart (`Step.outputRef`). */
   output?(ref: string): Promise<string | undefined>;
+  /** Words of memory's notes by id, when the person wants them in the file. */
+  notes?(ids: readonly string[]): Promise<{ text: string; type?: string }[]>;
+  /** Words the person wants out of the file too, besides what is found to be a secret. */
+  hide?: readonly string[];
   /** A helper's run. */
   helper?(runId: string): Promise<Run | undefined>;
 }
@@ -113,15 +136,15 @@ function toolName(step: Step): string {
   return sanitizeToolName(step.action ?? step.title);
 }
 
-/** The steps a list of changes made: calls of the loop's own, never the model's. */
-const partsOf = (s: Step): string[] => (s.together?.changes ?? []).flatMap((c) => (c.stepId ? [c.stepId] : []));
+/** The steps a list of changes or a script made: calls of the loop's own, never the model's. */
+export const partsOf = (s: Step, run: Run): string[] => [...(s.together?.changes ?? []).flatMap((c) => (c.stepId ? [c.stepId] : [])), ...run.steps.flatMap((x) => (x.batch === s.id ? [x.id] : []))];
 /** The run's steps the model called for. */
 function called(run: Run): Step[] {
-  const made = new Set(run.steps.flatMap(partsOf));
+  const made = new Set(run.steps.flatMap((s) => partsOf(s, run)));
   return run.steps.filter((s) => s.toolUseId && !made.has(s.id));
 }
 
-interface Said { text: string; uses: { id: string; name: string; input: unknown }[] }
+interface Said { text: string; uses: { id: string; name: string; input: unknown }[]; /** The model step it is, when that is known. */ step?: string }
 
 /** The run's own replies in the chat's history: from its prompt on, as many as it had, or nothing when some are no longer there. */
 function saidInChat(run: Run, history: readonly ModelMessage[], wanted: number): Said[] | undefined {
@@ -155,27 +178,27 @@ function saidInRun(run: Run): Said[] {
     if (g.type !== "text") continue;
     if (steps) { texts.push(g.text); steps = false; } else texts[texts.length - 1] += g.text;
   }
-  const out: (Said & { at: string[] })[] = [], mine = new Set(called(run));
+  const out: Said[] = [], mine = new Set(called(run));
   for (const s of run.steps) {
-    if (isTurn(s)) { if (s.status === "ok") out.push({ text: "", uses: [], at: [] }); }
-    else if (s.kind === "tool" && s.toolUseId && mine.has(s)) out[out.length - 1]?.uses.push({ id: s.toolUseId, name: toolName(s), input: s.input ?? {} });
+    if (isTurn(s)) { if (s.status === "ok") out.push({ text: "", uses: [], step: s.id }); }
+    else if (s.kind === "tool" && s.toolUseId && mine.has(s)) out[out.length - 1]?.uses.push({ id: s.toolUseId, name: toolName(s), input: s.action === SCRIPT_ACTION ? { title: s.title, ...(s.input as object) } : s.input ?? {} });
   }
   const last = out[out.length - 1];
   // Which turn wrote which words is not kept: the answer is the last turn's, the rest go to the turns before it in order.
   if (last && texts.length) last.text = texts.pop() ?? "";
   texts.forEach((t, i) => { const turn = out[i]; if (turn && turn !== last) turn.text = t; });
   // The loop keeps no step of a look for more tools. Such a turn would read as an answer and end the replay there.
-  return out.filter((t) => t === last || t.text.trim() || t.uses.length).map(({ text, uses }) => ({ text, uses }));
+  return out.filter((t) => t === last || t.text.trim() || t.uses.length);
 }
 
 const CODE = /^Error \(([a-z0-9_]+)\)/;
 /** What the model was told of each call: the error's code, or the result's words. */
-function toldIn(history: readonly ModelMessage[]): Map<string, { code?: string; text?: string }> {
-  const out = new Map<string, { code?: string; text?: string }>();
+function toldIn(history: readonly ModelMessage[]): Map<string, { code?: string; said?: string; text?: string }> {
+  const out = new Map<string, { code?: string; said?: string; text?: string }>();
   for (const m of history) for (const b of blocksOf(m)) {
     if (b.type !== "tool_result") continue;
     const text = typeof b.content === "string" ? b.content : b.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-    out.set(b.toolUseId, b.isError ? { code: CODE.exec(text)?.[1] } : { text: withoutFence(text) });
+    out.set(b.toolUseId, b.isError ? { code: CODE.exec(text)?.[1], said: text } : { text: withoutFence(text) });
   }
   return out;
 }
@@ -213,28 +236,59 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
       if (isCut(u.input)) gaps.add("Some long inputs were kept only in part.");
       if (!s) { uses.push(u); continue; }
       const parts: NonNullable<RecordedUse["parts"]> = [];
-      for (const id of partsOf(s)) {
+      for (const id of partsOf(s, run)) {
         const part = run.steps.find((x) => x.id === id);
         if (part?.action) parts.push({ id, action: part.action, input: part.input, result: await resultOf(part) });
       }
       const helpers = [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)].filter((x): x is string => !!x);
       uses.push({ ...u, ...(s.action ? { action: s.action } : {}), result: await resultOf(s), ...(parts.length ? { parts } : {}), ...(helpers.length ? { helpers } : {}) });
     }
-    turns.push({ text: t.text, uses, ...(call?.tokens ? { usage: call.tokens } : {}), ...(call?.endedAt ? { ms: call.endedAt - call.startedAt } : {}) });
+    const step = t.step ?? call?.id, sent = step ? run.segments.find((g) => g.type === "notice" && g.sentBack?.after === step) : undefined;
+    turns.push({ text: t.text, uses, ...(sent?.type === "notice" && sent.sentBack ? { sentOn: { by: sent.sentBack.by, said: sent.sentBack.said } } : {}), ...(call?.tokens ? { usage: call.tokens } : {}), ...(call?.endedAt ? { ms: call.endedAt - call.startedAt } : {}) });
   }
-  if (turns.some((t) => t.uses.some((u) => !u.result && u.name === FIND_TOOLS))) gaps.add("Its looks for more tools are not repeated: only the tools it used are there. A run that kept failing can end a step sooner.");
-  if (turns.some((t, i) => i < turns.length - 1 && !t.uses.length && t.text.trim())) gaps.add(SENT_BACK);
+  if (turns.some((t) => t.uses.some((u) => !u.result && u.name === FIND_TOOLS))) gaps.add("Of the tools it could look for, only the ones it used are there.");
+  // Since the settings are kept, what sends it on is either in the file (`sentOn`) or the loop's own doing, which it does again.
+  if (!run.ranWith && turns.some((t, i) => i < turns.length - 1 && !t.uses.length && t.text.trim())) gaps.add(SENT_BACK);
+  if (turns.filter((t) => t.sentOn?.by === "goal").length > 3) gaps.add("Its goal kept it going more often than a replay does.");
+  const at = new Map(said.map((t, i) => [t.step ?? (inChat ? calls[i]?.id : undefined), i + 1]));
+  const steers = run.segments.flatMap((g) => (g.type === "steer" ? [{ after: g.after ? at.get(g.after) ?? -1 : run.ranWith ? 0 : -1, text: g.text }] : []));
+  if (steers.some((s) => s.after < 0)) gaps.add("Messages sent while it worked are left out.");
   const last = run.steps.filter(isTurn).at(-1);
   const failed = run.status === "error" && last?.status === "error" ? { message: run.error ?? last.error ?? "The model call failed.", ...(run.attempts?.at(-1)?.errorClass ? { errorClass: run.attempts.at(-1)?.errorClass } : {}) } : undefined;
-  if (run.segments.some((g) => g.type === "steer")) gaps.add("Messages sent while it worked are left out.");
   if ((run.attempts?.length ?? 0) > 1) gaps.add("Model calls that failed and were tried again are left out.");
   if (run.steps.some((s) => s.kind === "agent")) gaps.add("What an outside assistant did by itself is left out.");
   if (run.steps.some((s) => s.kind === "model" && s.action === "compact")) gaps.add("The summary of earlier messages is not made again.");
   return {
     id: run.id, prompt: run.prompt, status: run.status, ...(run.reason ? { reason: run.reason } : {}), ...(run.error ? { error: run.error } : {}), ...(failed ? { failed } : {}),
     turns,
+    ...(steers.length && steers.every((s) => s.after >= 0) ? { steers } : {}),
     answers: run.steps.filter((s) => s.virtual === "ask").map((s) => (s.status === "ok" ? { status: "answered" as const, text: s.summary ?? "" } : s.status === "denied" ? { status: "cancelled" as const } : { status: "expired" as const })),
   };
+}
+
+/** What the loop says to a call of a tool that was not loaded yet (core/loop.ts). */
+const NOT_LOADED = /^"[^"]+" was not loaded, so nothing was done/;
+
+type Told = RecordedRun & { title: string; helpers: RecordedRun[]; notes?: { text: string; type?: string }[] };
+
+/** The words of a run without its secrets and with nobody's contact details. What ties the file together (ids, actions, how a step went) stays as it is. */
+export function scrubbed<T extends Told>(told: T, hide: readonly string[] = []): { clean: T; swapped: number } {
+  // A question that asks for a password: the answer is one.
+  const answers = told.turns.flatMap((t) => t.uses.flatMap((u) => (/ask_user/.test(u.name) ? [{ question: JSON.stringify(u.input).slice(0, 190), answer: u.result?.output }] : [])));
+  const h = hider({ words: [...secretsIn([told, answers]), ...hide], contacts: true });
+  const text = (v: string): string => String(h.value(v));
+  const result = (r: RecordedResult): RecordedResult => ({ ...r, ...(r.output === undefined ? {} : { output: h.value(r.output) }), ...(r.error ? { error: text(r.error) } : {}) });
+  const one = <R extends RecordedRun>(r: R): R => ({
+    ...r, prompt: text(r.prompt), ...(r.error ? { error: text(r.error) } : {}), ...(r.failed ? { failed: { ...r.failed, message: text(r.failed.message) } } : {}),
+    turns: r.turns.map((t) => ({
+      ...t, text: text(t.text), ...(t.sentOn ? { sentOn: { ...t.sentOn, said: text(t.sentOn.said) } } : {}),
+      uses: t.uses.map((u) => ({ ...u, input: h.value(u.input), ...(u.result ? { result: result(u.result) } : {}), ...(u.parts ? { parts: u.parts.map((p) => ({ ...p, input: h.value(p.input), result: result(p.result) })) } : {}) })),
+    })),
+    ...(r.steers ? { steers: r.steers.map((s) => ({ ...s, text: text(s.text) })) } : {}),
+    answers: r.answers.map((a) => (a.status === "answered" ? { ...a, text: text(a.text) } : a)),
+  });
+  const clean = { ...one(told), title: text(told.title), helpers: told.helpers.map(one), ...(told.notes ? { notes: told.notes.map((n) => ({ ...n, text: text(n.text) })) } : {}) };
+  return { clean, swapped: h.swapped() };
 }
 
 /** The run as a recording, with its helpers and without its secrets. */
@@ -255,27 +309,31 @@ export async function recordingOf(src: RecordingSource): Promise<RunRecording> {
     wanted.push(...made.turns.flatMap((t) => t.uses.flatMap((u) => u.helpers ?? [])));
   }
   const used = new Set([main, ...helpers].flatMap((r) => r.turns.flatMap((t) => t.uses.flatMap((u) => [...(u.action ? [u.action] : []), ...(u.parts ?? []).map((p) => p.action)]))));
+  // What puts a change back is named in the answer to it. It is only taken for a way back where the action is there.
+  for (const r of [main, ...helpers]) for (const t of r.turns) for (const u of t.uses) for (const x of [u, ...(u.parts ?? [])]) { const back = (x.result?.output as { undo?: { action?: unknown } } | null | undefined)?.undo?.action; if (typeof back === "string") used.add(back); }
   // One look over many apps asks each of them by itself: it is only on offer where those are.
   if (used.has(COMING_UP)) for (const x of SOURCES) used.add(x.list);
   if (used.has(virtualActionId(SEARCH_APPS))) { for (const id of searchedBy(src.actions)) used.add(id); gaps.add("What each app answered to a search over all of them is left out."); }
   // Several helpers at once are on offer only where there are two things to read.
   if (main.turns.some((t) => t.uses.some((u) => u.name === DELEGATE_PARALLEL_TOOL))) for (const a of src.actions.filter((x) => x.sideEffect === "none" && x.appId !== AGENT_APP_ID).slice(0, 2)) used.add(a.id);
-  const clean = redactRun({ ...main, title: run.title, helpers }) as RecordedRun & { title: string; helpers: RecordedRun[] };
-  // A call's own id and name only tie the file together: they are put back in case one read like a number to hide.
-  for (const [i, r] of [main, ...helpers].entries()) {
-    const out = i ? clean.helpers[i - 1] : clean;
-    r.turns.forEach((t, j) => { t.uses.forEach((u, k) => { const to = out?.turns[j]?.uses[k]; if (to) Object.assign(to, { id: u.id, name: u.name }); }); });
-  }
+  const { notes: ids, ...settings } = run.ranWith ?? {};
+  const notes = ids?.length && src.notes ? await src.notes(ids).catch(() => []) : undefined;
+  if (ids?.length && !src.notes) gaps.add("What Mini remembered and showed the agent is left out.");
+  const told = toldIn(src.history ?? []);
+  const late = [...new Set(main.turns.flatMap((t) => t.uses.flatMap((u) => (NOT_LOADED.test(told.get(u.id)?.text ?? told.get(u.id)?.said ?? "") ? [u.name] : []))))];
+  const { clean, swapped } = scrubbed({ ...main, title: run.title, helpers, ...(notes?.length ? { notes } : {}) }, src.hide);
   const hidden = hiddenIn(clean);
   if (hidden) gaps.add("Passwords, card numbers and the like were taken out.");
+  if (swapped) gaps.add("Mail addresses, phone numbers and home folders are made up.");
   return {
     kind: RECORDING_KIND, version: RECORDING_VERSION, ...(src.agent ? { agent: src.agent } : {}),
     ...clean,
     startedAt: run.startedAt, ...(run.endedAt === undefined ? {} : { endedAt: run.endedAt }), ...(run.model ? { model: run.model } : {}), ...(run.provider ? { provider: run.provider } : {}),
     mode: run.guard?.downgradedFrom ?? run.mode, ...(run.interactionMode ? { interactionMode: run.interactionMode } : {}), research: run.research, ...(run.thinking ? { thinking: run.thinking } : {}), maxSteps: run.maxSteps,
-    ...(run.budget ? { budget: run.budget } : {}), ...(run.costBudgetUsd === undefined ? {} : { costBudgetUsd: run.costBudgetUsd }), ...(run.planning ? { planFirst: true as const } : {}), ...(run.asked ? { asked: run.asked } : {}),
-    ...(src.contextWindow ? { contextWindow: src.contextWindow } : {}), tokens: run.tokens, ...(run.cost ? { cost: run.cost } : {}),
-    actions: src.actions.filter((a) => used.has(a.id)), hidden, gaps: [...gaps],
+    ...(run.budget ? { budget: run.budget } : {}), ...(run.costBudgetUsd === undefined ? {} : { costBudgetUsd: run.costBudgetUsd }), ...(run.planning || settings.planFirst ? { planFirst: true as const } : {}), ...(run.asked ? { asked: run.asked } : {}),
+    ...(src.contextWindow ? { contextWindow: src.contextWindow } : {}), ...(run.ranWith ? { with: settings } : {}),
+    ...(late.length ? { late } : {}), tokens: run.tokens, ...(run.cost ? { cost: run.cost } : {}),
+    actions: src.actions.filter((a) => used.has(a.id)), hidden, ...(swapped ? { swapped } : {}), gaps: [...gaps],
   };
 }
 
