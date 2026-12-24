@@ -37,6 +37,9 @@ export const isApplePlatform = (p: PlatformKind = platformKind()): boolean => p 
 /** The primary modifier as people read it: "⌘" on Apple devices, "Ctrl" elsewhere. */
 export const modKey = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "⌘" : "Ctrl");
 
+/** The Enter key as a sentence names it: "Return" on Apple devices, "Enter" elsewhere ("Press Enter to copy it"). */
+export const enterWord = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "Return" : "Enter");
+
 type Mod = "ctrl" | "alt" | "shift" | "mod" | "super";
 const APPLE_MODS: Record<Mod, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", mod: "⌘", super: "⌘" };
 const otherMods = (p: PlatformKind): Record<Mod, string> => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", mod: "Ctrl", super: p === "windows" ? "Win" : "Super" });

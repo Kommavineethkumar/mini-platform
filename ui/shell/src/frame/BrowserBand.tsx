@@ -641,7 +641,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          {searchingTabs ? <div class="bb-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : <div class="bb-foot"><span>⇥ complete</span><span>↵ {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>}
+          {searchingTabs ? <div class="bb-foot"><span>↑ ↓ select</span><span>{formatShortcut("Enter")} switch tab</span></div> : <div class="bb-foot"><span>{formatShortcut("Tab")} complete</span><span>{formatShortcut("Enter")} {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span>{formatShortcut("Alt+Enter")} open beside</span><span>{formatShortcut("Mod+Enter")} ask the agent</span></div>}
         </div>
       )}
     </div>
