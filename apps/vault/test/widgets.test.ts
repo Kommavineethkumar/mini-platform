@@ -17,7 +17,7 @@ function ctx(answer: unknown, calls: { capability: string; op: string; args: unk
 describe("vault widget", () => {
   it("the manifest is valid; the widget is secret, glance-only and needs just the vault", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    const w = manifest.widgets[0]!;
+    const w = manifest.widgets[0];
     expect([w.id, w.privacy, w.needs, w.placements]).toEqual(["status", "secret", ["vault"], ["sidebar", "dashboard", "topbar", "menubar"]]);
     const caps = manifest.capabilities.map((c) => c.id);
     for (const n of w.needs) expect(caps).toContain(n);

@@ -82,7 +82,7 @@ export function groupSteps(steps: readonly Step[]): StepGroup[] {
     else if (last?.kind === "explore") last.steps.push(step);
     else out.push({ kind: "explore", steps: [step] });
   }
-  return out.map((g) => (g.kind === "explore" && g.steps.length === 1 ? { kind: "step", step: g.steps[0]! } : g));
+  return out.map((g) => (g.kind === "explore" && g.steps.length === 1 ? { kind: "step", step: g.steps[0] } : g));
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

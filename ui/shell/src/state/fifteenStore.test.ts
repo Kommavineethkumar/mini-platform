@@ -54,7 +54,7 @@ describe("applying the sentence", () => {
     const r = await applyFifteen(pending({ purpose: "ship", dayStart: 8 * 60 }), io);
     expect(r).toMatchObject({ applied: ["room", "start", "quiet", "leash"], entered: true, seconds: "12 seconds" });
     expect(state.rooms[0]).toMatchObject({ name: "Shipping", pinned: true });
-    expect(state.entered).toEqual([state.rooms[0]!.id]);
+    expect(state.entered).toEqual([state.rooms[0].id]);
     expect(state.core["general.startPage"]).toBe("restore");
     expect(state.seasons[0]).toMatchObject({ name: "Quiet hours", quiet: true, slots: [{ from: 21 * 60, to: 8 * 60 }] });
     expect(state.seasonsOn).toBe(true);

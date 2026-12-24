@@ -28,7 +28,7 @@ export function ListPlace({ place, top, pop }: { place: Extract<Place, { kind: "
   const itemId = (it: LauncherItem) => domId(uid, it.id);
   const actionsOf = (it: LauncherItem | undefined): RowAction[] => (it ? place.actions(Number(it.id)) : []);
   const openMenu = (it: LauncherItem | undefined) => { if (it) setMenu({ title: it.title, actions: actionsOf(it) }); };
-  const go = (i: number) => { setSel(i); if (items[i]) document.getElementById(itemId(items[i]!))?.scrollIntoView?.({ block: "nearest" }); };
+  const go = (i: number) => { setSel(i); if (items[i]) document.getElementById(itemId(items[i]))?.scrollIntoView?.({ block: "nearest" }); };
   // Locked while it is up: what was sent is not drawn, and nothing in it can be pressed.
   if (showsLock(protection.value)) return null;
 

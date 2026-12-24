@@ -138,17 +138,17 @@ export function piecesOf(text: string, runs: readonly { text: string; id?: strin
   for (const run of runs) {
     const end = pos + run.text.length;
     let from = pos;
-    while (k < sorted.length && sorted[k]!.at < end) {
-      const at = sorted[k]!.at;
+    while (k < sorted.length && sorted[k].at < end) {
+      const at = sorted[k].at;
       if (at > from) out.push(textPiece(run.text.slice(from - pos, at - pos), run));
-      out.push({ kind: "ref", note: sorted[k]!.note });
+      out.push({ kind: "ref", note: sorted[k].note });
       from = Math.max(from, at);
       k++;
     }
     if (end > from) out.push(textPiece(run.text.slice(from - pos), run));
     pos = end;
   }
-  while (k < sorted.length) out.push({ kind: "ref", note: sorted[k++]!.note });
+  while (k < sorted.length) out.push({ kind: "ref", note: sorted[k++].note });
   return out.filter((p) => p.kind === "ref" || p.text.length > 0);
 }
 
@@ -182,9 +182,9 @@ export function marginNotesByBlock(
 ): Map<number, MarginNote[]> {
   const out = new Map<number, MarginNote[]>();
   const sorted = [...anchored].filter((a) => a.found && a.parts.length && (a.highlight.note || a.highlight.id === editing))
-    .sort((a, b) => a.parts[0]!.block - b.parts[0]!.block || a.parts[0]!.start - b.parts[0]!.start);
+    .sort((a, b) => a.parts[0].block - b.parts[0].block || a.parts[0].start - b.parts[0].start);
   for (const a of sorted) {
-    const block = a.parts[0]!.block;
+    const block = a.parts[0].block;
     const m: MarginNote = { id: a.highlight.id, color: a.highlight.color, note: a.highlight.note ?? "", quote: a.parts.map((p) => p.text).join(" "), ...(a.highlight.id === editing ? { editing: true } : {}) };
     out.set(block, [...(out.get(block) ?? []), m]);
   }
@@ -195,7 +195,7 @@ export function marginNotesByBlock(
 export function dropCapBlock(blocks: readonly Block[]): number {
   const i = blocks.findIndex((b) => b.t === "p");
   if (i < 0) return -1;
-  const b = blocks[i]!;
+  const b = blocks[i];
   return /^\p{L}/u.test(b.text) && b.text.length >= 80 ? i : -1;
 }
 

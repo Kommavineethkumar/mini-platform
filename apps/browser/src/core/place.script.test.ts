@@ -30,7 +30,7 @@ afterEach(() => { window.getSelection()?.removeAllRanges(); document.body.innerH
 describe("reading the spot", () => {
   it("reads the offset and the selected passage with the words before it", () => {
     page(ARTICLE);
-    const p = document.querySelectorAll("p")[1]!;
+    const p = document.querySelectorAll("p")[1];
     select(p, 0, 16);
     const spot = readSpot(run(captureSpotScript()), 1)!;
     expect(spot).toMatchObject({ x: 0, y: 0, sel: "Partial failures" });
