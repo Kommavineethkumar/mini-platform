@@ -107,11 +107,11 @@ export function wordsPattern(words: string | undefined): RegExp | null {
   return all.length ? new RegExp(`(${all.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "giu") : null;
 }
 
-const escape = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const safe = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 /** Cells as other programs take them: tabs and lines (a cell that holds either is quoted), and a plain HTML table. */
 export function forms(lines: readonly (readonly string[])[], heading = false): { text: string; html: string } {
   const cell = (s: string): string => (/[\t\r\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
-  const row = (line: readonly string[], tag: string): string => `<tr>${line.map((s) => `<${tag}>${escape(s).replace(/\r?\n/g, "<br>")}</${tag}>`).join("")}</tr>`;
+  const row = (line: readonly string[], tag: string): string => `<tr>${line.map((s) => `<${tag}>${safe(s).replace(/\r?\n/g, "<br>")}</${tag}>`).join("")}</tr>`;
   return { text: lines.map((l) => l.map(cell).join("\t")).join("\n"), html: `<table>${lines.map((l, i) => row(l, heading && i === 0 ? "th" : "td")).join("")}</table>` };
 }
 /** The first cells of what was pasted: tabs between cells, lines between rows, quotes round a cell that holds either. */

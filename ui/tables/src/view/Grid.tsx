@@ -68,8 +68,8 @@ function penFor(el: HTMLElement | null): Pen {
 }
 
 /** What a row draws: one element per cell in sight, and no more, for that is what scrolling costs. Rows are kept and drawn again only when something in them changed. */
-function Row({ id, sheet, row, v, cols, pin, before, edges, top, on, sel, lit, pattern }: {
-  id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pin: boolean; before: number; edges: readonly number[]; top: number;
+function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern }: {
+  id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pin: boolean; before: number; edges: readonly number[];
   on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null;
 }) {
   const cell = (c: number) => {
@@ -212,10 +212,10 @@ export function Grid(props: GridProps) {
   };
   const paste = (text: string) => {
     const lines = pasted(text), { v1, c1 } = range(), cells: GridCell[] = [];
-    lines.forEach((line, i) => line.forEach((value, k) => {
+    lines.forEach((line, i) => { line.forEach((value, k) => {
       const row = rows[v1 + i] ?? (now.current.onAddRow ? sheet.rows + v1 + i - rows.length : -1), col = c1 + k;
       if (row >= 0 && col < nCols && formulaAt(sheet, row, col) === null) cells.push({ row, col, text: value });
-    }));
+    }); });
     if (!cells.length) { if (lines[0]?.length) refuse(); return; }
     if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, cells[0].text);
     else now.current.onEdits?.(cells);
@@ -365,7 +365,7 @@ export function Grid(props: GridProps) {
 
   // ------------------------------------------------------------------ the pointer
   const resize = (c: number, w: number) => { hand.current = [...hand.current]; hand.current[c] = Math.round(clamp(w, MIN_W, 1_200)); paint(0); };
-  const fit = (c: number) => resize(c, clamp(wantWidth(sheet, c, penFor(root.current), sampleRows(sheet.rows, 3_000, 2_000)), MIN_W, 640));
+  const fitTo = (c: number) => resize(c, clamp(wantWidth(sheet, c, penFor(root.current), sampleRows(sheet.rows, 3_000, 2_000)), MIN_W, 640));
   const hit = (x: number, y: number): Place => {
     const el = root.current, r = el?.getBoundingClientRect();
     if (!el || !r) return at.current;
@@ -420,7 +420,7 @@ export function Grid(props: GridProps) {
   };
   const onDouble = (e: MouseEvent) => {
     const el = e.target as Element, grip = el.closest(".tb-grip");
-    if (grip) { fit(Number(grip.getAttribute("data-grip"))); return; }
+    if (grip) { fitTo(Number(grip.getAttribute("data-grip"))); return; }
     if (el.closest("[data-v] [data-c]") && !el.closest("textarea")) { if (now.current.onEdit) startEdit(false); else { reading.current = true; paint(0); } }
   };
 
@@ -449,7 +449,7 @@ export function Grid(props: GridProps) {
     const slot = v % slots, kept = old.get(slot);
     const keep = kept && same(kept.sig, sig) ? kept : { sig, node: (
       <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} style={{ top, height: rowH, width: full }}>
-        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} top={top} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} />
+        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} />
       </div>
     ) as VNode };
     next.set(slot, keep);

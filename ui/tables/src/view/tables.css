@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each part's rules stand together, and the order they win in was looked at in the browser */
 /* What a table, a question and its answer look like (Grid, Sentence, AnswerView, AskBox, ColumnMenu). Kit tokens only, so light, dark, a person's
    accent, text size and a finger are all followed. Lines are few and faint: the figures are the loudest thing on the page. */
 

@@ -83,7 +83,7 @@ it("moves with the keys, up into the headings, where Enter sorts and the menu ke
   expect(onSort).toHaveBeenCalledWith({ column: 1, down: false });
   key("ArrowDown", { altKey: true });
   expect(onColumn.mock.lastCall?.[0]).toBe(1);
-  expect((onColumn.mock.lastCall?.[1] as HTMLElement).textContent).toBe("Category");
+  expect((onColumn.mock.lastCall?.[1] as HTMLElement | undefined)?.textContent).toBe("Category");
 });
 
 it("changes a cell by typing over it or by Enter, and leaves it alone on Escape", () => {
