@@ -8,9 +8,10 @@ import { fakeCtx } from "./fake-ctx";
 describe("Notes widgets and intents", () => {
   it("the manifest's widgets and intents are valid", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"], ["todos", "notes.widget.todos.v1"]]);
-    // AK8: both can go in the sidebar and on the Dashboard, and each ships a preview for the Widget Gallery.
-    for (const w of manifest.widgets) { expect(w.placements).toEqual(["sidebar", "dashboard"]); expect(checkWidgetData(w.preview)).toBeNull(); }
+    expect(manifest.widgets.map((w) => [w.id, w.action])).toEqual([["pinned", "notes.widget.pinned.v1"], ["recent", "notes.widget.recent.v1"], ["todos", "notes.widget.todos.v1"], ["one", "notes.widget.one.v1"]]);
+    // AK8: they can go in the sidebar and on the Dashboard, and each ships a preview for the Widget Gallery. One note is chosen where it
+    // is placed, which a Dashboard tile cannot do.
+    for (const w of manifest.widgets) { expect(w.placements).toEqual(w.id === "one" ? ["sidebar", "topbar"] : ["sidebar", "dashboard"]); expect(checkWidgetData(w.preview)).toBeNull(); }
     expect(manifest.intents.map((i) => i.intent).sort()).toEqual(["create.note", "share.text", "share.url"]);
     // "Save to Notes": a shared page or text opens the capture sheet, where the person chooses what is kept; `create.note`
     // stays the action, so "make a note of this" from another app saves at once.

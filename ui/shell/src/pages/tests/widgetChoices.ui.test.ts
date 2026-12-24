@@ -144,6 +144,39 @@ describe("choosing what a sidebar widget shows", () => {
     expect(inputs()).toEqual([undefined]);
   });
 
+  it("a widget that has nothing to show until something is chosen has the button that chooses", async () => {
+    chosen = (i) => (i?.project === "web" ? { text: "Website" } : { ask: "project", ...(i?.project ? { gone: "project" } : {}) });
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }, { id: "b", app: ID, widget: "open", input: { project: "old" } }];
+    await sidebar();
+    expect(root.textContent).toContain("Nothing chosen yet");
+    // Its default shows nothing, so one that is gone does not say "Showing: This board."
+    expect(root.textContent).toContain("That board is not here.");
+    expect(root.textContent).not.toContain("Showing:");
+    expect(named("Choose another")).toHaveLength(1);
+    await click(named("Choose a board")[0]);
+    await pick("project", "Website");
+    expect(inputs()[0]).toEqual({ project: "web" });
+    expect(named("Choose a board")).toHaveLength(0);
+  });
+
+  it("with nothing to choose from yet, the sheet says what makes there be something, and opens the app", async () => {
+    const one = { ...BOARD, manifest: { ...BOARD.manifest, widgets: [widget("open", "My open tasks", OPTIONS.slice(0, 2))] } } as InstalledApp;
+    apps.value = [one];
+    answers = { "board.list.v1": { choices: [] }, "board.labels.v1": { choices: [], none: "Add a label to a task, and it is here." } };
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }];
+    await sidebar();
+    const open = async () => { await act(async () => { choiceAsk.value = { kind: "placed", place: "sidebar", id: "a" }; }); await settle(); };
+    const text = () => document.querySelector("[data-nothing-to-choose]")?.textContent;
+    await open();
+    expect(text()).toBe("Nothing to choose from yet.Add a label to a task, and it is here.Open Board");
+    await click(named("Open Board", "[data-nothing-to-choose] button")[0]);
+    expect(choiceAsk.value).toBeNull();
+    // An app that says nothing about it still gets a sentence.
+    answers = { "board.list.v1": { choices: [] }, "board.labels.v1": { choices: [] } };
+    await open();
+    expect(text()).toContain("This shows all there is in Board so far.");
+  });
+
   it("a number is taken when the typing rests, and only within its range", async () => {
     sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }];
     await sidebar();

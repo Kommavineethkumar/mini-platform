@@ -104,7 +104,11 @@ export type NotesActions = {
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
-  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[] } };
+  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[]; none?: string } };
+  /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
+  "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
+  "notes.widget.notes.v1": { input: { note?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean } };

@@ -62,8 +62,8 @@ export type Actions = {
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: ({ days?: number; limit?: number } & Chosen) | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: ({ limit?: number } & Chosen) | undefined; output: TaskWidget };
-  "teamboard.widget.boards.v1": { input: Chosen | undefined; output: { choices: WidgetChoice[] } };
-  "teamboard.widget.labels.v1": { input: Chosen | undefined; output: { choices: WidgetChoice[] } };
+  "teamboard.widget.boards.v1": { input: Chosen | undefined; output: { choices: WidgetChoice[]; none?: string } };
+  "teamboard.widget.labels.v1": { input: Chosen | undefined; output: { choices: WidgetChoice[]; none?: string } };
   "teamboard.widget.today.v1": { input: Record<string, never> | undefined; output: TaskWidget };
   "teamboard.today.list.v1": { input: Record<string, never> | undefined; output: { day: string; tasks: ListedToday[] } };
   "teamboard.today.pick.v1": { input: { day: string; add?: string[]; remove?: string[] }; output: { day: string; added: string[]; removed: string[] } };
@@ -380,14 +380,16 @@ export default defineWorker<Actions>({
   async "teamboard.widget.boards.v1"(_input, ctx) {
     if (isPersonal(ctx)) return { choices: [] };
     const here = bare((ctx.context as Ctx).project);
-    return { choices: (await workspaceProjects(capClient(ctx), ctx.context as Ctx)).filter((p) => p.id !== here).slice(0, 100).map((p) => ({ value: p.id, label: p.name })) };
+    const choices = (await workspaceProjects(capClient(ctx), ctx.context as Ctx)).filter((p) => p.id !== here).slice(0, 100).map((p) => ({ value: p.id, label: p.name }));
+    return { choices, ...(choices.length ? {} : { none: "When this workspace has another project, you can choose its board." }) };
   },
 
   /** And the labels on the open tasks of the board that is chosen, or of this one. */
   async "teamboard.widget.labels.v1"(input, ctx) {
     const c = chosenIn(input);
     const api = await readOnly(ctx, isPersonal(ctx) ? undefined : c.project);
-    return { choices: api ? labelChoices(await api.board(), c.label) : [] };
+    const choices = api ? labelChoices(await api.board(), c.label) : [];
+    return { choices, ...(choices.length ? {} : { none: "Give a task a label in Board, and you can show only the tasks that have it." }) };
   },
 
   async "teamboard.widget.today.v1"(_input, ctx) {

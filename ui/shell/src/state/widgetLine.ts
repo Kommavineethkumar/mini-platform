@@ -3,7 +3,7 @@
 import type { WidgetState } from "@mini/types";
 import { appById, openCore } from "./store";
 import { readWidget, resumeWidget, widgetNow } from "./widgets";
-import { goneLine, openChoices, placeOf } from "./widgetOptions";
+import { choiceLine, openChoices, placeOf } from "./widgetOptions";
 import { statusLine, type SidebarWidget, type StatusLine } from "./widgetsModel";
 import { takenAreas, takenLibraryParams, takenWidgetText, widgetTakenBy, type WidgetTaken } from "./widgetsTaken";
 
@@ -16,7 +16,7 @@ export function widgetLine(w: SidebarWidget, st: WidgetState | undefined): Widge
   const taken = widgetTakenBy(w);
   return taken
     ? { taken, line: { tone: "warn", text: takenWidgetText(taken, name ?? "its app", st?.updatedAt, widgetNow.value), action: "allow", actionLabel: "Open in Library" } }
-    : { line: statusLine(st, widgetNow.value, name) ?? goneLine(w) };
+    : { line: statusLine(st, widgetNow.value, name) ?? choiceLine(w) };
 }
 
 /** Press the line's button. */
