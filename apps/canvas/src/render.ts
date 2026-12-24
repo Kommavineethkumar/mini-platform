@@ -482,6 +482,8 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawNotInApp(g, s, m, pal, zoom);
 }
 
+/** The outline of the shape a line in hand joins when let go, in screen pixels. */
+const JOIN_LINE = 3;
 /** How strongly the outline of the shape under the pointer is drawn. */
 const UNDER_ALPHA = 0.35;
 /** How strongly a part no longer in the app is drawn, and the words it shows. */
@@ -1369,7 +1371,16 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.link) {
     const over = scene.link.over ? boundsOf(scene.link.over) : undefined, line = scene.link.path;
-    if (over) outline(g, over, pal.accent, zoom, true, dpr);
+    // The shape this end joins when let go: a full line in its own outline, turned with it. The dashed box is a selection's.
+    const joins = scene.link.over ? doc.get(scene.link.over) : undefined, own = boxed(joins), turned = scene.link.over ? layout.transform(scene.link.over) : undefined;
+    if (over && own && turned) {
+      g.save();
+      g.strokeStyle = pal.accent; g.lineWidth = JOIN_LINE / zoom; g.lineJoin = "round";
+      g.transform(turned[0], turned[1], turned[2], turned[3], turned[4], turned[5]);
+      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own));
+      g.stroke();
+      g.restore();
+    } else if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
       if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));
