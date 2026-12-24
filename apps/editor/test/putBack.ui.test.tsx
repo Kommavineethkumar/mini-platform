@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import { App } from "../src/App";
 import { gitHost } from "./gitHost";
 
@@ -51,7 +52,7 @@ const agent = () => {
   const h = () => mocks.host;
   const stands = () => { const now = h().text("cart.ts"); return now === AGENT ? { is: "there" } : now === MINE ? { is: undone ? "back" : "no" } : { is: "changed" }; };
   return async (name: string, { path, seen }: { path: string; seen?: string }) => {
-    if (path !== "${workspace}/cart.ts") return { is: "no" };
+    if (path !== `${WORKSPACE}/cart.ts`) return { is: "no" };
     if (name === "check") return stands();
     if (name === "before") return { ok: true, text: MINE, seen: "sha-1" };
     if (name === "back") {
@@ -64,7 +65,7 @@ const agent = () => {
   };
 };
 const open = async (paths = ["cart.ts"], run: unknown = RUN) => {
-  mocks.launched = { intent: "show.changes", data: { paths: paths.map((p) => `\${workspace}/${p}`), title: "Fix the total", ...(run ? { run } : {}) } };
+  mocks.launched = { intent: "show.changes", data: { paths: paths.map((p) => `${WORKSPACE}/${p}`), title: "Fix the total", ...(run ? { run } : {}) } };
   root = document.createElement("div"); document.body.appendChild(root);
   await act(async () => { render(<App />, root); });
   await soon(() => expect(named("Review")).toBeTruthy());
@@ -84,7 +85,7 @@ it("puts a file back to before the run, with the edits from before it, and undoe
   await open();
   await soon(() => expect(named(PUT)).toBeTruthy());
   expect(mocks.calls.every((c) => c.name === "check")).toBe(true); // nothing before the press
-  expect(mocks.calls[0]?.args).toEqual({ ...RUN, path: "${workspace}/cart.ts" });
+  expect(mocks.calls[0]?.args).toEqual({ ...RUN, path: `${WORKSPACE}/cart.ts` });
   await press(named(PUT));
   await soon(() => expect(line()).toContain("cart.ts is as it was before the Agent."));
   expect(mocks.host.text("cart.ts")).toBe(MINE); // and not the last commit's
@@ -142,7 +143,7 @@ it("says so when a rule makes Mini ask first, and why it did not happen", async 
   mocks.answer = async (name, args) => (name === "back" ? { is: "waiting" } : was(name, args));
   await press(named(PUT));
   await soon(() => expect(line()).toContain("Mini asks you first. cart.ts changes once you allow it."));
-  await act(async () => { mocks.link.get("state")?.({ v: 1, n: 1, failed: { path: "${workspace}/cart.ts", say: "Denied in Requests." } }); });
+  await act(async () => { mocks.link.get("state")?.({ v: 1, n: 1, failed: { path: `${WORKSPACE}/cart.ts`, say: "Denied in Requests." } }); });
   await soon(() => expect(line()).toContain("cart.ts: Denied in Requests."));
 });
 
