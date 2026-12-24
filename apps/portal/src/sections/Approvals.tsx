@@ -157,7 +157,8 @@ export function Approvals() {
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
             <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking")}</p>
-            {walks && tab === "waiting" && <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : "Send back"} />}
+            {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
+              <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
           {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
               queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
