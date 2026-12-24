@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.23.0",
+    "version": "1.24.0",
     "sha256": "61aaf5c7d588b40934e77535496bf6df22bda316171b2068b1df52ecb6ef625a",
     "size": 2171082,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.23.0",
+      "version": "1.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5202,6 +5202,13 @@
           "type": "boolean",
           "title": "Labs: Crew",
           "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHelperStory",
+          "type": "boolean",
+          "title": "Labs: A helper's work, told in order",
+          "description": "Open a sub-agent and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

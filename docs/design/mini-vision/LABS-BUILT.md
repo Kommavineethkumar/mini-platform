@@ -818,6 +818,12 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - With Shades on too, the crew also shows in the message box's live line: a dot per sub-agent in its colour and the count in words, with Show to bring this card into view (see Shades).
 - Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat). Seen in a running Mini by `tools/e2e/labs-app-agent.e2e.mjs`.
 
+### A helper's work, told in order (from a reference, not in the hub's queue)
+
+From a picture of one agent of a session told as a calm page beside the chat. Agent app setting `labsHelperStory`, off by default. A sub-agent opened in the Agents list reads as a story, each figure in its answer opens the line it was read from (or says it is in nothing the helper read), and a plan it wrote can be cut down and sent to the chat as your own message. No new permission. Design and limits: [agent-helper-story.md](../agent-helper-story.md).
+
+- Tests: `apps/agent/test/helper-story.test.ts`, `apps/agent/test/helper-story.ui.test.tsx`. Looked at in WebKitGTK beside the picture with sample runs, light, dark and narrow; not yet with a real run in a running Mini, a screen reader, or on a Mac.
+
 ### Porthole (from a reference, not in the hub's queue)
 
 A live preview of where the Agent is working, in the chat with the run it belongs to. Without the lab it is there for a Browser tab the run opened and goes when the run ends; with it (Agent app setting `labsPorthole`, off by default) it follows the run through every app, keeps the places it has been, and stays for ten minutes after the end, folded. Pure part `apps/agent/src/ui/portholeModel.ts`, view `apps/agent/src/ui/Porthole.tsx` (`RunPreview`, placed at the end of the thread by `Chat.tsx` and `Panel.tsx`), styles in `apps/agent/src/ui/agent.css`.
