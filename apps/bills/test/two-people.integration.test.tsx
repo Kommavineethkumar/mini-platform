@@ -164,7 +164,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.press("I'll look after Miro");
     await until("the notice for Ben", () => ben.told().includes("Asha looks after Miro now"));
     await ben.says("Asha looks after it");
-    expect(room.entries().filter((e) => e.id.startsWith("o:"))).toEqual([]);
+    // Taking it over is one write, and clearing away what Ben said is the next.
+    await until("what Ben said is gone", () => !room.entries().some((e) => e.id.startsWith("o:")));
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");

@@ -73,7 +73,7 @@ export function thingMenu(d: ThingDeps) {
     verb: (it: PaletteItem | undefined): string | null => {
       const thing = thingOf(it), typed = typedOf(it);
       if (thing) return thing.item.actions?.[0]?.title ?? "open";
-      return typed && "look" in typed ? "look there" : null;
+      return typed && ("look" in typed || (typed.launch.from === "app" && typed.launch.command.mode === "screen")) ? "look there" : null;
     },
   };
 }

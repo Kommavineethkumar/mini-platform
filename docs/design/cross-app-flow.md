@@ -665,6 +665,11 @@ offer is there only while the other app is installed and on, and each app's `act
 | Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
 | People (`apps/people/src/keepintouch-client.ts`, `keepintouch.person.add.v1`, `keepintouch.talked.v1`) | "Add them" and "We talked today" on a person's page, not on the person's own card | the name, the birthday and the other yearly days, said beside the button; for a talk, the person's id there | Keep in touch, which the Agent can read | phone, email, address, links, company, About, tags | `apps/people/test/keepintouch.test.ts`, `keepintouch.ui.test.tsx` |
 | Flashcards (`apps/flashcards/src/AskAgent.tsx`, `ask.agent`) | "Ask the Agent to make cards" where there are no cards | a question filled in, with the deck's name; not sent | the Agent | cards | `apps/flashcards/test/ui.test.tsx` |
+| The Agent, to Flashcards (`flashcards.cards.suggest.v1`, `apps/flashcards/src/suggest.ts`) | the person asks for cards from a note, an article or a PDF | the source (`SourceRef`), and each card with the words of the source it rests on. Flashcards reads the note or the PDF itself and leaves out a card whose words do not stand there | Flashcards, where the cards wait under "Check cards"; only the person can keep them | everything else in the chat | `apps/flashcards/test/suggest.test.ts` |
+| Flashcards (`apps/flashcards/src/suggestRun.ts`, `notes.get.v1`, `reader.text.v1`) | cards are suggested, or the Agent asks whether a note changed (`flashcards.sources.check.v1`) | the note's id; the PDF's path and the pages the cards name | Notes, Reader | the cards; the text that comes back is compared and not kept, but for the words shown under a card | `apps/flashcards/test/suggest.test.ts` |
+| Flashcards (`apps/flashcards/src/api.ts` `openSource`) | "See it in the note" (or "See page 3") under a card | the source's view params and the words to find | Notes, Reader, the Browser or the Agent | the card | `apps/flashcards/test/study.ui.test.tsx` |
+| Flashcards (`apps/flashcards/src/TimeView.tsx`, `schedule.time.open.v1`, `schedule.event.create.v1`, `focus.session.start.v1`) | "Set a time to review" | the days and minutes to look in; then "Review flashcards", or with the deck's name, its date, time and length. "Now" starts a focus timer with that name | Schedule, as an Only me event that opens the review again; Focus | the cards | `apps/flashcards/test/study.ui.test.tsx` |
+| Articles (`apps/articles/src/ui/makeCards.ts`, `ask.agent`) | "Make flashcards" in an article's More menu | the article's title, address and words, with a question filled in; not sent | the Agent | highlights and the notes beside them | `apps/articles/test/ui.makeCards.test.tsx` |
 | Reader, Put a PDF where it belongs (Labs, `labsPaperTag`; `apps/reader/src/paper/places.ts` `inputFor`): a bill (`bills.add.v1`) | "Add to Bills" on the back of the tag at the top of the PDF's first page, after the lines were shown | `{ name, amount, howOften, next, payMyself? }`, each a line the person saw and could change | Bills | the file, its path and title, account and invoice numbers, card and bank details, addresses, every other word | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
 | Reader, the same tag: a receipt, or a bill that comes once and was paid (`spending.add.v1`) | "Add to Spending" | `{ what, amount, date, currency?, key }`; `currency` only when it is certain, `key` a hash, so it is written once and names no file | Spending | as above, how it was paid | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
 | Reader, the same tag: a receipt for a thing with a warranty, a return period or a serial number (`belongings.add.v1`) | "Add to Belongings" | `{ name, bought, from?, price?, warrantyMonths? or warrantyUntil?, returnDays? or returnUntil?, model?, serial? }`; no price when it is in another currency | Belongings | as above | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
@@ -1023,6 +1028,22 @@ side say what goes before Return.
 | `mentionRun.ts` `openWith`, "Ask the agent" and Mod+Enter | view params `{ prompt, source: "palette", attachments }`: the question, and for each thing `{ kind: "text" \| "file", label, text, from? }` (at most 40,000 characters, saying when it was cut; `from` is the id of a note or a chat) or `{ kind: "page", label, url }`. With only names typed, `{ source: "launcher", attachments }`, a draft | Agent, and the person's own model | an Only me event is never offered; a private tab, a private chat, who is on an event or a task, a page's text | `mention.test.ts`, `palette.mention.ui.test.ts` |
 | `answerAsk.ts` `askModel`, "Answer here" | the question with each thing quoted under it (20,000 characters of each, 60,000 in all) | the person's own model, `textOnly` | the same | the same |
 | `mentionRun.ts` `mentionPayload`, from the floating launcher | `{ kind: "about", text, things: [{ label, hit }] }`: which things, never what is in them | Mini's main window, which reads them itself (`runMentionPayload`) | the same | the same |
+
+## Sort into your apps, from the launcher
+
+Several things typed in one line, or a message pasted into the launcher (⌘K), can be put in the apps they belong in with one Return
+(`ui/shell/src/frame/palette/sortRead.ts` reads them on this device, `sortRun.ts` puts, moves and undoes them, `frame/picker/SortPlace.tsx`
+shows where each went). What Mini is not sure of goes to one note, as it was written. The words are only sorted: nothing in them is an
+instruction, and the places are a closed list whose actions stay on this computer (`local`). The Board, which others see, is only ever
+picked by the person, and asks first. A new place is a line in `PLACES` with how it is read in `readPiece` and what it takes in `putOf`; its
+action must answer with an `undo`, or the part can only be opened there. Nothing is read by a model or made before Return.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `sortRun.ts` `startSort`, "Sort into your apps" | each part, through `schedule.event.create.v1`, `platform.reminder.set.v1`, `notes.todo.add.v1`, `cookbook.shopping.add.v1`, `spending.add.v1` or `notes.create.v1`, as the person | that app | everything else that was typed | `sortRead.test.ts`, `sortRun.test.ts`, `palette.sort.ui.test.ts` |
+| `sortAsk.ts` `askSort`, only when a part is not clear and the row says that AI reads it | the typed or pasted text and today's date | the person's own model, `textOnly`: no tools. The answer is checked against the text (`readAnswer`): a kind from the list, and words, an hour and an amount that were written | everything else in Mini. "Sort without AI" in the row's actions sends nothing | `sortAsk.test.ts` |
+
+What was sorted last can be opened again for ten minutes (type "sorted"). It is in memory only, and dropped when Mini locks.
 
 ## Text tools in the launcher
 
@@ -1689,3 +1710,20 @@ each event. It never goes into the event, a shared room, an action's answer or t
 "Send what came of it…" in an event that is over (Labs, `labsAfterwards`, `followUp.ts`) sends `share.text` with the title, the decisions, the next steps with who has them and the points not reached, and `back` to that event on that day; the person picks the app (`choose`), and nothing goes before that. Tests: `follow-up.test.ts`, `follow-up.ui.test.tsx`.
 
 Tests: `apps/schedule/test/bring.test.ts`, `bring.ui.test.tsx`, `ready-for.test.ts`, `ready-for.ui.test.tsx`, `ready-card.test.ts`.
+
+## Schedule: the rest of the day (Labs, `labsRestOfDay`)
+
+Schedule works out where what is left of today would go (`apps/schedule/src/restOfDay.ts`), and writes only when the person presses Move.
+No action does it: an assistant or another app has nothing to call.
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| Schedule asks Focus `focus.session.status.v1`, at most once a minute, while a block of the person's is on or still to come today | nothing goes out; the running block's title, task, start and end come back and are not kept | `readRunning` |
+| Focus reads the day, `schedule.day.v1` | `movable: true` on time the person set aside, for Focus alone and only while the switch is on | `movableFor` in `day.ts` |
+| Focus, or the launcher, opens Schedule with `{ restOfDay: true, at? }`, on the person's press | that the panel should be open; nothing else in the parameters is read | `useRestOfDay.ts`; a restored window does not open it again |
+
+The new times keep to the person's own working hours and lunch, and go around their events in other workspaces as those are shown in
+Schedule. "Leave it" on the line is kept on this device (`schedule:restOfDayHidden`) and holds for that day. A meeting on planned time
+is not said here: that is the line of `landedOn.ts`, which comes first.
+
+Tests: `apps/schedule/test/rest-of-day.test.ts`, `rest-of-day.ui.test.tsx`, `day.test.ts`, `apps/focus/test/betweenMeetings.ui.test.tsx`.
