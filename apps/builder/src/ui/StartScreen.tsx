@@ -242,7 +242,7 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         </div>
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
-        {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h">
+        {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
