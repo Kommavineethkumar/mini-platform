@@ -23,6 +23,10 @@ import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
+import { teamAnswer } from "./core/teamAnswer";
+import { TEAM_PAGES_ROOM } from "./core/teamPages";
+import { teamRoomProblem } from "./core/teamRoom";
+import { readTeamCopy } from "./teamCopy";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 
 interface Ctx {
@@ -33,6 +37,8 @@ interface Ctx {
   actor?: { kind?: string; appId?: string };
   /** The agent run, when one invoked the action. */
   task?: string;
+  /** The workspace or project the action runs in. */
+  context?: { account?: string; org?: string; workspace: string; project?: string };
   /** The person's saved app settings over the manifest defaults. */
   settings?: Record<string, unknown>;
 }
@@ -412,6 +418,11 @@ export default {
    * pages (core/kept.ts). Reads only; never history or tabs. Newest first; `query` words over title and address and, for the
    * person and Notes, over highlights, the notes on them and the saved copies of Read later.
    */
+  /** The pages of the team in front, from the copy this device keeps of what the team shares. Nothing here says which pages anybody has open. */
+  async "browser.team.pages.v1"(_input: unknown, ctx: Ctx) {
+    return teamAnswer(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
+  },
+
   async "browser.kept.list.v1"(input: { source?: unknown; query?: unknown; limit?: unknown; cursor?: unknown } | undefined, ctx: Ctx) {
     const source = input?.source;
     if (source !== undefined && source !== null && typeof source !== "string") throw new InvalidInput("source must be the id of one of the sources listed.");

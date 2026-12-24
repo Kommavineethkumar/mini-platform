@@ -139,7 +139,7 @@ button.wv-tick:focus-visible { outline: 2px solid var(--focus-ring, var(--accent
 button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); background: var(--ok); border-color: var(--ok); }
 .wv-acts { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); min-width: 0; }
 .wv-acts-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.wv-add { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink-2); }
+.wv-add { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--field-line); /* inside the box: a widget clips what stands out of its foot */ color: var(--wv-ink-2); }
 .wv-add:focus-within { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 .wv-add input { flex: 1; min-width: 0; min-height: 26px; padding: 0; border: 0; outline: 0; background: none; color: var(--wv-ink); font: inherit; font-size: var(--fs-sm); text-overflow: ellipsis; }
 .wv-add input::placeholder { color: var(--wv-ink-2); opacity: 1; }
