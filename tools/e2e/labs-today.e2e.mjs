@@ -64,7 +64,7 @@ try {
     const { page, frame } = await on("2026-03-10");
     await press(frame);
     await wrote(frame, TUE);
-    await page.keyboard.type("Stand-up moved to ten.\n\n- [x] Send the agenda\n- [ ] Reply to the caterer\n- [ ] Order the name badges\n  - [ ] Check the spelling with Ravi\n");
+    await page.keyboard.insertText("Stand-up moved to ten.\n\n- [x] Send the agenda\n- [ ] Reply to the caterer\n- [ ] Order the name badges\n  - [ ] Check the spelling with Ravi\n");
     await frame.waitForSelector("text=Saved");
     await page.close();
   });

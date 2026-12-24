@@ -7,6 +7,7 @@
 .tc-who > .tc-mark { color: var(--progress-ink); }
 .tc-plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .tc-plain.cut { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.tc-plain.cut.few { -webkit-line-clamp: 3; }
 .tc-says { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
 .tc-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .tc-note > svg { flex: none; margin-top: var(--sp-05); }
