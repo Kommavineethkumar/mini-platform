@@ -83,6 +83,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
 .tb-view { display: flex; align-items: center; gap: var(--sp-1); }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
+/* A link drawn as a button (the update sheet, Settings › About) reads as the buttons beside it, not as a link inside a button. */
+a.btn { text-decoration: none; }
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-1); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
@@ -178,8 +180,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
-/* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
-.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Three lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
+.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
 .isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
