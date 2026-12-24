@@ -27,7 +27,7 @@ A note half written is not lost: it waits while another tab is in front, and whe
 
 In the Browser's own storage on this device, in the workspace they were written in: one key for each page with a video, one for each picture, and one list. They are there again on the next visit, whatever the address said about the time or who sent the person. "Other videos with notes…" in the panel's menu lists the rest. Nothing takes them away but the person's own Delete, which has an Undo. Clearing a site's data doesn't either: these are the person's words, not the site's.
 
-**Put in Notes** makes one note: the title, the link, and a line for each note with its time as a link back. Pictures go to Files first, as with a how-to guide. Later the button reads "Add 2 new to Notes", and only those lines are added at the end of the same note. A note changed or deleted in the panel after that stays in Notes as it was. If the note was deleted in Notes, a new one is made of all of them.
+**Put in Notes** makes one note: the title, a link to the video, and a line for each note with its time as a link back. Pictures go to Files first, as with a how-to guide. Later the button reads "Add 2 new to Notes", and only those lines are added at the end of the same note. A note changed or deleted in the panel after that stays in Notes as it was. If the note was deleted in Notes, a new one is made of all of them.
 
 ## A link to a moment
 
@@ -38,7 +38,7 @@ In the Browser's own storage on this device, in the workspace they were written 
 
 What follows `:~:` stays in the engine and is never shown to the page or sent to the site. The Browser reads it as the tab opens and moves the video once it is there. In another browser the mark does nothing: there a site with no way of its own opens at the beginning.
 
-Notes opens a link with that mark in Mini's Browser (`isMoment` in `apps/notes/src/kinLinks.ts`), where other links in a note open in the system's browser. If the video is open in a tab already, Mini goes there and moves it, instead of opening the page twice.
+Notes opens a link with that mark, and "Watch the video" at the top, in Mini's Browser (`isMoment` in `apps/notes/src/kinLinks.ts`), where other links in a note open in the system's browser. If the video is open in a tab already, Mini goes there and moves it, instead of opening the page twice.
 
 ## How it works
 

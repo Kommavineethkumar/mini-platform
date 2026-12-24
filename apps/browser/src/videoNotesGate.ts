@@ -31,7 +31,7 @@ export const videoChip = (n: number): string => (n && n < 100 ? `Video notes \u0
 
 /** A link to a moment, pressed in Notes, while its page is open in a tab of the person's own: go there, in place of a second copy. */
 export async function goToMoment(url: string): Promise<boolean> {
-  if (!/:~:mini-t=\d+$/.test(url) || !videoNotesOn.peek() || !tabs.peek().tabs.some((t) => !t.sleeping && mayNote(t))) return false;
+  if (!/:~:mini-t=\d*$/.test(url) || !videoNotesOn.peek() || !tabs.peek().tabs.some((t) => !t.sleeping && mayNote(t))) return false;
   try { return await (await import("./videoNotes")).goToMoment(url); } catch { return false; }
 }
 

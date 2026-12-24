@@ -90,14 +90,15 @@ function Video({ v, page, notes, box }: { v: VideoView; page: VideoPage; notes: 
     {notes.length > 0 ? <ol class="vn-list">{notes.map((n) => <Note key={n.id} n={n} v={v} here={n.id === here} />)}</ol>
       : <p class="vn-none">{v.private ? "Notes in a private tab go when you close it." : "Your notes stay on this device and are here when you come back."}</p>}
     <div class="vn-foot">
+      {/* Above the row, so the button for the next press stays where the first one was. */}
+      {!v.now && <p class="vn-dim" role="status">Something shorter is playing there now, maybe an advert. Your video's controls come back with it.</p>}
+      {v.loop && <p class="vn-dim" role="status">{v.loop.b === undefined ? `From ${clock(v.loop.a)}. Press again where the part ends.` : `Repeating ${clock(v.loop.a)} to ${clock(v.loop.b)}`}</p>}
       <div class="vn-row vn-quiet">
         <IconButton icon={v.now?.on ? "pause" : "play"} label={v.now?.on ? "Pause" : "Play"} disabled={!v.now} onClick={() => void playOrPause(v.tabId)} />
         <Button size="sm" kind="ghost" icon="rotate-left" label={`Back ${BACK_S} seconds`} title={`Back ${BACK_S} seconds`} disabled={!v.now} onClick={() => void skip(v.tabId, -BACK_S)}>{BACK_S} s</Button>
-        <Select ariaLabel="Speed" value={String(speedNow(it.rate))} options={speeds(it.rate)} disabled={!v.now} onChange={(r) => void setSpeed(v.tabId, Number(r))} width={76} />
+        <Select ariaLabel="Speed" value={String(speedNow(it.rate))} options={speeds(it.rate)} disabled={!v.now} onChange={(r) => void setSpeed(v.tabId, Number(r))} width={66} />
         <Button size="sm" kind="ghost" icon="sync" disabled={!v.now} pressed={v.loop ? true : undefined} title={loopHelp(v.loop)} onClick={() => void stepLoop(v.tabId)}>{loopWords(v.loop)}</Button>
       </div>
-      {!v.now && <p class="vn-dim" role="status">Something shorter is playing there now, maybe an advert. Your video's controls come back with it.</p>}
-      {v.loop && <p class="vn-dim" role="status">{v.loop.b === undefined ? `From ${clock(v.loop.a)}. Press again where the part ends.` : `Repeating ${clock(v.loop.a)} to ${clock(v.loop.b)}`}</p>}
       {!v.private && page.notes.length > 0 && <Button size="sm" icon="note" busy={sending} onClick={() => void putInNotes(v.k)}>{!page.noteId ? "Put in Notes" : fresh ? `Add ${fresh} new to Notes` : "Open in Notes"}</Button>}
     </div>
   </>;

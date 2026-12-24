@@ -55,10 +55,12 @@ export function timeLink(url: string, at: number): string {
   else if (host === "dailymotion.com" && /^\/video\/\w+/.test(u.pathname)) u.searchParams.set("start", String(s));
   return `${u.href}${u.hash ? "" : "#"}${MARK}${s}`;
 }
-/** The moment in an address Mini wrote. */
+/** The video's page itself, with the mark and no moment: opened here too, and left where it is when it is open already. */
+export const pageLink = (url: string): string => { const page = pageOf(url); return `${page}${page.includes("#") ? "" : "#"}${MARK}`; };
+/** The moment in an address Mini wrote; -1 for the page itself, null for any other address. */
 export function markedTime(url: string): number | null {
-  const m = /:~:mini-t=(\d{1,6})$/.exec(url);
-  return m ? Number(m[1]) : null;
+  const m = /:~:mini-t=(\d{0,6})$/.exec(url);
+  return m ? (m[1] ? Number(m[1]) : -1) : null;
 }
 
 /** The page of its own for a video that plays in a frame, where the site has one. */
@@ -207,8 +209,9 @@ export function linesFor(url: string, notes: readonly VideoNote[]): string {
   }).join("\n\n");
 }
 export const noteTitle = (p: Pick<VideoPage, "title" | "url">): string => p.title || hostOf(p.url) || "Video";
-export function noteFor(p: VideoPage): { text: string; kind: "note"; url: string; sourceTitle: string; app: string } {
-  return { text: `# ${plainInNote(noteTitle(p))}\n\n[Watch the video](${address(p.url)})\n\n${linesFor(p.url, p.notes)}`, kind: "note", url: p.url, sourceTitle: noteTitle(p).slice(0, 160), app: "Browser" };
+/** The whole note. It has no source line at its end, so what is added later follows on; the link at the top says where it is from. */
+export function noteFor(p: VideoPage): { text: string; kind: "note" } {
+  return { text: `# ${plainInNote(noteTitle(p))}\n\n[Watch the video](${address(pageLink(p.url))}) on ${plainInNote(hostOf(p.url))}\n\n${linesFor(p.url, p.notes)}`, kind: "note" };
 }
 /** The notes as plain text, to paste anywhere. */
 export const plainNotes = (p: VideoPage): string => `${noteTitle(p)}\n${p.url}\n\n${byTime(p.notes).map((n) => `${clock(n.at)}  ${[n.text, n.quote ? `\u201c${n.quote}\u201d` : ""].filter(Boolean).join(" ")}`.trimEnd()).join("\n")}\n`;

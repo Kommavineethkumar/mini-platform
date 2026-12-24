@@ -192,7 +192,7 @@ async function look(tabId: string, op: VideoDo = { do: "read" }, which?: Which |
   if (seen.now?.on && chosen.get(tabId)?.n === seen.now.n) chosen.delete(tabId);
   const page = pageOf(url), k = `${tab.private ? `private:${tabId}:` : ""}${keyOf(page)}`;
   const moved = mine?.k !== k, frame = !seen.list.length && isVideoFrame(seen.away) ? seen.away : undefined;
-  const title = seen.title || tab.title || "";
+  const title = (seen.title || tab.title || "").replace(/^\(\d+\+?\)\s+/, "");
   if (moved) await leave(tabId);
   put({
     tabId, load: r.load, k, url: page, title, private: !!tab.private, list: seen.list, now: seen.now, last: seen.now ?? (moved ? null : mine?.last ?? null), ...(frame ? { frame } : {}),
@@ -231,7 +231,8 @@ async function begin(tabId: string, load: string, k: string, v: SeenVideo): Prom
 /** What the bar and the menu offer for the tab in front. */
 function tell(): void {
   const tab = activeTab.peek(), v = tab ? videoViews.peek()[tab.id] : undefined;
-  const next = tab && v && mayNote(tab) && (v.now || v.last || v.frame) ? { tabId: tab.id, n: videoPages.peek()[v.k]?.notes.length ?? 0, ...(v.now || v.last ? {} : { framed: true as const }) } : null;
+  // What was read counts for the page it was read on, not for the one that loads after it.
+  const next = tab && v && pageRef(tab.id)?.load === v.load && (v.now || v.last || v.frame) ? { tabId: tab.id, n: videoPages.peek()[v.k]?.notes.length ?? 0, ...(v.now || v.last ? {} : { framed: true as const }) } : null;
   const cur = videoHere.peek();
   if (cur?.tabId !== next?.tabId || cur?.n !== next?.n || cur?.framed !== next?.framed) videoHere.value = next;
 }
@@ -352,7 +353,9 @@ export async function keepDraft(tabId: string, moved = false): Promise<boolean> 
     holdPicture(id, d.picture);
     if (!isPrivateKey(d.k)) { try { await mini.kv.set(pictureKey(id), d.picture); } catch { delete note.picture; quietToast("The picture couldn't be kept. The note is there without it."); } }
   }
-  const ok = (note.text || note.quote || note.picture) ? await edit(d.k, (p) => ({ ...p, notes: [...p.notes, note] })) : false;
+  // A page that moved on without a load often says its new title a moment late, so the latest one counts.
+  const v = view(tabId), name = v?.k === d.k && v.title ? v.title : undefined;
+  const ok = (note.text || note.quote || note.picture) ? await edit(d.k, (p) => ({ ...p, title: name ?? p.title, notes: [...p.notes, note] })) : false;
   if (!ok) { patchDraft(tabId, { busy: undefined }); return false; }
   // What was typed while it was being saved is the start of the next note.
   const typed = videoDrafts.peek()[tabId]?.text ?? "";
@@ -459,6 +462,8 @@ export const dropQuote = (tabId: string) => { patchDraft(tabId, { quote: undefin
 // ---------------------------------------------------------------- Notes
 
 const here = () => { const c = mini.context; return JSON.stringify([c?.account, c?.workspace, c?.project]); };
+/** Notes' own words for a note that is not there any more, or is in its Trash. */
+const GONE = /^No note with id |\bin Trash\b/;
 export const videoSending = signal<string | null>(null);
 /** "Put in Notes": one note for the video, or the new lines added to the note it already has. Pictures go to Files first. */
 export async function putInNotes(k: string): Promise<void> {
@@ -482,7 +487,7 @@ export async function putInNotes(k: string): Promise<void> {
     let noteId = page.noteId;
     if (noteId) {
       try { await invokeWaiting("notes.append.v1", { id: noteId, text: linesFor(page.url, fresh.map(withPaths)) }); }
-      catch (e) { if ((e as { code?: string })?.code !== "not_found" || !/note/i.test((e as { message?: string }).message ?? "")) throw { app: "Notes", e }; noteId = undefined; }
+      catch (e) { if (!GONE.test(String((e as { message?: unknown })?.message ?? ""))) throw { app: "Notes", e }; noteId = undefined; }
     }
     if (!noteId) {
       const made = (await invokeWaiting("notes.create.v1", noteFor({ ...page, notes: page.notes.map(withPaths) })).catch((e) => { throw { app: "Notes", e }; })) as { id?: unknown } | null;
@@ -519,6 +524,7 @@ export async function goToMoment(url: string): Promise<boolean> {
   const seen = await look(tab.id);
   if (!seen?.now || seen.now.len <= at) return false;
   await activate(tab.id);
+  if (at < 0) return true;
   return (await look(tab.id, { do: "seek", to: at }, { n: seen.now.n, len: seen.now.len, stay: true }))?.did === true;
 }
 
@@ -538,17 +544,26 @@ export async function tick(now = Date.now()): Promise<void> {
   const tab = activeTab.peek(), r = tab ? pageRef(tab.id) : null;
   // A part that repeats goes on behind other tabs and apps; its page only needs to hear that Mini is still there.
   for (const [id, v] of Object.entries(videoViews.peek())) if (v.loop?.b !== undefined && id !== r?.tabId && now - (last.get(id) ?? 0) >= BEAT_MS) { last.set(id, now); void look(id); }
-  if (!tab || !r || !visible.peek()) { if (visible.peek() || !tab) tell(); return; }
+  if (!tab || !visible.peek()) { if (!tab) tell(); return; }
+  if (!r) {
+    // The tab went to a page that is never asked: its panel must not go on about the video before.
+    if (view(tab.id)) { await leave(tab.id); dropView(tab.id); }
+    tell();
+    return;
+  }
   if (cover.peek() || !due(tab.id, r.load, now)) return;
   last.set(tab.id, now);
   await look(tab.id);
   if (videoPanels.peek().has(tab.id)) void readSaid(tab.id);
 }
+function dropView(tabId: string): void {
+  const { [tabId]: gone, ...views } = videoViews.peek();
+  if (gone) videoViews.value = views;
+}
 async function forget(tabId: string): Promise<void> {
   // A note half written goes with its video, except in a private tab.
   if (videoDrafts.peek()[tabId] && !videoViews.peek()[tabId]?.private) await keepDraft(tabId, true);
-  const { [tabId]: gone, ...views } = videoViews.peek();
-  if (gone) videoViews.value = views;
+  dropView(tabId);
   if (videoDrafts.peek()[tabId]) setDraft(tabId, null);
   for (const m of [chosen, ends, wanted, last]) m.delete(tabId);
   const kept = Object.fromEntries(Object.entries(videoPages.peek()).filter(([k]) => !k.startsWith(`private:${tabId}:`)));
@@ -571,7 +586,7 @@ export function startVideoNotes(): void {
         if (seenUrls.get(t.id) === t.url) continue;
         seenUrls.set(t.id, t.url);
         const at = mayNote(t) ? markedTime(t.url) : null;
-        if (at !== null) wanted.set(t.id, { page: pageOf(t.url), at });
+        if (at !== null && at >= 0) wanted.set(t.id, { page: pageOf(t.url), at });
       }
       for (const id of [...seenUrls.keys()]) if (!open.has(id)) { seenUrls.delete(id); queueMicrotask(() => void forget(id)); }
     }),

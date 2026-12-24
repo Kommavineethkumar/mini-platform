@@ -67,6 +67,7 @@ describe("the chip", () => {
     await look(); expect(G.videoHere.value).toEqual({ tabId: "t", n: 0 });
     await write("one"); expect(G.videoHere.value).toEqual({ tabId: "t", n: 1 });
     expect([G.videoChip(0), G.videoChip(3)]).toEqual(["Video notes", "Video notes \u00b7 3"]);
+    at("https://music.youtube.com/watch?v=aqz-KE-bpKQ"); await look(); expect(G.videoHere.value).toBeNull(); expect(view()).toBeUndefined();
     page.list = []; at("https://school.example/about"); await look(); expect(G.videoHere.value).toBeNull();
   });
   it("asks nothing of an Agent's tab, a music player, a page of Mini's, or a page behind Mini's own", async () => {
@@ -181,7 +182,7 @@ describe("a link to a moment", () => {
   });
   it("goes there in the tab that has the video, but never in a private tab or a tab of another profile", async () => {
     await look(); expect(await G.goToMoment(`${URL_}#:~:mini-t=33`)).toBe(true); expect(page.list[0].at).toBe(33); expect(activate).toHaveBeenCalledWith("t");
-    expect(await G.goToMoment(URL_)).toBe(false); expect(await G.goToMoment("https://school.example/else#:~:mini-t=33")).toBe(false);
+    expect(await G.goToMoment(`${URL_}#:~:mini-t=`)).toBe(true); expect(page.list[0].at).toBe(33); expect(await G.goToMoment(URL_)).toBe(false); expect(await G.goToMoment("https://school.example/else#:~:mini-t=33")).toBe(false);
     for (const x of [{ private: true }, { profile: "project-1" }, { agent: true }]) { at(URL_, x); await look(); expect(await G.goToMoment(`${URL_}#:~:mini-t=44`)).toBe(false); }
   });
 });
@@ -199,7 +200,7 @@ describe("Put in Notes", () => {
   });
   it("makes a new note of all of them when the old one was deleted", async () => {
     await look(); await write("one"); await V.putInNotes(view().k); await write("two");
-    invoke.mockImplementationOnce(async () => { throw { code: "not_found", message: "That note is not there any more." }; }); await V.putInNotes(view().k);
+    invoke.mockImplementationOnce(async () => { throw { code: "worker_error", message: "No note with id n_1" }; }); await V.putInNotes(view().k);
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(["notes.create.v1", "notes.append.v1", "notes.create.v1"]);
     expect((invoke.mock.calls[2][1] as { text: string }).text).toMatch(/one[\s\S]*two/);
   });

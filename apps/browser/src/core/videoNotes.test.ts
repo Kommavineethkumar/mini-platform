@@ -99,11 +99,11 @@ describe("the note in Notes", () => {
     const p = { ...emptyPage("https://a.example/v_1", "Coffee [and](javascript:x) *tea*"), notes: [note("b", 65, { text: "two\nlines", quote: "They are *picked*." }), note("a", 5, { text: "", picture: true, path: "/w/Pictures/A (1).jpg" })] };
     const n = noteFor(p);
     expect(n.text.split("\n\n")).toEqual([
-      "# Coffee [\u2060and]\u2060(javascript:x) *\u2060tea*\u2060", "[Watch the video](https://a.example/v%5F1)",
+      "# Coffee [\u2060and]\u2060(javascript:x) *\u2060tea*\u2060", "[Watch the video](https://a.example/v%5F1#:~:mini-t=) on a.example",
       "[0:05](https://a.example/v%5F1#:~:mini-t=5)", "![Picture from the video](/w/Pictures/A%20%281%29.jpg)",
       "[1:05](https://a.example/v%5F1#:~:mini-t=65) two lines \u201cThey are *\u2060picked*\u2060.\u201d",
     ]);
-    expect(n).toMatchObject({ url: "https://a.example/v_1", app: "Browser", kind: "note" });
+    expect(n.kind).toBe("note"); expect([markedTime("https://a.example/v_1#:~:mini-t="), markedTime("https://a.example/v_1")]).toEqual([-1, null]);
     expect(linesFor(p.url, [p.notes[0]])).not.toContain("0:05");
     expect(plainNotes(p)).toContain("1:05  two\nlines \u201cThey are *picked*.\u201d");
   });
