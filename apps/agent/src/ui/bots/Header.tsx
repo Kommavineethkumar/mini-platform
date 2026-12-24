@@ -22,9 +22,10 @@ const MENU_WIDTH = 220;
 
 /**
  * `onEdit` opens the bot's settings (the chat owns that sheet). The Studio is mounted here too, so the header works on
- * its own; the chat's copy and this one settle between them which one shows (`BotStudioModal`).
+ * its own; the chat's copy and this one settle between them which one shows (`BotStudioModal`). The chat says no with
+ * `studio`: a Studio drawn in here is only as wide as the chat's column, beside the list and the details panel.
  */
-export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void }) {
+export function BotHeader({ c, s, conv, onEdit, studio = true }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void; studio?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [ask, setAsk] = useState<"fresh" | "export" | "delete" | null>(null);
   const [copying, setCopying] = useState(false);
@@ -93,7 +94,7 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <DeleteConfirm bare c={c} cv={conv} running={!!s.sessions[conv.id]?.running} onClose={() => setAsk(null)} />
         </Dialog>
       )}
-      {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
+      {studio && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
     </div>
   );
 }
