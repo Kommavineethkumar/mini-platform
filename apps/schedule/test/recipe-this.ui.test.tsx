@@ -37,6 +37,9 @@ it("keeps an event only the person can see here, and says what to turn on", asyn
   expect(root.textContent).toContain(WHY_NOT);
   settings = { chatReadsPrivate: true };
   await press();
+  expect(openView).not.toHaveBeenCalled(); // a yes to Chat is not one to recipes
+  settings = { recipesReadPrivate: true };
+  await press();
   expect(openView).toHaveBeenCalledTimes(1);
   expect(root.textContent).not.toContain(WHY_NOT);
 });
