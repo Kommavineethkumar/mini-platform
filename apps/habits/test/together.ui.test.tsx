@@ -236,11 +236,57 @@ describe("a new habit kept together from the start", () => {
     await save(); expect(dialog()).toBe(""); expect(ids()).toEqual(["m:*:*:me1", "h:*"]); expect(document.body.textContent).toContain("Stretch is kept together in Studio."); expect(JSON.stringify(team.entries())).not.toMatch(/Walk|Private/); expect(fake.did.map((d) => d.words)).toEqual(["shared it"]);
     await press("Undo"); expect(team.entries()).toEqual([]); expect((await run("habits.list.v1", {})).habits.map((h: { name: string }) => h.name)).toEqual(["Private one", "Walk"]);
   });
+  it("asks for the day to start, and joins on the day the others chose", async () => {
+    team.put("asha", "h:r1", { ...READ, name: "Run" }); team.put("asha", "s:r1", { from: "2026-12-30" }); team.put("asha", "m:r1:t1:asha", { name: "Asha", since: "2026-12-30", done: [] });
+    await fresh("Walk"); const days = () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=date]")]; await tick(); expect(days()).toHaveLength(1);
+    const on = async (v: string) => { await act(async () => { const f = days()[0] as HTMLInputElement; f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    await on("2026-12-01"); await save(); expect(dialog()).toContain("Choose today to start on, or a later day."); await on("2026-12-28"); expect(dialog()).toContain("the days you do it from that day on"); await save();
+    expect(team.entries().filter((e) => e.id.startsWith("s:") && e.by === "me1").map((e) => e.value)).toEqual([{ from: "2026-12-28" }]);
+    await press("Add habit"); await named("run"); await tick(); expect(dialog()).toContain("they see the days you do it from Wednesday 30 December on"); expect(dialog()).not.toContain("Start on"); await save();
+    expect((await run("habits.list.v1", {})).habits.find((h: { name: string }) => h.name === "run")?.from).toBe("2026-12-30");
+  });
   it("joins what others keep by that name, and is not offered to someone who may only look, or for a change", async () => {
     asha([TODAY]); await fresh("read"); await tick(); expect(dialog()).toContain("Asha keeps one of that name already. You join in"); await save();
     expect(team.entries().filter((e) => e.id.startsWith("h:"))).toHaveLength(1); expect(document.body.textContent).toContain("You keep read too."); await press("More for read"); expect(names()).toContain("Stop keeping it together");
     await press("Edit"); expect(box()).toBeUndefined(); await press("Cancel");
+    expect(names()).not.toContain("Start mine then too");
     await act(async () => team.say(team.team({ role: "viewer" }))); await settle(); await press("Add habit"); expect(box()).toBeUndefined();
+  });
+});
+
+describe("starting one together on a day", () => {
+  const START = "2026-12-28", say = (id: string) => team.entries().find((e) => e.id.startsWith(id))?.value;
+  const own = async () => (await run("habits.list.v1", {})).habits.map((h: { name: string; from: string; status: string }) => [h.name, h.from, h.status]);
+  const again = () => emit("storage.changed", { appId: "dev.mini.habits" });
+  const starts = (from = START) => { asha(); team.put("asha", "s:r1", { from }); };
+
+  it("is said to everyone by who shares one that starts later, moves with it, and goes when it starts today after all", async () => {
+    await run("habits.add.v1", { name: "Read", from: START }); await open(); await press("More for Read"); await press("Keep it together");
+    expect(dialog()).toContain("It starts on Monday 28 December. Until then others can join, and you all start on the same day."); expect(dialog()).toContain("the days you do it from then on");
+    await press("Keep it together"); expect(say("s:")).toEqual({ from: START }); expect(mine()?.since).toBe(START); expect(document.body.textContent).toContain("Read is kept together in Studio, from Monday 28 December."); expect(fake.did.at(-1)?.words).toBe("shared it, to start on Monday 28 December");
+    await press("Read, "); expect(text(".with")).toContain("It starts in 4 days, so others can still join.");
+    await run("habits.update.v1", { habit: "Read", from: "2026-12-25" }); await again(); expect(say("s:")).toEqual({ from: "2026-12-25" }); expect(text(".with")).toContain("It starts tomorrow, so");
+    await run("habits.update.v1", { habit: "Read", from: TODAY }); await again(); expect(say("s:")).toBeUndefined(); expect(mine()?.since).toBe(TODAY); expect(text(".with")).not.toContain("It starts");
+    await press("More"); await press("Stop keeping it together"); expect(team.entries()).toEqual([]);
+  });
+  it("lets others join before it, and theirs starts on that day", async () => {
+    starts(); await open(); expect(text(".others")).toContain("Asha starts on Monday 28 December"); await press("Keep Read too");
+    expect(dialog()).toContain("It is added to your habits, every day, from Monday 28 December, when Asha starts too."); await press("Keep it too");
+    expect(await own()).toEqual([["Read", START, "later"]]); expect(mine()?.since).toBe(START); expect(document.body.textContent).toContain("You keep Read too, from Monday 28 December."); expect(document.activeElement?.textContent).toContain("Starts on Monday 28 December · with Asha");
+    await press("Read, "); expect(text(".with")).toContain("You start together in 4 days."); expect(names()).not.toContain("Start mine then too");
+    // A last day comes after the first one, and counting begins with it.
+    await press("More"); await press("Set a last day"); const field = document.querySelector("[role=dialog] input") as HTMLInputElement; expect(field.value).toBe("2027-01-27");
+    await act(async () => { field.value = "2026-12-27"; field.dispatchEvent(new Event("input", { bubbles: true })); }); await press("Save last day"); expect(dialog()).toContain("Choose a day after it starts, on Monday 28 December.");
+    await act(async () => { field.value = "2027-01-27"; field.dispatchEvent(new Event("input", { bubbles: true })); }); await press("Save last day"); expect(say("u:")).toEqual({ from: START, until: "2027-01-27" });
+    // Asha moves the first day: nothing changes by itself.
+    await act(async () => team.put("asha", "s:r1", { from: "2026-12-30" })); await settle(); expect(text(".with")).toContain("You start together on Wednesday 30 December, in 6 days. Yours starts on Monday 28 December."); expect(await own()).toEqual([["Read", START, "later"]]);
+    await press("Start mine then too"); expect(await own()).toEqual([["Read", "2026-12-30", "later"]]); expect(names()).not.toContain("Start mine then too"); expect(document.activeElement?.textContent).toBe("Kept together");
+    await press("Undo"); expect(await own()).toEqual([["Read", START, "later"]]);
+  });
+  it("leaves a habit the person has already as it is, and shows others none of its days before the start", async () => {
+    await run("habits.add.v1", { name: "Read" }); await run("habits.tick.v1", { name: "Read" }); starts(); await open(); await press("Keep Read too");
+    expect(dialog()).toContain("You start together on Monday 28 December. Yours goes on as it is until then."); await press("Keep it too");
+    expect(await own()).toEqual([["Read", TODAY, "active"]]); expect(mine()).toMatchObject({ since: START, done: [] }); await press("Read, "); expect(text(".with")).toContain("You start together on Monday 28 December, in 4 days."); expect(names()).not.toContain("Start mine then too");
   });
 });
 
@@ -356,6 +402,32 @@ describe("a time to do it together", () => {
   it("is only read by somebody who may only look, and not offered while nobody else keeps it", async () => {
     await run("habits.add.v1", { name: "Read" }); await open(); await press("Read, "); await press("More"); await press("Keep it together"); await press("Keep it together");
     expect(names()).not.toContain("Suggest a time"); await press("More"); expect(names()).not.toContain("Set a goal for the week");
+  });
+});
+
+describe("when who shared it does it another way", () => {
+  const start = async () => { asha([TODAY]); await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read"); };
+  const now = (habit: object) => act(async () => { team.put("asha", "h:r1", { ...READ, ...habit }); }).then(settle);
+  const own = async () => (await run("habits.list.v1", {})).habits[0];
+  it("says so, and the person's own follows when they say it does, with a way back", async () => {
+    await start(); expect(names()).not.toContain("Change mine too");
+    await now({ every: "days", days: ["mon", "thu"] }); expect(text(".with")).toContain("Asha now keeps it Mon and Thu. Yours is every day."); expect((await own())?.every).toBe("day");
+    await press("Back"); expect(text()).toContain("Asha changed how often it is"); await press("Read"); await press("Change mine too"); expect(document.activeElement?.textContent).toBe("Kept together"); expect((await own())?.days).toEqual(["mon", "thu"]); expect(names()).not.toContain("Change mine too");
+    await press("Undo"); expect((await own())?.every).toBe("day"); expect(text(".with")).toContain("Asha now keeps it Mon and Thu.");
+  });
+  it("leaves the person's own as it is when they want that, and tells of the next change again", async () => {
+    await start(); await now({ name: "Read a book", every: "week", times: 3 }); expect(text(".with")).toContain("Asha now calls it Read a book and keeps it 3 times a week. Yours is every day.");
+    await press("Keep mine"); expect(text(".with")).not.toContain("now calls it"); expect(await own()).toMatchObject({ name: "Read", every: "day" }); await close(); await open(); await press("Read"); expect(names()).not.toContain("Keep mine");
+    await now({ name: "Read a book", every: "week", times: 4 }); expect(text(".with")).toContain("Asha now keeps it 4 times a week."); await press("Change mine too"); expect(await own()).toMatchObject({ name: "Read", every: "week", times: 4 });
+  });
+  it("asks nothing when the person's own is like that already, or was another way from the start", async () => {
+    await run("habits.add.v1", { name: "Read", every: "week", times: 2 }); asha([TODAY]); await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read"); expect(names()).not.toContain("Keep mine");
+    await now({ every: "week", times: 2 }); expect(names()).not.toContain("Keep mine"); await now({ every: "week", times: 5 }); expect(names()).toContain("Keep mine");
+  });
+  it("is told to the team by who changed it, once somebody else keeps it", async () => {
+    await run("habits.add.v1", { name: "Walk" }); await open(); await press("Walk"); await press("More"); await press("Keep it together"); await press("Keep it together"); const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "";
+    act(() => { team.put("asha", `m:${id}:t1:asha`, { name: "Asha", since: "2026-12-01", done: [] }); }); await settle(); fake.did = [];
+    await press("Edit"); await act(async () => { document.querySelectorAll<HTMLInputElement>("input[name=often]")[2]?.click(); }); await press("Save changes"); expect(fake.did.map((d) => d.words)).toEqual(["changed how often it is"]); expect(names()).not.toContain("Change mine too");
   });
 });
 

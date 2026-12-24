@@ -48,12 +48,12 @@ describe("what the Dashboard makes of the word", () => {
 
   it("says what stopped, since when, and that it looked again", () => {
     const t = { at: AT, workspace: "w" };
-    expect(takenLine(INVOKE_CAP, t, AT - MIN, AT + 8 * MIN)).toBe("You took back other apps' actions from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
+    expect(takenLine(INVOKE_CAP, t, AT - MIN, AT + 8 * MIN)).toBe("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
     expect(takenLine(ACTIVITY_CAP, t, null, AT)).toBe("You took back the activity log from the Dashboard today at 15:32, so this widget stopped asking.");
-    expect(takenLine(INVOKE_CAP, { ...t, lookedAt: AT + 8 * MIN }, null, AT + 8 * MIN)).toBe("You took back other apps' actions from the Dashboard today at 15:32, so this widget stopped asking. It looked again at 15:40 and it is still not allowed.");
+    expect(takenLine(INVOKE_CAP, { ...t, lookedAt: AT + 8 * MIN }, null, AT + 8 * MIN)).toBe("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking. It looked again at 15:40 and it is still not allowed.");
     expect(whenWords(AT, AT + 86_400_000)).toBe("yesterday at 15:32");
     expect(whenWords(AT, AT + 3 * 86_400_000)).toMatch(/^on .+ at 15:32$/);
-    expect(stoppedPart(INVOKE_CAP)).toBe("Stopped: you took back other apps' actions from the Dashboard.");
+    expect(stoppedPart(INVOKE_CAP)).toBe("Stopped: you took back the use of other apps from the Dashboard.");
     expect(pressRefused()).toContain("Nothing was run");
   });
 
@@ -136,7 +136,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     expect(h.watched).toHaveLength(watches);
     expect(s.scheduler.has("a") || s.scheduler.has("b")).toBe(false);
     expect(s.state("a").value).toMatchObject({ status: "ok", data: { value: 42 } });
-    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBe("You took back other apps' actions from the Dashboard today at 15:30, so this widget stopped asking. Not updated since 15:29.");
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBe("You took back the use of other apps from the Dashboard today at 15:30, so this widget stopped asking. Not updated since 15:29.");
     s.dispose();
   });
 
@@ -233,7 +233,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     workspace.at = "w1";
     await s.load(); await settle();
     expect(h.reads).toHaveLength(2);
-    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBe("You took back other apps' actions from the Dashboard today at 15:30, so this widget stopped asking.");
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBe("You took back the use of other apps from the Dashboard today at 15:30, so this widget stopped asking.");
     s.dispose();
   });
 });

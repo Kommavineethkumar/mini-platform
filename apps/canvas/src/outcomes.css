@@ -1,0 +1,21 @@
+/* What came of this board (OutcomesPanel.tsx): the frame of the other panels, with rows that go to their place. */
+@media (min-width: 561px) { .canvas-app .chat.outcomes { width: 340px; } }
+.canvas-app .oc-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(var(--sp-2) + var(--safe-bottom, 0px)); }
+.canvas-app .oc-count { margin: 0; padding: var(--sp-3) var(--sp-3) 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; text-wrap: pretty; }
+.canvas-app .oc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3) var(--sp-3); }
+.canvas-app .oc-part { padding: var(--sp-1) 0 var(--sp-2); border-top: 1px solid var(--hair); }
+.canvas-app .oc-part h3 { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.canvas-app .oc-part > .btn.flush { margin-inline-start: calc(var(--sp-3) - var(--sp-2)); }
+.canvas-app .oc-list { margin: 0; padding: 0; list-style: none; }
+.canvas-app .oc-row { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2) 0 calc(var(--sp-3) - var(--sp-2)); }
+.canvas-app .oc-row > .btn { flex: none; }
+.canvas-app .oc-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; }
+.canvas-app button.oc-go { cursor: pointer; }
+.canvas-app button.oc-go:hover { background: var(--hover); }
+.canvas-app button.oc-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.canvas-app .oc-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.canvas-app .oc-meta { display: flex; flex-direction: column; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.canvas-app .oc-meta [data-mine] { color: var(--ink); font-weight: var(--fw-semibold); }
+.canvas-app .oc-row[data-gone] .oc-title { color: var(--muted); }
+.canvas-app .oc-share { display: flex; flex-direction: column; gap: var(--sp-2); }
+.canvas-app .oc-share p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

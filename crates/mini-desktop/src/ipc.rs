@@ -331,6 +331,8 @@ pub enum WindowOp {
     Grow { edge: GrowEdge, by: f64 },
     /// A pop-out only: keep the window above other windows (`true`), or let it take its normal place again.
     Float(bool),
+    /// A live piece's window only: this tall, in shell CSS pixels. The width stays the person's.
+    Fit(f64),
     /// Put this window into full screen (`true`) or back (`false`). A window already there is left alone.
     FullScreen(bool),
     /// Give the keyboard to the native page this view of the shell shows (its id), where it shows one.
@@ -1185,6 +1187,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
             }
+            Some("fit") => {
+                let h = v.get("h").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("h must be a positive number."))?;
+                Ok(ShellIpc::Window(WindowOp::Fit(h)))
+            }
             Some("pageKeyboard") => match v.get("instance").and_then(|i| i.as_str()).filter(|i| !i.is_empty() && i.len() <= 128) {
                 Some(i) => Ok(ShellIpc::Window(WindowOp::PageKeyboard(i.to_string()))),
                 None => Err(MiniError::invalid("window pageKeyboard needs the view's instance")),
@@ -1525,6 +1531,8 @@ mod tests {
     fn window_float_parses_a_boolean_only() {
         assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
         assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        assert_eq!(parse(r#"{"type":"window","op":"fit","h":120}"#).unwrap(), ShellIpc::Window(WindowOp::Fit(120.0)));
+        assert!(parse(r#"{"type":"window","op":"fit","h":-1}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"unsaved","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Unsaved(true)));
         assert!(parse(r#"{"type":"window","op":"unsaved"}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(true)));
@@ -2342,6 +2350,7 @@ mod tests {
             WindowOp::Stage(StageOp::Full),
             WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
             WindowOp::Float(true),
+            WindowOp::Fit(120.0),
             WindowOp::FullScreen(true),
         ]
         .into_iter()

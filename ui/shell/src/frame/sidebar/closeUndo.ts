@@ -25,18 +25,18 @@ const quote = (s: string) => `“${s.trim().slice(0, 60) || "the tab"}”`;
 /** What the toast says after a close. */
 export const closedWords = (e: Pick<SbEntry, "title">) => `Closed ${quote(e.title)}.`;
 
-/** After the person closed `e`: when the app kept it for Undo, say so and offer Undo. Returns whether a toast was shown. */
-export function offerCloseUndo(e: SbEntry, answer: unknown): boolean {
+/** After the person closed `e`: when the app kept it for Undo, say so and offer Undo. Returns whether a toast was shown. `keep`:
+ *  the launcher closed it, and keeps the way back past the toast. */
+export function offerCloseUndo(e: SbEntry, answer: unknown, keep = (_said: string, back: () => unknown): (() => void) => () => void back()): boolean {
   if (e.private || e.redacted) return false;
   const undo = closeUndoOf(answer);
   if (!undo) return false;
   toast(closedWords(e), {
     action: "Undo", ttl: CLOSE_UNDO_MS, icon: "history", undo: true,
-    onAction: () => {
-      void sidebarCommand(e, "action", { action: undo }).then((res) => {
-        if (res !== null) announce(`Reopened ${quote(e.title)}.`);
-      });
-    },
+    onAction: keep(closedWords(e), () => sidebarCommand(e, "action", { action: undo }).then((res) => {
+      if (res !== null) announce(`Reopened ${quote(e.title)}.`);
+      return res !== null;
+    })),
   });
   return true;
 }

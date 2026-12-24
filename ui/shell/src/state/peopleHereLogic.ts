@@ -13,6 +13,8 @@ export const PEOPLE_TARGET = "core/people";
 export const SESSIONS_MAX = 8;
 /** The most of a teammate's name that is kept, in characters. */
 export const NAME_MAX = 80;
+/** A name as it may be shown. The Portal lets marks through that hide or reorder text, so a person could look like another. */
+export const nameOf = (raw: unknown): string => [...(parseSharedItem({ key: "n", title: raw })?.title ?? "A teammate")].slice(0, NAME_MAX).join("");
 /** Following waits until the person has not typed or pressed for this long. */
 export const FOLLOW_IDLE_MS = 3000;
 
@@ -105,7 +107,7 @@ export function applyPeople(book: PeopleBook, ev: PresenceEvent & { target?: { i
   }
   const next = new Map(book);
   const live = parseLive((ev.data?.peer as { live?: unknown } | undefined)?.live, now);
-  next.set(key, { id, name: str(ev.data?.peer?.name).trim().slice(0, NAME_MAX) || "A teammate", session, account, org, workspace, project, seenAt: now, live });
+  next.set(key, { id, name: nameOf(ev.data?.peer?.name), session, account, org, workspace, project, seenAt: now, live });
   if (!was) {
     const theirs = [...next].filter(([, s]) => s.id === id && s.account === account && s.org === org);
     if (theirs.length > SESSIONS_MAX) next.delete(theirs.reduce((a, b) => (b[1].seenAt < a[1].seenAt ? b : a))[0]);
@@ -146,7 +148,7 @@ export function peopleIn(book: PeopleBook, active: Context | undefined, now: num
     const later = !was || (s.live?.since ?? 0) > (was.live?.since ?? 0) || ((s.live?.since ?? 0) === (was.live?.since ?? 0) && s.seenAt > was.seenAt);
     if (later) best.set(s.id, s);
   }
-  const people = new Map<string, Person>(others.map((o) => [o.id, { id: o.id, name: o.name, seenAt: o.seenAt, led: false }]));
+  const people = new Map<string, Person>(others.map((o) => [o.id, { id: o.id, name: nameOf(o.name), seenAt: o.seenAt, led: false }]));
   for (const s of best.values()) {
     const app = s.live?.app ? appOf(s.live.app) : undefined;
     const named = app?.enabled && s.live?.app ? { id: s.live.app, name: app.name } : undefined;
@@ -156,6 +158,9 @@ export function peopleIn(book: PeopleBook, active: Context | undefined, now: num
   }
   return [...people.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 }
+
+/** What the list says, whenever each was last heard from: the same words mean nothing has to be drawn again. */
+export const shownAs = (people: readonly Person[]): string => JSON.stringify(people.map(({ seenAt: _, ...p }) => p));
 
 /** The teammates heard from in exactly the active place: what is open here opens there too, and what this window says reaches them. */
 export function reachedIn(book: PeopleBook, active: Context | undefined, now: number): Set<string> {

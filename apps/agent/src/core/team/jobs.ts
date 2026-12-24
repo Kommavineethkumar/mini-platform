@@ -10,6 +10,7 @@ import { checkNext, type Next, staleNext } from "./next";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
 import { checkPart, type Part, partId, partsIn, staleParts } from "./parts";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
+import { checkTop, MAX_TOP, staleTop, type Top, topOf } from "./top";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
 
 /** The list's room: the parts of it used here. */
@@ -323,7 +324,8 @@ export async function givePart(desk: Desk, room: ListRoom, part: Part): Promise<
   must(desk, room);
   if (part.by.id !== desk.me.id && listed(desk, part.id.slice(0, part.id.indexOf("-"))).by.id !== desk.me.id) throw new ShareProblem("Only the person who took this, or the chat's owner, can change this.");
   const row = partAt(room, part.id);
-  if (!row) return;
+  // Somebody else took it since this was on the screen: it is theirs.
+  if (!row || row.by !== part.by.id) return;
   const again = part.is === "done" && part.by.id === desk.me.id;
   await change(desk, again ? { op: "set", id: part.id, value: { ...part, at: nowOf(desk), is: "on" }, ifSeq: row.seq ?? 0 } : { op: "del", id: part.id, ifSeq: row.seq ?? 0 }, room);
 }
@@ -347,6 +349,36 @@ export async function sweepParts(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   const old = staleParts(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id).slice(0, 50);
   if (old.length) await room.batch(old.map((id) => ({ op: "del" as const, id }))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ what a team keeps at the top
+
+/** Put a shared chat at the top of everyone's list. Whoever can write may, and one that is there already stays as it is. */
+export async function keepTop(desk: Desk, room: ListRoom, chatId: string): Promise<void> {
+  must(desk);
+  must(desk, room);
+  listed(desk, chatId);
+  const top = topOf(room.entries() as Row[], chatRows(desk.list.entries() as Row[]));
+  if (top.has(chatId)) return;
+  if (top.size >= MAX_TOP) throw new ShareProblem(`${MAX_TOP} chats are at the top already. Take one of them off first.`);
+  const value: Top = { v: 1, id: chatId, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
+  const held = room.get(chatId);
+  // One that nobody could have written with Mini gives way.
+  if (held) return change(desk, { op: "set", id: chatId, value, ifSeq: held.seq ?? 0 }, room);
+  try { await add(room, chatId, value, "new"); }
+  catch (e) { if (codeOf(e) !== "collab_conflict" || checkTop(chatId, room.get(chatId)?.value) !== null) throw e; } // A teammate just did the same.
+}
+/** Take it off the top again, whoever put it there. The chat stays shared. */
+export async function dropTop(desk: Desk, room: ListRoom, chatId: string): Promise<void> {
+  must(desk);
+  must(desk, room);
+  const row = room.get(chatId);
+  if (row) await change(desk, { op: "del", id: chatId, ifSeq: row.seq ?? 0 }, room);
+}
+/** Clear what this person kept at the top that is no longer shared. */
+export async function sweepTop(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await hush(room, staleTop(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares

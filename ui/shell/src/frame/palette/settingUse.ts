@@ -3,12 +3,13 @@
 import { useEffect, useMemo } from "preact/hooks";
 import { computed } from "@preact/signals";
 import type { PaletteItem } from "../../state/rank";
-import { isRuntimeWindow } from "../../state/store";
+import { takesBack } from "../../state/launcherUndo";
+import { isRuntimeWindow, toast } from "../../state/store";
 import type { RowAction } from "../picker/Actions";
 import { keyIs } from "../picker/keys";
 import { forgetSettingFacts, loadSettingFacts } from "./settingFacts";
 import { SETTINGS } from "./settingRows";
-import { flips, onOffWord, settingItems, settingOf, settingVerb, typedSetting, type Kept, type SettingData, type SettingOption } from "./settingWords";
+import { flips, onOffWord, settingItems, settingOf, settingVerb, typedSetting, valueLine, type Kept, type SettingData, type SettingOption } from "./settingWords";
 
 /** The key that opens Settings, which on one of these rows opens it at that row. */
 export const SETTINGS_KEY = "Mod+,";
@@ -52,16 +53,25 @@ export interface SettingMenuDeps {
 }
 
 export function settingMenu(d: SettingMenuDeps) {
-  const keep = async (s: SettingData, kept: Kept, said: string) => {
+  const keep = async (s: SettingData, set: () => Kept, said: string) => {
+    const e = s.entry, was = e.value(), label = valueLine(e), kept = set();
     d.refocus();
-    if ((await kept) !== false && d.live()) d.say(`${s.entry.title}: ${said}.`);
+    if ((await kept) === false) return;
+    const now = e.value(), word = (w: string) => (e.toggle && /^(?:On|Off|Shown|Hidden)$/.test(w) ? w.toLowerCase() : w);
+    // The way back for "undo" typed in the launcher. A value that is no longer on offer, such as a time that was typed, has none.
+    if (now !== was && e.options().some((o) => o.value === was)) takesBack(word(said) === said ? `${e.title}: ${said}` : `${e.title} ${word(said)}`, () => {
+      if (e.value() === now) return e.set(was as string);
+      toast(`${e.title} was changed since, so it stays as it is.`, { icon: "info" });
+      return false;
+    }, { done: `${e.title} is back to ${word(label)}.` });
+    if (d.live()) d.say(`${e.title}: ${said}.`);
   };
-  const choose = (s: SettingData, o: SettingOption) => void keep(s, s.entry.set(o.value), o.said ?? o.label);
+  const choose = (s: SettingData, o: SettingOption) => void keep(s, () => s.entry.set(o.value), o.said ?? o.label);
   const turn = (s: SettingData) => {
     const t = s.entry.toggle;
     if (!t) return;
     const on = !t.on();
-    void keep(s, t.turn(on), onOffWord(on, t.shows));
+    void keep(s, () => t.turn(on), onOffWord(on, t.shows));
   };
   const list = (s: SettingData) => {
     const now = s.entry.value();

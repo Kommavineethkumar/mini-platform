@@ -44,8 +44,8 @@ export const failureLine = (f: { email: string; reason: string }): string => f.r
 
 export function Members() {
   const s = useSession();
-  // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
-  const [boxRef, narrow, width] = useNarrow();
+  // Under 720 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
+  const [boxRef, narrow, width] = useNarrow(720);
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -118,7 +118,7 @@ export function Members() {
     const review = inviteReview.current;
     if (review && !canRevoke(review)) review.controller.abort();
   }, [inviteGeneration, inv.data, tab]);
-  useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
+  useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite, s.nav.params.at]);
 
   const pendingCount = !inv.loading && !inv.error && inv.data?.countKnown
     ? inv.data.rows.filter(i => i.state === "pending").length : undefined;
@@ -254,7 +254,7 @@ export function Members() {
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
+            <TableRows key="active" lead={!narrow} keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
@@ -276,7 +276,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" lead={!narrow} keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
@@ -297,7 +297,7 @@ export function Members() {
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
-            <TableRows key="invited" keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
+            <TableRows key="invited" lead={!narrow} keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>
@@ -312,7 +312,7 @@ export function Members() {
               { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)", whiteSpace: "normal", overflowWrap: "anywhere" }}>{i.email}</b> },
               { key: "role", title: "Role", width: 90, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 100, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
-              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ whiteSpace: "normal" }}>{inviteDates(i)}</span> },
+              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ display: "block", minWidth: 170, whiteSpace: "normal" }}>{inviteDates(i)}</span> },
               { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}
@@ -321,7 +321,7 @@ export function Members() {
       {(tab === "active" || removedTab) && pager}
       </Panel>
 
-      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
+      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
         manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
           onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); } } : undefined} />}
@@ -356,13 +356,13 @@ type InviteAttempt = {
   statusNote?: string;
 };
 
-type InviteFlowCallbacks = { onClose: () => void; onSent: () => void };
+type InviteFlowCallbacks = { onClose: () => void; onSent: () => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string };
 export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
   return <InviteFlow s={s} {...props} />;
 }
 
-export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlowCallbacks & {
+export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }: InviteFlowCallbacks & {
   s: Pick<Session, "account" | "org" | "me" | "portalOrigin">;
   checkOnly?: boolean;
 }) {
@@ -380,7 +380,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [role, paintRole] = useState<OrgRole>("member");
   const currentRole = useRef<OrgRole>("member");
   type InviteAccess = { wsIds: string[]; projectIds: string[] };
-  const [access, paintAccess] = useState<InviteAccess>({ wsIds: [], projectIds: [] });
+  const [access, paintAccess] = useState<InviteAccess>(() => ({ wsIds: workspace && s.org.workspaces.some((w) => bare(w.id) === workspace) ? [workspace] : [], projectIds: [] }));
   const currentAccess = useRef(access);
   const { wsIds, projectIds } = access;
   const [days, paintDays] = useState("7");

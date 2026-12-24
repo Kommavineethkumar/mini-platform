@@ -158,7 +158,7 @@ describe("the dialog", () => {
   it("shows every item by app before anything is made, and follows the set, the name and the day", async () => {
     await show(); await open();
     const legends = () => [...must(dialog()).querySelectorAll(".starter-plan legend")].map((l) => l.textContent);
-    expect(legends()).toEqual(["Board", "Notes", "Schedule", "Canvas"]);
+    expect(legends()).toEqual(["Board", "Notes", "Schedule", "Canvas", "First steps for everyone new"]);
     expect(dialog()?.textContent).toContain("Launch Design");
     type(input("What are you launching?"), "Atlas");
     expect(dialog()?.textContent).toContain("Atlas launch brief");
@@ -210,7 +210,7 @@ describe("adding a set", () => {
     expect(room(`${BOARD}/board.work`)).toHaveLength(9);
     expect(room("core/shelf").map(([id]) => id)).toEqual([discussionEntryId(NOTES, notes[0][0])]);
     expect(room("core/starters")[0][1].value).toMatchObject({ set: "launch", name: "A launch", byName: "Sara" });
-    expect(said()).toEqual(["13 items added to Design"]);
+    expect(said()).toEqual(["14 items added to Design"]);
     expect(starterOffer.value).toBeNull();
   });
 
@@ -220,7 +220,7 @@ describe("adding a set", () => {
     await press("Undo");
     await settled(() => said().length > 1);
     expect(total()).toBe(0);
-    expect(said().at(-1)).toBe("14 items taken out");
+    expect(said().at(-1)).toBe("15 items taken out");
     expect(lastMade.value).toBeNull();
   });
 
@@ -238,7 +238,7 @@ describe("adding a set", () => {
     expect(room(`${NOTES}/notes`)).toEqual([]);
     expect(room("core/shelf")).toEqual([]);
     expect(room(`${BOARD}/board.work`)).toEqual([]);
-    expect(said().at(-1)).toBe("11 items taken out. Write the announcement, Launch Design and Design launch stay, because someone has worked on them.");
+    expect(said().at(-1)).toBe("12 items taken out. Write the announcement, Launch Design and Design launch stay, because someone has worked on them.");
     expect(paletteCommands().find((c) => c.name === "starter.takeOut")).toBeUndefined();
   });
 

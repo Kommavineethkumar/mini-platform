@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { addDays, localDay } from "../src/days";
 import { TeamTrips } from "../src/teamRooms";
+import { dayRead } from "../src/todo";
 import worker from "../src/worker";
 import { later, type Person, Team } from "./teamHarness";
 
@@ -116,6 +117,25 @@ it("is one entry in the menu until there is something, then a list to tick, with
   await says("0 of 1 done");
   await press("Undo");
   await says("0 of 2 done");
+});
+
+it("reads a day at the end of the line, and shows it before it is added", async () => {
+  await own();
+  await menu("More");
+  await press("To do before you go");
+  const i = await until("the line", line), write = async (t: string) => { await act(async () => { i.value = t; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  await write("Get a visa by");
+  expect(document.querySelector(".tr-read")).toBeNull();
+  await write("Get a visa by tomorrow");
+  const day = addDays(TODAY, 1), shown = dayRead(day, TODAY);
+  expect(document.querySelector(".tr-read")?.textContent).toBe(shown);
+  expect(i.closest("fieldset")?.querySelector("[role=status]")?.textContent).toBe(shown);
+  await types("Get a visa by tomorrow");
+  await types("Tell Mia before we go");
+  await says("0 of 2 done");
+  expect(document.querySelector(".tr-read")).toBeNull();
+  const { todo } = await run(asha.host, "get", { trip: lisbon }) as unknown as { todo: { text: string; day?: string }[] };
+  expect(todo.map((t) => [t.text, t.day])).toEqual([["Get a visa", day], ["Tell Mia before we go", undefined]]);
 });
 
 it("is changed in a form, with a day to do it by", async () => {

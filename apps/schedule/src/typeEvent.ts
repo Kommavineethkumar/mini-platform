@@ -428,7 +428,7 @@ export function typedDraft(base: Draft, t: Typed): Draft {
 export interface Chip { icon: string; text: string }
 
 /** How often it comes back: "Every week, until Feb 8", or nothing for something that happens once. */
-export function repeatSaid(t: Typed, now: number): string {
+export function repeatSaid(t: Pick<Typed, "repeat" | "every" | "until">, now: number): string {
   if (t.repeat === "none") return "";
   const unit = REPEAT_UNIT[t.repeat], until = dayFromKey(t.until);
   return `${unit && t.every > 1 ? `Every ${t.every} ${unit}s` : REPEAT_LABEL[t.repeat]}${until === null ? "" : `, until ${daySaid(until, now)}`}`;

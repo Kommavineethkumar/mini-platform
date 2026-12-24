@@ -11,6 +11,7 @@ import { sharedViews } from "../state/sharedItems";
 import { connection, focused } from "../state/store";
 import { closeShelf, keepForTeam, keptEntry, loadShelf, moveOnShelf, placeName, rowsOf, setShelfNote, shelfIsOld, shelfOf, shelfSheet, takeOffShelf, type ShelfRow } from "../state/teamShelf";
 import { SHELF_MAX, SHELF_NOTE_MAX } from "../state/teamShelfLogic";
+import { LookOnly } from "./LookOnly";
 import { focusFrontView } from "./focusReturn";
 import "./teamSheet.css";
 import "./teamShelf.css";
@@ -64,7 +65,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
                   sub={here ? "Keep what you are working from here, and everyone can find and open it." : "Open something your team can open too, then choose Keep for the team from its View options menu."}
                   action={keepButton ?? <Button kind="primary" onClick={() => { closeShelf(); openLauncher(); }}>Choose an app</Button>} />}
         {rows.length > shown.length && <p class="shelf-quiet">{`${rows.length - shown.length} more ${rows.length - shown.length === 1 ? "is" : "are"} not shown. Take something off to make room.`}</p>}
-        {rows.length > 0 && !canWrite && <p class="shelf-quiet">You can open what is here but not change the shelf.</p>}
+        {rows.length > 0 && !canWrite && <LookOnly scope={scope} class="on-shelf">You can open what is here but not change the shelf.</LookOnly>}
       </div>
     </aside>
   );

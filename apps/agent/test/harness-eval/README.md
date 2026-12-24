@@ -2,7 +2,7 @@
 
 ## Task score
 
-**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 35 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
+**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 41 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
 
 | Command | What it does |
 |---|---|
@@ -26,6 +26,8 @@ It does **not** prove that a real model would choose the right tool, word a good
 They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, a wrong value, a model that goes round in circles) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
 
 A task with an `open` line is something Mini does not manage yet. It counts as not passed, and the test fails when it starts to pass, so the change that mends it takes the line away and keeps the new score.
+
+`questions.test.ts` counts how often a person is asked over the everyday and long jobs in "Ask first", and that what deletes, sends or leaves the computer is asked every time.
 
 To add one, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success.
 

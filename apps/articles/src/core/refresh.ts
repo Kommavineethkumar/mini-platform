@@ -6,6 +6,7 @@ import { ACCEPT_FEED, datesOf } from "./find";
 import { hash } from "./hash";
 import { ACCEPT_PAGE, LOST_AFTER, pageNews, pageRest } from "./pageCheck";
 import { postsFromPage } from "./pagePosts";
+import { samePlays } from "./playsIn";
 import { willChange } from "./search";
 import { caughtBy, inReach } from "./chosen";
 import { hitsIn, Tally } from "./chosenStore";
@@ -64,9 +65,10 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
     feed.posts.forEach((p, i) => {
       const known = byId.get(p.id) ?? byAddress.get(addressKey(p.url)) ?? news?.moved.get(p.id);
       if (known) {
-        const same = known.stamp === p.stamp && !news?.moved.has(p.id);
-        if (same && (known.topics ?? []).join("\n") === (p.topics ?? []).join("\n")) return;
-        const { topics: _topics, ...unlabelled } = known, topics = p.topics ? { topics: p.topics } : {};
+        // One kept before posts to watch or to hear were told apart is read again as what it is. It stays read, and is not new.
+        const same = known.stamp === p.stamp && !news?.moved.has(p.id) && known.plays?.kind === p.plays?.kind;
+        if (same && (known.topics ?? []).join("\n") === (p.topics ?? []).join("\n") && samePlays(known.plays, p.plays)) return;
+        const { topics: _topics, plays: _plays, ...unlabelled } = known, topics = { ...(p.topics ? { topics: p.topics } : {}), ...(p.plays ? { plays: p.plays } : {}) };
         if (same) { relabelled = true; next.set(known.id, withHits({ ...unlabelled, ...topics }, p.html)); return; }
         const t = describe(p);
         const { partial: _partial, author: _author, ...rest } = unlabelled;
@@ -80,7 +82,7 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
       const rank = unseen++;
       const recent = news?.quiet.has(p.id) ? false : o.first ? (o.quiet ? rank === 0 && p.at !== undefined && now - p.at <= FRESH_ON_BRING : rank < NEW_ON_FOLLOW) : now - at <= LIMITS.newDays * DAY || (at > (o.okAt ?? 0) && rank < NEW_ON_FOLLOW);
       const t = describe(p);
-      next.set(p.id, withHits({ id: p.id, siteId, ...(p.topics ? { topics: p.topics } : {}), title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(o.page ? { bare: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp }, p.html));
+      next.set(p.id, withHits({ id: p.id, siteId, ...(p.topics ? { topics: p.topics } : {}), ...(p.plays ? { plays: p.plays } : {}), title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(o.page ? { bare: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp }, p.html));
       bodies.set(p.id, t);
       if (!news?.quiet.has(p.id)) added++;
     });

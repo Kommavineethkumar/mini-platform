@@ -2,6 +2,9 @@
    height, so it never reaches down over a pane header. */
 .isl-cc { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--isl-h, 30px); padding: 0 var(--sp-05) 0 var(--sp-1); max-width: max(120px, var(--tb-room-w, 100vw)); overflow-x: auto; scrollbar-width: none; animation: isl-cc-in var(--dur-base) var(--ease-pop); -webkit-app-region: no-drag; }
 .isl-cc::-webkit-scrollbar { display: none; }
+/* Close stays in sight while a narrow band scrolls the switches under it. */
+.isl-cc > .ib { position: sticky; inset-inline-end: 0; z-index: 1; /* style-ok: over the switches inside the strip only */ flex: none; border-radius: var(--r-pill); background: var(--raised); box-shadow: 0 0 0 3px var(--raised), -10px 0 10px var(--raised); }
+.isl-cc > .ib:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
 .isl-cc-t { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; min-height: calc(var(--isl-h, 30px) - 6px); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .isl-cc-t:hover:not(:disabled), .isl-cc-t:focus-visible { background: var(--hover); color: var(--ink); }
 .isl-cc-t[aria-pressed="true"] { background: var(--sel); color: var(--ink); }

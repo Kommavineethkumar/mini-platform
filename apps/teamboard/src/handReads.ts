@@ -51,6 +51,8 @@ export function useSaid(api: Pick<BoardApi, "comments">, who: string, tasks: rea
   }, [api, who, marks, on, asked]);
   return {
     of: (id: string): Comment[] | undefined => kept.get(keyOf(id))?.comments,
+    /** Comments that something else just read. */
+    put: (t: MyTask, comments: Comment[]) => { keep(keyOf(t.id), { mark: markOf(t), comments }); redraw(0); },
     /** What this person just wrote, until the task is read again. */
     add: (id: string, author: string, body: string) => {
       const had = kept.get(keyOf(id));

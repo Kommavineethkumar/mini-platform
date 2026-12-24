@@ -7,6 +7,8 @@ import type { DictateResult } from "../core/ownCalls";
 import type { VoiceView } from "./useVoice";
 
 export type Speech = Pick<VoiceView, "state" | "call"> & {
+  /** Who gets the recording to write it down, or "" when it stays on this computer. Asked for each time a box to speak into appears. */
+  sentTo?(): Promise<string>;
   /** The box went away while the session `n` still listened or wrote: its words go to `onWords` when they come (useLateWords). */
   late?(n: number, onWords: (words: string) => void): void;
 };

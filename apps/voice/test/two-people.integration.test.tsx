@@ -255,7 +255,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a message to the team goes as it was re
 
     // Nothing goes while Sam writes; Send takes the words, the name and who it is for.
     (await sam.tab()).click(); await sam.says("No messages yet.");
-    await sam.press("Say something to the team"); await sam.says("Only the words go, never a recording.");
+    await sam.press("Say something to the team"); await sam.says("They get only the words, never a recording.");
     await sam.write('[role="dialog"] textarea', "The room moved to four."); await sam.write('[role="dialog"] input', "Kim");
     await new Promise((r) => setTimeout(r, 500)); expect(await held()).toEqual([]);
     await sam.press("Send to the team"); await sam.says("Sent. Everyone in Studio can read it.");

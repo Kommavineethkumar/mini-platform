@@ -165,7 +165,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
 }
 
 function Text({ label, value }: { label: string; value: string }) {
-  return <div style={{ marginBottom: "var(--sp-2)" }}>
+  return <div class="rev-text">
     <strong>{label}</strong>
     <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{value || <span class="muted">Empty</span>}</div>
   </div>;

@@ -1,7 +1,8 @@
 // "Work you gave out" on Home: the tasks this person handed to other people, where each one stands, and asking how one is
 // going. Pure: the section (sections/GaveOut.tsx) reads, draws and sends. What a hand-over, "I have this" and "Finished" look
-// like in a comment is `@mini/briefs/handover`'s word, the same one Board writes.
-import { finishedNote, handoverOf, handoverState, type HandoverComment } from "@mini/briefs/handover";
+// like in a comment, how it is going and when that is worth asking is `@mini/briefs/handover`'s word, the same one Board uses.
+import { finishedNote, handoverState, lookedOver, progressNote, type HandoverComment } from "@mini/briefs/handover";
+import { lookAt } from "@mini/briefs/look-over";
 import { addressParts } from "@mini/types";
 import { isReviewColumn } from "./projectHome";
 import { isOverdue } from "./projects";
@@ -11,12 +12,8 @@ import { bare } from "./util";
 const DAY = 86_400_000;
 /** A finished task stays in the list this long after its last change. */
 export const FINISHED_DAYS = 7;
-/** An open task without a change for this long can be asked about, and asked again only after the same time without a word. */
-export const QUIET_DAYS = 3;
 /** Rows before "Show all", and the most tasks whose comments are read. */
 export const GAVE_LIMIT = 5;
-/** One line, well under the portal's 4,000 for a comment. */
-export const ASK_MAX = 500;
 
 export type GaveGroup = "waiting" | "going" | "review" | "finished";
 export const GAVE_GROUPS: readonly GaveGroup[] = ["waiting", "going", "review", "finished"];
@@ -92,42 +89,38 @@ export function plainLine(text: string, nameOf: (id: string) => string | undefin
   return said.length > 160 ? `${said.slice(0, 159).trimEnd()}…` : said;
 }
 
+export const NO_ANSWER = "No answer yet";
 export interface Said {
   /** What the row says under the task; empty when there is nothing to add. */
   words: string;
-  /** When the two of them last wrote to each other about it. */
-  at: number;
+  /** Finished, and this person has not said yet whether it is what was needed. */
+  look?: true;
 }
-const NOTHING: Said = { words: "", at: 0 };
-
-const mentions = (body: string, id: string) => body.includes(`@{${id}}`) || body.includes(`@{user:${id}}`);
-
-/** What the comments say of a row. `undefined` when they were not read: then nothing is claimed. */
+const NOTHING: Said = { words: "" };
+/**
+ * What the comments say of a row besides how it is going: the words it was finished with, what this person said about them, who
+ * has it, or that nobody answered yet. `undefined` when they were not read: then nothing is claimed.
+ */
 export function saidOf(row: GaveRow, comments: readonly HandoverComment[] | undefined, meId: string, now: number): Said {
   if (!comments || !row.holder.local) return NOTHING;
   const me = bare(meId), { id: to, name } = row.holder;
-  const own = comments.filter((c) => !c.from).sort((a, b) => a.createdAt - b.createdAt);
+  const own = comments.filter((c) => !c.from).sort((a, b) => a.createdAt - b.createdAt), theirs = own.filter((c) => c.author.id === to);
   const named = (id: string) => (id === me ? "you" : id === to ? name : undefined);
-  const theirs = own.filter((c) => c.author.id === to);
   if (row.group === "finished") {
-    const note = theirs.map((c) => ({ c, note: finishedNote(c) })).filter((x) => x.note !== undefined).at(-1);
-    return note?.note ? { words: `${name}: ${plainLine(note.note, named)}`, at: note.c.createdAt } : NOTHING;
+    const note = theirs.map(finishedNote).filter((x) => x !== undefined).at(-1), look = lookAt(row.task, own, true);
+    if (look?.is === "good" && look.giver.id === me) return { words: "You said that it looks good" };
+    const wait = look?.is === "waiting" && look.giver.id === me ? { look: true as const } : {};
+    return { words: note ? `${name}: ${plainLine(note, named)}` : "", ...wait };
   }
   const state = handoverState(own, to);
-  const asked = own.filter((c) => c.author.id === me && mentions(c.body, to) && !handoverOf(c) && finishedNote(c) === undefined).at(-1);
-  const answer = asked && theirs.filter((c) => c.createdAt >= asked.createdAt).at(-1);
-  if (answer && answer.createdAt !== state.answeredAt) return { words: `${name} answered ${daysAgo(answer.createdAt, now)}: ${plainLine(answer.body, named)}`, at: answer.createdAt };
-  // A change to the task after the question may be the answer to it.
-  if (asked && (row.task.updatedAt ?? 0) <= asked.createdAt && !(state.answeredAt && state.answeredAt >= asked.createdAt)) return { words: `You asked ${daysAgo(asked.createdAt, now)}. No answer yet`, at: asked.createdAt };
-  if (state.answer === "taken") return { words: `${name} has this`, at: state.answeredAt ?? 0 };
+  // Finished once, and sent back: what the holder wrote since, or that this person said what is missing.
+  const missing = own.filter((c) => c.author.id === me && lookedOver(c)?.word === "missing" && lookedOver(c)?.holder === to).at(-1);
+  const answer = missing && theirs.filter((c) => c.createdAt >= missing.createdAt && !progressNote(c)).at(-1);
+  if (answer && answer.createdAt !== state.answeredAt) return { words: `${name} answered ${daysAgo(answer.createdAt, now)}: ${plainLine(answer.body, named)}` };
+  if (missing && !answer) return { words: `You said what is missing ${daysAgo(missing.createdAt, now)}` };
+  if (state.answer === "taken") return { words: `${name} has this` };
   // Work that has begun is an answer of its own.
-  return row.group === "waiting" ? { words: "No answer yet", at: 0 } : NOTHING;
-}
-
-/** Whether to offer "Ask how it is going": open, quiet for a while, and nobody wrote about it in that time either. */
-export function isQuiet(row: GaveRow, said: Said, now: number): boolean {
-  const last = Math.max(row.task.updatedAt ?? 0, said.at);
-  return row.group !== "finished" && last > 0 && now - last >= QUIET_DAYS * DAY;
+  return { words: row.group === "waiting" ? NO_ANSWER : "" };
 }
 
 /**
@@ -144,9 +137,6 @@ export function mayAsk(row: GaveRow, workspaces: readonly MeWorkspace[], orgRole
   if (ws?.role === "viewer" || project?.role === "viewer") return false;
   return !!(ws?.role || project?.role);
 }
-
-/** The comment itself: the holder is mentioned, so the portal tells them, and then what the person typed. */
-export const askBody = (holderId: string, text: string): string => `@{${holderId}} ${text.replace(/\s+/g, " ").trim()}`;
 
 /** A task's comments are worth reading again when the task changed or a comment came or went (a comment alone does not touch `updatedAt`). */
 export const commentsMark = (t: OrgTask): string => `${t.updatedAt ?? 0}:${t.commentCount ?? "?"}`;

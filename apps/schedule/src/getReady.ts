@@ -2,7 +2,7 @@
 // about, what last time left, and what the person wanted to have ready. Pure: it only gathers what Schedule already shows in the
 // event itself, so nobody sees more here than there. GetReadyCard.tsx draws it.
 import type { Brought } from "./bring";
-import { dueSaid, type NextStep } from "./cameOfIt";
+import { stepDone, stepSaid } from "./cameOfIt";
 import type { Earlier } from "./earlier";
 import { MINUTE, type Occurrence, type Person } from "./model";
 import { samePerson } from "./freeTime";
@@ -47,8 +47,6 @@ export interface Line { id: string; text: string; /** Whose it is and when it is
 export interface Part { lines: Line[]; /** How many more the event has. */ more: number }
 const part = (lines: Line[]): Part => ({ lines: lines.slice(0, PART_MAX), more: Math.max(0, lines.length - PART_MAX) });
 
-const stepSub = (s: NextStep, me: Person): string => `${samePerson(s.who, me) ? "You" : s.who.name}${s.due ? `, by ${dueSaid(s.due)}` : ""}${s.task?.state === "made" ? ", on the Board" : ""}`;
-
 export interface GetReady {
   who: string;
   talk: Part;
@@ -59,7 +57,7 @@ export interface GetReady {
 
 export function gather(o: { who: string; points: readonly TalkPoint[]; open: LastTime | null; /** The latest earlier time that left next steps. */ left: Pick<Earlier, "start" | "steps"> | null; things: readonly Brought[]; me: Person }): GetReady {
   const points = o.points.filter((p) => !p.done).map((p) => ({ id: p.id, text: p.text }));
-  const steps = o.left ? o.left.steps.filter((s) => !s.done).sort((a, b) => Number(samePerson(b.who, o.me)) - Number(samePerson(a.who, o.me))).map((s) => ({ id: s.id, text: s.text, sub: stepSub(s, o.me) })) : [];
+  const steps = o.left ? o.left.steps.filter((s) => !stepDone(s)).sort((a, b) => Number(samePerson(b.who, o.me)) - Number(samePerson(a.who, o.me))).map((s) => ({ id: s.id, text: s.text, sub: stepSaid(s, samePerson(s.who, o.me) ? s.who.id : "") })) : [];
   const open = (o.open?.points ?? []).map((p) => ({ id: p.id, text: p.text, sub: "Not talked about yet" }));
   const start = Math.max(o.open?.start ?? 0, steps.length > 0 ? o.left?.start ?? 0 : 0);
   return {

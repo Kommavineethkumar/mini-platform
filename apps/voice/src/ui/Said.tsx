@@ -93,7 +93,7 @@ function SayDialog({ v, onClose, onSent }: { v: SaidView; onClose: () => void; o
   const { refused: _, ...words } = draft, { toId: _id, ...unpicked } = words;
   return (
     <Dialog width={480} title="Say something to the team" onClose={onClose}
-      sub={<>Everyone in <bdi>{team.name}</bdi> can read it, with your name, also when it is for one person. Only the words go, never a recording.</>}
+      sub={<>Everyone in <bdi>{team.name}</bdi> can read it, with your name, also when it is for one person. They get only the words, never a recording.</>}
       footer={<><Button onClick={onClose}>{draft.text.trim() || speaking ? "Keep for later" : "Cancel"}</Button><Button kind={draft.text.trim() ? "primary" : ""} icon="send" disabled={!draft.text.trim() || busy || speaking || !v.canWrite} busy={busy} onClick={() => void send()}>Send to the team</Button></>}>
       <div class="say-form">
         <SpeakBox label="Your message" value={draft.text} max={MESSAGE_MOST} speech={v.speech} disabled={busy} onStart={v.listen.pause} onBusy={setSpeaking} onLeft={v.addLate} onText={(text) => { setErr(""); v.write({ ...words, text }); }} />
@@ -165,7 +165,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
             {editing ? (
               <div class="ho-form">
                 <SpeakBox label={`Your answer to “${short}”`} focus value={text} max={ANSWER_MOST} speech={v.speech} disabled={busy} onStart={v.listen.pause} onBusy={setSpeaking} onLeft={() => (letGo.current ? null : v.addLateAnswer(m.key, mine?.text ?? ""))} onText={(t) => { setNote(""); v.writeAnswer(m.key, t); }} />
-                <p class="sub">Everyone in {team.name} can read it. Only the words go, never a recording.</p>
+                <p class="sub">Everyone in {team.name} can read it. They get only the words, never a recording.</p>
                 <div class="btns"><Button size="sm" kind={text.trim() ? "primary" : ""} disabled={!text.trim() || busy || speaking} busy={busy} onClick={() => void share()}>Share answer</Button><Button size="sm" kind="ghost" onClick={() => stopEditing(true)}>Cancel</Button></div>
               </div>
             ) : v.canWrite && !mine && <div class="ho-acts"><Button class="say-answer" size="sm" onClick={edit}>{kept?.text.trim() ? "Finish your answer" : "Answer"}</Button></div>}

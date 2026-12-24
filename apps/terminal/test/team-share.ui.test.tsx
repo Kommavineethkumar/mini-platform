@@ -80,6 +80,7 @@ const panel = () => root.querySelector<HTMLElement>('aside[aria-label="Shared by
 const rows = () => [...(panel()?.querySelectorAll<HTMLElement>("[data-prow]") ?? [])].map((r) => r.textContent ?? "");
 const toastPress = async (action: string) => { await act(async () => { f.on.get("command")?.({ name: "toast.action", args: { action } }); }); await pause(40); };
 const rightClick = async () => { const at = root.querySelector(".xterm"); await act(async () => { at?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 })); }); await pause(30); };
+const leave = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await pause(40); };
 const shareLast = async () => { await rightClick(); await press('[role="menuitem"]', "Share the last command…"); await until(() => expect(dialog()).not.toBeNull()); };
 const openTeam = async () => { await press("button", /^Shared by your team(?:$|, )/); await until(() => expect(panel()).not.toBeNull()); };
 
@@ -114,7 +115,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   kim.close();
-  expect(net.members.size, "a closed Terminal leaves the room").toBe(0);
+  // One that has just taken something back clears what hung on it first.
+  await vi.waitFor(() => expect(net.members.size, "a closed Terminal leaves the room").toBe(0));
   root.remove(); document.body.replaceChildren();
   f.on.clear(); f.stored.clear(); f.toast.mockClear(); f.copied.mockClear();
 });
@@ -356,6 +358,54 @@ describe("nothing goes but by the press", () => {
     // What follows in the same terminal is not part of it.
     await feed(ran("echo next", "not shared\r\n"));
     expect(net.sent).toHaveLength(1);
+  });
+
+  it("asks before words that were changed go, and closes at once when none were", async () => {
+    await boot();
+    await feed(ran("npm test", "1 failed\r\n"));
+    await shareLast();
+    await press("button", "Cancel");
+    expect(dialog()).toBeNull();
+    await shareLast();
+    await write("What it printed", "1 failed, look at line 3");
+    await leave();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("What you wrote is not shared yet.");
+    expect(document.activeElement?.textContent).toBe("Keep writing");
+    await press("button", "Keep writing");
+    expect(dialog()?.contains(document.activeElement)).toBe(true);
+    expect(field("What it printed")?.value).toBe("1 failed, look at line 3");
+    await press("button", "Cancel");
+    await write("What it printed", "1 failed, line 3"); // writing on is an answer too
+    expect(find("button", "Share with Design")).toBeDefined();
+    await press("button", "Cancel");
+    await press("button", "Throw it away");
+    expect(dialog()).toBeNull();
+    // While it goes, closing would hide that it did not arrive.
+    await shareLast();
+    await write("What should they look at? (optional)", "line 3");
+    net.delay(120); net.fill(true);
+    await press("button", "Share with Design");
+    await leave();
+    await until(() => expect(dialog()?.textContent).toContain("There is no room left for this."));
+    expect(field("What should they look at? (optional)")?.value).toBe("line 3");
+    expect(net.sent).toEqual([]);
+  });
+
+  it("gives back a share that was refused after it waited, with the words as they were changed", async () => {
+    await boot();
+    await feed(ran("npm test", "1 failed\r\n"));
+    await act(async () => { net.offline(true); });
+    await shareLast();
+    await write("What should they look at? (optional)", "line 3");
+    await write("What it printed", "1 failed, shortened");
+    await press("button", "Share with Design");
+    await until(() => expect(dialog()).toBeNull());
+    await act(async () => { net.refuse(); });
+    await until(() => expect(field("What it printed")?.value).toBe("1 failed, shortened"));
+    expect([field("What should they look at? (optional)")?.value, field("Command")?.value]).toEqual(["line 3", "npm test"]);
+    expect(net.sent).toEqual([]);
+    await press("button", "Cancel");
+    expect(dialog()?.textContent).toContain("What you wrote is not shared yet.");
   });
 
   it("keeps the dialog and its text when it could not be sent, and sends once however often it is pressed", async () => {
@@ -693,6 +743,7 @@ describe("as an item of Mini's", () => {
     expect(f.toast).toHaveBeenLastCalledWith("The shared command opens when you are done here");
     expect(named()).toBeNull();
     await press("button", "Cancel");
+    await press("button", "Throw it away");
     expect(dialog()?.textContent).toContain("Shared by Kim");
   });
 
@@ -850,7 +901,6 @@ describe("a runbook", () => {
   const box = (n: number) => steps()[n - 1]?.querySelector<HTMLInputElement>("input[type=checkbox]") ?? null;
   const said = (n: number) => steps()[n - 1]?.querySelector(".mini-check, .bookmark")?.textContent ?? "";
   const tick = async (n: number) => { await act(async () => { box(n)?.click(); }); await pause(40); };
-  const leave = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await pause(40); };
   const open = async () => { await openTeam(); await until(() => expect(rows().join()).toContain("Restart the staging queue")); await press("[data-prow]", "Restart the staging queue"); await until(() => expect(steps()).toHaveLength(3)); };
   const book = () => { const b = kim.runbooks()[0]; if (!b) throw new Error("Kim has no runbook"); return b; };
 
@@ -895,11 +945,12 @@ describe("a runbook", () => {
   it("is made from commands that ran: ticked in a list, then steps in the order they ran, and nothing goes before the press", async () => {
     await boot();
     await openTeam();
-    await press("button", "Make a runbook from commands…");
+    await press("button", "New runbook…");
+    await press("button", "Add commands you ran…");
     expect(f.toast).toHaveBeenLastCalledWith("There are no commands to pick from yet. Run one first");
     await feed(ran("git pull", "private output\r\n") + ran("make", "no rule\r\n", 2) + ran("ls -la") + ran(" deploy --to bank", "", 0, false) + ran("make") + ran("./deploy.sh -k ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
-    await press("button", "Make a runbook from commands…");
-    await until(() => expect(dialog()).not.toBeNull());
+    await press("button", "Add commands you ran…");
+    await until(() => expect(picks().length).toBeGreaterThan(0));
     expect(picks()).toEqual(["x ./deploy.sh -k ghp_abcdefghijklmnopqrstuvwxyz0123456789", "x make", "- Command not keptIt started with a space, was left out of the shell's history, or looks like it holds a secret.", "o ls -la", "o make", "x git pull"]);
     expect(dialog()?.textContent).toMatch(/makeFailed · [^·]+ · just now/);
     expect(dialog()?.textContent).not.toMatch(/private output|no rule|secret-client/);
@@ -959,21 +1010,74 @@ describe("a runbook", () => {
     await boot(undefined, { labsCoverSecrets: true });
     await feed(ran("./deploy.sh -k ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
     await openTeam();
-    find("button", "Make a runbook from commands…")?.focus();
-    await press("button", "Make a runbook from commands…");
+    find("button", "New runbook…")?.focus();
+    await press("button", "New runbook…");
+    await press("button", "Add commands you ran…");
     await until(() => expect(picks()).toHaveLength(1));
     expect(dialog()?.innerHTML).toContain("./deploy.sh -k ");
     expect(dialog()?.innerHTML).not.toContain("ghp_abc");
     await press("button", "Cancel");
-    expect(dialog()).toBeNull();
-    expect(document.activeElement?.textContent).toBe("Make a runbook from commands…");
-    await press("button", "Make a runbook from commands…");
+    expect(dialog()?.textContent).toContain("New runbook");
+    expect(dialog()?.contains(document.activeElement)).toBe(true);
+    await press("button", "Add commands you ran…");
     await until(() => expect(picks()).toHaveLength(1));
     await press("button", "Continue with 1 command");
     await press("button", "Cancel");
     expect(dialog()).toBeNull();
-    expect(document.activeElement?.textContent).toBe("Make a runbook from commands…");
+    expect(document.activeElement?.textContent).toBe("New runbook…");
     expect(net.sent).toEqual([]);
+  });
+
+  it("takes commands that ran after the steps that are written, and none of the words go", async () => {
+    await boot();
+    await feed(ran("git pull") + ran("make"));
+    await openTeam();
+    await press("button", "New runbook…");
+    await write("Name", "Deploy");
+    await wrote(1, "What to do", "Tell the channel");
+    await press("button", "Add a step"); // still empty: the commands take its place
+    await press("button", "Add commands you ran…");
+    await until(() => expect(picks()).toEqual(["x make", "x git pull"]));
+    await press("button", "Cancel");
+    expect([field("Name")?.value, group(1)?.querySelector("textarea")?.value]).toEqual(["Deploy", "Tell the channel"]);
+    await press("button", "Add commands you ran…");
+    await until(() => expect(picks()).toHaveLength(2));
+    await press("button", "Continue with 2 commands");
+    expect(field("Name")?.value).toBe("Deploy");
+    expect([1, 2, 3, 4].map((n) => [...(group(n)?.querySelectorAll("textarea") ?? [])].map((t) => t.value))).toEqual([["Tell the channel", ""], ["", "git pull"], ["", "make"], []]);
+    await press("button", "Cancel");
+    expect(dialog()?.textContent).toContain("What you wrote is not shared yet.");
+    expect(net.sent).toEqual([]);
+  });
+
+  it("comes back to its dialog when it was refused after it waited, and so does a suggestion", async () => {
+    await kim.share(what());
+    await boot();
+    await openTeam();
+    await act(async () => { net.offline(true); });
+    await press("button", "New runbook…");
+    await write("Name", "Restart the queue");
+    await wrote(1, "What to do", "Stop the worker");
+    await press("button", "Share with Design");
+    await until(() => expect(steps()).toHaveLength(1));
+    await press("button", "Back to the list");
+    await press("[data-prow]", /^make/);
+    await until(() => expect(dialog()).not.toBeNull());
+    await press("button", "Suggest a command…");
+    await write("Command to try", "make all");
+    await press("button", "Share with Design");
+    await until(() => expect(field("Command to try")).toBeNull());
+    await leave();
+    await act(async () => { net.refuse(); });
+    await until(() => expect(field("Name")?.value).toBe("Restart the queue"));
+    expect(group(1)?.querySelector("textarea")?.value).toBe("Stop the worker");
+    expect(kim.runbooks()).toEqual([]);
+    // They are not shared, so they do not go without a question.
+    await leave();
+    expect(dialog()?.textContent).toContain("What you wrote is not shared yet.");
+    await press("button", "Throw it away");
+    await press("[data-prow]", /^make/);
+    await until(() => expect(field("Command to try")?.value).toBe("make all"));
   });
 
   it("tells the team what was done to one, once the workspace has it, and nothing of what waits", async () => {
