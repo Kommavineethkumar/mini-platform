@@ -101,6 +101,7 @@ function Field() {
   const nav = useRef<HTMLElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const run = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLUListElement>(null);
   const noMark = useRef<HTMLElement>(null);
   const bodyId = useId();
   const shut = narrow && !open;
@@ -114,6 +115,8 @@ function Field() {
 
   // No sliding mark (the current row is inverted); the hook only scrolls the current row into view when it changes.
   useIndicator(run, noMark, '.po-pick[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
+
+  useIndicator(dock, noMark, '.po-blk[aria-current="true"]', appId, { axis: "y", scrollMargin: 0 });
 
   const MORE_MIN = 26; // the "More" label's own height, px
   // Rows hidden below the list's end mark the list (data-more), so poster.css can say "More" instead of cutting a row silently.
@@ -181,7 +184,7 @@ function Field() {
           {open ? "Close" : "Lists"}
         </button>
       </div>
-      <ul class="po-dock" aria-label="Apps">
+      <ul ref={dock} class="po-dock" aria-label="Apps">
         {apps.map((a, i) => <Block key={a.app.id} entry={a} n={i + 1} focusedApp={a.app.id === appId} />)}
       </ul>
       <div id={bodyId} class="po-body" inert={shut}>

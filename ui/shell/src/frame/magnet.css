@@ -58,20 +58,26 @@
 .rsw-list { display: flex; flex-direction: column; gap: var(--sp-1); outline: none; }
 .rsw-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rsw-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, 9px); border: 1px solid transparent; }
+.rsw-row:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .rsw-row[aria-selected="true"] { background: var(--progress-wash); border-color: var(--progress); }
 .rsw-row .who { flex: 1; min-width: 0; }
 .rsw-row .who b { display: block; font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rsw-row .who small { color: var(--muted); font-size: var(--fs-micro); }
-.rsw-row .here { color: var(--progress-ink); font-size: var(--fs-micro); white-space: nowrap; }
+.rsw-row .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.rsw-row .here { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); white-space: nowrap; }
 .rsw-thumb { flex: none; width: 76px; height: 46px; display: flex; gap: var(--sp-05); padding: 3px; border-radius: var(--r-sm); background: var(--hair2); }
 .rsw-thumb > span { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; border-radius: var(--r-xs); background: var(--ground); color: var(--muted); }
 .rsw-thumb.empty > span { background: transparent; }
 .rsw-foot { display: flex; flex-wrap: wrap; gap: var(--sp-15); padding-top: var(--sp-2); border-top: 1px solid var(--hair2); }
-.rsw-note { color: var(--muted); font-size: var(--fs-micro); }
+.rsw-note { color: var(--muted); font-size: var(--fs-sm); }
 
 /* layout lab */
 .lab { height: 100%; overflow: auto; padding: 22px 26px var(--sp-10); box-sizing: border-box; }
-.lab h1 { font-size: var(--fs-lead); margin: 0 0 var(--sp-1); color: var(--ink); }
+.lab h1 { font-size: var(--fs-head); margin: 0 0 var(--sp-1); color: var(--ink); }
+/* The page's one section, under its title in size as it is in rank; the browser's own heading was larger than the title. */
+.lab h2 { font-size: var(--fs-body); font-weight: var(--fw-semibold); margin: 0 0 var(--sp-1); color: var(--ink); }
+.lab section { margin-bottom: var(--sp-5); }
+.lab section > p { color: var(--muted); margin: 0 0 var(--sp-25); max-width: 720px; }
+.lab section > .lab-steps + p { margin: var(--sp-25) 0 0; }
 .lab > p { color: var(--muted); margin: 0 0 var(--sp-4); max-width: 640px; }
 .lab-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); max-width: 720px; }
 .lab-step { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, 11px); border: 1px solid var(--hair2); background: var(--ground); }
@@ -104,10 +110,13 @@
 
 /* Slots for an app or a row dragged out of the sidebar (frame/sidebar/dnd.ts): always visible, labelled. */
 .zone.xz { opacity: .88; margin: 0; pointer-events: auto; transition: opacity var(--t-quick) var(--e-quick), background var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
-.zone.xz.ins-x { z-index: 46; border-radius: var(--r-pill); margin: var(--sp-25) var(--sp-1); writing-mode: vertical-rl; letter-spacing: .04em; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
-.zone.xz.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 26%, var(--raised)); box-shadow: inset 0 0 0 2px var(--progress), 0 0 18px color-mix(in srgb, var(--progress) 40%, transparent); }
-.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: 12px 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; will-change: transform; }
-.sb-drag-ghost b { font-weight: var(--fw-semibold); }
+/* The dock's place lies over the ends of the others: solid, so their edges do not run through its words. */
+.zone.xz[data-drop="dock"] { opacity: 1; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
+.zone.xz.ins-x { z-index: 46; writing-mode: vertical-rl; letter-spacing: .04em; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
+.zone.xz.hot, .zone.xz.hot[data-drop="dock"] { opacity: 1; background: color-mix(in srgb, var(--progress) 26%, var(--raised)); box-shadow: inset 0 0 0 2px var(--progress), 0 0 18px color-mix(in srgb, var(--progress) 40%, transparent); }
+/* Beside the pointer, or drawn back toward it where the window ends, so what a drop would do can be read at the right edge too. */
+.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: min(12px, calc(100vw - var(--gx, 0px) - 100% - 8px)) 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; will-change: transform; }
+.sb-drag-ghost b { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .sb-drag-ghost .hint { color: var(--progress-ink); font-weight: var(--fw-semibold); }
 
 /* The banner carries action buttons: one line, glass, clickable. */

@@ -195,6 +195,7 @@ async function boot() {
   await c.load({ conversationId: ownChat, openLast: !hasLaunch(handed) || !!params.conversationId });
   if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
   if (!ownChat) c.sayNewChat(handed);
+  c.showAnswer(init.view?.params);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
   // Replay (labs): opened from a rewind tick in the Trust ledger, at that run's chat and turn. It only looks.

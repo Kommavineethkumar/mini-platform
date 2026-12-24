@@ -35,7 +35,7 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
         opened = r;
         setRoom(r);
         // For what is said of the list while it is not open. Not kept: that then says nothing about this team.
-        if (r.scope.self) keepMe(mini.cap, r.scope.key, { id: r.scope.self.id, name: placeName(r.scope) }, localDay(Date.now())).catch(() => {});
+        if (r.scope.self) keepMe(mini.cap, r.scope.key, { id: r.scope.self.id, name: placeName(r.scope), looks: !r.scope.capabilities.canWrite }, localDay(Date.now())).catch(() => {});
       },
       () => { if (live) setUnopened(true); },
     );

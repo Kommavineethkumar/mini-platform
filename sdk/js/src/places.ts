@@ -7,10 +7,10 @@
 // The shell answers only the apps and rooms on its own short list, and only for a view on screen. The entries were written by
 // teammates or by another version of the app: check each value as you would anything from outside. Keep none of it.
 import type { Context } from "@mini/types";
-import { PLACE_ENTRIES_MAX, PLACE_ENTRY_ID_MAX, PLACES_MAX, type OtherPlace, type PlacesAnswer } from "@mini/types/places";
+import { LOOK_ENTRIES_MAX, LOOK_ENTRY_ID_MAX, PLACE_ENTRIES_MAX, PLACE_ENTRY_ID_MAX, PLACES_MAX, type LookAnswer, type OtherPlace, type PlacesAnswer, type TakeAnswer, type TakeAsk } from "@mini/types/places";
 import { isRecord } from "./protocol";
 
-export type { OtherPlace, PlacesAnswer } from "@mini/types/places";
+export type { LookAnswer, OtherPlace, PlacesAnswer, TakeAnswer, TakeAsk, TakeWhat } from "@mini/types/places";
 export { PLACES_HIDE } from "@mini/types/places";
 
 export interface MiniPlaces {
@@ -18,11 +18,26 @@ export interface MiniPlaces {
   count(): Promise<number>;
   /** This app's own shared room `room` in the person's other places, read once, by the person's press. Never throws. */
   read(room: string): Promise<PlacesAnswer>;
+  /**
+   * One of this app's shared rooms in ONE other place (a `context` that `read` gave), by the person's press. Never throws; an older
+   * shell never answers, which reads as `failed`. What is there may be hidden from the person by the app's own rules: honour them.
+   */
+  look(context: Context, room: string): Promise<LookAnswer>;
+  /**
+   * Take something of this app to another place, by the person's press: they choose the place in the shell's own dialog, and `view`
+   * opens there with `params`. Nothing is written by this; the view asks before it adds anything. Never throws, and may wait minutes:
+   * an older shell never answers, which reads as `refused` after 15 of them.
+   */
+  take(ask: TakeAsk): Promise<TakeAnswer>;
 }
 
 const COUNT_TIMEOUT_MS = 3000;
 /** Longer than the shell gives itself for the whole reading (20 s), so its own answer always comes first. */
 const READ_TIMEOUT_MS = 25_000;
+/** Longer than the shell gives itself for one place (8 s). */
+const LOOK_TIMEOUT_MS = 12_000;
+/** The person is choosing: as long as they may reasonably leave the dialog open. */
+const TAKE_TIMEOUT_MS = 15 * 60_000;
 const WORD_MAX = 200;
 
 const word = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= WORD_MAX ? v : undefined);
@@ -35,6 +50,17 @@ function readContext(x: unknown): Context | null {
   return { workspace, ...(account ? { account } : {}), ...(org ? { org } : {}), ...(project ? { project } : {}) };
 }
 
+const isId = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+function readEntries(list: readonly unknown[], most: number, idMax: number): OtherPlace["entries"] {
+  const entries: OtherPlace["entries"] = [];
+  for (const e of list) {
+    if (entries.length >= most) break;
+    if (isRecord(e) && isId(e.id, idMax) && e.value !== undefined) entries.push({ id: e.id, value: e.value });
+  }
+  return entries;
+}
+const wholeCount = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
+
 function readPlace(x: unknown): OtherPlace | null {
   if (!isRecord(x) || !isRecord(x.label) || !Array.isArray(x.entries)) return null;
   const { kind, state } = x;
@@ -45,11 +71,7 @@ function readPlace(x: unknown): OtherPlace | null {
   const cut = (v: unknown) => (typeof v === "string" && v.trim() ? v.slice(0, WORD_MAX) : undefined);
   const workspace = cut(x.label.workspace), project = cut(x.label.project), org = cut(x.label.org);
   if (!workspace) return null;
-  const entries: OtherPlace["entries"] = [];
-  for (const e of state === "ready" ? x.entries : []) {
-    if (entries.length >= PLACE_ENTRIES_MAX) break;
-    if (isRecord(e) && typeof e.id === "string" && e.id && e.id.length <= PLACE_ENTRY_ID_MAX && e.value !== undefined) entries.push({ id: e.id, value: e.value });
-  }
+  const entries = state === "ready" ? readEntries(x.entries, PLACE_ENTRIES_MAX, PLACE_ENTRY_ID_MAX) : [];
   return { context, kind, label: { workspace, ...(project ? { project } : {}), ...(org ? { org } : {}) }, state, entries };
 }
 
@@ -59,8 +81,27 @@ export function readPlacesAnswer(x: unknown): PlacesAnswer {
   if (x.ok !== true) return { ok: false, reason: x.reason === "hidden" || x.reason === "refused" ? x.reason : "failed" };
   if (!Array.isArray(x.places)) return { ok: false, reason: "failed" };
   const places = x.places.slice(0, PLACES_MAX).map(readPlace).filter((p) => p !== null);
-  const more = Number.isSafeInteger(x.more) && (x.more as number) > 0 ? (x.more as number) : 0;
+  const more = wholeCount(x.more);
   return { ok: true, places, ...(more ? { more } : {}) };
+}
+
+const LOOK_REASONS = ["hidden", "refused", "gone", "failed"] as const;
+
+/** The `answer` of the shell's `places.look.result`, read strictly and bounded. */
+export function readLookAnswer(x: unknown): LookAnswer {
+  if (!isRecord(x) || x.ok !== true) return { ok: false, reason: LOOK_REASONS.find((r) => isRecord(x) && x.reason === r) ?? "failed" };
+  if (!Array.isArray(x.entries)) return { ok: false, reason: "failed" };
+  const more = wholeCount(x.more);
+  const large = (Array.isArray(x.large) ? x.large : []).filter((id): id is string => isId(id, LOOK_ENTRY_ID_MAX)).slice(0, LOOK_ENTRIES_MAX);
+  return { ok: true, entries: readEntries(x.entries, LOOK_ENTRIES_MAX, LOOK_ENTRY_ID_MAX), ...(more ? { more } : {}), ...(large.length ? { large } : {}) };
+}
+
+const TAKE_REASONS = ["cancelled", "hidden", "refused", "nowhere", "failed"] as const;
+
+/** The `answer` of the shell's `places.take.result`, read strictly. */
+export function readTakeAnswer(x: unknown): TakeAnswer {
+  if (isRecord(x) && x.ok === true) return { ok: true };
+  return { ok: false, reason: TAKE_REASONS.find((r) => isRecord(x) && x.reason === r) ?? "failed" };
 }
 
 export function makePlaces(ask: (type: string, payload: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>): MiniPlaces {
@@ -73,6 +114,12 @@ export function makePlaces(ask: (type: string, payload: Record<string, unknown>,
     },
     async read(room) {
       try { return readPlacesAnswer((await ask("places.read", { room }, READ_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "failed" }; }
+    },
+    async look(context, room) {
+      try { return readLookAnswer((await ask("places.look", { context, room }, LOOK_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "failed" }; }
+    },
+    async take({ view, params, carries, what }) {
+      try { return readTakeAnswer((await ask("places.take", { view, params, carries, what }, TAKE_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "refused" }; }
     },
   };
 }

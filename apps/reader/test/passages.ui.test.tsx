@@ -104,6 +104,22 @@ beforeEach(async () => {
 });
 afterEach(async () => { window.getSelection()?.removeAllRanges(); await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
 
+describe("read aloud in Voice", () => {
+  it("hands Voice the words from the page in front on, with one press and the way back; the Reader's own voice (Labs) takes its place", async () => {
+    await open({ path: "papers/paper.pdf", page: 3 });
+    await vi.waitFor(async () => { await press(label("More", host)); try { expect((byText("Read aloud from this page") as HTMLButtonElement).disabled).toBe(false); } catch (e) { await press(label("More", host)); throw e; } });
+    await press(byText("Read aloud from this page"));
+    const v = must(fx.opened.at(-1)), data = v.params.data as { text: string };
+    expect(v).toMatchObject({ app: "dev.mini.voice", params: { from: "dev.mini.reader", data: { back: { view: "main", params: { path: "papers/paper.pdf", page: 3 } } } } });
+    expect(data.text.startsWith("Durable queues keep")).toBe(true);
+    expect(data.text).toContain("Section 5 of the paper");
+    expect(data.text).not.toContain("Section 2 of the paper");
+    await act(async () => { fx.settings = { labsReadAloud: true }; for (const f of fx.onSettings) f(fx.settings); }); await flush();
+    await press(label("More", host));
+    expect(byText("Read aloud from this page")).toBeUndefined();
+  });
+});
+
 describe("open at the passage", () => {
   const lit = () => stub.props?.find?.passage;
   it("opens the PDF at the page, lights the words, and says so quietly", async () => {
@@ -172,7 +188,7 @@ describe("a selection over two pages", () => {
     expect(fx.sent.at(-1)).toMatchObject({ intent: "share.text", data: { path: "papers/paper.pdf", page: 3 } });
     expect(String(fx.sent.at(-1)?.data.text)).toMatch(/^Words of page 3/);
     await more("Copy citation");
-    expect(fx.copied.at(-1)).toMatch(/^\[paper, pages 3 to 4\] “Words of page 3/);
+    expect(fx.copied.at(-1)).toMatch(/^“Words of page 3.*”\npaper \(pp\. 3–4\)\. \(n\.d\.\)\.$/);
     await more("Ask the Agent");
     expect(fx.sent.at(-1)?.data).toMatchObject({ prompt: "Explain this passage from “paper” (pages 3 to 4).", attachments: [{ title: "paper, pages 3 to 4", from: { kind: "document", path: "papers/paper.pdf", page: 3, title: "paper" } }] });
     expect(asked().attachments[0]?.from.quote).toMatch(/^Words of page 3/);

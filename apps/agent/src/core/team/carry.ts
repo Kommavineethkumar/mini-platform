@@ -1,7 +1,13 @@
 // Going on with a teammate's shared chat: its words as one chip on a new chat of the person's own. The chip is data the model
 // reads, never an instruction, and the new chat runs with this person's own model, mode and permissions. Pure.
 import type { ContextAttachment } from "../types";
+import { SHARED_REF } from "./next";
 import { cleanLine, type SharedChat, type SharedCopy, type StandItem } from "./shared";
+
+/** What is asked about several chats at once. It stands in the message box, so the person can change it before it goes. */
+export const CATCH_UP = "Catch me up on these chats my team shared. For each one: what was found or decided, and what is still open. Then say what needs me.";
+/** How much of them goes along together, in characters. */
+export const CATCH_UP_CHARS = 60_000;
 
 const LEFT_OUT = "(Earlier messages are left out.)";
 const SAID: Record<StandItem["state"], string> = { done: "Done", now: "In progress", left: "To do", stuck: "Blocked" };
@@ -32,7 +38,7 @@ export function carryChat(chat: SharedChat, copy: SharedCopy, max: number): { ch
   const cut = kept.length < all.length || kept[0] !== all[0];
   const text = cut ? [head, LEFT_OUT, ...kept].join("\n\n").slice(0, Math.max(0, max)) : whole;
   return {
-    chip: { kind: "chat", label: chat.title.length > 40 ? `${chat.title.slice(0, 39).trimEnd()}…` : chat.title, refId: `shared:${chat.id}`, text, untrusted: true },
+    chip: { kind: "chat", label: chat.title.length > 40 ? `${chat.title.slice(0, 39).trimEnd()}…` : chat.title, refId: `${SHARED_REF}${chat.id}`, text, untrusted: true },
     ...(cut ? { cutFrom: whole.length } : {}),
   };
 }

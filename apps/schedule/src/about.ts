@@ -7,7 +7,7 @@
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
 import { NOTES_APP } from "./meetingNotes";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
+import { DAY_MINUTES, KIND_ICON, KIND_LABEL, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const ABOUT_LIST_ACTION = "schedule.about.list.v1";
@@ -86,14 +86,22 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose things an event can open, as a person says them. An event for any other app says nothing about it. */
+/** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
 export const CANVAS_APP = "dev.mini.canvas";
 const APPS: ReadonlyMap<string, { thing: string; name: string }> = new Map([[BOARD_APP, { thing: "task", name: "Board" }], [CANVAS_APP, { thing: "note", name: "Canvas" }]]);
 
-/** What the event was set aside for, in one word: "task", or "note" for a shape on a Canvas board. */
-export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about && APPS.get(about.app)?.thing) ?? "task";
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, or "PDF" for one Reader made. */
+export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
+
+/** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
+const READER_APP = "dev.mini.reader";
+const FROM_READER: Record<string, string> = { pass: "For words in Reader:", sit: "For reading in Reader:" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
+  if (about?.app === READER_APP) {
+    const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
+    return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
+  }
   const app = about && APPS.get(about.app);
   return app ? `For a ${app.thing} on ${app.name}:` : null;
 };
@@ -130,6 +138,11 @@ export function thingsOf(e: Pick<ScheduleEvent, "about">): Thing[] {
 }
 /** The to-dos in Notes an event is for. */
 export const todosOf = (e: Pick<ScheduleEvent, "about">): Thing[] => thingsOf(e).filter((t) => t.app === NOTES_APP);
+
+/** The icon of an event: the app its task or to-do lives in, before the kind it was stored as. Time for a phone call is no build session. */
+export const iconFor = (e: Pick<ScheduleEvent, "about" | "kind">): string => { const app = thingsOf(e)[0]?.app; return app === NOTES_APP ? "note" : app === BOARD_APP ? "kanban" : KIND_ICON[e.kind]; };
+/** The same in words. */
+export const kindSaid = (e: Pick<ScheduleEvent, "about" | "kind">): string => { const app = thingsOf(e)[0]?.app; return app === NOTES_APP ? "Time for a to-do" : app === BOARD_APP ? "Time for a task" : KIND_LABEL[e.kind]; };
 
 /** Whether a value can name a Board task: what `about` can hold. */
 export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });

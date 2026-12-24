@@ -27,6 +27,10 @@ const ADDED_RULES: readonly string[] = [
   ".mini-pageshot-spot{position: absolute;box-sizing: content-box;margin: calc(-1 * var(--sp-15));padding: var(--sp-1);border: 2px solid var(--accent);border-radius: var(--r-sm);}",
   ".mini-pageshot:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
   '@media (prefers-reduced-motion: no-preference){:root:not([data-motion="reduced"]) .mini-pageshot-was{transition: opacity var(--dur-slow) var(--ease);}}',
+  // "Choose from People" at the end of a box for names (contactPick.tsx): the text stops before it (controls.css).
+  ".inp:has(+ span [data-pick-contact]){padding-right: calc(var(--icon-hit) + var(--sp-2));}",
+  // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
+  ".mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
   // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
   ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
   ".wv-more-b:hover{color: var(--wv-ink);}",
@@ -77,9 +81,9 @@ const ADDED_RULES: readonly string[] = [
   "button.wv-tick[data-busy], button.wv-tick:active{color: var(--raised);background: var(--ok);border-color: var(--ok);}",
   ".wv-acts{flex: none;display: flex;flex-direction: column;gap: var(--sp-15);margin-top: var(--sp-15);min-width: 0;}",
   ".wv-acts-row{display: flex;flex-wrap: wrap;gap: var(--sp-15);}",
-  ".wv-add{display: flex;align-items: center;gap: var(--sp-15);min-width: 0;min-height: 30px;padding: 0 var(--sp-1) 0 var(--sp-2);border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);}",
+  ".mini-switch:where(:not([aria-checked=\"true\"])){box-shadow: inset 0 0 0 1px var(--ctl-line), inset 0 1px 2px rgba(0,0,0,.1);}",
+  ".wv-add{display: flex;align-items: center;gap: var(--sp-15);min-width: 0;min-height: 30px;padding: 0 var(--sp-1) 0 var(--sp-2);border-radius: var(--r-pill);background: var(--fill2);box-shadow: inset 0 0 0 1px var(--field-line);color: var(--wv-ink-2);}",
   ".wv-add:focus-within{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
-  ".wv-add input{flex: 1;min-width: 0;min-height: 26px;padding: 0;border: 0;outline: 0;background: none;color: var(--wv-ink);font: inherit;font-size: var(--fs-sm);}",
   ".wv-add input::placeholder{color: var(--wv-ink-2);opacity: 1;}",
   ".wv-s .wv-ptext .wv-cap{white-space: normal;}",
   ".wv.wv-empty{flex-wrap: nowrap;align-items: stretch;}",
@@ -98,15 +102,59 @@ const ADDED_RULES: readonly string[] = [
   '.wg[data-wlay="top"] .wv-sum-meta{flex: none;margin: 0 0 0 auto;padding: 0;}',
   ".wv-pring{flex: 1;display: flex;flex-direction: column;align-items: center;justify-content: center;gap: var(--sp-2);min-width: 0;min-height: 0;text-align: center;}",
   '.wg[data-wlay="top"] .wv-pring .wv-ring-c{font-size: calc(var(--fs-body) * 2);}',
-  '.wv-list[data-rows="roomy"] .wv-title, .wv-s:not(:has(.wv-acts)) .wv-first .wv-title{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;overflow-wrap: anywhere;}',
   ".wv-list[data-rows] .wv-row{box-sizing: border-box;}",
-  '.wv-list[data-rows="line"] .wv-row{min-height: 28px;padding-block: var(--sp-05);}',
-  '.wv-list[data-rows="line"] .wv-t{flex-direction: row;align-items: baseline;gap: var(--sp-25);}',
-  '.wv-list[data-rows="line"] .wv-title{flex: 0 1 auto;}',
-  '.wv-list[data-rows="line"] :is(.wv-sub, .wv-when){flex: 0 99 auto;min-width: calc(var(--sp-10) * 2);margin-left: auto;text-align: right;}',
   ".wv-foot-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
   ".wv-foot > :is(svg, .wv-foot-n){flex: none;}",
   ".wv-foot-n{margin-left: auto;white-space: nowrap;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-s .wv-small{gap: var(--sp-05);}",
+  ".wv-s .wv-mrow{row-gap: 0;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-under{display: flex;align-items: baseline;gap: var(--sp-1);min-width: 0;min-height: calc(var(--fs-meta) * 1.4);color: var(--wv-ink-2);white-space: nowrap;}",
+  ".wv-under > :is(.wv-mark, .wv-time){flex: none;max-width: 100%;overflow: hidden;text-overflow: ellipsis;font-size: var(--fs-meta);}",
+  '.wg[data-wsize="m"] .wv-list:not(.wv-agenda)[data-rows] .wv-row{padding-block: calc(var(--sp-15) / 2);}',
+  ".wv-foot-line{flex: none;display: flex;align-items: center;gap: var(--sp-2);margin-top: var(--sp-15);padding-top: var(--sp-15);border-top: .5px solid var(--wv-hair);color: var(--wv-ink-2);}",
+  ".wv-foot-line > .wv-foot-n{flex: none;font-size: var(--fs-meta);}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  '.wv-list[data-rows="line"] .wv-row{min-height: 28px;padding-block: var(--sp-05);}',
+  '.wv-list[data-rows="line"] .wv-t{flex-direction: row;align-items: baseline;gap: var(--sp-25);}',
+  '.wv-list[data-rows="line"] .wv-title{flex: 0 1 auto;}',
+  '.wv-list[data-rows="line"] :is(.wv-sub, .wv-when){flex: 0 99999 auto;min-width: calc(var(--sp-10) * 2);margin-left: auto;text-align: right;}',
+  '.wv-list[data-rows="line"] .wv-time{padding-top: 1px;}',
+  '.wv-list[data-rows="line"] .wv-sub[data-short]{flex: none;min-width: 0;}',
+  ".wv-li[data-wrap] .wv-title, .wv-s:not(:has(.wv-acts)) .wv-first .wv-title{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;text-wrap: wrap;overflow-wrap: anywhere;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-say > *{max-width: 100%;overflow-wrap: anywhere;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  '.wg[data-wsize="m"] .wv-acts, .wg[data-wsize="m"] .wv-main:has(.wv-list) + :is(.wv-foot, .wv-foot-line){margin-top: var(--sp-05);}',
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-add input{flex: 1;min-width: 0;min-height: 26px;padding: 0;border: 0;outline: 0;background: none;color: var(--wv-ink);font: inherit;font-size: var(--fs-sm);text-overflow: ellipsis;}",
+  ".wv-s .wv-empty-ic{display: none;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-bullet{width: var(--sp-4);height: var(--sp-4);flex: none;display: grid;place-items: center;color: color-mix(in srgb, var(--wv-ink-2) 70%, transparent);}",
+  '.wv-bullet::before{content: "";width: var(--sp-15);height: var(--sp-15);border-radius: var(--r-round);background: currentColor;}',
+  '.wv-bullet[data-tint="ok"]{color: var(--ok-fill);}',
+  '.wv-bullet[data-tint="accent"]{color: var(--wg-accent-ink, var(--accent-text));}',
+  '.wv-bullet[data-tint="agent"]{color: var(--agent);}',
+  '.wv-bullet[data-tint="warn"]{color: var(--warn-ink);}',
+  '.wv-bullet[data-tint="danger"]{color: var(--danger);}',
+  ".wv-ic{display: inline-flex;justify-content: center;width: var(--sp-4);flex: none;color: var(--wv-ink-2);}",
+  ".wv-when > svg{flex: none;}",
+  ".wv-when-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;}",
+  ".wv-foot-line > button.wv-foot{flex: 1;width: auto;min-width: 0;margin: 0;padding: 0;border: 0;}",
+  '.wv-under > * + *::before{content: "·";margin-inline-end: var(--sp-1);font-weight: var(--fw-regular);color: var(--wv-ink-2);}',
+  ".wv-under > :is(.wv-sub, .wv-when){flex: 0 1 auto;min-width: 0;}",
+  ".wv-mark{font-weight: var(--fw-semibold);}",
+  ".wv-li[data-btn]{position: relative;}",
+  ".wv-li[data-btn] > :is(.wv-act, .wv-act-t){position: absolute;inset-block-end: var(--sp-05);inset-inline-end: 0;min-height: 0;padding-block: var(--sp-05);}",
+  '.wv-li[data-btn] > .wv-act::after{content: "";position: absolute;inset: -5px;}',
+  ".wv-li[data-btn] .wv-under{padding-inline-end: calc(var(--sp-10) * 2);}",
+  ".wv-li[data-btn][data-etc]:is(:hover, :focus-within) > .wv-act{inset-inline-end: calc(var(--hit-sm) - var(--sp-05));}",
+  ".wv-progress + .wv-list:not(.wv){margin-top: var(--sp-15);}",
+  ".wv-say{display: flex;flex-direction: column;align-items: flex-start;gap: var(--sp-05);min-width: 0;}",
+  ".wv-row.wv-say{flex: none;}",
+  '.wg[data-split][data-wlay="side"] .wv-sum{flex-flow: column wrap;overflow: hidden;}',
+  '.wg[data-split][data-wlay="side"] .wv-sum > *{width: 100%;flex: none;}',
   // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
   ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
   '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',
@@ -298,6 +346,60 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast .tl{overflow: hidden;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;}",
   ".mini-toast.acts .tl{-webkit-line-clamp: 3;}",
   ".mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl){display: block;}",
+  // Dialogs and sheets: the close button is level with the title's first line (tokens.css).
+  ":is(.mini-dialog, .mini-sheet) > .dh > .mini-ib{margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px));}",
+  // A slider under forced colours: one rule per engine, so WebKit and Chromium keep it (controls.css).
+  "@media (forced-colors: active){.mini-range::-webkit-slider-runnable-track{background: linear-gradient(to right, Highlight var(--p), ButtonText var(--p));forced-color-adjust: none;}}",
+  "@media (forced-colors: active){.mini-range::-webkit-slider-thumb{background: Highlight;box-shadow: 0 0 0 2px Canvas, 0 0 0 3px ButtonText;forced-color-adjust: none;}}",
+  "@media (forced-colors: active){.mini-range:focus-visible::-webkit-slider-thumb{box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight;}}",
+  "@media (forced-colors: active){.mini-range:disabled::-webkit-slider-thumb{background: GrayText;}}",
+  // Fields: a disabled date is as readable as any disabled field, a text area's hint is as near as a field's, and an empty list says so quietly.
+  "textarea.inp{vertical-align: top;}",
+  '.inp:is([type="month"], [type="week"])::-webkit-calendar-picker-indicator:hover{background: var(--ink);}',
+  '.inp:is([type="month"], [type="week"]):disabled::-webkit-calendar-picker-indicator{background: var(--faint);}',
+  ".inp:disabled::-webkit-datetime-edit-year-field, .inp:disabled::-webkit-datetime-edit-month-field, .inp:disabled::-webkit-datetime-edit-day-field, .inp:disabled::-webkit-datetime-edit-week-field, .inp:disabled::-webkit-datetime-edit-hour-field, .inp:disabled::-webkit-datetime-edit-minute-field, .inp:disabled::-webkit-datetime-edit-second-field, .inp:disabled::-webkit-datetime-edit-ampm-field, .inp:disabled::-webkit-datetime-edit-meridiem-field{color: inherit;}",
+  ".mini-listbox .t[data-placeholder]{color: var(--muted);}",
+  // What a person is looking at stands under their name; a widget row's icon and face take one place (tokens.css, widgets.css).
+  ".live-person-focus{padding-inline-start: calc(40px + var(--sp-2));}",
+  // Long names stay inside: cards, hints, pills, the approval card's buttons and badge, empty states, the pane mark and the setup card.
+  ".conn-pill .conn-word{flex: none;}",
+  ".conn-pill .conn-note{min-width: 0;overflow: hidden;text-overflow: ellipsis;}",
+  ".mini-approval-badge{display: inline-block;line-height: var(--sp-5);}",
+  ".mini-approval{grid-template-columns: minmax(0, 1fr);}",
+  ".mini-approval-verbs > .btn{max-width: 100%;white-space: normal;overflow-wrap: break-word;padding-block: var(--sp-1);line-height: var(--lh-tight);}",
+  ".mini-empty-panel-actions > .btn:not(.mini-linkbtn){max-width: 100%;white-space: normal;overflow-wrap: break-word;padding-block: var(--sp-1);line-height: var(--lh-tight);}",
+  '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon]{align-self: flex-start;height: calc(var(--fs-sm) * var(--lh-tight));}',
+  '.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text{max-width: calc(100% - var(--sp-35) - var(--sp-2));}',
+  ".mini-pane-mark{box-sizing: border-box;}",
+  ".mk-setup-text{overflow-wrap: break-word;}",
+  ".hint, .card{overflow-wrap: break-word;}",
+  // A notice with actions keeps its close button on the first line under a finger (tokens.css).
+  ".mini-toast.acts .tt{flex-basis: calc(100% - 36px - var(--hit-sm));}",
+  // In a full sheet or dialog the tabs and a wide table keep their height, and a dialog opened from its body is not cut by the fade (tokens.css); a select's long option ends in an ellipsis (controls.css).
+  "select.inp{overflow: hidden;}",
+  ":is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]){flex: none;}",
+  ":is(.mini-dialog, .mini-sheet) > .db.db.db:has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
+  // A code field is 16 px under a finger; Pour's small buttons are full targets; three small lines a person reads leave --faint.
+  ".live-person-left{color: var(--muted);}",
+  '.mini-empty-panel[data-size="inline"] .mini-empty-panel-body{color: var(--muted);}',
+  ".pour-chip, .pour-more, .pour-keep{min-height: var(--hit-sm);box-sizing: border-box;}",
+  ".mk-rewind-count{color: var(--muted);}",
+  ':root[data-pointer="coarse"]{--field-mono-fs: var(--field-fs);}',
+  // A banner's buttons go under its words in a narrow pane; a cut menu label takes a second line under a finger.
+  // A banner's buttons go under its words in a narrow pane; a cut menu label takes a second line under a finger; a sheet's frame never scrolls.
+  ".mini-banner[data-controls]{flex-wrap: wrap;row-gap: 0;}",
+  ".mini-banner[data-controls] > .mini-banner-text{flex: 1 1 50%;}",
+  ".mini-banner[data-controls] > .mini-banner-actions{margin-inline-start: auto;}",
+  '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
+  ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
+  ".mini-dialog, .mini-sheet{overflow: clip;}",
+  // Under a finger a checkbox is level with its label's first line, a menu row has no key hint and a stepped number keeps its room; a dialog with no body leaves none (tokens.css, controls.css).
+  ".mini-num[data-steppers]{min-width: calc(var(--hit-sm) * 2 + var(--sp-10));}",
+  ':root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"]{display: none;}',
+  ".mini-dialog > .db:empty{display: none;}",
+  ".mini-dialog > .dh:has(+ .db:empty){padding-bottom: var(--sp-4);}",
+  ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio){align-items: flex-start !important;padding-block: max(0px, (var(--hit-sm) - 1lh) / 2);box-sizing: border-box;}',
+  ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box{margin-top: round((1lh - 20px) / 2, 1px) !important;}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

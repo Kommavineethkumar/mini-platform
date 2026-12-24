@@ -7,7 +7,7 @@ import type { CollabHost } from "./collab";
 import { errorFrom } from "./http";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
-import { mountTeamBar } from "./teamBar";
+import { mountTeamBar, type TableWords } from "./teamBar";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -19,9 +19,11 @@ export interface PageBridge {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
   /** The person chose to share the records in Mini's own Share window: `cb` opens the question here. They still answer it. */
   onSharePressed?(cb: () => void): void;
+  /** Opens Builder where the person can suggest a change to this app. Rejects, in words for them, when it did not open. */
+  suggest?(): Promise<void>;
 }
 
-const EVENTS = ["portal.collab.ops", "portal.resync", "events.lagged"];
+const EVENTS = ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"];
 
 export function pageHost(bridge: PageBridge): CollabHost {
   const start = bridge.init();
@@ -64,7 +66,12 @@ export function pageHost(bridge: PageBridge): CollabHost {
       subs.add(cb);
       return () => { subs.delete(cb); };
     },
-    onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
+    onVisibility(cb) {
+      visSubs.add(cb);
+      // The page was told before this script listened: a view that Mini opened out of sight says so on its root.
+      if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-frame-hidden")) queueMicrotask(() => { if (visSubs.has(cb)) cb(false); });
+      return () => { visSubs.delete(cb); };
+    },
   };
 }
 
@@ -198,13 +205,13 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
 const OPEN_WAIT_MS = 2500;
 
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
-export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; doc?: Document }): Promise<PageStore> {
+export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>();
   let who = () => ({ id: "", name: "" });
   const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   const store = pageStore(o.store, team, o.tables);
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed);
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }

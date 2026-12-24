@@ -4,17 +4,40 @@ import { api } from "../../api/client";
 import { expiresIn, formatCountdown } from "../common/format";
 import { useAction, useNow } from "../common/hooks";
 import { Code } from "../common/ui";
-import { nativePairUrl, pairBundle, type RelayPair, type RelayScope } from "./model";
+import { nativePairUrl, pairBundle, type RelayPair, type RelayScope, type RelaySession } from "./model";
 import { PairQr } from "./PairQr";
-import { MoreOptions, Setting, SettingGroup } from "../settings/SettingsUi";
+import { MoreOptions, Setting, SettingGroup, focusSetting } from "../settings/SettingsUi";
 
-export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (message: string) => void }) {
+/** How long the card says who just came in. */
+const JOINED_MS = 60_000;
+
+export function RelayPairing({ enabled, sessions = 0, toast }: { enabled: boolean; /** How many devices are connected. */ sessions?: number; toast: (message: string) => void }) {
   const action = useAction();
   const [scope, setScope] = useState<RelayScope>("full");
   const [remember, setRemember] = useState(false);
   const [pair, setPair] = useState<RelayPair>();
   const request = useRef(0);
   const now = useNow(1000, !!pair);
+  // A device came in while a link was out: the link is used up, so the card says who it was instead.
+  const [joined, setJoined] = useState<Pick<RelaySession, "label" | "scope">>();
+  const before = useRef(sessions);
+  useEffect(() => {
+    const more = sessions > before.current;
+    before.current = sessions;
+    if (!more || !pair) return;
+    const id = ++request.current;
+    void api.relaySessions().then((r) => r.sessions, () => []).then((list) => {
+      if (id !== request.current) return;
+      const last = list.reduce<RelaySession | undefined>((a, b) => (a && a.createdAt >= b.createdAt ? a : b), undefined);
+      setPair(undefined);
+      setJoined({ label: last?.label ?? "", scope: last?.scope ?? pair.scope });
+    });
+  }, [sessions, pair]);
+  useEffect(() => {
+    if (!joined) return;
+    const timer = setTimeout(() => setJoined(undefined), JOINED_MS);
+    return () => clearTimeout(timer);
+  }, [joined]);
   useEffect(() => () => { request.current++; }, []);
   useEffect(() => {
     if (!pair) return;
@@ -23,7 +46,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
   }, [pair]);
   const create = () => action.run(async () => {
     const id = ++request.current;
-    setPair(undefined);
+    setPair(undefined); setJoined(undefined);
     const grant = remember ? await api.pairRelay(scope, true) : await api.pairRelay(scope);
     if (id === request.current && grant.expiresAt > Date.now()) setPair(grant);
   });
@@ -34,11 +57,11 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
   });
   const at = Math.max(now, Date.now());
   const visible = enabled && pair && pair.expiresAt > at;
-  return <SettingGroup id="relay-pair" title="Pair another device" sub="Make a link and open it on the other device. Share it only with a device you trust.">
+  return <SettingGroup id="relay-pair" title="Connect another device" sub="Make a link and open it on the other device. Share it only with a device you trust.">
     {/* The link first: making it is what the card is for. What the device may do is said here, and changed under the line below. */}
     <Setting id="relay-pair-link" title="Pairing link"
       sub={!enabled ? "Turn on remote access first." : visible ? "Scan the code, or open the link, on the other device." : `Works once, for five minutes. ${scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}`}
-      control={<Button kind={enabled && !visible ? "primary" : undefined} disabled={!enabled || action.busy} onClick={() => void create()}>{visible ? "Create a new link" : "Create pairing link"}</Button>} />
+      control={<Button kind={enabled && !visible && !joined ? "primary" : undefined} disabled={!enabled || action.busy} onClick={() => void create()}>{visible ? "Create a new link" : joined ? "Connect another device" : "Create pairing link"}</Button>} />
     {action.error && <div class="set-row"><ErrorNote error={action.error} /></div>}
     {visible && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" }}>
       {/* The live region says once that the link is ready; the countdown ticks every second beside it, hidden from assistive
@@ -66,6 +89,10 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
         <div class="hint">Native links and JSON bundles are for compatible Mini clients.</div>
       </details>
     </div>}
+    {/* Always here, so a screen reader hears it when it fills. */}
+    <div role="status">{joined && <Setting id="relay-pair-joined" title={`${joined.label || "Your device"} is connected`}
+      sub={joined.scope === "full" ? "It can do everything you can do in this Mini." : "It can look, but not change settings or run actions."}
+      control={<Button onClick={() => focusSetting("relay-sessions", document, { focus: true })}>See connected devices</Button>} />}</div>
     <MoreOptions name="relay-pair-options" summary="More options · what the device can do, reconnecting" open={scope !== "full" || remember}>
       <Setting id="relay-pair-scope" title="Device access"
         sub={scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}

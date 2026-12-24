@@ -17,7 +17,9 @@ export * from "./languagePack";
 export * from "./extensionPoints"; // where an app lets add-ons in, and what they add (D25)
 import type { AddOnMenuItem, ExtensionPoint } from "./extensionPoints";
 import type { CatalogWidget, WidgetExt } from "./widgets";
+import type { WidgetChosen } from "./widgetOptions";
 export * from "./widgets";
+export * from "./widgetOptions"; // what a person may choose about a placed widget
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
 import type { SurfaceDef } from "./surfaces";
 export * from "./surfaces";
@@ -25,7 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
-import type { PlacesAnswer } from "./places";
+import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -51,6 +53,7 @@ export * from "./condense";
 export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+export * from "./database";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
@@ -133,7 +136,7 @@ export interface Manifest {
   /** Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. */
   iconLayers?: string[];
   category?: string; audience?: "any" | "person";
-  entry: { ui?: string; worker?: string };
+  entry: { ui?: string; worker?: string; widgetWorker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
   /**
@@ -250,6 +253,8 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
   sourceKind?: "worker" | "action" | "kv" | "net";
   /** `public`, `private` or `secret` (AK9), as the app declared it. */
   privacy?: string;
+  /** What a person may choose about it where they put it. */
+  options?: WidgetExt["options"];
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
@@ -259,6 +264,8 @@ export interface WidgetAction {
   icon?: string;
   /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
   done?: string;
+  /** Only in a row's `more`: a few quiet words after the label, at most 24 characters, such as the day "next week" is ("Mon 28 Dec"). */
+  hint?: string;
   /** What takes the press back: another action of the same app. */
   undo?: { id: string; input?: unknown };
 }
@@ -304,7 +311,7 @@ export interface WidgetData {
    * write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused.
    */
   endsAt?: number;
-  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). An empty text ("") shows no figure, for rows that nobody counts (settings): the subtitle stands in its place. */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -321,6 +328,8 @@ export interface WidgetData {
   actions?: WidgetAction[];
   /** A box to type one line into, any kind. */
   add?: WidgetAdd;
+  /** For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. */
+  chosen?: WidgetChosen;
   /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
   private?: boolean;
   /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */
@@ -338,7 +347,7 @@ export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
   "share.text": { text: string; title?: string; back?: IntentBack };
   "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
-  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
+  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean; /** Go to the person's own tab that shows this page already, at the words in `quote`; a tab opens only when there is none. Only `true` counts; an older Browser opens a tab. */ again?: boolean; quote?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
@@ -961,6 +970,12 @@ export type BridgeMessage =
   | { mini: 1; type: "places.count.result"; re: string; count: number }
   | { mini: 1; type: "places.read"; id: string; room: string }
   | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
+  // `places.look` reads one room of the app in one of those places, on the person's press.
+  | { mini: 1; type: "places.look"; id: string; context: Context; room: string }
+  | { mini: 1; type: "places.look.result"; re: string; answer: LookAnswer }
+  // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
+  | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
+  | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
@@ -982,7 +997,7 @@ export type BridgeMessage =
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
   // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
   // `arrive: "glow"`: a pane this adds arrives with a line of light across it; anything else, or a view already open, opens as usual.
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow" }
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow"; /** With a `context` that is not the window's: in a pane beside, and the window stays. */ beside?: boolean }
   /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
   | { mini: 1; type: "closeView" }
   // `secondAction`: a second button after `action` (only with one); a press of either sends `command toast.action {action}`.
@@ -1134,6 +1149,10 @@ export type BridgeMessage =
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
   | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number } }
+  // "Choose from People" beside a box for names (`@mini/types/contactPick`). The shell opens its own list of the person's contacts, and
+  // hands over the name of the one they press with `command contact.picked {id, name}`. Heard only from the apps the shell told
+  // `command contact.pick.may {on: true}`, right after a press in that frame. A list closed without a press is not told.
+  | { mini: 1; type: "contact.pick"; id: string; at?: { x: number; y: number } }
   // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
   // only. No items: the drag is over.
   | { mini: 1; type: "project.carry"; items: PickItem[] }
