@@ -482,8 +482,9 @@ hand-off ids); one that arrives in an open view is always a fresh press.
 
 ## Capital reads the day
 
-Capital's Today reads what Schedule, Board and Focus already know (`apps/capital/src/day/`). It is one way: nothing of an hour,
-the backlog or a note goes out, and nothing in the other apps changes. Each read goes through that app's own read action, only
+Capital's Today reads what Schedule, Board and Focus already know (`apps/capital/src/day/`). Nothing of an hour, the backlog or a
+note goes out with a read, and nothing in the other apps changes; the one thing that leaves is an hour the person puts on their own
+schedule (the second table). Each read goes through that app's own read action, only
 when the action is here (`actions.invoke` `list`, asked first), when Today or a close-out opens, the form's day changes, or the
 person comes back to the pane or uses it again after a minute, never on a timer. An app that is not here, refuses or takes more
 than 4 seconds is simply absent; an answer that comes after the workspace changed is dropped. What is read is kept in memory
@@ -491,10 +492,25 @@ only, until the person puts it in a field and saves the hour.
 
 | Read (file) | When | What Capital sends (exact) | What it uses of the answer | Private state left out | Tests |
 |---|---|---|---|---|---|
-| `day/sources.ts` `askEvents`: `schedule.events.list.v1` | Today, for today and tomorrow, and for the form's day when it is another one; Close out, for the hour's day | `{ from, to, limit: 100 }`, days only | title, start, end and whether it is the person's: the next open hour in the form and in "Move to …", "Design review is 10:00 to 10:45.", "Meeting: Design review." | Only me events come as a time with no words from Schedule: "Something on your schedule is 10:00 to 10:45.", and never in a close-out suggestion; events Schedule says are not the person's (`yours: false`) and events of 20 hours or more are ignored | `apps/capital/test/day.test.ts`, `day.ui.test.tsx` |
+| `day/sources.ts` `askEvents`: `schedule.day.v1`, else `schedule.events.list.v1` | Today, for today and tomorrow (the whole week while the week is shown), and for the form's day when it is another one; Close out, for the hour's day | `{ from, to, limit: 100 }`, days only | title, start, end and whether it is the person's: the next open hour in the form and in "Move to …", "Design review is 10:00 to 10:45.", "Meeting: Design review."; the muted rows of the timeline and the free time cut around them (`day/around.ts`), "3 meetings, 2 h 30 min" on a day of the week, and "Keeps 3 meetings clear." in Plan the day | Only me events come as a time with no words from Schedule: "Something on your schedule is 10:00 to 10:45.", and never in a close-out suggestion; events Schedule says are not the person's (`yours: false`) and events of 20 hours or more are ignored | `apps/capital/test/day.test.ts`, `day.ui.test.tsx`, `around.test.ts`, `onSchedule.ui.test.tsx` |
+| `PlanDayPanel.tsx` `readBoard`: `teamboard.today.list.v1` (Labs, Plan the day) | the panel opens; when nothing is picked, or Board has no such list, `askTasks`' action is asked instead | `{}` | the tasks picked for today that are not done, first in the panel: title, minutes, due date | column and id are not shown or kept; Board is not told what was planned. The action answers any app that may call actions, as it does Focus and Check-ins | `apps/capital/test/planDay.test.ts`, `onSchedule.ui.test.tsx` |
 | `day/sources.ts` `askTasks`: `teamboard.tasks.list.v1` | Today, and Close out | `{ limit: 500 }`, and `assignee: "me"` in a team workspace (a personal board has nobody to assign to) | title, due date, column, when it last changed, and whether a bot holds it (then left out): open tasks offered under the intention, "In Done, changed in this hour: …" | notes, labels, fields and people are not read; picking a task only fills the intention, Board is not told | as above |
 | `day/sources.ts` `askFocus`: `focus.digest.list.v1` | Close out, for an hour of the last 90 days | `{ sinceDays, limit: 100 }` | title, minutes, when it was completed, and the hour it was started for: "Focus: Launch plan, 45 min." | category, note and task links are not read | as above |
 | `apps/focus/src/App.tsx` `closeOutHour` | "Close out hour in Capital" when a block started from an hour ends | view params `{ closeHourId }` | Capital opens Close out for that hour, with the suggestion offered and filled in only by "Use this" | the block's title and minutes are not in the params; Capital reads them itself | `apps/focus/test/ui.test.tsx`, `apps/capital/test/day.ui.test.tsx` |
+
+"Put on my schedule" in an open hour's menu makes one Only me event of that hour, on the person's press. Schedule marks it with the
+app and the task it is for (`about`), as it does for Board, so a second press adds nothing and only Capital can take it back.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back | Tests |
+|---|---|---|---|---|---|
+| `day/onSchedule.ts` `createInput`: `schedule.event.create.v1` | "Put on my schedule", "Update on my schedule" and the Undo of an update | `{ title, date, time, minutes: 60, about: { app: "dev.mini.capital", task: <the hour's id>, title } }`, the title being the intention cut to 120 | Schedule, the Only me events only | category, work mode, expected output, notes, and everything a closed hour says. Not offered for an hour that is closed or whose start is over | `apps/capital/test/onSchedule.test.ts`, `onSchedule.ui.test.tsx` |
+| `day/useOnSchedule.ts` `remove`: `schedule.event.undo.v1` | Undo, and an update once the new event is there | `{ id, version }` of the event Capital made; one changed in Schedule since stays, and the update is taken back | Schedule | nothing else is named | as above |
+| the same file: `schedule.about.list.v1` | Today opens or the person comes back to it, never on a timer | `{ app: "dev.mini.capital", tasks: [ids of the open hours to come, at most 100] }`; the answer is ids and times | Capital only | titles, notes and links of the events | as above |
+| `openDay` | a press on an event in the timeline; "Open in Schedule" | view params `{ day, at }` | Schedule | the event's id and title | as above |
+
+What was put there is kept on this device under `capital.onSchedule.v1` (the event's id, version, title and time, by hour, for 40
+days), beside the hours and never in them, so it is not in a backup or the CSV file. Schedule draws such an hour once: its own list of
+"Capital hours" leaves out one that has its event at the same time (`apps/schedule/src/overlays.ts` `withoutPutHere`, `overlays.test.ts`).
 
 ## The Dashboard: pinned here, written down here, sent on
 
