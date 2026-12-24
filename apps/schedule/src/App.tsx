@@ -30,13 +30,16 @@ import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { countedKeys, placeSig } from "./gridMotion";
+import { ElsewhereLine } from "./ElsewhereLine";
+import { foundElsewhere, searchSaid } from "./elsewhere";
+import { UndoStack, backSaid, deletedSaid, movedSaid, takeBack, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
@@ -71,6 +74,10 @@ const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
 type Planned = { id: string; taskId: string | undefined; day: number; private: boolean; seq: number; title: string; when: string };
 const DAY_MS = 1440 * MINUTE;
+/** The button of the message after a delete or a move; the shell sends it back as `command toast.action`. */
+const UNDO = "Undo";
+/** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
+const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
 /** The header's More menu, in pixels. */
@@ -139,9 +146,9 @@ const spokenSpan = (v: ScheduleEvent, hour12: boolean) =>
   `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${rangeLabel(v.start, v.end, hour12)}`;
 
 /** How many events a search found, said once the typing rests. */
-function SearchSaid({ query, count }: { query: string; count: number }) {
+function SearchSaid({ query, count, elsewhere }: { query: string; count: number; elsewhere: number }) {
   const [said, setSaid] = useState("");
-  const line = query ? count === 0 ? `No events match “${query}”.` : `${count} ${count === 1 ? "event matches" : "events match"} “${query}”.` : "";
+  const line = searchSaid(query, count, elsewhere);
   useEffect(() => {
     if (!line) { setSaid(""); return; }
     const t = setTimeout(() => setSaid(line), 600);
@@ -210,6 +217,10 @@ export function App() {
   const [spoken, setSpoken] = useState("");
   const [queuedGridRoom, setQueuedGridRoom] = useState<Room>();
   const gridGesture = useRef(0);
+  /** The deletes and moves made here that can still be taken back (undo.ts). */
+  const undos = useRef(new UndoStack<Room>());
+  const restTimer = useRef<number>();
+  const undoLast = useRef<(() => void) | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
@@ -333,13 +344,15 @@ export function App() {
       setPrivateRecovery(null);
       setNotice(null);
       setQueuedGridRoom(undefined);
+      undos.current.clear();
+      window.clearTimeout(restTimer.current);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : isTeamWorkspace(ctx);
-      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
+      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent, notifySetConfirmation: true })
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;
       try {
-        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
+        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, notifySetConfirmation: true });
         if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
@@ -595,6 +608,18 @@ export function App() {
     room?.status !== "closed" && room?.status !== "access-removed");
   const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
   const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
+  // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
+  const searchDay = startOfDay(now);
+  const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay]);
+  const goingTo = useRef<Occurrence | null>(null);
+  useLayoutEffect(() => {
+    const to = goingTo.current;
+    if (!to) return;
+    goingTo.current = null;
+    // Focus also brings the event into sight, whatever its hour.
+    const cards = page.current?.querySelectorAll<HTMLElement>(`[data-day="${to.day}"] button[data-event]`);
+    [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus();
+  }, [anchor]);
   const overlays = useMemo<OverlayItem[]>(
     () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (i.source !== "notes" || labs.noteTodos) && (!q || i.title.toLowerCase().includes(q))),
     [gathered, shownSources, labs.noteTodos, q],
@@ -644,12 +669,24 @@ export function App() {
   useEffect(() => {
     const listen = (e: KeyboardEvent) => {
       const s = shortcutFor(e);
-      if (!s || !onShortcut.current) return;
+      if (!s || !onShortcut.current || (s === "undo" && !undos.current.fresh(Date.now()))) return;
       e.preventDefault();
       onShortcut.current(s);
     };
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
+  }, []);
+
+  // The Undo on the message after a delete or a move comes back from the shell as `command toast.action`.
+  undoLast.current = null;
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    try {
+      off = mini.on("command", ({ name, args }) => {
+        if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) undoLast.current?.();
+      });
+    } catch { /* not hosted yet */ }
+    return () => { off?.(); window.clearTimeout(restTimer.current); };
   }, []);
 
   // "Add an event" from Chat (askedEvent.ts): bound the same way, and only once the room it would write to has been read.
@@ -706,7 +743,13 @@ export function App() {
   onShortcut.current = open || importReview || sharing ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
+    else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
+  };
+  const goToFound = (o: Occurrence) => {
+    portfolio.close();
+    goingTo.current = o;
+    setAnchor(startOfDay(o.value.start));
   };
   const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
@@ -770,6 +813,37 @@ export function App() {
       reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
   };
 
+  /** Says what a change did, with Undo, in the shell's own message; `spokenOnly` is for a host without them. */
+  const offerUndo = (it: Undoable<Room>, text: string, spokenOnly: string, rest = 0) => {
+    undos.current.add(it, Date.now());
+    window.clearTimeout(restTimer.current);
+    if (typeof mini.ui.toast !== "function") { setSpoken(spokenOnly); return; }
+    if (rest) restTimer.current = window.setTimeout(() => mini.ui.toast(text, UNDO), rest);
+    else mini.ui.toast(text, UNDO);
+  };
+  /** Take the last delete or move back, only while the event is as that change left it. */
+  undoLast.current = () => {
+    const it = undos.current.take();
+    if (!it) return;
+    window.clearTimeout(restTimer.current);
+    setNotice(null); setInfo(null); setSpoken("");
+    if (roomFor(it.private) !== it.room) { setNotice("This schedule changed, so the last change was left as it is."); return; }
+    if (it.room.readOnly) { setNotice("Your role can no longer change this schedule, so the last change was left as it is."); return; }
+    takeBack(it).then(({ result, seq }) => {
+      if (roomFor(it.private) !== it.room) return;
+      if (result === "changed") { setNotice("That event has changed since, so it was left as it is."); return; }
+      if (result === "queued") { setInfo("The undo is queued for syncing. It isn’t confirmed yet."); return; }
+      undos.current.putBack(it, seq);
+      const said = backSaid(it.day, Date.now());
+      if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
+    }, (e) => {
+      if (roomFor(it.private) !== it.room) return;
+      // Kept, so pressing the keys again tries again.
+      undos.current.add(it, Date.now());
+      setNotice(`The change could not be undone. ${explain(e)}`);
+    });
+  };
+
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
     const gesture = ++gridGesture.current;
@@ -796,8 +870,11 @@ export function App() {
       if (roomFor(occ.private) !== target) return;
       if (saved?.pending) {
         if (gesture === gridGesture.current && !occ.private && target.scope.kind !== "personal") setQueuedGridRoom(target);
-      } else if (onlyTime) indicateTime();
-      else if (gesture === gridGesture.current) setSpoken(`“${to.title}” is now ${spokenSpan(to, hour12)}.`);
+        return;
+      }
+      if (onlyTime) indicateTime();
+      if (saved && numbered(saved)) offerUndo({ room: target, private: occ.private, id: source.id, value: reviewed.value, before: reviewed.seq, after: saved.seq, day: occ.value.start, step: true },
+        movedSaid(occ.value, to, occ.repeating, Date.now(), hour12), onlyTime ? "" : `“${to.title}” is now ${spokenSpan(to, hour12)}.`, REST_MS);
     }, (e) => {
       if (roomFor(occ.private) === target) setNotice(explain(e));
     });
@@ -878,18 +955,20 @@ export function App() {
 
   const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
     const source = reviewedRoom(s, seq);
-    if (which === "one" && (s.value.repeat ?? "none") !== "none") {
+    const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
+    const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: dayFromKey(day) ?? s.value.start };
+    if (which === "one" && series) {
       const skipped = skipDay(s.value, day);
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
       const saved = await source.update(s.id, skipped, { ifSeq: seq });
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
-      setSpoken("Event deleted on this date.");
+      offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day }, Date.now()), "Event deleted on this date.");
       return;
     }
     let removed = false;
     await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
     if (!removed) throw new Error("The deletion has not been confirmed. It may still sync. Closing the editor does not cancel it.");
-    setSpoken("Event deleted.");
+    offerUndo(was, deletedSaid({ series, shared }, Date.now()), "Event deleted.");
   };
 
   const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
@@ -1203,7 +1282,7 @@ export function App() {
   return (
     <main ref={page} class="schedule-app">
       <p class="sr-only" role="status">{spoken}</p>
-      <SearchSaid query={query.trim()} count={shown.length} />
+      <SearchSaid query={query.trim()} count={shown.length} elsewhere={elsewhereFound.length} />
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
@@ -1215,7 +1294,7 @@ export function App() {
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
-          trailing={query ? undefined : <Kbd>/</Kbd>} onInput={(value) => {
+          trailing={query ? undefined : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} /></div>
@@ -1275,6 +1354,10 @@ export function App() {
             {banner.action}
             {banners.length > 1 && <Button size="sm" kind="ghost" class="banner-more" onClick={nextBanner}>{banners.length - 1} more</Button>}
           </> : undefined}>{banner.body}</Banner>
+      )}
+
+      {elsewhereFound.length > 0 && (
+        <ElsewhereLine found={elsewhereFound} query={q} none={shown.length === 0} now={now} onGo={goToFound} />
       )}
 
       {nextShown.length > 0 && (
@@ -1378,7 +1461,7 @@ export function App() {
       ) : view === "month" ? (
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Choose New event to add the first one."}</p>}
-          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
+          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <MonthGrid
             rootRef={viewRoot}
             search={q}
@@ -1396,7 +1479,7 @@ export function App() {
       ) : (
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : togetherShown ? "Nothing is planned here yet. Choose New event to add the first one." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
-          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
+          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}

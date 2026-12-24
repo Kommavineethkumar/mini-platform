@@ -128,7 +128,7 @@ export function Gallery() {
     // A pinned action keeps its input on the tile; a widget keeps its settings on the instance.
     if (sel.ref.t === "action") store.add({ ref: input && Object.keys(input).length ? { ...sel.ref, input } : sel.ref, size });
     else store.add({ ref: sel.ref, size, ...(input && Object.keys(input).length ? { input } : {}) });
-    store.say(`${sel.title} added to your dashboard.`);
+    store.did(`${sel.title} added to your dashboard.`);
     modal.value = null;
   };
   useEffect(() => { if (!sel && shown.length) choose(shown[0]); }, []);
