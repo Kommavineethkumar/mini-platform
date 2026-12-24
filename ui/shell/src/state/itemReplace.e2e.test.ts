@@ -58,6 +58,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a decision takes the place of another f
     expect(await decide(third.on, third.m, nameOf, { instead: first.m.id })).toBeNull();
     expect(await reads(ben)).toEqual([["Print 500 copies.", "Asha", undefined, undefined], ...now]);
 
+    // Her Undo would bring back the one that Ben replaced: it says so, and changes nothing.
+    expect(await undecide(await be(asha), third.m.id, { ...third.m, id: first.m.id, text: "Ship on Friday.", by: { id: asha.id, name: "Asha" } })).toContain("moment ago");
+    expect(await reads(ben)).toHaveLength(2);
+
     // Ben takes his back, and Asha's first one stands again, in her name.
     const his = await be(ben), old = entryOf(his.item)?.decided?.find((d) => d.id === second.m.id)?.was;
     expect(old?.id).toBe(first.m.id);
