@@ -9,7 +9,7 @@
 .ch-hist-cat { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .ch-hist-summary { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
 .ch-hist-summary strong { color: var(--ink); font-weight: var(--fw-semibold); }
-.ch-hist-found { display: flex; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ch-hist-found { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ch-hist-hit { background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit; border-radius: var(--r-2xs); }
 /* The days are parts of one list, not cards of their own. */
 section.ch-hist-group { margin: 0; padding: var(--sp-2) 0; border-radius: 0; border-top: 1px solid var(--hair); background: none; box-shadow: none; }
@@ -18,3 +18,4 @@ section.ch-hist-group { margin: 0; padding: var(--sp-2) 0; border-radius: 0; bor
 .ch-hist-toggle:hover { color: var(--ink); }
 .ch-hist-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ch-hist-group article > p { margin-bottom: 0; }
+.ch-hist-group article > p + p { margin-top: var(--sp-05); }
