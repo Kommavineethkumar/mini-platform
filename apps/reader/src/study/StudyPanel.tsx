@@ -14,11 +14,13 @@ import { AllExcerpts, AllFoot } from "./AllExcerpts";
 import { MoreMenu } from "./MoreMenu";
 import { excerptWords, mapDoc, shareDoc } from "./share";
 import { useKeepFocus } from "../keepFocus";
+import { useSeen, useSteady } from "../live/panelHooks";
 import type { TeamPanel } from "../team/seam";
 
 const HUE_NAME: Record<Hue, string> = { amber: "Amber", green: "Green", blue: "Blue", violet: "Violet", rose: "Rose" };
 /** How long typing waits before the note is kept. */
 const NOTE_SAVE_MS = 500;
+const NOTHING_NEW: ReadonlySet<string> = new Set();
 /** How long "Removed · Undo" stays. */
 const UNDO_MS = 8000;
 
@@ -47,6 +49,11 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
     const id = api.focus;
     ((id && listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${id}"]`)) || panelRef.current?.querySelector<HTMLElement>('[aria-label="Close study"]'))?.focus();
   });
+
+  // A teammate's card or reply is new until it has been on screen for a moment; the line about it goes without moving the cards.
+  const fresh = (all.scope === "this" && team?.fresh) || NOTHING_NEW;
+  useSteady(listRef, fresh.size > 0);
+  useSeen(listRef, fresh, team?.looked);
 
   const map = team?.map ?? api.map, order = mapOrder(map);
   // Cards slide to where a change puts them: one removed or put back, one hung under another, the one that is open for words.

@@ -22,6 +22,14 @@ describe("an index entry, written by a teammate", () => {
     expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })).toEqual(e);
   });
 
+  it("carries the agent that handed it over, cleaned, and drops a name that is none", () => {
+    const e = applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya, via: "Claude" });
+    expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })?.with?.via).toBe("Claude");
+    const raw = entryValue(e) as { with: Record<string, unknown> };
+    const via = (v: unknown) => parseEntry({ id: e.id, value: { ...raw, with: { ...raw.with, via: v } }, seq: 0 })?.with?.via;
+    expect([via("Cl\u202eaude\n"), via("x".repeat(200))?.length, via(3), via(" ")]).toEqual(["Claude", 80, undefined, undefined]);
+  });
+
   it("is dropped when a part that matters is not usable", () => {
     expect(read()).toMatchObject({ app: APP, key: KEY, title: "Launch plan", count: 3, seq: 7, last: priya });
     const bad: Record<string, unknown>[] = [
@@ -266,6 +274,7 @@ describe("text", () => {
     expect(withWords({ to: priya, by: sara, at: 1 }, "usr_x")).toBe("With Priya, from Sara");
     expect(withWords({ to: priya, by: sara, at: 1 }, "usr_p")).toBe("With you, from Sara");
     expect(withWords({ to: priya, by: sara, at: 1 }, "usr_s")).toBe("With Priya, from you");
+    expect(withWords({ to: priya, by: sara, at: 1, via: "Claude" }, "usr_p")).toBe("With you, from Sara via Claude");
   });
 
   it("names the count button", () => {
@@ -281,5 +290,8 @@ describe("text", () => {
     expect(continuesRun(m("user:a", at), m("user:a", at + 6 * 60_000))).toBe(false);
     expect(continuesRun(m("user:a", at), m("user:a", at + 1, { subject: "handover" }))).toBe(false);
     expect(continuesRun(undefined, m("user:a", at))).toBe(false);
+    // What her agent wrote does not run on from what she wrote, or its name would not show.
+    expect(continuesRun(m("user:a", at), m("user:a", at + 1, { via: "external:Claude" }))).toBe(false);
+    expect(continuesRun(m("user:a", at, { via: "external:Claude" }), m("user:a", at + 1, { via: "external:Claude" }))).toBe(true);
   });
 });

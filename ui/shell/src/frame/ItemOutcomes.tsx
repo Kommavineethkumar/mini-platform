@@ -2,14 +2,15 @@
 // the decisions at the top, making a task of a comment, and the workspace's decisions in the list. Drawn by ItemDiscussion.tsx, in
 // the same sheet. A line somebody else's Mini wrote is drawn as text.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Icon, MenuItem, Popover, Radio, StatePanel } from "@mini/kit";
+import { AppIcon, Button, ErrorNote, Icon, ListRow, MenuItem, Popover, Radio, StatePanel } from "@mini/kit";
 import type { Message } from "@mini/types";
+import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { decidedRows, type Actor, type Decision, type DiscussedItem, type DiscussionEntry } from "../state/itemDiscussionsLogic";
 import { linkOf } from "../state/itemLinks";
 import { TASK_TITLE_MAX, canMakeTask, madeTasks, makeTask, openTask, taskPeople } from "../state/itemTask";
 import { decide, lookFor, undecide, type Thread } from "../state/itemThread";
-import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, type Looked } from "../state/itemThreadLogic";
+import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
 import { appById, toast } from "../state/store";
 
 export type NameOf = (address: string) => string;
@@ -112,7 +113,7 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
     const words = title.trim();
     if (busy || !words) return;
     setBusy(true); setFailed(null);
-    const where = `From a comment by ${nameOf(m.from)} on ${name} in ${appById.peek().get(item.appId)?.manifest.name ?? "Mini"}.`;
+    const via = viaWords(m.via), where = `From a comment by ${nameOf(m.from)}${via ? ` via ${via}` : ""} on ${name} in ${appById.peek().get(item.appId)?.manifest.name ?? "Mini"}.`;
     const why = await makeTask(scope, m, { title: words, to, notes: taskNotes(m, nameOf, { title: words, where, link: linkOf({ appId: item.appId, viewId: item.viewId ?? "", key: item.key, scope }) }) });
     setBusy(false);
     if (why) { setFailed(why); return; }
@@ -148,16 +149,14 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
 /** One row for each item something was decided about, the newest decision first. Its lines are what was noted, not the comments. */
 export function DecidedRows({ entries, me, now, appName, onOpen }: { entries: Iterable<DiscussionEntry>; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: DiscussionEntry) => void }) {
   return (
-    <ul>
+    <ul class="team-list">
       {decidedRows(entries).map((e) => (
         <li key={e.id}>
-          <button type="button" class="idisc-row" onClick={() => onOpen(e)}>
-            <span class="idisc-rowt">
-              <span class="idisc-cut idisc-who">{e.title}</span>
-              <span class="idisc-cut idisc-quiet">{appName(e.app)}</span>
-              {e.decided.map((d) => <span key={d.id} class="idisc-decr"><Icon name="check" size={13} /><span>{d.text} <span class="idisc-quiet">{markedBy(d, me, now)}</span></span></span>)}
-            </span>
-          </button>
+          <ListRow size="lg" wrap lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={() => onOpen(e)}
+            sub={<>
+              {e.decided.map((d) => <span key={d.id} class="sheet-line"><span class="idisc-decw">{d.text}</span> {markedBy(d, me, now)}</span>)}
+              <span class="sheet-line">{appName(e.app)}</span>
+            </>} />
         </li>
       ))}
     </ul>

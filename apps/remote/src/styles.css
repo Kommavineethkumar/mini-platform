@@ -449,6 +449,21 @@ textarea { resize: vertical; min-height: 64px; }
 .rh-last.st-refused, .rh-last.st-changed { color: var(--warn-ink); }
 .rh-last.st-clicked, .rh-last.st-caret { color: var(--ok-ink); }
 
+/* The pad an app puts here while it presents (mini.phone): Back and Next at thumb size, Next the wider one, and the person's notes. */
+.pp { gap: var(--sp-15); }
+.pp-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.pp-app { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-at { flex: none; color: var(--ink); font-weight: var(--fw-semibold); }
+.pp-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.pp-of { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.pp-notes { max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--tb-pill); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.pp-steps { display: grid; grid-template-columns: 1fr 2fr; gap: var(--sp-2); }
+.tb-btn.pp-step { height: 64px; /* style-ok: found by a thumb without looking */ justify-content: center; font-size: var(--fs-body); border-radius: var(--r-lg); }
+.tb-btn.pp-next { background: var(--accent-fill); color: var(--on-accent); }
+.pp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pp-said { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.pp-said:empty { margin-top: calc(-1 * var(--sp-15)); }
+
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
 .rc { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -526,9 +541,9 @@ textarea { resize: vertical; min-height: 64px; }
 /* Windows contrast themes take fills and shadows away, and here they were the only sign of what is on, open or running. */
 @media (forced-colors: active) {
   .tb-btn, .tb-pill, .chip[role="option"], .sl-chip, .big-btn, .seg button, .pocket-k, .pocket-stop, .pocket-opt { border: 1px solid ButtonText; }
-  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .m-tabs button.on { border-top: 3px solid Highlight; }
-  .panel, .notice, .rh-pad, .rc-card, .sl-item, .actv { border: 1px solid CanvasText; }
+  .panel, .notice, .rh-pad, .rc-card, .pp-notes, .sl-item, .actv { border: 1px solid CanvasText; }
   .mini-bar, .rc-bar { border: 1px solid CanvasText; }
   .mini-bar > span, .rc-bar > i, .actv .bar > span, .live-dot, .pulse, .rh-dot { forced-color-adjust: none; background: Highlight; }
   .m-badge { border: 1px solid CanvasText; }
