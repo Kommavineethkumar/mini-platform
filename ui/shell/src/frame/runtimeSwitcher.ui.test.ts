@@ -55,11 +55,13 @@ it("draws every window as a card with a thumbnail of its panes", async () => {
   const r = rows();
   expect(r.map((x) => x.dataset.window)).toEqual(["main", "win_2", "win_3"]);
   expect(r[0]!.textContent).toContain("Main");
-  expect(r[0]!.textContent).toContain("2 panes");
+  expect(r[0]!.textContent).toContain("2 panes · Alpha, Beta");
   expect(r[0]!.textContent).toContain("here");
   expect(r[0]!.querySelectorAll(".rsw-thumb > span")).toHaveLength(2);
   expect(r[1]!.textContent).toContain("Agent");
-  expect(r[1]!.textContent).toContain("rt_abcde…");
+  // By what it holds, never by its id.
+  expect(r[1]!.querySelector(".who small")!.textContent).toBe("2 panes · Beta");
+  expect(r[1]!.textContent).not.toContain("rt_");
   expect([...r[1]!.querySelectorAll<HTMLElement>(".rsw-thumb > span")].map((s) => s.dataset.app)).toEqual(["g", "b"]);
   expect(r[2]!.querySelector(".rsw-thumb")!.classList.contains("empty")).toBe(true);
   expect(r[2]!.textContent).toContain("0 panes");

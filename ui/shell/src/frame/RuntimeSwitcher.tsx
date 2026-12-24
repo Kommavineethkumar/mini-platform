@@ -7,11 +7,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
-import { pageIcon } from "../state/pages";
+import { pageIcon, pageTitle } from "../state/pages";
 import { showMainWindow } from "../state/popWindows";
 import { closeMainWindow } from "./closeMain";
 import { runtimeBus, type PeerView, type RuntimePeer } from "../state/runtimeBus";
-import { attachHere, closeRuntimeWindow, focused, isRuntimeWindow, itemTitle, layout, openCore, peerWindows, runtime, tearOff } from "../state/store";
+import { appById, attachHere, closeRuntimeWindow, focused, isRuntimeWindow, itemTitle, layout, openCore, peerWindows, tearOff } from "../state/store";
 import "./magnet.css";
 
 export const runtimeSwitcherOpen = signal(false);
@@ -28,7 +28,11 @@ export function closeRuntimeSwitcher(restore = true) {
 export function toggleRuntimeSwitcher() { if (runtimeSwitcherOpen.peek()) closeRuntimeSwitcher(); else openRuntimeSwitcher(); }
 
 const panes = (n: number) => (n === 1 ? "1 pane" : `${n} panes`);
-const shortId = (id?: string) => (id ? (id.length > 9 ? `${id.slice(0, 8)}…` : id) : "");
+/** What is open in a window, by name: "2 panes · Notes, Terminal". A window is told by what it holds, never by its id; a name the row already leads with is not said twice. */
+function holds(views: readonly PeerView[], title: string): string {
+  const names = views.map((v) => (v.appId === CORE ? pageTitle(v.viewId) : appById.value.get(v.appId)?.manifest.name ?? "")).filter((n) => n && n !== title);
+  return [panes(views.length), [...new Set(names)].join(", ")].filter(Boolean).join(" · ");
+}
 
 /** A window's panes as column blocks with app icons (no screenshots). */
 export function Thumb({ views }: { views: readonly PeerView[] }) {
@@ -115,14 +119,14 @@ export function RuntimeSwitcher() {
         <div class="rsw-list" ref={list} role="listbox" tabIndex={0} aria-label="Open windows" aria-activedescendant={`rsw-row-${row}`} onKeyDown={onKey}>
           <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self} onClick={() => setSelected(null)}>
             <Thumb views={mine} />
-            <span class="who"><b>{selfTitle}</b><small>{[shortId(runtime.value.id), panes(mine.length)].filter(Boolean).join(" · ")}</small></span>
+            <span class="who"><b>{selfTitle}</b><small>{holds(mine, selfTitle)}</small></span>
             <span class="here">● here</span>
             <Button size="sm" kind="ghost" icon="x" onClick={closeSelf}>Close window</Button>
           </div>
           {peers.map((p, i) => (
             <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId} onClick={() => setSelected(p.windowId)}>
               <Thumb views={p.views} />
-              <span class="who"><b>{p.title}{p.hidden ? " (hidden)" : ""}</b><small>{[shortId(p.runtimeId), panes(p.views.length)].filter(Boolean).join(" · ")}</small></span>
+              <span class="who"><b>{p.title}{p.hidden ? " (hidden)" : ""}</b><small>{holds(p.views, p.title)}</small></span>
               <Button size="sm" onClick={() => focus(p)}>{p.hidden ? "Show" : "Focus"}</Button>
               <Button size="sm" kind="primary" disabled={!p.views.length} onClick={() => attach(p)}>Attach here</Button>
             </div>
