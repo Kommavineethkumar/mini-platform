@@ -18,12 +18,13 @@
 /* ---------------------------------------------------------------- the picture */
 /* Everything in the drawn window is in em of one size taken from the picture's width, so the drawing keeps its proportions at every
    window size and does not grow with the person's text size: it is a picture, and the words that matter are beside it. */
-.onb-scene { position: absolute; inset-block: 14px; inset-inline: 49% 14px; direction: ltr; forced-color-adjust: none; border-radius: 24px; overflow: hidden; container: onb-scene / size; pointer-events: none; user-select: none; -webkit-user-select: none; /* style-ok: a framed picture beside the words */
+.onb-scene { position: absolute; inset-block: 14px; inset-inline: 49% 14px; forced-color-adjust: none; border-radius: 24px; overflow: hidden; container: onb-scene / size; pointer-events: none; user-select: none; -webkit-user-select: none; /* style-ok: a framed picture beside the words */
   --w-ground: #fcfcfd; --w-side: #f1f1f4; --w-ink: #17181d; --w-soft: #6d6f7a; --w-line: rgba(20, 22, 40, .11); --w-fill: rgba(20, 22, 40, .06); --w-go: #17181d; --w-on-go: #ffffff; /* style-ok: the drawing's own colours, day */
   background: linear-gradient(168deg, #6fa3dc 0, #a9cbea 34%, #dfe6ea 62%, #f6dcc0 100%); } /* style-ok: a clear sky */
 .dark .onb-scene { --w-ground: #141417; --w-side: #0c0c0f; --w-ink: #f3f3f6; --w-soft: #9a9aa8; --w-line: rgba(255, 255, 255, .11); --w-fill: rgba(255, 255, 255, .07); --w-go: #f3f3f6; --w-on-go: #17181d; /* style-ok: the drawing's own colours, night */
   background: linear-gradient(168deg, #101d33 0, #223a5c 40%, #4d4a66 72%, #8a5d56 100%); } /* style-ok: the same sky after sunset */
-.onb-win { position: absolute; left: 9%; top: 11.5%; bottom: 8%; width: 124%; font-size: clamp(8px, 2.24cqw, 15px); display: grid; grid-template-columns: 14em minmax(0, 1fr); overflow: hidden; border-radius: 1.25em; background: var(--w-ground); color: var(--w-ink); line-height: 1.35; /* style-ok: the drawing, in em of the picture */
+.onb-scene::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); } /* style-ok: an edge where the drawn window runs off the picture */
+.onb-win { position: absolute; direction: ltr; left: 9%; top: 11.5%; bottom: 8%; width: 124%; font-size: clamp(8px, 2.24cqw, 15px); display: grid; grid-template-columns: 14em minmax(0, 1fr); overflow: hidden; border-radius: 1.25em; background: var(--w-ground); color: var(--w-ink); line-height: 1.35; /* style-ok: the drawing, in em of the picture */
   box-shadow: 0 0 0 1px rgba(10, 14, 40, .1), 0 4em 7em -1.5em rgba(16, 20, 60, .45); animation: onb-win-in 800ms var(--onb-move) backwards; } /* style-ok: the drawn window's own shade; it arrives once */
 @keyframes onb-win-in { from { opacity: 0; transform: translate(4%, 3%); } to { opacity: 1; transform: none; } }
 .onb-win :is(h2, p) { margin: 0; } .onb-win em { font-style: normal; } .onb-win small { font-size: .95em; /* style-ok: the drawing is sized in em with its frame */ color: var(--w-soft); }
@@ -71,7 +72,7 @@
 .onb-stage :is(.onb-head, .onb-body, .onb-foot, .onb-hello) { padding-inline: 0; }
 .onb-stage .t-head { margin: 0; font-size: calc(clamp(26px, 3cqw, 36px) * var(--text-scale)); line-height: 1.06; letter-spacing: -.035em; font-weight: 640; text-wrap: balance; } /* style-ok: the one large line of each step */
 .onb-stage .onb-hero-title { font-size: calc(clamp(32px, 4.1cqw, 48px) * var(--text-scale)); line-height: 1.02; letter-spacing: -.04em; } /* style-ok: the welcome line */
-.onb-stage .onb-lede { margin: var(--sp-3) 0 0; max-width: 44ch; font-size: var(--fs-lead); line-height: 1.5; text-align: left; }
+.onb-stage .onb-lede { margin: var(--sp-3) 0 0; max-width: 44ch; font-size: var(--fs-lead); line-height: 1.5; text-align: start; }
 .onb-stage .onb-ask { display: inline; }
 .onb-where { margin-bottom: var(--sp-3); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
 .onb-stage .onb-head { padding-block: 0 var(--sp-1); }
@@ -93,7 +94,7 @@
 :root[dir="rtl"] .onb-progress > i { transform-origin: right center; }
 
 /* ---------------------------------------------------------------- choices: one list with hairlines, a row each, the chosen row open */
-.onb-stage .onb-hello { align-items: stretch; text-align: left; gap: 0; padding-block: 0; min-height: 0; }
+.onb-stage .onb-hello { align-items: stretch; text-align: start; gap: 0; padding-block: 0; min-height: 0; }
 .onb-stage .onb-hello > * { animation: none; }
 .onb-stage :is(.onb-bento, .onb-modes, .onb-choices) { display: flex; flex-direction: column; gap: 0; width: 100%; max-width: none; margin: 0; border-top: 1px solid var(--hair); }
 .onb-stage .onb-bento { margin-top: clamp(18px, 3.6cqh, 32px); } /* style-ok: closes up in a short window */
@@ -102,8 +103,9 @@
 .onb-stage .onb-mode-hit { flex: none; gap: var(--sp-35); padding: var(--sp-4) 0; align-items: flex-start; min-height: 0; border-radius: var(--r-md); }
 .onb-stage .onb-engine { gap: var(--sp-35); padding: var(--sp-4) 0; }
 .onb-stage :is(.onb-mode-hit, .onb-engine) :is(.onb-tile, .lead-tile) { display: none; }
-.onb-stage .onb-mode-card:has(> .onb-mode-hit:focus-visible) { outline-offset: 2px; border-radius: var(--r-md); }
-.onb-stage .onb-engine:focus-visible { outline-offset: 2px; border-radius: var(--r-md); }
+/* The ring stands clear of the mark at the row's edge. */
+.onb-stage :is(.onb-mode-card:has(> .onb-mode-hit:focus-visible), .onb-engine:focus-visible, .onb-app:focus-visible) { outline: none; }
+.onb-stage :is(.onb-mode-card:has(> .onb-mode-hit:focus-visible), .onb-engine:focus-visible, .onb-app:focus-visible)::after { content: ""; display: block; position: absolute; inset: 1px -7px; border: 2px solid var(--focus-ring); border-radius: var(--r-md); box-shadow: none; opacity: 1; pointer-events: none; } /* style-ok: just inside the page's 8px gutter */
 /* The ring that marks the choice leads the row, as on any list of choices, and fills with a dot. */
 .onb-stage .onb-pick { order: -1; margin-top: 2px; } /* style-ok: on the first line's height */
 .onb-stage .onb-pick > svg { display: none; }
@@ -118,8 +120,7 @@
 
 /* ---------------------------------------------------------------- the starter apps: a list to tick; the picture answers */
 .onb-stage .onb-apps { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--hair); }
-.onb-stage .onb-app { gap: var(--sp-3); min-height: 41px; padding: var(--sp-1) 0; border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid var(--hair); }
-.onb-stage .onb-app:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-md); }
+.onb-stage .onb-app { position: relative; gap: var(--sp-3); min-height: 41px; padding: var(--sp-1) 0; border-radius: 0; background: none; box-shadow: none; border-bottom: 1px solid var(--hair); }
 .onb-stage .onb-app .mini-app-icon { transition: opacity var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .onb-stage .onb-app:not(.on) .mini-app-icon { filter: grayscale(1); opacity: .5; }
 /* The name and its line stand on one row, and the line goes under the name where they do not both fit: it is never cut short. */
@@ -157,7 +158,7 @@
   .onb-stage > .onb-card { inset: clamp(84px, 23cqh, 200px) 0 0 0; width: auto; padding-block-start: clamp(16px, 3.4cqh, 32px); } /* style-ok: the words take the page's width under the picture */
   .onb-stage .onb-step { justify-content: flex-start; }
   .onb-scene { inset: 10px 10px auto 10px; height: calc(clamp(84px, 23cqh, 200px) - 10px); border-radius: 18px; } /* style-ok: the same picture as a band: the top of the window */
-  .onb-win { left: 8%; right: 8%; top: 18%; bottom: auto; width: auto; height: 44em; font-size: clamp(8px, 1.7cqw, 12px); } /* style-ok: the window's top edge, whole from side to side */
+  .onb-win { left: 8%; top: 18%; bottom: auto; width: max(84%, 49em); height: 44em; font-size: clamp(8px, 1.7cqw, 12px); } /* style-ok: the window's top edge, whole from side to side where it fits */
   .onb-win-main { padding-top: 1.8em; } .onb-win-list em, .onb-win-bar > span { margin-right: 0; } .onb-win-chat { padding-right: 0; } /* style-ok: the drawing, in em; here the window is whole */
   .onb-stage[data-step="welcome"] .onb-hello { margin-block: 0 auto; }
 }
@@ -168,10 +169,14 @@
 }
 
 /* ---------------------------------------------------------------- reduced motion, forced colours */
-:root[data-motion="reduced"] :is(.onb-win .mini-app-icon, .onb-row > :first-child, .onb-progress > i) { transition: none; }
+:root[data-motion="reduced"] .onb-win .mini-app-icon { transition: none; }
+:root[data-motion="reduced"] .onb-stage .onb-row > :first-child { transition: none; }
+:root[data-motion="reduced"] .onb-progress > i { transition: none; }
 :root[data-motion="reduced"] :is(.onb-win, .onb-win-main, .onb-win-apps.all > span, .onb-win-pins > span, .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) :is(.onb-win .mini-app-icon, .onb-row > :first-child, .onb-progress > i) { transition: none; }
+  :root:not([data-motion="full"]) .onb-win .mini-app-icon { transition: none; }
+  :root:not([data-motion="full"]) .onb-stage .onb-row > :first-child { transition: none; }
+  :root:not([data-motion="full"]) .onb-progress > i { transition: none; }
   :root:not([data-motion="full"]) :is(.onb-win, .onb-win-main, .onb-win-apps.all > span, .onb-win-pins > span, .onb-stage .onb-hello > *, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot)) { animation-name: mini-fade; }
 }
 @media (forced-colors: active) {

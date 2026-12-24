@@ -72,12 +72,12 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-pick::before, :root:not([data-motion="full"]) .onb-pick > svg, :root:not([data-motion="full"]) .onb-mode-card::after, :root:not([data-motion="full"]) .onb-engine::after { transition: none; } }
 
 /* One engine: the button is the card. */
-.onb-engine { position: relative; display: flex; gap: var(--sp-3); align-items: flex-start; text-align: left; width: 100%; min-width: 0; padding: 13px var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); color: inherit; font: inherit; box-shadow: var(--c-card-sh, var(--card-shadow)); cursor: default; }
+.onb-engine { position: relative; display: flex; gap: var(--sp-3); align-items: flex-start; text-align: start; width: 100%; min-width: 0; padding: 13px var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); color: inherit; font: inherit; box-shadow: var(--c-card-sh, var(--card-shadow)); cursor: default; }
 .onb-engine:hover:not([aria-disabled="true"]) { box-shadow: var(--c-card-sh, var(--hover-shadow, var(--card-shadow))); }
 .onb-engine:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .onb-engine[aria-checked="true"] { background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
 .onb-engine-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.onb-mode-hit { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; min-height: 52px; padding: var(--sp-15); border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: default; }
+.onb-mode-hit { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; min-height: 52px; padding: var(--sp-15); border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: start; font: inherit; cursor: default; }
 .onb-mode-hit:focus-visible { outline: none; }
 /* The ring goes round the card, outside its selected edge: inside, the two blue outlines read as a drawing mistake. */
 .onb-mode-card:has(> .onb-mode-hit:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
