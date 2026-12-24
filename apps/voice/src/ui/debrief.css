@@ -12,15 +12,15 @@
 .voice .deb-more { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: var(--sp-1); }
 .voice .deb-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 
-/* The words sit in a textarea on top of a hidden copy of themselves, which gives the box its height. */
+/* The words sit in a textarea on top of a hidden copy of themselves, which gives the box its height. Blocks, not a grid:
+   WebKit does not measure generated words again when a grid gets narrower, and the last line was cut. */
 .voice .line-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-width: 0; }
 .voice .line-row > .mini-check { margin-top: var(--sp-15); }
 .voice .line-body { flex: 1; min-width: 0; }
-.voice .line-grow { display: grid; min-width: 0; }
-.voice .line-grow::after { content: attr(data-text); visibility: hidden; white-space: pre-wrap; }
-.voice .line-grow > textarea.inp { height: 100%; min-height: 0; resize: none; overflow: hidden; }
+.voice .line-grow { position: relative; min-width: 0; }
+.voice .line-grow::after { content: attr(data-text); display: block; visibility: hidden; white-space: pre-wrap; }
+.voice .line-grow > textarea.inp { position: absolute; inset: 0; height: 100%; min-height: 0; resize: none; overflow: hidden; }
 .voice .line-grow::after, .voice .line-grow > textarea.inp {
-  grid-area: 1 / 1;
   box-sizing: border-box;
   width: 100%;
   min-height: var(--field-h);
