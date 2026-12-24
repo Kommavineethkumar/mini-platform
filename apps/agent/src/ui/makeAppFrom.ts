@@ -37,7 +37,7 @@ function tableIn(md: string): { table: SeedTable; around: string } | null {
   const read = markdownBlocks(lines.slice(found.from, found.to).join("\n"))[0];
   if (read?.kind !== "table" || read.head.length < 2 || !read.rows.length || read.head.some((h) => !h.trim())) return null;
   return {
-    table: { columns: read.head.map((name) => ({ name })), rows: read.rows.slice(0, SEED_LIMITS.rows), count: read.rows.length },
+    table: { columns: read.head.map((name) => ({ name })), rows: read.rows, count: read.rows.length },
     around: [...lines.slice(0, found.from), ...lines.slice(found.to)].join("\n"),
   };
 }

@@ -112,6 +112,7 @@ import { ArrivedSketch } from "./ArrivedSketch";
 import { KIND_WORD, originFor, originOf, seedOffers, senderOf, type AppSeed, type Origin } from "../core/seed";
 import { MAKE_APP_INTENT, readAppSeed } from "@mini/sdk";
 import { SeedCard } from "./SeedCard";
+import { SeedSheet } from "./SeedSheet";
 import { OriginRow, useOrigins, type OriginStore } from "./origins";
 import { appPlace, backArrived, promptArrived, promptBox, workScreen } from "./trailArrive";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
@@ -397,7 +398,7 @@ const COPIES_LOOKED_AT = 30;
 const NOT_HERE = "That app isn't among your apps here. A teammate made it, or you did in another workspace or on another computer.";
 type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team" | "seed"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[];
   /** Make an app from this (core/seed.ts): what came, and the app Mini says it came from. Only with `from` "seed". */
-  seed?: { seed: AppSeed; app: string; appName?: string };
+  seed?: { seed: AppSeed; app: string; appName?: string; /** The person would rather say what it should do in words. */ inWords?: true };
 };
 
 export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
@@ -1302,7 +1303,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     } catch (e) { setArrivalProblem(`This app could not be opened. ${e instanceof Error ? e.message : String(e)}`); }
   };
   /** Opens an app that Builder wrote by itself as a new app of the person's own. `rows`: what is kept beside it before it shows. */
-  const openMade = async ({ html, header, plan }: { html: string; header: AppHeader; plan: string }, how: { ask: string; say: string; rows?: HeldRows } = { ask: readyAsk(header.name), say: READY_SAY }) => {
+  const openMade = async ({ html, header, plan }: { html: string; header: AppHeader; plan: string }, how: { ask: string; say: string; rows?: HeldRows; from?: Arrival["seed"] } = { ask: readyAsk(header.name), say: READY_SAY }) => {
     const base = currentDraft.current ?? draft;
     stop();
     cancelPendingSave();
@@ -1312,6 +1313,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const fresh = withApp({ ...await host.store.create(name), name }, app);
     await host.store.save(fresh);
     if (how.rows && fresh.projectId) await keptRows.keep(fresh.projectId, how.rows);
+    // No model wrote it, so nothing of what it came from is kept but its name and the way back.
+    if (how.from && fresh.projectId) {
+      const { material: _, ...from } = originOf(fresh.projectId, how.from.seed, how.from.app, how.from.appName ?? "", Date.now());
+      origins.keep(from);
+      setArrival(null);
+    }
     setArrivalProblem(undefined); setProblem(undefined); setUnsent(null); setPlanAsk(null); setNewChat(null); setSample(undefined);
     update(fresh);
     setAtStart(false);
@@ -1319,16 +1326,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setSide("app");
   };
   /** Start › Make the app, from a spreadsheet (core/fromSheet.ts). Its rows are kept beside the draft and are no part of the app. */
-  const useSheet = async (plan: SheetPlan, rows: SheetRows) => {
+  const useSheet = async (plan: SheetPlan, rows: SheetRows, from?: Arrival["seed"]) => {
     const [{ appOf }, { ownApp }, { composeApp, planOf }, { holdRows, partsOf: inParts }] = await Promise.all([import("../core/fromSheet"), import("../core/ready/own"), import("../core/ready/compose"), import("../core/keptRows")]);
     const spec = ownApp(appOf({ ...plan, name: readyName(plan.name.trim(), (apps ?? []).map((a) => a.name)) }));
     const parts = inParts(rows) ?? [];
     const many = spec.tables[spec.main]?.many ?? "rows";
     const count = parts.reduce((n, x) => n + x.records.length, 0);
     await openMade({ ...composeApp(spec), plan: planOf(spec) }, {
-      ask: `Make an app from my spreadsheet: ${spec.name}`,
+      ask: from ? `Make an app from my ${KIND_WORD[from.seed.kind]} “${from.seed.title}”` : `Make an app from my spreadsheet: ${spec.name}`,
       say: count ? `Your app is ready, with your ${count.toLocaleString()} rows in it. They are not part of the app: they stay on this device, and go in when you add it to your Mini.` : "Your app is ready. Add your first one, or bring rows in once it is in your Mini.",
       ...(count ? { rows: holdRows(parts, spec.main, many, `sheet-${uniqueId()}`) } : {}),
+      ...(from ? { from } : {}),
     });
   };
   /** Start › Your own list (core/ownList.ts). */
@@ -1997,11 +2005,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.handoffsSeen?.set(addSeen(seen, seed.id)).catch(() => {});
     const appName = (await host.installed?.().catch(() => []))?.find((a) => a.id === app)?.name;
     setArrivalProblem(undefined);
-    setArrival({ id: seed.id, from: "seed", title: seed.title, prefill: seedOffers(seed)[0]?.words ?? "", seed: { seed, app, ...(appName ? { appName } : {}) } });
+    setArrival({ id: seed.id, from: "seed", title: seed.title, prefill: seed.sheet ? "" : seedOffers(seed)[0]?.words ?? "", seed: { seed, app, ...(appName ? { appName } : {}) } });
     setWorking(false);
     setAtStart(true);
   };
   useEffect(() => host.onHanded?.((i) => { void onHanded.current(i); }), [host]);
+  /** Start's box with words for a table that was handed over, as for anything else that is. Its rows stay out of it. */
+  const inWords = (a: Arrival) => { if (a.seed) setArrival({ ...a, id: `${a.id}-words`, prefill: seedOffers(a.seed.seed)[0]?.words ?? "", seed: { ...a.seed, inWords: true } }); };
   const openOrigin = (o: Pick<Origin, "app" | "back">) => (o.back && host.openView ? () => { if (o.back) host.openView?.({ app: o.app, view: o.back.view, params: o.back.params }); } : undefined);
   // Build together (Labs, core/together.ts): a Creative session on this device sends what the group chose, after the bench
   // person pressed Build it there. It is built like an ask typed in the chat: in a new app, or in the app the session built
@@ -2427,6 +2437,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); } }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           {...(arrival?.seed && !arrival.quiet ? { seed: {
             offers: seedOffers(arrival.seed.seed),
+            ...(arrival.seed.seed.sheet && !arrival.seed.inWords ? { table: <SeedSheet key={arrival.id} {...arrival.seed} onMake={(plan, rows) => useSheet(plan, rows, arrival.seed)}
+              onClose={() => setArrival((a) => a && { ...a, quiet: true, seed: undefined })} onFail={() => inWords(arrival)}
+              {...(modelStatus?.access === "ready" ? { onDescribe: () => inWords(arrival) } : {})} /> } : {}),
             // Left out, the words stay in the box, and what is made from them then is a new app like any other.
             card: <SeedCard key={arrival.id} {...arrival.seed} onDismiss={() => setArrival((a) => a && { ...a, quiet: true, seed: undefined })}
               {...(openOrigin({ app: arrival.seed.app, back: arrival.seed.seed.back }) ? { onOpen: openOrigin({ app: arrival.seed.app, back: arrival.seed.seed.back }) } : {})} />,
