@@ -57,6 +57,18 @@ describe("the exact fields that leave", () => {
     expect((await gather(hit("chat"), { turns: [{ who: "you", text: "MY-WORDS" }] })).got).toEqual({ ok: false, message: "That chat has no answer to send yet." });
   });
 
+  it("an event: its title, when it is and its notes, on the day it was found, without who is on it or its call", async () => {
+    const actions = [A("schedule.events.list.v1", "dev.mini.schedule")];
+    const talk = hit("event", { appId: "dev.mini.schedule", title: "Talk", params: { eventId: "x1", day: "2026-12-28" } });
+    const e = { id: "x1", title: "Talk", start: "2026-12-28T10:00:00", end: "2026-12-28T11:00:00", notes: "Bring figures", people: ["SECRET-NAME"], host: "SECRET-HOST", link: "https://call.example/SECRET" };
+    const { got, calls } = await gather(talk, { events: [e] }, { actions });
+    expect(got).toMatchObject({ ok: true, intent: "share.text", data: { title: "Talk", text: expect.stringMatching(/^Talk\n\n.*2026.* to .*\n\nBring figures$/), back: { view: "main", params: { eventId: "x1", day: "2026-12-28" } } } });
+    expect(JSON.stringify(got)).not.toContain("SECRET");
+    expect(calls[0]?.input).toEqual({ from: "2026-12-28", to: "2026-12-28", limit: 100 });
+    expect((await gather(talk, { events: [{ ...e, private: true }] }, { actions })).got).toMatchObject({ ok: false });
+    expect(sendSource({ id: "e", kind: "event", title: "Talk", data: { ...talk, facts: { private: true } } }, { typed: "", selection: null }, actions)).toBeNull();
+  });
+
   it("a board task: its title, notes and due day, without who it is for", async () => {
     const { got } = await gather(hit("task"), { tasks: [{ id: "other", title: "No" }, { id: "x1", title: "Book it", notes: "By train", due: "2026-12-31", assignee: "SOMEONE", createdBy: "SOMEONE" }] });
     expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Book it", text: "Book it\n\nBy train\n\nDue 2026-12-31", back: { view: "main", params: { task: "x1", taskId: "x1" } } } });

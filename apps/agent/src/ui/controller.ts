@@ -7,6 +7,9 @@ import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
+import type { BotLooks } from "../core/bot-looks";
+import type { BotUpdate } from "../core/bot-updates";
+import type { LookActions } from "./controllerLooks";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -33,7 +36,7 @@ import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mi
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
-import { estimateTokens, shouldCompact } from "../core/compact";
+import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
@@ -880,6 +883,7 @@ export class Controller {
       ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
+      ...(cfg.goOn ? { goOn: true } : {}),
       thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
@@ -3038,6 +3042,37 @@ export class Controller {
   private botsQuiet(act: (b: BotActions) => Promise<unknown>): void {
     this.bots(act).catch(() => undefined);
   }
+
+  // A bot that looks around by itself (controllerLooks.ts), loaded on first use.
+  private looksLoaded: LookActions | undefined;
+  private looksLoading: Promise<LookActions> | undefined;
+  private loadLooks(): Promise<LookActions> {
+    if (this.looksLoaded) return Promise.resolve(this.looksLoaded);
+    const ctl = this;
+    this.looksLoading ??= import("./controllerLooks").then(({ LookActions }) => (this.looksLoaded = new LookActions({
+      mini: this.mini, store: this.store, kv: this.platform.store,
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      set: (patch) => this.set(patch), open: (id) => this.open(id), send: (text, attachments) => this.send(text, { literal: true, attachments }),
+      patchConv: (id, patch) => this.patchConv(id, patch),
+    })), (e: unknown) => { this.looksLoading = undefined; throw e; });
+    return this.looksLoading;
+  }
+  loadBotLooks(): Promise<void> { return this.loadLooks().then((l) => l.load(), () => undefined); }
+  /** The terms a new Start offers; undefined until the models are read, or with none that may be used. */
+  offerBotLooks(): BotLooks | undefined { return this.looksLoaded?.offer(); }
+  saveBotLooks(id: string, terms: BotLooks): Promise<void> { return this.loadLooks().then((l) => l.save(id, terms)); }
+  onlyWhenAsked(id: string): Promise<void> { return this.loadLooks().then((l) => l.stop(id)); }
+  quietBot(id: string, until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quiet(id, until)); }
+  quietAllBots(until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quietAll(until)); }
+  tellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.tell(id, text)); }
+  untellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.untell(id, text)); }
+  lookNow(id: string): Promise<string | undefined> { return this.loadLooks().then((l) => l.lookNow(id)); }
+  laterBotUpdate(id: string, uid: string): Promise<number> { return this.loadLooks().then((l) => l.later(id, uid)); }
+  doneBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.done(id, uid)); }
+  usefulBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.useful(id, uid)); }
+  lessLikeThis(id: string, u: BotUpdate): Promise<void> { return this.loadLooks().then((l) => l.lessLikeThis(id, u)); }
+  answerBotUpdate(id: string, u: BotUpdate, answer: string): Promise<boolean> { return this.loadLooks().then((l) => l.answer(id, u, answer)); }
+  setBackgroundCap(usd: number): Promise<void> { return this.loadLooks().then((l) => l.setCap(usd)); }
 
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots((b) => b.createBot(...a)); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots((b) => b.configureBot(...a)); }
@@ -8587,6 +8622,21 @@ export class Controller {
     });
   }
 
+  /**
+   * Changes what a chat keeps of its summarized messages: a line gets `text`, goes without it, or `text` alone is added.
+   * `was` is the line as the person saw it, so that a summary made since is never changed by mistake.
+   */
+  async changeKeptLine(id: string, o: { line?: number; was?: string; text?: string }): Promise<void> {
+    const text = o.text?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (o.line === undefined && !text) return;
+    await this.editConv((c) => {
+      if (o.line !== undefined && keptLines(c.history)?.[o.line] !== o.was) throw new Error("These notes have changed since. Look at them again.");
+      const own = editKept(c.history, o.line === undefined ? { add: [text!] } : text ? { change: [{ line: o.line, text }] } : { drop: [o.line] }, c.tune?.own);
+      if (!own) return false;
+      c.tune = { ...c.tune, own };
+    }, id);
+  }
+
   async unpinContext(id: string): Promise<void> {
     await this.editConv((c) => {
       if (!c.pinnedContext?.some((p) => p.id === id)) return false;
@@ -9052,13 +9102,18 @@ export class Controller {
    * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
    * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
    */
-  continueShared(chat: SharedChat, copy: SharedCopy): void {
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
     if (this.disposed) return;
-    if (this.openId()) this.newChat();
+    if (into === undefined) { if (this.openId()) this.newChat(); }
+    else {
+      if (this.openId() !== into) await this.open(into);
+      if (this.disposed || this.openId() !== into) return;
+    }
     const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
+
 
   /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
   async useSuggestion(chatId: string, text: string): Promise<void> {

@@ -114,7 +114,7 @@ describe("A bot's profile", () => {
     await openProfile(c, scout);
     expect(lines("What it can do")).toEqual(["Asks you before it changes anything.", "Works in any app."]);
     expect(lines("What makes it run")).toEqual(["Only when you message it."]);
-    expect(lines("How it is doing")).toEqual(["No runs yet"]);
+    expect(lines("How it is doing")).toEqual(["New"]);
   });
 
   it("lists the routines of the bot whose chat is open, and never lends them to another bot", async () => {

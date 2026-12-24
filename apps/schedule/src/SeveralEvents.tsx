@@ -8,7 +8,7 @@ import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
 import type { CopyAnswer, CopyAsk } from "./RepeatWeekDialog";
 import { manySaid, rowEvent, rowProblem, type Many, type ManyRow } from "./sentMany";
-import { LIMITS } from "./model";
+import { LIMITS, dayFromKey, daysBetween } from "./model";
 import { partSaid } from "./repeatWeek";
 
 export interface SeveralEventsProps {
@@ -24,6 +24,7 @@ export interface SeveralEventsProps {
   onClose: () => void;
 }
 const VISIBILITY = [{ value: "everyone" as const, label: "Everyone here" }, { value: "me" as const, label: "Only me" }];
+const daysOn = (r: ManyRow): number => daysBetween(dayFromKey(r.date) ?? 0, dayFromKey(r.last) ?? 0) + 1;
 const eventsWord = (n: number): string => `${n} ${n === 1 ? "event" : "events"}`;
 
 export function SeveralEvents(p: SeveralEventsProps) {
@@ -79,9 +80,11 @@ export function SeveralEvents(p: SeveralEventsProps) {
               <div class="sv-fields">
                 <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={problem && !r.title.trim() ? true : undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
                 <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
-                <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />
+                {/* Several whole days: when they end. Emptied, it is one day, which can have a time. */}
+                {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
+                  : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.start ? "" : "Whole day. "}{r.under && <><q>{r.under}</q>, </>}<q>{r.line}</q></>}</p>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{r.under && <><q>{r.under}</q>, </>}<q>{r.line}</q></>}</p>
             </div>
           </li>;
         })}</ul>

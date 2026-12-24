@@ -1,4 +1,4 @@
-import { parseDatesList } from "@mini/sdk/dates";
+import { ownActs, parseDatesList } from "@mini/sdk/dates";
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -29,7 +29,18 @@ it("gives the day each chore is next due, a late one today, and none that is pau
   const off = (await run("chores.add.v1", { name: "Mow", rhythm: "1 week", lastDone: "2026-12-20" })).chore.id;
   await run("chores.update.v1", { id: off, paused: true });
   expect(await dates("2026-12-01", "2027-12-01")).toEqual([
-    { id: expect.any(String), title: "Water the plants", day: "2026-12-24", detail: "Due 3 days ago", open: expect.anything() },
-    { id: filter, title: "Change the filter", day: "2027-01-10", detail: "Every 3 months, Kitchen", open: { view: "main", params: { chore: filter } } },
+    { id: expect.any(String), title: "Water the plants", day: "2026-12-24", detail: "Due 3 days ago", open: expect.anything(), done: expect.objectContaining({ action: "chores.done.v1" }) },
+    { id: filter, title: "Change the filter", day: "2027-01-10", detail: "Every 3 months, Kitchen", open: { view: "main", params: { chore: filter } }, done: { label: "Mark done", said: "Marked done", action: "chores.done.v1", input: { id: filter } } },
   ]);
+});
+it("is marked done by Schedule, once a day, and taken back", async () => {
+  await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days", lastDone: "2026-12-18" });
+  const one = async () => (await dates("2026-12-01", "2027-12-01"))[0];
+  const before = await one(), { action, input } = before?.done ?? { action: "" };
+  expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(action)).toBe(true);
+  const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
+  expect(await one()).toMatchObject({ id: before?.id, day: "2026-12-27" });
+  expect(await one()).not.toHaveProperty("done");
+  await host.run(worker, undo.action, undo.input, SCHEDULE);
+  expect(await one()).toEqual(before);
 });

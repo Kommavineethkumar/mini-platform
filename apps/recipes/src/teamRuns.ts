@@ -13,7 +13,6 @@ import { startWords } from "./routineWords";
 import { namesOf } from "./runDid";
 import { RUNS, isRecord, personName } from "./suggestions";
 import type { TeamLinks, TeamRecipe } from "./teamRecipes";
-import { type TeamResult, sharerOf } from "./teamResults";
 
 const WHEN_MOST = 400;
 /** So many of a person's times are said; whoever has more runs it "at other times" too. */
@@ -96,6 +95,3 @@ export function runnerList(entries: readonly CollabEntry<unknown>[], me: string,
     return r ? [{ item, person: e.by, by: r.by, when: r.when, mine: e.by === me, at: e.pending ? now : e.at, ...(e.pending ? { waiting: true as const } : {}) }] : [];
   }).sort((a, b) => b.at - a.at || a.person.localeCompare(b.person));
 }
-
-/** The newest result this person shared from the recipe they run. `results`: newest first. */
-export const newestOf = (runner: TeamRunner, results: readonly TeamResult[]): TeamResult | undefined => results.find((r) => r.from === runner.item && sharerOf(r.key) === runner.person);

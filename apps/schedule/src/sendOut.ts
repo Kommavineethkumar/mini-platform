@@ -1,17 +1,23 @@
 // An event on its way to another app: "Send to…" (the intent `share.text`). Pure. Who is on the event is left out: the person
 // chose to send what it is about, not the list of people.
 import { addDays, dayFromKey, dayKey, expandEvents, isJoinLink, rangeLabel, repeatSaid, type ScheduleEvent, type Span } from "./model";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Back } from "./origin";
+import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 /** "Monday, December 28, 2026, 10:00 – 11:00", and through which day when it does not end on the one it starts on. */
 export function whenWords(v: Span, hour12: boolean): string {
   const day = (ts: number) => new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  if (isWholeDays(v)) return daysOf(v) === 1 ? `${day(v.start)}, all day` : `${day(v.start)} to ${day(lastDayOf(v))}`;
   const last = v.end > v.start ? v.end - 1 : v.end;
   return `${day(v.start)}, ${rangeLabel(v.start, v.end, hour12)}${dayKey(last) === dayKey(v.start) ? "" : ` (ends ${day(last)})`}`;
 }
 
 /** The view params that open this event again in Schedule, on that day (openAt.ts). */
 export const eventBack = (eventId: string, day: string): Back => ({ view: "main", params: { eventId, day } });
+
+/** "Add to a task…": the event's title and the way back to it on that day. Board keeps such a link for this person alone, so an Only me event is fine. */
+export const eventToTask = (title: string, eventId: string, day: string): TaskLink => taskLink(title, eventBack(eventId, day));
 
 /** The event as words: when it is, how it repeats, where to join, and its notes. Its title goes beside them. */
 export function eventText(v: ScheduleEvent, hour12: boolean): string {
