@@ -55,9 +55,10 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   // The sites the runtime lets `mini.fetch` reach are the manifest's own `net.fetch` hosts, so the two cannot differ.
   const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
   const use = usedActions(app.html).ids.filter(actionIdOk).slice(0, MAX_USES);
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}) };
+  const surfaces = surfacesOf(app.html);
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(surfaces.tables ? { watch: true } : {}) };
   const worker = appWorkerSource(draft, app);
-  const boot = `${MB_BOOT}\n${appBootSource(surfacesOf(app.html))}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  const boot = `${MB_BOOT}\n${appBootSource(surfaces)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   const page = sanitize(app.html).html;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),

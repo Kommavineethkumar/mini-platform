@@ -6,6 +6,7 @@
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
 import { CROSS_APP_PLATFORM_ROW } from "./crossApp";
+import { TABLE_USE } from "./records";
 import { INBOX_USE, REMINDERS_KEY, REMINDERS_KEY_USE, SURFACE_LIMITS, WIDGET_KEY } from "./surfaces";
 
 export interface PlatformCapability {
@@ -23,8 +24,8 @@ export interface PlatformCapability {
 export const PLATFORM: readonly PlatformCapability[] = [
   {
     id: "storage.kv",
-    // `mini.inbox` reads the lines waiting for the app from its own storage (surfaces.ts).
-    use: new RegExp(`(?<![\\w$])(?:localStorage|sessionStorage)(?![\\w$])|${INBOX_USE.source}`),
+    // `mini.inbox` reads the lines waiting for the app from its own storage (surfaces.ts); `mini.table` keeps records there.
+    use: new RegExp(`(?<![\\w$])(?:localStorage|sessionStorage)(?![\\w$])|${INBOX_USE.source}|${TABLE_USE.source}`),
     autoGranted: true,
     prompt: {
       label: "Saving",

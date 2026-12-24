@@ -16,6 +16,8 @@ app that uses none ships exactly as before: `manifest.json`, `icon.svg`, `ui/ind
 | Reminders | keeps `[{ at: <ms>, text }]` in localStorage `"app:reminders"` | names `"app:reminders"` and writes localStorage | action `<app id>.reminders.v1` (`local`) and a `background` block: `startup` and `interval` every 300 s |
 | Files | `<input type="file">` + `FileReader`; `Blob` + `URL.createObjectURL` + `a[download]` | n/a | nothing: no permission, no worker |
 
+Apps that keep lists of things declare them as tables, which the Agent and other apps can use: `builder-app-records.md`.
+
 When any of the middle three is on, the package also ships `worker.js`: one plain script with no imports, generated
 from functions in `surfaces.ts` (no toolchain), whose default export is the action table.
 
