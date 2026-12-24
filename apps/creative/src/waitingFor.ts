@@ -7,10 +7,11 @@
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
 //     4 new cards since you looked       written by others
-//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (cameTo.ts)
+//     Decided: Warm Oven                 what it came to, quietly, when nothing above waits there (result.ts saidOf)
+//     5 actions                          the same for the other kinds of session
 //     12 cards                           when it has come to nothing yet
 //
-// What you wrote yourself never counts. A line never quotes a card. When you last had a session open is kept on this device
+// What you wrote yourself never counts. A line about something that waits never quotes a card. When you last had a session open is kept on this device
 // (`markLooked`); a trace you left from another one, a card, a vote or an answer of yours, moves that on.
 //
 // The newest few sessions are read (`readWaiting`) as feedbackLink.ts reads them: each room opened with presence off, so nobody is
@@ -25,7 +26,7 @@ import type { Landing } from "./landing";
 import { answersSince, answersText, askedText, looksOf } from "./askLook";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
-import { count, resultOf } from "./result";
+import { count, saidOf } from "./result";
 import { ME } from "./rooms";
 import { downOf, roundOf, withoutDown } from "./round";
 import { roomSettled } from "./trail";
@@ -107,7 +108,7 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   const fresh = since === null ? 0 : theirs.filter((e) => e.value.at > since).length;
   if (fresh > 0) return { text: `${count(fresh, "new card", "new cards")} since you looked` };
   // Cards still face down are nobody's result yet.
-  const result = resultOf(up, kind, me);
+  const result = saidOf(up, kind, me);
   return result ? { text: result, quiet: true } : null;
 }
 
