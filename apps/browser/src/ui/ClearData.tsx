@@ -1,7 +1,7 @@
-// Clear browsing data and Forget this site (PAR10). Both call the host's `data.clear` (CONTRACT § 3.1.1) through wv.clearData,
+// Clear cookies and site data and Forget this site (PAR10). Both call the host's `data.clear` (CONTRACT § 3.1.1) through wv.clearData,
 // and only when the person presses the button that says so: nothing here clears on its own, on open or for an agent.
 //
-// * ClearDataPanel (History page, "Clear browsing data"): which time (Last hour, Today, Everything), which sites (all, or one
+// * ClearDataPanel (History page, "Clear cookies and site data"): which time (Last hour, Today, Everything), which sites (all, or one
 //   site typed in) and what (cookies and sign-ins, cached files, site data), in the personal profile, in the engine Mini
 //   browses with. The answer is one plain line: what was cleared, or why nothing was (core/clearData.ts `clearProblem`).
 // * ForgetSite (Site information, "Forget this site"): this tab's site, in this tab's profile and engine: its cookies and site
@@ -19,6 +19,7 @@ import { mini } from "../mini";
 import { shortName, usable } from "../engines/model";
 import { currentEngine, engineById, engines } from "../engines/registry";
 import { wv } from "../webview";
+import { forgetTyped } from "../typedGate";
 import { clearSummary } from "./clearSummary";
 
 type Outcome = { ok: boolean; text: string };
@@ -50,6 +51,7 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
       if (kinds.includes("storage")) {
         await forgetCompared(args.origins, args.since);
         await forgetClosedPages(undefined, args.origins, args.since);
+        await forgetTyped({ origins: args.origins, since: args.since }).catch(() => {});
       }
       setOutcome({ ok: true, text: clearDone(kinds, range, origins ? hostOf(origins[0]) : undefined) });
     } catch (e) {
@@ -59,8 +61,8 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
     }
   };
   return (
-    <section aria-label="Clear browsing data" class="clear-data">
-      <h2 class="clear-data-title">Clear browsing data</h2>
+    <section aria-label="Clear cookies and site data" class="clear-data">
+      <h2 class="clear-data-title">Clear cookies and site data</h2>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{`Removes what sites stored on this device for your personal tabs${only ? ` in ${only}` : ""}. Your history stays: to delete it, use Clear history.`}</div>
       {/* The group names are plain lines, not legends: in a column like this one WebKit counts a legend's height twice, which left an
           empty band under the buttons. */}
@@ -124,6 +126,7 @@ export async function forgetSite(tab: SiteTab, engine?: string): Promise<Outcome
   forgetSiteAnswers(new URL(tab.url).origin, tab.profile);
   await forgetCompared(origins);
   await forgetClosedPages(tab.profile, origins);
+  await forgetTyped({ origins }).catch(() => {});
   return { ok: true, text: `Forgot ${hostOf(tab.url)}. You are signed out of it here.` };
 }
 

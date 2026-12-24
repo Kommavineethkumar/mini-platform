@@ -34,6 +34,21 @@ describe("the plans of a price page", () => {
     expect(plans("Pro\n€8.25 / month, billed annually\n€99 / year", { url: "https://tool.example" })).toEqual(["Pro | 9900 EUR | 1 year"]);
     expect(plans("Pro\n€8.25 / month\nbilled annually", { url: "https://tool.example" })).toEqual([]);
   });
+  it("a page that shows months and bills years: the year is the price", () => {
+    const vault = "Pricing shown in USD and based on an annual subscription\nPremium\n$1.65\nper month\nBilled annually at US$19.80\nFamilies\n$3.99\nper month\nUp to 6 users\nBilled annually at US$47.88\nCompare\nPremium\nUS$1.65/month – 1 account";
+    expect(plans(vault, { url: "https://vault.example/pricing" })).toEqual(["Premium | 1980 USD | 1 year", "Families | 4788 USD | 1 year"]);
+    // Without that sentence too, and a plan that is sold by the month stays.
+    expect(plans("Families\n$3.99\nper month\nUp to 6 users\nBilled annually at $47.88\nBasic\n$2\nper month", { url: "https://vault.example/pricing", lang: "en-US" })).toEqual(["Families | 4788 USD | 1 year", "Basic | 200 USD | 1 month"]);
+    expect(plans("Prices are for an annual plan\nPro\n$5 / month\n$7 / month, billed monthly", { url: "https://vault.example/", lang: "en-US" })).toEqual(["Pro | 700 USD | 1 month"]);
+  });
+  it("one plan paid by the month or for twelve of them", () => {
+    expect(plans("Individual\n$6\nper month\nPay yearly and save $12\n$5\nper month\n$60 for 12 months", { url: "https://mail.example/pricing", lang: "en-US" })).toEqual(["Individual | 600 USD | 1 month", "Individual | 6000 USD | 1 year"]);
+  });
+  it("a name of plain words before a colon, and whose dollar it is when the page says so", () => {
+    expect(plans("Pricing (US Dollar)\nStandard with ads: $8.99 / month\nStandard: $17.99 / month\nExtra member with ads: $6.99 / month", { url: "https://help.video.example/de/node/24926", lang: "de" })).toEqual(["Standard with ads | 899 USD | 1 month", "Standard | 1799 USD | 1 month", "Extra member with ads | 699 USD | 1 month"]);
+    expect(plans("Prices in Canadian dollars\nPro\n$9 / month", { url: "https://x.example/" })).toEqual(["Pro | 900 CAD | 1 month"]);
+    expect(plans("Prices in USD\nPrices in AUD\nPro\n$9 / month", { url: "https://x.example/" })).toEqual(["Pro | 900 USD? | 1 month"]);
+  });
   it("says what the page says about tax", () => {
     expect(plans("Pro\n₹499 / month + GST")).toEqual(["Pro | 49900 INR | 1 month without"]);
     expect(plans("Solo\n9,99 € pro Monat\nTeam\n19,99 € pro Monat\nAlle Preise inkl. MwSt.", { lang: "de", url: "https://dienst.example.de" })).toEqual(["Solo | 999 EUR | 1 month with", "Team | 1999 EUR | 1 month with"]);

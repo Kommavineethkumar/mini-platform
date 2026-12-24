@@ -170,7 +170,7 @@ describe("delayed frame work", () => {
     act(() => { replacement.dispatchEvent(new Event("load")); });
     const beforeUnmount = vi.getTimerCount();
     act(() => render(null, el));
-    expect(vi.getTimerCount()).toBe(beforeUnmount - 3); // load fallback, token renewal and the boot note's "taking longer than usual"
+    expect(vi.getTimerCount()).toBe(beforeUnmount - 2); // load fallback and the boot note's "taking longer than usual"; the token has no timer of its own (frameToken.ui.test.ts)
   });
 });
 

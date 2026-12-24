@@ -68,7 +68,7 @@ export function launcher(d: LaunchDeps) {
     const go = (given: Record<string, unknown>) => {
       const input = { ...unasked(c.input, fields), ...given };
       if (c.mode === "open") { host.close(); host.open(appId, c.view!, Object.keys(input).length ? input : undefined); }
-      else if (c.mode === "screen") { d.used(appId, a!.id); d.replace({ kind: "screen", title: c.title, icon: c.icon, appId, action: a!.id, input }); }
+      else if (c.mode === "screen") { d.used(appId, a!.id); d.replace({ kind: "screen", title: c.title, icon: c.icon, appId, action: a!.id, input, ...(rest && !c.arguments?.length ? { query: rest } : {}) }); }
       else runAction(a!, input);
     };
     if (!c.arguments?.length) { if (c.mode === "run") runOrFill(a!, c.title, c.icon, c.input); else go({}); return; }
