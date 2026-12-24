@@ -178,7 +178,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.anywhere("Limit for a year");
     await asha.fill("Amount (€)", "1");
     await asha.anywhere("Set the limit");
-    for (const p of [asha, ben, vic]) await p.says("over the €1.00 for a year");
+    for (const p of [asha, ben, vic]) await p.says("over the €1 for a year");
     expect(room.get("l:year")?.value).toMatchObject({ kind: "limit", amount: 100, currency: "EUR", by: { id: id("Asha") } });
     other.close(); room.close();
     for (const p of [asha, ben, vic]) p.close();
