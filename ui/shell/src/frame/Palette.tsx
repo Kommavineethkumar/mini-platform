@@ -123,6 +123,7 @@ import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { hitMenu } from "./palette/hitMenu";
 import { groupMenu } from "./palette/groupMenu";
+import { pointerRests } from "./palette/picks";
 import { PickMark, PicksFoot, PicksStrip, keepField, usePicks } from "./palette/Picks";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
 import { liftNamed } from "./picker/named";
@@ -2435,7 +2436,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                     <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card || themeRow ? " pal-reel-card" : ""}${themeRow ? " pal-reel-theme" : ""}`}
                       style={card || themeRow ? { "--reel-delay": reelDelay(flatIdx) } : undefined} role="option" aria-selected={picks.on ? picks.has(it) : selected} data-current={picks.on && selected ? "" : undefined} aria-setsize={flat.length} aria-posinset={flatIdx + 1} tabIndex={-1}
                       aria-describedby={descId}
-                      onMouseMove={() => { if (flatIdx !== sel && !picks.still()) setSel(flatIdx); }}
+                      onMouseMove={(ev) => { if (flatIdx !== sel && !pointerRests(ev)) setSel(flatIdx); }}
                       onContextMenu={pinsOn && isPinnable(it) ? (ev) => {
                         // The menu gives focus back to the field when it closes, so the keys go on working there.
                         ev.preventDefault(); setSel(flatIdx); input.current?.focus();

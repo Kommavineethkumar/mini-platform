@@ -155,16 +155,6 @@ describe("picking", () => {
     expect(field().value).toBe("venue");
     expect(paletteOpen.value).toBe(true);
   });
-  it("keeps the row the keyboard is on when the list moves under a pointer at rest", async () => {
-    await start("roadmap");
-    const over = async (title: string, screenY: number) => { const r = row(title); await act(async () => { r.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: 5, screenY })); }); };
-    await over(TASKS[0], 100); await chord("X");
-    // The strip came in and another row is under the pointer now, which has not moved.
-    await over(TASKS[2], 100);
-    expect(field().getAttribute("aria-activedescendant")).toBe(row(TASKS[0]).id);
-    await over(TASKS[2], 101);
-    expect(field().getAttribute("aria-activedescendant")).toBe(row(TASKS[2]).id);
-  });
   it("is let go when another workspace comes to the front", async () => {
     await start("roadmap"); await pick(TASKS[0]);
     act(() => { inWorkspace("w2"); }); await flush();

@@ -85,3 +85,7 @@ export function refreshed(p: Picks, rows: Rows): Picks {
   });
   return changed ? { ...p, held } : p;
 }
+
+/** Is this move only the list moving under a pointer at rest (the strip of picked things coming in, results arriving, a scroll)? The
+ *  browser sends one then too, with no movement in it, and it must not take the selection off the row the keyboard is on. */
+export const pointerRests = (e: Pick<MouseEvent, "isTrusted" | "movementX" | "movementY">): boolean => e.isTrusted && e.movementX === 0 && e.movementY === 0;

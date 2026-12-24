@@ -16,18 +16,6 @@ export const PICK_KEY = "Mod+Shift+X";
 /** Things named in the strip; the rest are behind its count. */
 const CHIPS_MAX = 3;
 
-/** Was the last mouse move only the list moving under a pointer at rest (the strip coming in, a scroll)? The browser sends one
- *  then too, and it must not take the selection off the row the keyboard is on. A move with no place is a script's. */
-function useStillPointer(): () => boolean {
-  const last = useRef<{ x: number; y: number; still: boolean }>({ x: 0, y: 0, still: false });
-  useEffect(() => {
-    const see = (e: MouseEvent) => { const p = last.current, x = e.screenX, y = e.screenY; last.current = { x, y, still: (x !== 0 || y !== 0) && x === p.x && y === p.y }; };
-    window.addEventListener("mousemove", see, true);
-    return () => window.removeEventListener("mousemove", see, true);
-  }, []);
-  return () => last.current.still;
-}
-
 export function usePicks({ items, at, off, until, move, say }: {
   /** The rows in the list, and the selected one. */
   items: readonly PaletteItem[]; at: number;
@@ -36,7 +24,6 @@ export function usePicks({ items, at, off, until, move, say }: {
   until: string;
   move: (at: number) => void; say: (text: string) => void;
 }) {
-  const still = useStillPointer();
   const [state, set] = useState<Picks>(NO_PICKS);
   // What is held now, for a press that comes from a menu drawn before the last change.
   const now = useRef(state);
@@ -54,7 +41,7 @@ export function usePicks({ items, at, off, until, move, say }: {
   const letGo = (h: CrossHit) => take(drop(now.current, h.id), `Let go of ${h.title}. `);
   const flip = (h: CrossHit) => { if (isPicked(now.current, h.id)) letGo(h); else take(toggle(now.current, h), `Picked ${h.title}. `, true); };
   return {
-    held, still,
+    held,
     on: held.length > 0,
     has: (it: PaletteItem): boolean => isPicked(state, foundOf(it)?.id) && !off,
     canPick: (it: PaletteItem | undefined): boolean => !off && !!foundOf(it),

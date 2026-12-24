@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CrossHit } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import { must } from "../../testSupport";
-import { NO_PICKS, PICKS_MAX, drop, extend, foundOf, pickAll, refreshed, spanTo, toggle, type Picks, type Rows } from "./picks";
+import { NO_PICKS, PICKS_MAX, drop, extend, foundOf, pickAll, pointerRests, refreshed, spanTo, toggle, type Picks, type Rows } from "./picks";
 
 const hit = (id: string, o: Partial<CrossHit> = {}): CrossHit => ({ id, kind: "note", title: id, appId: "a", ref: id, ...o });
 const [a, b, c, d] = ["a", "b", "c", "d"].map((x) => hit(x)) as [CrossHit, CrossHit, CrossHit, CrossHit];
@@ -62,5 +62,13 @@ describe("what is held", () => {
     expect(p.held[0]).toBe(moved);
     expect(refreshed(p, [bare])).toBe(p);
     expect(refreshed(p, [b])).toBe(p);
+  });
+});
+
+describe("the pointer", () => {
+  it("rests while only the list moves under it", () => {
+    expect(pointerRests({ isTrusted: true, movementX: 0, movementY: 0 })).toBe(true);
+    expect(pointerRests({ isTrusted: true, movementX: 0, movementY: -1 })).toBe(false);
+    expect(pointerRests({ isTrusted: false, movementX: 0, movementY: 0 })).toBe(false);
   });
 });
