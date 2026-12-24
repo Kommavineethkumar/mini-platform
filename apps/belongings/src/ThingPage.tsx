@@ -17,7 +17,7 @@ const MENU = 210;
 export interface ThingPageProps {
   row: ThingRow; today: string; version: number; currency: string; adding: boolean;
   onEdit: (row: ThingRow) => void; onLend: (row: ThingRow) => void; onBack: (row: ThingRow) => void; onGone: (row: ThingRow, gone: boolean) => void; onDelete: (row: ThingRow) => void;
-  onPictures: (row: ThingRow, files: File[]) => void; onFirst: (row: ThingRow, photo: string) => void; onRemovePhoto: (row: ThingRow, photo: string) => void; onFail: (message: string) => void;
+  onPictures: (row: ThingRow, files: File[]) => void; onFirst: (row: ThingRow, photo: string) => void; onRemovePhoto: (row: ThingRow, photo: string) => void; onSaved: (words: string) => void; onFail: (message: string) => void;
 }
 
 function CopySerial({ serial, onFail }: { serial: string; onFail: (message: string) => void }) {
@@ -44,7 +44,7 @@ function notes(r: ThingRow, today: string): string[] {
   ].filter((s): s is string => !!s);
 }
 
-export function ThingPage({ row, today, version, currency, adding, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onFail }: ThingPageProps) {
+export function ThingPage({ row, today, version, currency, adding, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onSaved, onFail }: ThingPageProps) {
   const { photos, lost } = usePhotos(row.id, row.photos, version);
   const [past, setPast] = useState<PastLoan[] | null>(null);
   const [large, setLarge] = useState<number | null>(null);
@@ -100,7 +100,7 @@ export function ThingPage({ row, today, version, currency, adding, onEdit, onLen
         <MenuItem icon="trash" danger onClick={pick(() => onDelete(row))}>Delete</MenuItem>
       </Popover>}
       {large !== null && photos && photos.length > 0 && <PhotoDialog name={row.name} photos={photos} start={large} onClose={() => setLarge(null)}
-        onFirst={(p) => onFirst(row, p)} onRemove={(p) => { setLarge(null); onRemovePhoto(row, p); }} />}
+        onFirst={(p) => onFirst(row, p)} onRemove={(p) => { setLarge(null); onRemovePhoto(row, p); }} onSaved={onSaved} />}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
-import { type Picture, readPicture } from "./image";
+import { type Picture, readPictures } from "./image";
 import { coming, search, type Filter, type ThingRow } from "./rows";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
 import { ThingForm } from "./ThingForm";
@@ -82,11 +82,11 @@ export function App() {
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  function say(text: string, undo?: Undo, show?: string) {
+  function say(text: string, undo?: Undo | Undo[], show?: string) {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
-      try { if (undo) await mini.call(undo.action, undo.input); } catch (e) { failed(e); }
+      try { for (const u of undo ? [undo].flat() : []) await mini.call(u.action, u.input); } catch (e) { failed(e); }
       await reload();
     };
     const actions = [...(show ? [{ label: "Open", run: () => { drop(id); openThing(show, true); } }] : []), ...(undo ? [{ label: "Undo", run: () => void back() }] : [])];
@@ -137,14 +137,16 @@ export function App() {
   async function addPictures(row: ThingRow, files: File[]) {
     if (adding) return;
     setAdding(true);
-    const room = PHOTOS_MAX - row.photos;
-    for (const file of files.slice(0, room)) {
-      await attempt(async () => {
-        const { undo } = await belongings.call("belongings.photo.add.v1", { id: row.id, ...await readPicture(file) });
-        say(`Photo added: ${row.name}`, undo);
-      });
-    }
-    if (files.length > room) failed(new Error(`A thing can have ${PHOTOS_MAX} photos. The others were left out.`));
+    const undos: Undo[] = [];
+    await attempt(async () => {
+      const { pictures, left } = await readPictures(files, PHOTOS_MAX - row.photos);
+      for (const words of left) failed(new Error(words));
+      for (const p of pictures) {
+        const { undo } = await belongings.call("belongings.photo.add.v1", { id: row.id, ...p });
+        if (undo) undos.push(undo);
+      }
+    });
+    if (undos.length) say(`${undos.length === 1 ? "Photo" : `${undos.length} photos`} added: ${row.name}`, undos);
     await reload();
     setAdding(false);
   }
@@ -170,13 +172,13 @@ export function App() {
   const closePage = () => { const id = openId; setOpenId(null); if (id) focusRow(id); };
   const page = open && <ThingPage key={open.id} row={open} today={today} version={version} currency={currency} adding={adding}
     onEdit={(row) => setDialog({ kind: "edit", row })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
-    onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onFail={(m) => failed(new Error(m))} />;
+    onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onSaved={(words) => say(words)} onFail={(m) => failed(new Error(m))} />;
   const form = { places: list?.places ?? [], today, currency, onClose: close };
   const dialogs = dialog && (
     dialog.kind === "add" ? <ThingForm {...form} name={dialog.name} onSave={add} />
     : dialog.kind === "edit" ? <ThingForm {...form} row={dialog.row} onSave={(f) => edit(dialog.row, f)} />
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
-    : dialog.kind === "insurance" ? <InsuranceDialog today={today} onClose={close} />
+    : dialog.kind === "insurance" ? <InsuranceDialog today={today} onSaved={(words) => say(words)} onClose={close} />
     : dialog.kind === "currency" ? <CurrencyDialog currency={currency} onSave={setCurrency} onClose={close} />
     : dialog.kind === "morning" ? <MorningDialog morning={morning} onSave={remind} onClose={close} />
     : <DeletedDialog onRestore={async (id) => { await belongings.call("belongings.restore.v1", { id }); setToasts([]); await reload(); }} onClear={async () => { await belongings.call("belongings.deleted.clear.v1", {}); setToasts([]); await reload(); }} onClose={close} />
