@@ -240,7 +240,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
     }
     kept.last = key;
     const vp = toMini(m, view), vw = view.w * m.scale, vh = view.h * m.scale;
-    g.globalAlpha = 0.25; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
+    g.globalAlpha = 0.08; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
     g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = ink.view; g.strokeRect(vp.x, vp.y, vw, vh);
     if (people.length) paintFaces(g, m, people, pal, forced, hover.current, ow);
   };
