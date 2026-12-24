@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AddDialog, FirstTitle } from "./AddTitles";
@@ -17,7 +18,7 @@ import { fold, type Kind, KINDS, type Length, LENGTHS, type State } from "./titl
 import { Dots, Tile } from "./Tile";
 import { finishedGroups, openGroups, TitleList } from "./TitleList";
 import { TitlePage } from "./TitlePage";
-import { useTitles, useWide } from "./useTitles";
+import { useTitles } from "./useTitles";
 import type { Changed, Dates, Details, Undo } from "./worker";
 
 const TITLE = "Watch and read";

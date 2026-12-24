@@ -395,7 +395,7 @@ function drawRecord() {
   $("back-to").textContent = document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
-  // The choices people change most are changed right here; the rest is under Edit.
+  // The choices people change most; the rest is under Edit.
   $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);
     if (!options.includes(r[field])) options.push(r[field]);
@@ -407,11 +407,13 @@ function drawRecord() {
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return select;
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
-  // In a shared app, what teammates say about this one. Mini shows and keeps the comments.
-  const said = mini.comments ? mini.comments(table, id) : null;
-  $("record-said").hidden = !said;
-  $("record-said").textContent = said?.count ? count(said.count, "comment", "comments") : "Comment";
-  $("record-said").onclick = () => said?.open();
+  // Teammates: comments, handing it over.
+  const said = mini.comments?.(table, id), talk = $("record-said"), hand = $("record-hand");
+  talk.hidden = !said;
+  talk.textContent = said?.count ? count(said.count, "comment", "comments") : "Comment";
+  talk.onclick = said?.open;
+  hand.hidden = !said?.hand;
+  hand.onclick = said?.hand;
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);
@@ -550,6 +552,7 @@ function draw() {
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
   $("record").hidden = !page;
+  mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
   else DRAW[v.kind](view, v);
   tellMini();

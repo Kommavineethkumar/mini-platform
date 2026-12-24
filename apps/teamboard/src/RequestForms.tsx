@@ -179,8 +179,12 @@ function AskControl({ ask, value, error, today, disabled, onInput }: { ask: Form
 
 /** The keyboard goes to the first thing that still needs something. */
 const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
-  const el = box?.querySelector<HTMLElement>('[aria-invalid="true"], [data-wrong] input, [data-wrong] textarea, [data-wrong] select, [data-wrong] button');
+  // Within a question it is the part that is marked, such as its choices, and the first one only when none is.
+  const first = box?.querySelector<HTMLElement>('[aria-invalid="true"], [data-wrong]');
+  const el = first?.matches("[data-wrong]") ? first.querySelector<HTMLElement>('[aria-invalid="true"]') ?? first.querySelector<HTMLElement>("input, textarea, select, button") : first;
   (el?.matches(".rf-pick") ? el.querySelector<HTMLElement>("input") : el)?.focus();
+  // The words that say what is wrong stand under it.
+  (el?.closest<HTMLElement>("[data-wrong]") ?? el)?.scrollIntoView?.({ block: "nearest" });
 });
 
 function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestFormsProps; /** It is on another board than the one behind it. */ elsewhere?: boolean; form: RequestForm | undefined; onBack: () => void; onSent: (task: Task, form: RequestForm) => void }) {

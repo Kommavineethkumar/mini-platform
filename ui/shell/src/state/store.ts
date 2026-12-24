@@ -835,7 +835,8 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 600);
 }
-export function flushSave() {
+/** Write the layout that waits now. `going`: the page goes away, so the request has to outlive it. */
+export function flushSave(going?: unknown) {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
@@ -847,7 +848,7 @@ export function flushSave() {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
   }
-  api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
+  (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).catch((e) => console.warn("[mini] could not save layout", e));
 }
 
 const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;

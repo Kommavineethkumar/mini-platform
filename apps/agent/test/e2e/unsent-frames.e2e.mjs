@@ -143,7 +143,7 @@ async function main() {
     page.on("response", async (res) => {
       const u = res.url();
       if (u.includes(`/apps/${APP}/${version}/ui/index.html`)) docs.push({ csp: res.headers()["content-security-policy"] ?? "", status: res.status() });
-      if (u.endsWith("/api/v1/app-events") && res.request().method() === "POST") posts.push({ status: res.status(), origin: res.request().headers()["origin"], body: await res.text().catch(() => "") });
+      if (u.endsWith("/api/v1/app-events") && res.request().method() === "POST") posts.push({ status: res.status(), origin: res.request().headers().origin, body: await res.text().catch(() => "") });
     });
     page.on("request", (req) => { if (req.url().startsWith("https://example.com")) external.push(req.url()); });
     page.on("websocket", (ws) => {

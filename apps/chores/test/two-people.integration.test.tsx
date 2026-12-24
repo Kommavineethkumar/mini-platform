@@ -93,7 +93,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await vic.says("Asha's turn");
 
     // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem, waitingFor }] = await Promise.all([import("../src/teamCopy"), import("../src/shared")]);
+    const [{ readCopies }, { entryProblem, waitingFor }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/shared")]);
     const day = new Date().toISOString().slice(0, 10), [y, ...md] = day.split("-"), later = [Number(y) + 1, ...md].join("-");
     await until("her turn in Asha's copy", async () => {
       const [c] = await readCopies<SharedValue>({ cap: asha.mini.cap } as unknown as WorkerCtx, "chores", entryProblem, day);

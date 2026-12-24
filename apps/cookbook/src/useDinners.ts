@@ -73,16 +73,22 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     if (gone.length) await room?.batch(gone.map((key) => ({ op: "del", id: key, ...asRead(room, key) }))).catch(() => { /* `lostOps` clears it */ });
     if (refused) throw refused;
   };
-  /** Several new dinners in one go. Dinners from long ago make room for them. */
-  const add = async (fresh: NewDinner[], idOf: (d: NewDinner) => string | undefined = () => undefined): Promise<{ ids: string[]; back: () => Promise<void> }> => {
+  /** Several new dinners in one go. Dinners from long ago make room for them. `fresh`: the ones that are there now, which leaves out a named one that somebody else planned in the same moment. */
+  const add = async (fresh: NewDinner[], idOf: (d: NewDinner) => string | undefined = () => undefined): Promise<{ fresh: NewDinner[]; back: () => Promise<void> }> => {
     const have = readDinners(all()), old = roomFor(have, fresh.length, today);
     if (!old) throw problem(`The shared week holds up to ${DINNERS_MAX} dinners. Take some off first.`, "conflict");
     for (const date of new Set(fresh.map((d) => d.date))) if (dayFull(have, date, fresh.filter((d) => d.date === date).length)) throw problem(`A day holds up to ${DAY_MAX} entries.`, "conflict");
-    const made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
-    await send([...lostOps(all(), today, (id) => justGone(room, dinnerKey(id))), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only ? { ...o, ifSeq: 0 } : o)))]);
+    let made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
+    const ops: DinnersOp[] = [...lostOps(all(), today, (id) => justGone(room, dinnerKey(id))), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only ? { ...o, ifSeq: 0 } : o)))], taken = new Set<string>();
+    // The Portal judges every entry on its own: with one of them refused, the others are planned all the same.
+    try { await room?.batch(ops, { onApplied: (i) => { const op = ops[i]; if (op) taken.add(op.id); } }); } catch (e) {
+      const there = made.filter((m) => taken.has(dinnerKey(m.id)));
+      if (codeOf(e) !== "collab_conflict" || !there.length) throw plain(e);
+      made = there;
+    }
     const put = new Map(made.map((m) => [m.id, valueAt(dinnerKey(m.id))]));
     return {
-      ids: made.map((m) => m.id),
+      fresh: made.map((m) => m.d),
       // What a teammate moved or changed since, or will cook, eat or bring something to, is theirs too by now.
       async back() {
         const here = readDinners(all()).filter((d) => put.has(d.id)), ours = here.filter((d) => same(valueAt(dinnerKey(d.id)), put.get(d.id)) && ![...d.cooks, ...d.eats.yes, ...d.brings].some((p) => p.id !== meId));
@@ -95,9 +101,10 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   };
 
   const planned = async (fresh: NewDinner[], idOf?: (d: NewDinner) => string | undefined): Promise<Done> => {
-    const { back } = await add(fresh, idOf), [one] = fresh;
-    told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
-    return { message: one && fresh.length === 1 ? `Planned ${one.name}${one.serves ? ` for ${one.serves}` : ""}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
+    const { fresh: there, back } = await add(fresh, idOf), [one] = there, late = fresh.length - there.length;
+    told({ dinners: there.length === 1 ? "planned a dinner" : `planned ${there.length} dinners` });
+    const said = one && there.length === 1 ? `Planned ${one.name}${one.serves ? ` for ${one.serves}` : ""}, ${dayInWords(one.date, today)}.` : `Planned ${counted(there.length, "dinner")}.`;
+    return { message: late ? `${said} Someone else was first with ${late === 1 ? "one other" : `${late} others`}, so theirs ${late === 1 ? "stays" : "stay"}.` : said, undo: back };
   };
 
   return {

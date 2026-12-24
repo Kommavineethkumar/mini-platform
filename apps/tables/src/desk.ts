@@ -387,12 +387,19 @@ export class Desk {
   close(f = this.front, how: { quiet?: boolean; /** Nothing of it is kept for later. */ drop?: boolean } = {}): void {
     if (!f) return;
     const n = this.unsaved(f);
+    /** The place for unsaved changes did not take them (this computer is full, say): the file is open again, as the one place they are in. */
+    const back = (kept: boolean): void => {
+      if (kept || this.files.some((x) => x === f || (!!f.path && x.path === f.path))) return;
+      this.files = [...this.files, f];
+      this.tell();
+      this.d.toastError(`Your ${count(n, "change")} to ${f.name} could not be kept, so it is still open. Save it before you close Mini.`);
+    };
     if (n && f.made && !how.drop && !this.wouldLose(f)) {
-      this.store(f);
+      void this.store(f).then(back);
       if (!how.quiet) this.d.toast(`${f.name} is kept on this device. You find it where you open a table.`);
     } else if (f.made) void this.d.keep.dropMade(f.made.key).catch(() => {});
     else if (n && f.path && !this.wouldLose(f)) {
-      this.store(f);
+      void this.store(f).then(back);
       if (!how.quiet) this.d.toast(`Your ${count(n, "change")} to ${f.name} ${n === 1 ? "is" : "are"} kept for when you open it again.`);
     } else if (n && f.path) { void this.d.keep.dropDraft(f.path).catch(() => {}); f.edits.leave(); this.note(f); }
     this.flush();
@@ -829,7 +836,7 @@ export class Desk {
   /** After the changes changed: the screen now, the storage in a moment. */
   private typed(f: OpenFile): void {
     if (f.notice?.kind === "back" || (f.notice?.kind === "failed" && !this.unsaved(f))) f.notice = null;
-    if (f.path || f.made) this.later(`draft:${f.id}`, this.d.settleMs ?? 500, () => this.store(f));
+    if (f.path || f.made) this.later(`draft:${f.id}`, this.d.settleMs ?? 500, () => { void this.store(f); });
     this.tell();
   }
 
@@ -842,19 +849,18 @@ export class Desk {
   }
   /** More cells than this device keeps (keep.ts, MAX_DRAFT_BYTES), known without writing them all down first. */
   private tooMany(f: OpenFile): boolean { return f.edits.weight() * 12 > MAX_DRAFT_BYTES; }
-  /** Keeps what is not saved on this device, or forgets it once there is nothing */
-  private store(f: OpenFile): void {
+  /** Keeps what is not saved on this device, or forgets it once there is nothing. False when it could not. */
+  private store(f: OpenFile): Promise<boolean> {
     clearTimeout(this.waits.get(`draft:${f.id}`));
     this.waits.delete(`draft:${f.id}`);
     if (f.made) {
       const m = this.madeOf(f);
-      void (m ? this.d.keep.keepMade(m) : this.d.keep.dropMade(f.made.key)).catch(() => { /* the next change tries again */ });
-      return;
+      return (m ? this.d.keep.keepMade(m) : this.d.keep.dropMade(f.made.key)).then((kept) => kept !== false, () => false); // the next change tries again
     }
     this.note(f);
-    if (this.tooMany(f)) return;
+    if (this.tooMany(f)) return Promise.resolve(false);
     const d = this.draftOf(f);
-    void (d ? this.d.keep.keepDraft(d) : this.d.keep.dropDraft(f.path)).catch(() => { /* the next change tries again */ });
+    return (d ? this.d.keep.keepDraft(d) : this.d.keep.dropDraft(f.path)).then((kept) => kept !== false, () => false); // the next change tries again
   }
   /** Remembers the file and where the person is in it. */
   private note(f: OpenFile): void {
@@ -871,7 +877,7 @@ export class Desk {
   flush(): void {
     for (const f of this.files) {
       if ((!f.path && !f.made) || f.status !== "ready") continue;
-      if (this.waits.has(`draft:${f.id}`)) this.store(f);
+      if (this.waits.has(`draft:${f.id}`)) void this.store(f);
       if (this.waits.has(`note:${f.id}`)) { clearTimeout(this.waits.get(`note:${f.id}`)); this.waits.delete(`note:${f.id}`); void this.d.keep.remember(this.recentOf(f)).catch(() => {}); }
     }
   }
@@ -898,7 +904,7 @@ export class Desk {
       }
       const before = f.bytes, was = f.edits.wasSaved(mark);
       Object.assign(f, { bytes: next, stamp: r.stamp, notice: this.aside.has(f) ? f.notice : null });
-      this.store(f);
+      void this.store(f);
       this.d.toast(`Saved ${f.name}${savedAs(f)}`, "Undo", () => { void this.unsave(f, next, before, was); });
       return true;
     } finally { f.saving = false; this.tell(); }
@@ -914,7 +920,7 @@ export class Desk {
     if (r.ok) {
       f.edits.wasSaved(was);
       Object.assign(f, { bytes: before, stamp: r.stamp });
-      this.store(f);
+      void this.store(f);
       const n = this.unsaved(f);
       this.d.toast(`${f.name} is as it was before you saved.${n ? ` Your ${count(n, "change")} ${n === 1 ? "is" : "are"} still here.` : ""}`);
     } else this.d.toastError(r.why === "changed" ? `${f.name} changed since you saved it, so it was left as it is.` : saveFailure(f.name, r, 0).title);
@@ -932,7 +938,7 @@ export class Desk {
     // Where this file cannot be saved into, the person goes on in the copy, which has their changes. Otherwise they stay where they are.
     if (f.readOnly || f.notice?.kind === "changed" || f.notice?.kind === "failed") {
       const at = this.recentOf(f);
-      if (f.path) { f.edits.leave(); this.store(f); }
+      if (f.path) { f.edits.leave(); void this.store(f); }
       await this.d.keep.remember({ ...at, path, at: this.now(), unsaved: 0 }).catch(() => {});
       this.drop(f);
       await this.open(path);

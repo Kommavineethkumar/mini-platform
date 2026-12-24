@@ -37,9 +37,9 @@ html.mini-vibrant .pop > .pbody > iframe { border-radius: var(--pane-r, 14px); }
 .pop.rt.with-sb > .sidebar { animation: rt-sb-in var(--sb-motion); }
 @keyframes rt-sb-in { from { opacity: 0; transform: translateX(-14px); } }
 /* The traffic lights sit over the sidebar then, so the bar needs no room for them. */
+:root[data-motion="reduced"] .pop.rt .pop-bar, :root[data-motion="reduced"] .pop.rt .rt-main { transition: none; }
 html.mini-macos .pop.rt.with-sb .pop-bar { padding-left: var(--sp-15); }
 :root[data-motion="reduced"] .pop.rt.with-sb > .sidebar { animation: none; }
-:root[data-motion="reduced"] .pop.rt .pop-bar, :root[data-motion="reduced"] .pop.rt .rt-main { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .pop.rt > .sidebar { animation: none; }
   :root:not([data-motion="full"]) .pop.rt .pop-bar, :root:not([data-motion="full"]) .pop.rt .rt-main { transition: none; }
