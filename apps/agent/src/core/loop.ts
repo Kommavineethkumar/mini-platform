@@ -5628,7 +5628,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // that came out other than asked, is written once more; what it still leaves out, the notice at the end says.
         if (!claimNudged && specs.length > 0 && !lastWords && !activeProvider?.startsWith("acp_") && (turn.stopReason ?? "end_turn") === "end_turn") {
           const off = openChangeSteps().filter((s) => s.check && s.check.state !== "silent");
-          const note = off.length && !ownsUp(turn.text) ? overclaimNote(unresolvedLabels(off))
+          const note = off.length && !ownsUp(turn.text) ? overclaimNote(off)
             : madeNothing() && claimsChange(turn.text, offered.map((a) => a.appName ?? "")) ? claimNote() : "";
           if (note) {
             claimNudged = true;

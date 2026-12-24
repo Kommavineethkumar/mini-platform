@@ -66,7 +66,7 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
       <Top title={title} sub={work.date === desk.today ? undefined : `Written down for ${dayInWords(work.date, desk.today)}`} back={{ label: "Back to all workouts", go: onBack }}>
         <Button kind="primary" disabled={!any || busy} onClick={() => void finish()}>Finish</Button>
         <More label="More for this workout" items={[
-          { label: "Units and rest timer", icon: "clock", onSelect: onSettings },
+          { label: "Units and rest timer", icon: "sliders", onSelect: onSettings },
           { label: "Discard workout", icon: "trash", danger: true, onSelect: () => void keep().then((ok) => (ok ? onDiscard() : undefined)) },
         ]} />
       </Top>
