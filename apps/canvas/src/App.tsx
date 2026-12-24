@@ -131,6 +131,8 @@ import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from 
 import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteSource, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
 import { useMermaid } from "./mermaid";
+import { useBoardFiles } from "./bring/useBoardFiles";
+import { broughtKey } from "./bring/place";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
@@ -1986,7 +1988,7 @@ export function App() {
   const boards = useBoards({
     room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, toastDone, explain,
-    made: tellBoardMade, forget: async (board) => kvApi()?.delete(memoKey(board)),
+    made: tellBoardMade, forget: async (board) => { await kvApi()?.delete(memoKey(board)); await kvApi()?.delete(broughtKey(board)); },
   });
   boardFound.current = (params) => { const p = params as { board?: unknown; listed?: unknown } | null | undefined; if (p?.listed === true && typeof p.board === "string") boards.open(p.board); };
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
@@ -3197,8 +3199,15 @@ export function App() {
     picked: pickedCard, unpick: () => setSelection([]), title: cardTitle,
     call: (action, input) => mini.call(action, input), kv, newId: boardId,
   });
+  // Boards in and out as files (bring/useBoardFiles.tsx).
+  const filesReady = !!room && roomBoard === copyBoard && rs.status !== "loading";
+  const boardFiles = useBoardFiles({
+    kv: kvApi, board: filesReady ? ownBoard ?? `${room.scope.key}|${copyBoard ?? ""}` : null, own: ownBoard, editable: filesReady && !readOnly, hidden: past.open || !!nav.presenting, canMake: boards.can,
+    title: () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board", layout: () => store.current, nextId, commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    lay: boards.lay, remove: boards.remove, offerUndo: boards.offerUndo, show: (ids) => { const bounds = boundsOfAll(store.current, ids); if (bounds) showArrival({ top: ids, bounds }); }, say: sayDone, explain, palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null),
+  });
   const dropping = useBoardDrops({
-    putPictures: (files, at) => { void putPictures.current(files, at); },
+    putPictures: (files, at) => { void putPictures.current(files, at); }, putBoard: (file) => boardFiles.open?.([file]),
     stage: stageRef, viewport: () => vpRef.current, running: runView.live, say: sayDone,
     ready: () => !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting && mode.current.kind === "idle",
     put: (dropped, at) => {
@@ -3300,7 +3309,7 @@ export function App() {
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
   });
   return (<>
-    <BoardView showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
