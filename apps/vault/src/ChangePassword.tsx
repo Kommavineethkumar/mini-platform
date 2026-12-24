@@ -120,7 +120,10 @@ export function ChangePassword({ item, target, opened, asideFirst, hold, generat
   useLayoutEffect(() => {
     if (was.current === at) return;
     was.current = at;
-    if (asking || focusFell()) card.current?.querySelector<HTMLElement>(asking ? ".change-ask .btn" : ".change-main")?.focus({ preventScroll: true });
+    if (!asking && !focusFell()) return;
+    const next = card.current?.querySelector<HTMLElement>(asking ? ".change-ask .btn" : ".change-main");
+    next?.focus({ preventScroll: true });
+    (asking ? next?.closest(".change-ask") : next)?.scrollIntoView?.({ block: "nearest" });
   }, [at]);
 
   function go(url: string) { openPage(url); if (!asideFirst) setStep("copy"); }

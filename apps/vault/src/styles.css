@@ -654,6 +654,8 @@ h1, h2, h3, p { margin: 0; }
 .change-body h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 20px; color: var(--ink2); }
 .change-step.now h4 { color: var(--ink); font-weight: var(--fw-semibold); }
 .change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
+.change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
 .change-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
 .change-body .secret-box + p { margin-top: var(--sp-15); }
 .change-link { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
@@ -662,8 +664,6 @@ h1, h2, h3, p { margin: 0; }
 .change-card .secret-box { flex-wrap: wrap; margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); }
 .change-card .secret-box input { height: 28px; flex: 1 1 100%; }
 .change-card .checks { flex-wrap: wrap; }
-.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
-.change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
 /* One generator at a time: the page's own steps aside. In one column (the side panel) so does the list, and the steps are in sight. */
 .shell.changing .layout > :not(.library) { display: none; }
 @media (max-width: 640px) {
