@@ -19,13 +19,13 @@ export interface DayEvent { title: string; start: number; team: boolean }
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 /** One line without control or direction-changing characters, cut and never half a character. */
-function lineOf(v: unknown): string {
+export function lineOf(v: unknown): string {
   const chars = [...(typeof v === "string" ? v : "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()];
   return chars.length <= TITLE_MAX ? chars.join("") : `${chars.slice(0, TITLE_MAX - 1).join("").trimEnd()}…`;
 }
 
 /** `YYYY-MM-DDTHH:mm`, local time, in ms; null for anything else. */
-function localTime(v: unknown): number | null {
+export function localTime(v: unknown): number | null {
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v) : null;
   if (!m) return null;
   const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = m.slice(1).map(Number);
@@ -67,13 +67,15 @@ export function untilMinutes(e: DayEvent, now: number): number | null {
   return n >= UNTIL_MIN && n <= UNTIL_MAX ? n : null;
 }
 
+/** An end in the same minute as the start is not past it: a block has whole minutes, and one set to end at 3:00 ends some seconds after. */
+const past = (end: number, start: number): boolean => Math.floor(end / MIN) > Math.floor(start / MIN);
 /** Whether `minutes` from now goes past the start of the next event. */
-export const runsInto = (e: DayEvent, minutes: number, now: number): boolean => now + minutes * MIN > e.start;
+export const runsInto = (e: DayEvent, minutes: number, now: number): boolean => past(now + minutes * MIN, e.start);
 
 /** The event a block that ends at `deadline` would run into, and when the block can end instead: a minute from now at the least. */
 export function cutShort(events: readonly DayEvent[], deadline: number, now: number): { event: DayEvent; endAt: number | null } | null {
   const event = nextOf(events, now);
-  if (!event || event.start >= deadline) return null;
+  if (!event || !past(deadline, event.start)) return null;
   return { event, endAt: untilTime(event) - now >= MIN ? untilTime(event) : null };
 }
 

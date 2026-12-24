@@ -12,7 +12,7 @@ import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, re
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
-import { mayAskAbout, plannedFor, type PlannedEvents } from "./about";
+import { mayAskAbout, mayAskNow, plannedFor, plannedNow, type PlannedBlock, type PlannedEvents } from "./about";
 import { collabScopeKey, type LauncherAnswer } from "@mini/types";
 
 export type ScheduleActions = {
@@ -24,6 +24,7 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.about.now.v1": { input: Record<string, never>; output: { blocks: PlannedBlock[] } };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -166,6 +167,13 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return plannedFor(events, input, Date.now(), capped);
+  },
+
+  // The Board task this time was set aside for (about.ts): Focus offers it while it is idle. It says the task's title, so it is
+  // answered to Focus alone (as the host names it) and to the person.
+  async "schedule.about.now.v1"(_input, ctx) {
+    if (!mayAskNow(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Focus can ask what you planned for now."), { code: "forbidden" });
+    return plannedNow((await readEvents(ctx, { cap: ALL_CAP, own: true })).events, Date.now());
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

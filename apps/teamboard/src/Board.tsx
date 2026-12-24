@@ -411,10 +411,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setMilestoneError(result.error);
   }, [api]);
 
-  const load = useCallback(async (silent = false) => {
-    if (liveBoardApi.current !== api) return;
+  /** True once this read, or a later one, is what the board shows. */
+  const load = useCallback(async (silent = false): Promise<boolean> => {
+    if (liveBoardApi.current !== api) return false;
     // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
-    if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+    if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return false; }
     const read = ++nextBoardRead.current;
     const at = currentInspection.current;
     const epoch = openEpoch.current;
@@ -424,8 +425,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       // Older Portals can still show the board. A failed read is not an empty milestone list:
       // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
       const [d, ms] = await Promise.all([inspect ? readBoardForInspection(inspect.ctx) : api.board(), readMilestones()]);
-      if (!canPublish()) return;
-      if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+      if (!canPublish()) return liveBoardApi.current === api;
+      if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return false; }
       publishedBoardRead.current = read;
       stale.current = false;
       const openDraft = openTaskDraft.current;
@@ -447,6 +448,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setSyncedAt(Date.now());
       setBoardReadError(null);
       setError(null);
+      return true;
     } catch (e) {
       const latest = liveBoardApi.current === api && read === nextBoardRead.current;
       if (latest) setInspectionRead(undefined);
@@ -457,6 +459,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         setBoardReadError(message);
         if (!silent) setError(message);
       }
+      return false;
     }
   }, [api, personal, readMilestones, publishMilestones]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
@@ -603,7 +606,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
-  type Wanted = { id: string; row?: "mine" | "open" | undefined; epoch: number };
+  type Wanted = { id: string; row?: "mine" | "open" | undefined; epoch: number; /** The board was read again for it, or could not be. */ reread?: "read" | "failed" };
   const wanted = useRef<Wanted | undefined>(initialTask ? { id: initialTask, epoch: openEpoch.current } : undefined);
   const wantNew = useRef(newTaskParam(mini.view.params));
   const queueOpen = (id: string, row?: Wanted["row"]) => {
@@ -657,7 +660,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [data, wantTick]);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const { id, row, epoch } = wanted.current;
+    const { id, row, epoch, reread } = wanted.current;
     wanted.current = undefined;
     const current = () => openEpoch.current === epoch;
     const mayLeave = () => openIdNow.current === id || !sheetHeld();
@@ -668,10 +671,24 @@ export function Board({ ctx }: { ctx: Ctx }) {
       else mini.ui.openView({ view: "main", params: { task: id }, newInstance: true });
       return;
     }
+    // A hidden board may have been read before the task was added somewhere else in Mini: it is read again before saying so.
+    const readAgain = () => {
+      void load(true).then((read) => {
+        if (!current() || liveBoardApi.current !== api) return;
+        // A write or a drag under way puts the read off, and what it brings then runs this again.
+        if (stale.current) { wanted.current = { id, row, epoch }; return; }
+        wanted.current = { id, row, epoch, reread: read ? "read" : "failed" };
+        setWantTick((n) => n + 1);
+      });
+    };
+    if (!reread && (!row || personal)) { readAgain(); return; }
     // Showing another board changes this view too, so a draft here comes first.
     if (!mayLeave()) { refuseLeave(); return; }
     const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-    const missing = () => { unfound(); openRows.current?.forget(id); };
+    const missing = () => {
+      if (reread === "failed") { mini.ui.toastError("This board could not be read just now, so that task was not found. Try again."); return; }
+      unfound(); openRows.current?.forget(id);
+    };
     if (!row || personal) { missing(); return; }
     // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board; an open task
     // need not be assigned to me, so the portal is asked where it is.
@@ -686,13 +703,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void find().then(at => {
       if (!current()) return;
       if (!mayLeave()) { refuseLeave(); return; }
+      if (at && at.workspace === bare(ctx.workspace) && at.project === bare(ctx.project) && !reread) { readAgain(); return; }
       if (!at || at.workspace !== bare(ctx.workspace) || at.project === bare(ctx.project)) { missing(); return; }
       mini.ui.openView({
         view: "main", params: { task: id },
         context: { account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(at.project ? { project: at.project } : {}) },
       });
     }).catch(() => { if (current()) unfound(); }); // the portal may just be out of reach: the row stays
-  }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
+  }, [data, wantTick, api, load, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];

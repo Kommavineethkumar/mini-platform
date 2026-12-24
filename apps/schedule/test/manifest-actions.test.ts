@@ -34,9 +34,10 @@ describe("the manifest's actions for Chat", () => {
     }
   });
 
-  it("the actions for planning a task say what they do: two reads, and one undo that names a single event", () => {
+  it("the actions for planning a task say what they do: three reads, and one undo that names a single event", () => {
     expect(find("schedule.time.open.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["minutes"] } });
     expect(find("schedule.about.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "tasks"] } });
+    expect(find("schedule.about.now.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { properties: {} } });
     expect(find("schedule.event.undo.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id", "version"] } });
   });
 

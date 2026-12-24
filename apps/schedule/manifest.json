@@ -33,11 +33,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an open event has notes of yours, and make them only when you press Take notes, and see whether Focus is here to offer Start focus"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links, and open an event's notes in Notes when you press it"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links, and open an event's notes in Notes when you press it, and open Focus with the task a time is set aside for when you press Start focus"
     },
     {
       "id": "notify",
@@ -503,6 +503,47 @@
         },
         "required": [
           "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.about.now.v1",
+      "title": "What you planned for now",
+      "description": "The times set aside for Board tasks that are on now and next today, two at the most: the task's id and title, and the start and end. Answered only to Focus and to the person.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "string",
+                  "description": "local time, YYYY-MM-DDTHH:mm"
+                },
+                "end": {
+                  "type": "string",
+                  "description": "local time, YYYY-MM-DDTHH:mm"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "blocks"
         ]
       },
       "sideEffect": "none",

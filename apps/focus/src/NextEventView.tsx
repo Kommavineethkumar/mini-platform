@@ -7,18 +7,19 @@ import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
 import { AHEAD_MS, askFor, cutShort, cutWords, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { PLANNED_ACTION, plannedOf, plannedWords, type PlannedBlock } from "./planned";
 
-const NONE: DayEvent[] = [];
+const NONE: DayEvent[] = [], NO_PLAN: PlannedBlock[] = [];
 /** A time inside a sentence: "11:00 AM" stays on one line. */
 const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
 
 /**
- * Today's events of the place in front. `turn` names the block that runs, or that none does, and is undefined until the timer
+ * Today's events of the place in front, and what the person set aside for a Board task now and next. `turn` names the block that runs, or that none does, and is undefined until the timer
  * has been read: Schedule is asked when it changes, when Focus is shown again, and as the next event starts. Never on a timer
  * of its own. Without Schedule, or when it does not answer, there are no events and nothing is said about it.
  */
-export function useDayEvents(turn: string | undefined): DayEvent[] {
-  const [read, setRead] = useState<{ place: TaskPlace; events: DayEvent[] }>();
+export function useDayEvents(turn: string | undefined): { events: DayEvent[]; planned: PlannedBlock[] } {
+  const [read, setRead] = useState<{ place: TaskPlace; events: DayEvent[]; planned: PlannedBlock[] }>();
   const asked = useRef(0);
   const load = async () => {
     const mine = ++asked.current, place = here();
@@ -27,8 +28,9 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
     const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
     if (!current()) return;
-    const answer = ids?.has(EVENTS_ACTION) ? await mini.call<unknown>(EVENTS_ACTION, askFor(Date.now())).catch(() => null) : null;
-    if (current()) setRead({ place, events: eventsOf(answer, !personalPlace(place)) });
+    const ask = async (action: string, input: object) => (ids?.has(action) ? mini.call<unknown>(action, input).catch(() => null) : null);
+    const [events, planned] = await Promise.all([ask(EVENTS_ACTION, askFor(Date.now())), ask(PLANNED_ACTION, {})]);
+    if (current()) setRead({ place, events: eventsOf(events, !personalPlace(place)), planned: plannedOf(planned) });
   };
   const on = turn !== undefined;
   useEffect(() => { if (on) void load(); }, [turn]);
@@ -38,7 +40,8 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     const offContext = mini.on("context", () => { setRead((r) => (samePlace(r?.place, here()) ? r : undefined)); void load(); });
     return () => { asked.current++; offVisible(); offContext(); };
   }, [on]);
-  const events = read && samePlace(read.place, here()) ? read.events : NONE;
+  const mine = read && samePlace(read.place, here()) ? read : undefined;
+  const events = mine?.events ?? NONE;
   const next = nextOf(events, Date.now())?.start;
   useEffect(() => {
     if (next === undefined) return;
@@ -46,7 +49,15 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     const t = setTimeout(() => { if (mini.visible !== false) void load(); }, Math.max(0, next - Date.now()) + 50);
     return () => clearTimeout(t);
   }, [next]);
-  return events;
+  return { events, planned: mine?.planned ?? NO_PLAN };
+}
+
+/** Before a block: the time set aside for a task now, with the way to set the block up. It takes the place of the line below. */
+export function PlannedLine(props: { block: PlannedBlock; disabled: boolean; onPick: (block: PlannedBlock) => void }) {
+  return <div class="event-line">
+    <p id="next-event">{plannedWords(props.block)}</p>
+    <button type="button" class="sec-btn" disabled={props.disabled} aria-describedby="next-event" title="Set up a block for this task that ends when the time does" onClick={() => props.onPick(props.block)}>Focus on it</button>
+  </div>;
 }
 
 /** Before a block, and after one: `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */

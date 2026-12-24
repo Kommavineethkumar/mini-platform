@@ -70,7 +70,7 @@ describe("openTimesFor", () => {
 describe("in the worker", () => {
   const context = { account: "acc", org: "org", workspace: "ws1" };
   const scope = collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: "ws1" });
-  const run = async (action: "schedule.time.open.v1" | "schedule.about.list.v1", kv: Record<string, unknown>, input: unknown, actor: unknown = { kind: "app", appId: "dev.mini.teamboard" }, more = {}) => {
+  const run = async (action: "schedule.time.open.v1" | "schedule.about.list.v1" | "schedule.about.now.v1", kv: Record<string, unknown>, input: unknown, actor: unknown = { kind: "app", appId: "dev.mini.teamboard" }, more = {}) => {
     const cap = async (_c: string, op: string, args: { key?: string; prefix?: string }) =>
       op === "list" ? { keys: Object.keys(kv).filter((k) => k.startsWith(args.prefix ?? "")) } : { value: kv[args.key ?? ""] };
     const ctx = { context, settings: {}, actor, cap, invoke: async () => undefined, log: () => {}, ...more } as never;
@@ -114,5 +114,19 @@ describe("in the worker", () => {
       await expect(run("schedule.about.list.v1", kv, ask, actor, more)).rejects.toMatchObject({ code: "forbidden" });
     }
     expect(await run("schedule.about.list.v1", kv, { app: "dev.mini.teamboard" })).toEqual({ events: [] });
+  });
+
+  it("says what this time is for to Focus and the person, and to nobody else, the task's own app included", async () => {
+    const kv = {
+      [`${MINE}/p1`]: saved({ title: "Post, second half", start: at(5, 9), end: at(5, 10), about }),
+      [`${MINE}/p2`]: saved({ title: "Therapy", start: at(5, 11), end: at(5, 12) }),
+      [`${TEAM}/x`]: saved({ start: at(5, 9), end: at(5, 10), host: asha, about: { ...about, title: "Not yours" } }),
+    };
+    const mine = { blocks: [{ task: "t1", title: "Write the launch post", start: "2024-02-05T09:00", end: "2024-02-05T10:00" }] };
+    expect(await run("schedule.about.now.v1", kv, {}, { kind: "app", appId: "dev.mini.focus" })).toEqual(mine);
+    expect(await run("schedule.about.now.v1", kv, {}, { kind: "user" })).toEqual(mine);
+    for (const [actor, more] of [[{ kind: "app", appId: "dev.mini.teamboard" }], [{ kind: "agent" }], [{ kind: "external" }], [{ kind: "user" }, { task: "run_1" }]] as const) {
+      await expect(run("schedule.about.now.v1", kv, {}, actor, more)).rejects.toMatchObject({ code: "forbidden" });
+    }
   });
 });

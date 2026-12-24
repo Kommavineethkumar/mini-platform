@@ -938,7 +938,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, and find open times on your Schedule and add the one you pick for a task"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the one you pick for a task, and see whether Focus is here and how long you focused on an open task"
     },
     {
       "id": "portal.api",
@@ -956,7 +956,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, and open Schedule at the time planned for a task"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open Focus with a task when you press Focus on this"
     },
     {
       "id": "collab.messages",

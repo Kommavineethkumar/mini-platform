@@ -46,6 +46,30 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
   };
 }
 
+// ------------------------------------------------------------------ now and next, for Focus
+
+export const ABOUT_NOW_ACTION = "schedule.about.now.v1";
+const FOCUS_APP = "dev.mini.focus";
+const BOARD_APP = "dev.mini.teamboard";
+
+/** A time set aside for a Board task: the task's id, its title as it was when the time was planned, and the times. */
+export interface PlannedBlock { task: string; title: string; start: string; end: string }
+
+/** Focus, which offers the block, or the person. Unlike the list above this names a task, so no other app may ask. */
+export const mayAskNow = (actor: Asker | undefined, task?: string): boolean =>
+  !task && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === FOCUS_APP));
+
+/** What is set aside for a Board task now and next today: two at the most, soonest first. */
+export function plannedNow(events: Stored[], now: number): { blocks: PlannedBlock[] } {
+  const mine = events.filter((e) => e.private && e.value.about?.app === BOARD_APP);
+  const all = expandEvents(mine, { start: now, end: addDays(startOfDay(now), 1) })
+    .filter((x) => x.value.end > now && x.value.start < addDays(startOfDay(now), 1))
+    .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1));
+  // Of two that are on now, the one that started last is the one the person came to.
+  const on = all.filter((x) => x.value.start <= now).slice(-1), next = all.filter((x) => x.value.start > now);
+  return { blocks: [...on, ...next].slice(0, 2).flatMap((x) => (x.value.about ? [{ task: x.value.about.task, title: x.value.about.title, start: localStamp(x.value.start), end: localStamp(x.value.end) }] : [])) };
+}
+
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */

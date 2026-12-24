@@ -2,7 +2,8 @@
 // another app can open Schedule with.
 import { describe, expect, it, vi } from "vitest";
 import { CollabConflictError } from "@mini/sdk";
-import { aboutSaid, dayAsked, mayAskAbout, planAsked, planDraft, plannedFor } from "../src/about";
+import { aboutSaid, dayAsked, mayAskAbout, planAsked, planDraft, plannedFor, plannedNow } from "../src/about";
+import { focusHere, focusMinutes, focusOpen } from "../src/focusTime";
 import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked, type AskDeps, type UndoRoom } from "../src/askedEvent";
 import { draftOf, eventOf } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
@@ -169,5 +170,45 @@ describe("what Schedule is opened with", () => {
     expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
     expect(aboutSaid(undefined)).toBeNull();
     expect(dayKey(addDays(at(5, 0), 1))).toBe("2024-02-06");
+  });
+});
+
+describe("plannedNow", () => {
+  const own = (id: string, start: number, end: number, more: Partial<ScheduleEvent> = {}) => ({ id, value: { ...block, start, end, ...more }, private: true, readOnly: false });
+  const starts = (events: Parameters<typeof plannedNow>[0], now: number) => plannedNow(events, now).blocks.map((b) => b.start);
+  it("is what is on now and the next of today, only this person's own and only for a Board task", () => {
+    const events = [own("a", at(5, 9), at(5, 11)), own("b", at(5, 10), at(5, 11)), own("c", at(5, 14), at(5, 15)), own("d", at(5, 16), at(5, 17)), own("e", at(6, 9), at(6, 10))];
+    expect(starts(events, at(5, 8))).toEqual(["2024-02-05T09:00", "2024-02-05T10:00"]);
+    expect(starts(events, at(5, 10, 30))).toEqual(["2024-02-05T10:00", "2024-02-05T14:00"]);
+    expect(starts(events, at(5, 15))).toEqual(["2024-02-05T16:00"]);
+    expect(starts(events, at(5, 17))).toEqual([]);
+    expect(plannedNow([{ ...own("s", at(5, 9), at(5, 11)), private: false }, own("n", at(5, 9), at(5, 11), { about: { ...about, app: "dev.mini.notes" } }), { ...own("p", at(5, 9), at(5, 11)), value: withoutAbout(block) }], at(5, 10))).toEqual({ blocks: [] });
+  });
+  it("finds the day's own time of a repeating event, and says the task and the times alone", () => {
+    expect(plannedNow([own("r", at(1, 9), at(1, 10), { repeat: "daily", notes: "Private", title: "Post, second half" })], at(5, 9, 30)).blocks).toEqual([{ task: "t1", title: "Write the launch post", start: "2024-02-05T09:00", end: "2024-02-05T10:00" }]);
+  });
+});
+
+describe("Start focus", () => {
+  const time = { start: at(5, 14), end: at(5, 15) };
+  it("is offered from 15 minutes before until 10 minutes are left, with the minutes to the end of the time", () => {
+    expect(focusMinutes(about, time, at(5, 13, 44))).toBeNull();
+    expect(focusMinutes(about, time, at(5, 13, 45))).toBe(75);
+    expect(focusMinutes(about, time, at(5, 14, 12) + 20_000)).toBe(48);
+    expect(focusMinutes(about, time, at(5, 14, 50))).toBe(10);
+    expect(focusMinutes(about, time, at(5, 14, 51))).toBeNull();
+    expect(focusMinutes(about, { start: at(5, 9), end: at(5, 18) }, at(5, 10))).toBe(180);
+    expect(focusMinutes({ ...about, app: "dev.mini.notes" }, time, at(5, 14))).toBeNull();
+    expect(focusMinutes(undefined, time, at(5, 14))).toBeNull();
+    expect(focusMinutes(about, null, at(5, 14))).toBeNull();
+  });
+  it("sends the task, the place, the minutes and the time it was sent, and nothing else", () => {
+    expect(focusOpen(about, 48, { account: "a", org: "a/o", workspace: "a/w", project: undefined }, 5)).toEqual({
+      app: "dev.mini.focus", view: "main", params: { task: { id: "t1", title: "Write the launch post", place: { account: "a", org: "a/o", workspace: "a/w" } }, minutes: 48, at: 5 },
+    });
+  });
+  it("needs a Focus that takes a task", () => {
+    expect(focusHere({ actions: [{ id: "focus.task.time.v1" }] })).toBe(true);
+    for (const x of [null, {}, { actions: "x" }, { actions: [null, { id: "focus.session.start.v1" }] }]) expect(focusHere(x)).toBe(false);
   });
 });

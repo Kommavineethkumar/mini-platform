@@ -55,7 +55,8 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { TakeNotes } from "./TakeNotes";
-import { meetingFacts, meetingId } from "./meetingNotes";
+import { StartFocus } from "./StartFocus";
+import { meetingFacts, meetingId, occurrenceOn } from "./meetingNotes";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
@@ -1205,10 +1206,13 @@ export function App() {
     finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
+  /** The task an event is for, when this person set the time aside: a shared event never says one. */
+  const aboutOf = (value: ScheduleEvent, own: boolean): EventAbout | undefined => (shared && !own ? undefined : value.about);
+  const startFocus = (about: EventAbout | undefined, planned: Span | null) => about && <StartFocus about={about} planned={planned} now={now} onError={(e) => setNotice(`Could not open Focus: ${explain(e)}`)} />;
   /** What an event the person sees alone was set aside for, for its dialog: a press opens it in its own app. */
-  const forTask = (about: EventAbout | undefined): EventDialogProps["about"] => {
+  const forTask = (about: EventAbout | undefined, planned: Span | null = null): EventDialogProps["about"] => {
     const said = aboutSaid(about);
-    return about && said ? { said, title: about.title, open: () => {
+    return about && said ? { said, title: about.title, beside: startFocus(about, planned), open: () => {
       try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
       catch (e) { setNotice(`Could not open that task: ${explain(e)}`); }
     } } : undefined;
@@ -1477,6 +1481,7 @@ export function App() {
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   <span class="grow" />
+                  {startFocus(aboutOf(v, o.private), v)}
                   {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                 </div>
               </article>
@@ -1664,7 +1669,7 @@ export function App() {
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
-          about={forTask(shared && !editing.private ? undefined : editing.value.about)}
+          about={forTask(aboutOf(editing.value, editing.private), occurrenceOn(editing.value, open.day))}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
