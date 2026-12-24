@@ -38,7 +38,7 @@ import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
-import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
+import { type AppMark, type AppPicture, markOf, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesSentence } from "../core/app/crossApp";
@@ -699,7 +699,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // While a first build runs with the planned steps on, the name the model planned stands in until the app has its own.
   const activeTitle = draft.name.trim() || draft.app?.header.name || (working ? (running?.steps?.plan?.name ?? "New app") : b.title);
   // Typing the name posts the title to the shell twice a burst (its first key and after it), not per key.
-  const shownTitle = useSettled(activeTitle, 300, () => false);
+  // Start is not one app's screen, so it does not carry the name of the last one.
+  const shownTitle = useSettled(atStart ? "Your apps" : activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
@@ -1162,28 +1163,46 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
-  // App pictures (Labs): the newest apps on Start are each read for their html, drawn small in a sealed frame. A picture is read
-  // again only when its app has changed since (the list's `updatedAt`).
+  // Each app on Start shows its own icon and colour, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
+  // Both come from the kept app, which is read again only when it has changed since (the list's `updatedAt`).
+  const [marks, setMarks] = useState<Record<string, AppMark>>({});
   const [pictures, setPictures] = useState<Record<string, AppPicture>>({});
-  const pictureAt = useRef(new Map<string, number>());
+  // The id each kept app is installed under, and which of them this Mini has: Start says so and offers to open them.
+  const [appIds, setAppIds] = useState<Record<string, string>>({});
+  const [installedIds, setInstalledIds] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (!picturesLab || !atStart || !apps?.length) return;
-    const want = apps.slice(0, MAX_PICTURES).filter((a) => pictureAt.current.get(a.id) !== a.updatedAt);
+    if (!atStart || !host.installed) return;
+    let live = true;
+    host.installed().then((rows) => { if (live) setInstalledIds(new Set(rows.map((r) => r.id))); }, () => {});
+    return () => { live = false; };
+  }, [atStart, host.installed]);
+  const readAt = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!atStart || !apps?.length) return;
+    const stamp = (a: ProjectInfo, i: number) => `${a.updatedAt}${picturesLab && i < MAX_PICTURES ? " picture" : ""}`;
+    const want = apps.slice(0, MAX_MARKS).map((a, i) => ({ a, at: stamp(a, i) })).filter(({ a, at }) => readAt.current.get(a.id) !== at);
     if (!want.length) return;
     let live = true;
-    void Promise.all(want.map(async (a) => {
-      try { return { a, pic: pictureOf((await host.store.project(a.id)).app?.html) }; } catch { return { a, pic: undefined }; }
+    void Promise.all(want.map(async ({ a, at }) => {
+      try {
+        const { app, id } = await host.store.project(a.id);
+        return { a, at, id, mark: markOf(app), pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
+      } catch { return { a, at, id: undefined, mark: undefined, pic: undefined }; }
     })).then((got) => {
       if (!live) return;
-      for (const { a } of got) pictureAt.current.set(a.id, a.updatedAt);
-      setPictures((now) => {
+      for (const { a, at } of got) readAt.current.set(a.id, at);
+      const put = <T,>(of: (g: (typeof got)[number]) => T | undefined) => (now: Record<string, T>) => {
         const next = { ...now };
-        for (const { a, pic } of got) {
-          if (pic) next[a.id] = pic;
-          else delete next[a.id];
+        for (const g of got) {
+          const v = of(g);
+          if (v) next[g.a.id] = v;
+          else delete next[g.a.id];
         }
         return next;
-      });
+      };
+      setMarks(put((g) => g.mark));
+      setAppIds(put((g) => g.id));
+      setPictures(put((g) => g.pic));
     });
     return () => { live = false; };
   }, [picturesLab, atStart, apps, host.store]);
@@ -1546,6 +1565,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const sketchBeside = useSketchBeside({ on: placesOn, sketch: sketchFor(sketches.book, draft.projectId)?.screen, parts: parts0, project: draft.projectId,
     onPoint: setPointedPart, onAdd: (ask) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) });
 
+  const inMini = useMemo(() => new Set(Object.keys(appIds).filter((id) => installedIds.has(appIds[id] ?? ""))), [appIds, installedIds]);
   if (atStart) {
     const view = host.openView;
     return (
@@ -1572,7 +1592,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}

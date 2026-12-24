@@ -1,7 +1,7 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
 import type { KinLink } from "@mini/types/sidebar";
-import { agentSidebarState, agentTitle, parseAgent, type AgentInfo, type WatchedSession } from "./agents";
+import { agentSidebarState, agentTitle, parseAgent, statusText, type AgentInfo, type WatchedSession } from "./agents";
 import { fileName } from "./paths";
 
 export interface SessionView {
@@ -17,6 +17,13 @@ export interface SessionView {
 }
 
 export const basename = (p: string) => fileName(p) || p.slice(0, 1) || "/";
+
+/** The "bash · " of a name the shell and its folder made: a narrow tab leaves it out. Empty for any other name. */
+export function shellPrefix(v: SessionView | undefined): string {
+  if (!v || v.customName || v.agent || !v.shell) return "";
+  const lead = `${basename(v.shell).replace(/\.exe$/i, "")} · `;
+  return v.title.startsWith(lead) && v.title.length > lead.length ? lead : "";
+}
 
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
@@ -108,10 +115,30 @@ export function orderSessions(list: PtySession[], opts: { agents?: boolean } = {
   return list.map((s, i) => ({ v: toView(s, opts), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
-/** The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). */
-export function subline(v: SessionView, active: boolean): string {
-  if (v.ended) return typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended";
-  return v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed" : active ? "In view" : "Background";
+/** When a session started, short: the time today, the day before that. */
+function startedText(at: number, now: number): string {
+  const d = new Date(at);
+  return d.toDateString() === new Date(now).toDateString()
+    ? `Started ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : `Started ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+}
+
+/** What the agent is doing, without its name (the row's title or its tab says who): "Waiting for permission: Bash". */
+function agentLine(a: AgentInfo): string {
+  const t = statusText(a).slice(a.label.length + 1).replace(/^(?:is|was) /, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/**
+ * The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). `inView`:
+ * its pane is on the screen now. `pane`: its place in a split tab, which tells panes with one name apart.
+ */
+export function subline(v: SessionView, inView: boolean, pane?: number, now = Date.now()): string {
+  const state = v.ended ? (typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended")
+    : v.agent ? agentLine(v.agent)
+    : v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed"
+    : inView ? "In view" : v.startedAt ? startedText(v.startedAt, now) : "Background";
+  return pane ? `Pane ${pane} · ${state}` : state;
 }
 
 /** The side-list row's tooltip: the title, then the process id and exit code when they are known. */
@@ -126,6 +153,12 @@ export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy
   if (v.running) return "busy";
   if (typeof v.lastExit === "number" && v.lastExit !== 0) return "failed";
   return "idle";
+}
+
+/** The side row's dot: an agent's own state while one runs (it would otherwise pulse as one long command), else the shell's. */
+export function rowState(v: SessionView): ReturnType<typeof dotState> | "waiting" {
+  if (!v.agent || v.ended || v.agent.status === "unknown") return dotState(v);
+  return v.agent.status === "waiting" ? "waiting" : v.agent.status === "failed" ? "failed" : v.agent.status === "working" ? "busy" : "idle";
 }
 
 /** Last `n` lines of a text block, trailing blank lines removed. */

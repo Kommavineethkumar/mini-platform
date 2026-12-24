@@ -465,13 +465,14 @@ describe("the menu bar popover", () => {
   });
 
   it("holds a message written while Mini works and sends it when the answer is in, not after a stop", async () => {
+    const asks = () => send.mock.calls.map((c) => c[0] as { kind: string }).filter((x) => x.kind === "ask");
     const begin = async () => {
       await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
       await show(model({ ...ASK, chat: turns(true) }));
       await type("And tomorrow?");
       await act(() => { box().focus(); });
       await key("Enter");
-      expect(send).not.toHaveBeenCalled();
+      expect(asks()).toEqual([]);
       expect(text()).toContain("Sends when Mini is done");
     };
     await begin();
@@ -479,12 +480,11 @@ describe("the menu bar popover", () => {
     expect(text()).not.toContain("Sends when Mini is done");
     await key("Enter");
     await show(model({ ...ASK, chat: { at: Date.now(), turns: [{ id: "q", who: "you", text: "Hi" }, { id: "a", who: "mini", text: "Stopped.", state: "stopped" }] } }));
-    expect(send).not.toHaveBeenCalled();
+    expect(asks()).toEqual([]);
     expect(box().value).toBe("And tomorrow?");
     await begin();
     await show(model({ ...ASK, chat: turns() }));
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "agent", text: "And tomorrow?" });
+    expect(asks()).toEqual([{ kind: "ask", to: "agent", text: "And tomorrow?" }]);
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
     expect(box().value).toBe("");
   });
@@ -508,6 +508,70 @@ describe("the menu bar popover", () => {
     await key("h");
     expect(view()).toBe("home");
     expect(box().value).toBe("h");
+  });
+
+  it("asks how long Do Not Disturb should last once it is on, without holding it up", async () => {
+    const at = (switches: GlanceModel["switches"]) => model({ ...ASK, switches });
+    await show(at({ dnd: false, presenting: false }));
+    await tap(named("Control panel"));
+    expect(button("For 1 hour")).toBeUndefined();
+    await tap([...root.querySelectorAll<HTMLElement>(".mb-tile")].find((t) => t.textContent?.includes("Do Not Disturb")));
+    expect(send).toHaveBeenLastCalledWith({ kind: "switch", name: "dnd", on: true });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(at({ dnd: true, presenting: false }));
+    await press("For 1 hour");
+    const sent = send.mock.calls.at(-1)?.[0] as { until: number };
+    expect(sent).toMatchObject({ kind: "switch", name: "dnd", on: true });
+    expect(sent.until - Date.now()).toBeGreaterThan(3_500_000);
+    expect(button("For 1 hour")).toBeUndefined();
+  });
+
+  it("hands over what it is left with, and a new window starts from it", async () => {
+    await show(model(ASK));
+    await tap(root.querySelectorAll<HTMLElement>(".mb-mode")[2]);
+    await type("Buy oat milk");
+    const hide = () => act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    await hide();
+    expect(send).toHaveBeenLastCalledWith({ kind: "keep", keep: { text: "Buy oat milk", to: "notes" } });
+    await show(model(ASK));
+    await hide();
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(() => { render(null, root); presenter.glance.value = null; });
+    await act(() => { render(h(MenuBarPopover, {}), root); });
+    await show(model({ ...ASK, switches: { dnd: false, presenting: false }, keep: { text: "Buy oat milk", to: "notes", view: "panel" } }));
+    expect(view()).toBe("panel");
+    await key("Escape");
+    expect(box().value).toBe("Buy oat milk");
+  });
+
+  it("talks to one of your bots, picked from the name on top", async () => {
+    const bot = { id: "b1", title: "Invoices", line: "Watches what is overdue", look: { seed: "b1" } };
+    const who = () => root.querySelector<HTMLElement>(".mb-who");
+    const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((i) => i.textContent?.includes(name));
+    await show(model(ASK));
+    expect(who()).toBeNull();
+    await show(model({ ...ASK, bots: [bot] }));
+    await tap(who());
+    await tap(item("Invoices"));
+    expect(view()).toBe("chat");
+    expect(who()?.textContent).toBe("Invoices");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Watches what is overdue");
+    expect(box().placeholder).toBe("Message Invoices");
+    await type("Any overdue?");
+    await tap(named("Send"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Any overdue?", bot: "b1" });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(model({ ...ASK, bots: [bot], chat: { ...must(turns()), with: bot } }));
+    expect(root.querySelector(".mb-answer strong")?.textContent).toBe("Two");
+    expect(named("New chat")).toBeNull();
+    await tap(who());
+    await tap(item("Mini"));
+    expect(view()).toBe("home");
+    expect(text()).toContain("Back to Invoices");
+    await tap(root.querySelector<HTMLElement>(".mb-row.is-held"));
+    expect(who()?.textContent).toBe("Invoices");
+    await key("Escape");
+    expect(view()).toBe("home");
   });
 
   it("Escape goes one step back, then closes", async () => {

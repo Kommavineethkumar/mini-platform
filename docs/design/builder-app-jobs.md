@@ -28,7 +28,8 @@ return "Summed up " + open.length + " tasks";
 
 A job has no page. It gets `localStorage`, `mini.table` (records.ts), `mini.fetch`, `mini.ask`, `mini.use` and `mini.notify`, works in
 strict mode, and returns one short sentence about what it did. What it saves is written together when it has finished, so a
-job that fails half-way changes nothing. The checks (`app.job`) refuse what cannot work without a page, and `Intl` options
+job that fails half-way changes nothing, and its notifications are shown only after that. `mini.due` is the time the run is
+for: its own time, also when it is made up later, and now when a person asked for it. The checks (`app.job`) refuse what cannot work without a page, and `Intl` options
 the worker's `Intl` lacks, each with words the model can act on. The smoke run runs every job once, with a stand-in for the AI
 model's answer, so a mistake in one starts a repair turn. At most 4 jobs an app.
 
@@ -64,6 +65,14 @@ the calling app's list and cannot read its own storage. Such a job has no trigge
 `data-daily` is this computer's own time. The host read a `background` schedule without `tzOffsetMinutes` as UTC; a manifest
 is the same file on every computer and cannot know the offset, so it now means local time, daylight saving included
 (`bgwork.rs` `next_local`).
+
+**The person can move a daily job's time** in the panel, with no new version of the app. The page asks Mini to move the
+trigger (`POST /api/v1/running/{app}/time`, CONTRACT § 3.15; an app may only move its own daily triggers, and the days stay)
+and keeps `{ at, was }` under `mb:jobat:<id>`, so what it works out itself (`mini.due`, a missed run) uses the same time. `was`
+is the app's own time then: when a new version names another one, because the person asked Builder for it, that one counts. A
+time that has already passed today is not made up.
+
+Mini may start a trigger up to a second early (`DUE_SLACK_MS`); the job counts such a run as the one for its time.
 
 ## Checked in a running Mini
 

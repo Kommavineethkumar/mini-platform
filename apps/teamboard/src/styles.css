@@ -610,3 +610,108 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .cm .cm-acts > :not(.has) { opacity: 0; }
 .cm:hover .cm-acts > *, .cm:focus-within .cm-acts > * { opacity: 1; }
 @media (hover: none) { .cm .cm-acts > * { opacity: 1; } }
+
+/* ---------------------------------------------------------------- Labs views over the board (WalkBoard.tsx, WhoHasRoom.tsx)
+   They cover the board and its toolbar, under the task sheet, which opens above them. */
+.tb-lab { position: absolute; inset: 0; z-index: 10; /* style-ok: over the board's own sticky heads, under its undo bar (20) and the kit's sheet (30) */ display: flex; flex-direction: column; min-width: 0; background: var(--ground-solid); color: var(--ink); outline: none; }
+.tb-lab-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); min-width: 0; }
+.tb-lab-h { flex: none; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.tb-lab-where { flex: 1; font-size: var(--fs-sm); }
+.lab-card { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; min-height: var(--hit-lg); box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.lab-card:hover { background: var(--c-row-hov-c, var(--hover)); }
+.lab-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.lab-card-t { font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.lab-card-m { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.lab-due.overdue { color: var(--danger-ink); }
+.lab-due.today { color: var(--agent-ink); }
+.lab-cc { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
+.wb-clock { flex: none; font-size: var(--fs-body); color: var(--muted); }
+.wb-names { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); max-height: 30%; overflow-y: auto; padding: var(--sp-05) var(--sp-4) var(--sp-3); }
+.wb-name { display: inline-flex; align-items: center; max-width: 100%; min-height: var(--hit); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.wb-name:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.wb-name[aria-current="step"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+.wb-name[aria-pressed] { box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink); }
+.wb-name[aria-pressed="true"] { background: var(--sel); }
+.wb-name[data-away] > .ell { text-decoration: line-through; }
+.wb-name:disabled { opacity: var(--op-disabled); cursor: default; }
+.wb-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.wb-away { flex: none; white-space: pre; }
+.wb-hint { flex: 1 1 100%; font-size: var(--fs-sm); }
+.wb-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4) var(--sp-4) var(--sp-6); border-top: 1px solid var(--hair-0); }
+.wb-note { max-width: 960px; margin: 0 auto var(--sp-4); font-size: var(--fs-sm); }
+.wb-person { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-5); }
+.wb-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.wb-who-t { flex: 1; min-width: 0; }
+.wb-who h3 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.wb-who h3:focus { outline: none; }
+.wb-who p { margin: var(--sp-05) 0 0; font-size: var(--fs-body); }
+.wb-secs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--sp-6) var(--sp-5); align-items: start; }
+.wb-sec { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.wb-sec > .btn { align-self: flex-start; }
+.wb-sec > :is(h3, h4) { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wb-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.wb-sec-hint { margin: 0; font-size: var(--fs-sm); }
+.wb-held-who { margin: var(--sp-1) 0; font-size: var(--fs-sm); }
+.wb-copy { display: flex; flex-direction: column; gap: var(--sp-2); }
+.wb-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: var(--sp-3); }
+.wb-facts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
+.wb-facts dt { font-size: var(--fs-sm); color: var(--muted); }
+.wb-facts dd { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.wb-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--safe-bottom)); border-top: 1px solid var(--hair-0); }
+.wb-foot .wb-next { max-width: 100%; min-width: 0; }
+.wb-guide { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); }
+.wb-bar { width: 72px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
+.wb-bar i { display: block; height: 100%; background: var(--muted); transform-origin: left center; transition: transform var(--dur-slow) var(--ease-linear); }
+@media (max-width: 640px) {
+  .tb-lab-head, .wb-names, .wb-body, .wb-foot { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .wb-guide { order: 3; flex: 1 1 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .wb-bar i { transition: none; } }
+:root[data-motion="reduced"] .wb-bar i { transition: none; }
+@media (forced-colors: active) {
+  .lab-card, .wb-name { border: 1px solid ButtonText; }
+  .wb-name[aria-current="step"], .wb-name[aria-pressed="true"] { border-color: Highlight; }
+  .wb-bar { border: 1px solid CanvasText; }
+  .wb-bar i { background: CanvasText; }
+}
+
+/* Who has room (Labs): people by name, each with a bar in plain ink. No warning colours: these rows are about people. */
+.whr-in { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-6); }
+.whr-note { margin: 0; font-size: var(--fs-body); }
+.whr-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.whr-said[hidden] { display: none; }
+.whr-said:focus { outline: none; }
+.whr-free { display: flex; align-items: center; gap: var(--sp-2); }
+.whr-free > .lab-card { flex: 1; min-width: 0; width: auto; }
+.whr-free > :last-child:not(.lab-card) { flex: none; }
+.whr-rows > li + li { border-top: 1px solid var(--hair-0); }
+.wb-sec .whr-rows { gap: 0; }
+.whr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(80px, 200px); align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-25) 0; }
+.whr-name { font-size: var(--fs-title); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.whr-none { font-size: var(--fs-sm); min-height: var(--hit-sm); display: flex; align-items: center; }
+.whr-nums { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-1); margin-left: calc(-1 * var(--sp-15)); }
+.whr-num { min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 3px; }
+.whr-num:hover { background: var(--hover); color: var(--ink); }
+.whr-num[aria-expanded="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-medium); }
+.whr-num:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.whr-bar { height: 8px; }
+.whr-fill { display: block; height: 100%; min-width: 4px; border-radius: var(--r-2xs); background: var(--hair3); overflow: hidden; }
+.whr-busy { display: block; height: 100%; background: var(--muted); }
+.wb-sec .whr-tasks { grid-column: 2 / -1; padding: var(--sp-1) 0 var(--sp-2); }
+@media (max-width: 480px) {
+  .whr-row { grid-template-columns: auto minmax(0, 1fr); }
+  .whr-bar { grid-column: 2; }
+  .wb-sec .whr-tasks { grid-column: 1 / -1; }
+  .whr-free { flex-direction: column; align-items: stretch; }
+}
+@media (forced-colors: active) {
+  .whr-fill { border: 1px solid CanvasText; }
+  .whr-busy { background: CanvasText; forced-color-adjust: none; }
+  .whr-num[aria-expanded="true"] { outline: 1px solid Highlight; }
+}
+
+/* Cards gone quiet (Labs): one muted line on a card, and what the filter goes by while it is on. */
+.t-quiet { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.t-quiet > svg { flex: none; }
+.tb-quiet-hint { flex: 1 1 100%; font-size: var(--fs-sm); }

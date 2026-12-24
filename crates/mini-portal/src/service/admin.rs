@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 // ---------------------------------------------------------------- templates
 
-fn check_items(tx: &mut dyn Tx, items: &[TemplateItem]) -> MiniResult<()> {
+fn check_items(tx: &mut Tx<'_>, items: &[TemplateItem]) -> MiniResult<()> {
     let mut seen = std::collections::HashSet::new();
     if items.len() > 200 {
         return Err(MiniError::invalid("A template can list at most 200 apps."));
@@ -38,7 +38,7 @@ fn check_items(tx: &mut dyn Tx, items: &[TemplateItem]) -> MiniResult<()> {
 }
 
 pub fn create_template(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     scope_kind: ScopeKind,
@@ -52,7 +52,7 @@ pub fn create_template(
     insert_template(tx, user, org.id, scope_kind, scope_id, name, items)
 }
 
-fn template_scope(tx: &mut dyn Tx, org: &str, scope_kind: ScopeKind, scope_id: Option<&str>) -> MiniResult<String> {
+fn template_scope(tx: &mut Tx<'_>, org: &str, scope_kind: ScopeKind, scope_id: Option<&str>) -> MiniResult<String> {
     match scope_kind {
         ScopeKind::Org => Ok(org.to_string()),
         ScopeKind::Workspace => {
@@ -66,7 +66,7 @@ fn template_scope(tx: &mut dyn Tx, org: &str, scope_kind: ScopeKind, scope_id: O
     }
 }
 
-fn insert_template(tx: &mut dyn Tx, user: &User, org: String, scope_kind: ScopeKind, scope_id: String, name: &str, items: Vec<TemplateItem>) -> MiniResult<Template> {
+fn insert_template(tx: &mut Tx<'_>, user: &User, org: String, scope_kind: ScopeKind, scope_id: String, name: &str, items: Vec<TemplateItem>) -> MiniResult<Template> {
     check_items(tx, &items)?;
     let t = Template {
         id: new_id("tpl"),
@@ -94,7 +94,7 @@ pub struct TemplateCreationIn {
     items: Vec<TemplateItem>,
 }
 
-fn template_operation_org(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Org> {
+fn template_operation_org(tx: &mut Tx<'_>, user: &User, org_key: &str, operation: &str) -> MiniResult<Org> {
     if !(16..=128).contains(&operation.len())
         || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
     {
@@ -109,7 +109,7 @@ fn template_receipt(org: &str, operation: &str, state: &str) -> Value {
     json!({"orgId": org, "operationId": operation, "state": state})
 }
 
-fn recorded_template(tx: &mut dyn Tx, org: &str, id: &str) -> MiniResult<Template> {
+fn recorded_template(tx: &mut Tx<'_>, org: &str, id: &str) -> MiniResult<Template> {
     tx.template_by_id(id)?.filter(|t| t.org_id == org)
         .ok_or_else(|| MiniError::not_found("Recorded template is unavailable."))
 }
@@ -123,7 +123,7 @@ fn existing_template_receipt(t: &Template, operation: &str, created_at: i64) -> 
     result
 }
 
-pub fn read_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Value> {
+pub fn read_template_creation(tx: &mut Tx<'_>, user: &User, org_key: &str, operation: &str) -> MiniResult<Value> {
     let org = template_operation_org(tx, user, org_key, operation)?;
     let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? else {
         return Ok(template_receipt(&org.id, operation, "not_recorded"));
@@ -131,7 +131,7 @@ pub fn read_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, opera
     template_creation_outcome(tx, &org.id, operation, receipt)
 }
 
-fn template_creation_outcome(tx: &mut dyn Tx, org: &str, operation: &str, receipt: crate::store::TemplateCreation) -> MiniResult<Value> {
+fn template_creation_outcome(tx: &mut Tx<'_>, org: &str, operation: &str, receipt: crate::store::TemplateCreation) -> MiniResult<Value> {
     if receipt.closed {
         return Ok(template_receipt(org, operation, "closed"));
     }
@@ -149,7 +149,7 @@ pub struct TemplateCreationCloseIn {
     expected_org_id: String,
 }
 
-pub fn close_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationCloseIn) -> MiniResult<Value> {
+pub fn close_template_creation(tx: &mut Tx<'_>, user: &User, org_key: &str, operation: &str, input: TemplateCreationCloseIn) -> MiniResult<Value> {
     let org = template_operation_org(tx, user, org_key, operation)?;
     verify_template_actor(user, &org, &input.expected_actor_id, &input.expected_org_id)?;
     if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
@@ -169,7 +169,7 @@ fn verify_template_actor(user: &User, org: &Org, actor: &str, org_id: &str) -> M
     Ok(())
 }
 
-pub fn write_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationIn) -> MiniResult<Value> {
+pub fn write_template_creation(tx: &mut Tx<'_>, user: &User, org_key: &str, operation: &str, input: TemplateCreationIn) -> MiniResult<Value> {
     let org = template_operation_org(tx, user, org_key, operation)?;
     verify_template_actor(user, &org, &input.expected_actor_id, &input.expected_org_id)?;
     if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
@@ -194,7 +194,7 @@ pub fn write_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, oper
     Ok(existing_template_receipt(&t, operation, t.updated_at))
 }
 
-pub fn list_templates(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list_templates(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     Ok(json!({"templates": tx.templates_for_org(&org.id)?}))
@@ -206,7 +206,7 @@ pub struct TemplatePatch {
     pub items: Option<Vec<TemplateItem>>,
 }
 
-fn template_for_edit(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Template> {
+fn template_for_edit(tx: &mut Tx<'_>, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Template> {
     let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
     if expected.is_some_and(|stamp| stamp != t.updated_at) {
@@ -215,11 +215,11 @@ fn template_for_edit(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i6
     Ok(t)
 }
 
-pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
+pub fn update_template(tx: &mut Tx<'_>, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
     update_template_at(tx, user, id, p, None)
 }
 
-pub fn update_template_at(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch, expected: Option<i64>) -> MiniResult<Template> {
+pub fn update_template_at(tx: &mut Tx<'_>, user: &User, id: &str, p: TemplatePatch, expected: Option<i64>) -> MiniResult<Template> {
     let mut t = template_for_edit(tx, user, id, expected)?;
     if let Some(n) = p.name {
         t.name = clean_name(&n, "Template name")?;
@@ -236,11 +236,11 @@ pub fn update_template_at(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePat
     Ok(t)
 }
 
-pub fn delete_template(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_template(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     delete_template_at(tx, user, id, None)
 }
 
-pub fn delete_template_at(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Value> {
+pub fn delete_template_at(tx: &mut Tx<'_>, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Value> {
     let t = template_for_edit(tx, user, id, expected)?;
     tx.delete_template(&t.id)?;
     audit(tx, Some(&t.org_id), Some(user), "template.delete", "template", &t.id, json!({"name": t.name}))?;
@@ -250,7 +250,7 @@ pub fn delete_template_at(tx: &mut dyn Tx, user: &User, id: &str, expected: Opti
 /// Apps a member should have for an org (and optionally a workspace): org templates, then workspace
 /// templates overriding per package, plus listings marked `required` in those scopes. Nothing is
 /// installed server-side; hosts install what this returns.
-pub fn effective_template(tx: &mut dyn Tx, user: &User, org_key: &str, ws: Option<&str>) -> MiniResult<Value> {
+pub fn effective_template(tx: &mut Tx<'_>, user: &User, org_key: &str, ws: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let ws = match ws.filter(|w| !w.is_empty()) {
@@ -310,7 +310,7 @@ pub fn effective_template(tx: &mut dyn Tx, user: &User, org_key: &str, ws: Optio
 
 // ---------------------------------------------------------------- policies
 
-pub fn list_policies(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list_policies(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -323,7 +323,7 @@ pub fn list_policies(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<
 }
 
 /// What a host needs: the **published** policies of the org, readable by any active member.
-pub fn effective_policy(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn effective_policy(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = serde_json::Map::new();
@@ -336,7 +336,7 @@ pub fn effective_policy(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResu
     Ok(json!({"orgId": org.id, "policies": out}))
 }
 
-pub fn put_policy_draft(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
+pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = PolicyArea::parse(area)?;
@@ -390,7 +390,7 @@ pub fn put_policy_draft(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str,
     Ok(p)
 }
 
-pub fn publish_policy(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str) -> MiniResult<Policy> {
+pub fn publish_policy(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str) -> MiniResult<Policy> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let area = PolicyArea::parse(area)?;
@@ -408,7 +408,7 @@ pub fn publish_policy(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str) -
 
 #[allow(clippy::too_many_arguments)]
 pub fn query_audit(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     actor: Option<String>,
@@ -449,7 +449,7 @@ pub fn query_audit(
 
 #[allow(clippy::too_many_arguments)]
 pub fn audit_csv_rows(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     actor: Option<String>,
@@ -482,7 +482,7 @@ pub fn audit_csv_rows(
 
 // ---------------------------------------------------------------- devices
 
-pub fn org_devices(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn org_devices(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageDevices, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -494,7 +494,7 @@ pub fn org_devices(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Va
     Ok(json!({"devices": out}))
 }
 
-pub fn set_device_status(tx: &mut dyn Tx, user: &User, org_key: &str, device_id: &str, approve: bool) -> MiniResult<Value> {
+pub fn set_device_status(tx: &mut Tx<'_>, user: &User, org_key: &str, device_id: &str, approve: bool) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageDevices, &Target::Org(org.id.clone()))?;
     let mut d = tx.device_by_id(device_id)?.ok_or_else(|| MiniError::not_found("Device not found."))?;
@@ -535,7 +535,7 @@ pub struct AgentRequestIn {
     pub expires_in_ms: Option<i64>,
 }
 
-pub fn create_agent_request(tx: &mut dyn Tx, user: &User, org_key: &str, input: AgentRequestIn) -> MiniResult<AgentRequest> {
+pub fn create_agent_request(tx: &mut Tx<'_>, user: &User, org_key: &str, input: AgentRequestIn) -> MiniResult<AgentRequest> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let summary = input.summary.trim();
@@ -572,7 +572,7 @@ pub fn create_agent_request(tx: &mut dyn Tx, user: &User, org_key: &str, input: 
     Ok(r)
 }
 
-fn expire(tx: &mut dyn Tx, mut r: AgentRequest) -> MiniResult<AgentRequest> {
+fn expire(tx: &mut Tx<'_>, mut r: AgentRequest) -> MiniResult<AgentRequest> {
     if r.status == AgentRequestStatus::Pending && r.expires_at <= now_ms() {
         r.status = AgentRequestStatus::Expired;
         tx.update_agent_request(&r)?;
@@ -588,7 +588,7 @@ fn decider_perm(r: &AgentRequest) -> Perm {
     }
 }
 
-pub fn list_agent_requests(tx: &mut dyn Tx, user: &User, org_key: &str, status: Option<&str>) -> MiniResult<Value> {
+pub fn list_agent_requests(tx: &mut Tx<'_>, user: &User, org_key: &str, status: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let status = status.filter(|s| !s.is_empty()).map(AgentRequestStatus::parse).transpose()?;
@@ -611,7 +611,7 @@ pub fn list_agent_requests(tx: &mut dyn Tx, user: &User, org_key: &str, status: 
     Ok(json!({"requests": out}))
 }
 
-pub fn get_agent_request(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get_agent_request(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let r = tx.agent_request_by_id(id)?.ok_or_else(|| MiniError::not_found("Request not found."))?;
     let r = expire(tx, r)?;
     if r.user_id != user.id && !perm::can(tx, user, decider_perm(&r), &Target::Org(r.org_id.clone()))? {
@@ -627,7 +627,7 @@ pub struct AgentDecideIn {
     pub note: Option<String>,
 }
 
-pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: AgentDecideIn) -> MiniResult<AgentRequest> {
+pub fn decide_agent_request(tx: &mut Tx<'_>, user: &User, id: &str, input: AgentDecideIn) -> MiniResult<AgentRequest> {
     let r = tx.agent_request_by_id(id)?.ok_or_else(|| MiniError::not_found("Request not found."))?;
     perm::require(tx, user, decider_perm(&r), &Target::Org(r.org_id.clone()))?;
     let mut r = expire(tx, r)?;
@@ -687,7 +687,7 @@ pub fn day_string(ms: i64) -> String {
     crate::tasks::date_after(ms, 0)
 }
 
-pub fn overview(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn overview(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadAudit, &Target::Org(org.id.clone()))?;
     let now = now_ms();
@@ -736,7 +736,7 @@ pub fn overview(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value
     }))
 }
 
-pub fn admin_orgs(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+pub fn admin_orgs(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
     perm::require(tx, user, Perm::Operate, &Target::Portal)?;
     let mut out = Vec::new();
     for o in tx.all_orgs()? {
@@ -755,7 +755,7 @@ pub fn admin_orgs(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
 /// for pulling a version from the whole portal. A blocked version is not offered in any catalog,
 /// cannot be downloaded by anyone, and cannot be listed again until the operator unblocks it.
 pub fn set_version_block(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     package_id: &str,
     version: &str,
@@ -783,7 +783,7 @@ pub fn set_version_block(
     Ok(json!({"version": v}))
 }
 
-pub fn admin_stats(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+pub fn admin_stats(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
     perm::require(tx, user, Perm::Operate, &Target::Portal)?;
     let (versions, bytes) = tx.version_count()?;
     let mut listing_counts: BTreeMap<&str, i64> = ListingStatus::ALL.iter().map(|s| (s.as_str(), 0)).collect();
@@ -847,7 +847,7 @@ fn from_seen(id: &str, label: &str, workflow: &str, seen: &Option<Seen>, now: i6
 pub const BACKUP_POLICY_KEY: &str = "health_backup_max_age_hours";
 
 /// `PUT /admin/health/policy`: the oldest a backup may be before the console calls it stale (1 hour to a year).
-pub fn set_backup_policy(tx: &mut dyn Tx, user: &User, hours: i64) -> MiniResult<Value> {
+pub fn set_backup_policy(tx: &mut Tx<'_>, user: &User, hours: i64) -> MiniResult<Value> {
     perm::require(tx, user, Perm::Operate, &Target::Portal)?;
     if !(1..=24 * 365).contains(&hours) {
         return Err(MiniError::invalid("The backup policy must be between 1 hour and 365 days."));
@@ -860,7 +860,7 @@ pub fn set_backup_policy(tx: &mut dyn Tx, user: &User, hours: i64) -> MiniResult
 /// `GET /admin/health/export`: the health report as a document to save and share. It carries component state,
 /// times and next checks only; the report itself holds no transcript, secret, member or organisation data, and
 /// this wrapper adds none (portal version and the retention of the report are the only extras).
-pub fn health_export(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
+pub fn health_export(tx: &mut Tx<'_>, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
     let mut r = health_report(tx, user, board, events_closed, now)?;
     r["kind"] = json!("portal-health-export");
     r["redacted"] = json!(true);
@@ -871,7 +871,7 @@ pub fn health_export(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_c
 
 /// `GET /admin/health`: per-component state for the portal operator. Portal-wide and metadata only: no
 /// transcript, secret, member name or any organisation's data. `now` is passed in so tests can fix the clock.
-pub fn health_report(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
+pub fn health_report(tx: &mut Tx<'_>, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
     perm::require(tx, user, Perm::Operate, &Target::Portal)?;
     // Sign-in is probed for real, now: the account store must answer.
     let sign_in = match tx.table_count(CountTable::Users) {

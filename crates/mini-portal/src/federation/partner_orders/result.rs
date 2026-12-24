@@ -78,7 +78,7 @@ struct Preview {
     work_started: bool,
 }
 
-fn authorized_proposal(tx: &mut dyn Tx, user: &User, org: &str, request: &str) -> MiniResult<ProposalReceipt> {
+fn authorized_proposal(tx: &mut Tx<'_>, user: &User, org: &str, request: &str) -> MiniResult<ProposalReceipt> {
     let org = org_for(tx, user, org)?;
     request_id(request)?;
     tx.partner_order_proposal(&org, &user.id, request)?
@@ -107,7 +107,7 @@ pub(super) async fn preview(
     Ok(no_store(json!(value)))
 }
 
-fn current_agreement(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<AgreementKey> {
+fn current_agreement(tx: &mut Tx<'_>, receipt: &ProposalReceipt) -> MiniResult<AgreementKey> {
     if tx.partner_proposal_withdrawal(&receipt.message)?.is_some() {
         return Err(no_agreement());
     }
@@ -124,7 +124,7 @@ fn current_agreement(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<A
 }
 
 fn plan(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     receipt: &ProposalReceipt,
     share_id: &str,
@@ -202,14 +202,14 @@ struct ReplacementPlan {
     review_digest: String,
 }
 
-fn previous_attachment(tx: &mut dyn Tx, receipt: &ProposalReceipt, digest: &str) -> MiniResult<Attachment> {
+fn previous_attachment(tx: &mut Tx<'_>, receipt: &ProposalReceipt, digest: &str) -> MiniResult<Attachment> {
     tx.partner_proposal_result(&receipt.message)?
         .filter(|row| valid_digest(digest) && row.result_digest == digest)
         .ok_or_else(replacement_changed)
 }
 
 fn replacement_plan(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, digest: &str, share_id: &str, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, digest: &str, share_id: &str, fed: &FedCtx,
 ) -> MiniResult<ReplacementPlan> {
     let previous = previous_attachment(tx, receipt, digest)?;
     if accepted_result(tx, &receipt.message)?.is_some() {
@@ -254,7 +254,7 @@ pub(super) struct SaveReplacementIn {
 }
 
 fn available_replacement(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
 ) -> MiniResult<Option<Preview>> {
     match replacement_plan(tx, user, receipt, &previous.result_digest, &row.share_id, fed) {
         Ok(p) if p.review_digest == row.review_digest && p.candidate.result_digest == row.result_digest => Ok(Some(p.candidate)),
@@ -265,7 +265,7 @@ fn available_replacement(
 }
 
 fn replacement_receipt(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
 ) -> MiniResult<Value> {
     let available = available_replacement(tx, user, receipt, previous, row, fed)?.is_some();
     // This is the author's original save receipt, even if a separate action later published the revision.
@@ -331,14 +331,14 @@ pub(super) struct PublishReplacementIn {
     review_digest: String,
 }
 
-fn staged_for_publication(tx: &mut dyn Tx, receipt: &ProposalReceipt, previous: &str, review_digest: &str) -> MiniResult<Replacement> {
+fn staged_for_publication(tx: &mut Tx<'_>, receipt: &ProposalReceipt, previous: &str, review_digest: &str) -> MiniResult<Replacement> {
     tx.partner_result_replacement(&receipt.message, previous)?
         .filter(|row| row.review_digest == review_digest)
         .ok_or_else(replacement_changed)
 }
 
 fn publish_candidate(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, previous: &str, row: &Replacement, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, previous: &str, row: &Replacement, fed: &FedCtx,
 ) -> MiniResult<Host> {
     let p = replacement_plan(tx, user, receipt, previous, &row.share_id, fed)?;
     if p.review_digest != row.review_digest || p.candidate.result_digest != row.result_digest {
@@ -390,7 +390,7 @@ pub(super) async fn publish_replacement(
     Ok(no_store(value))
 }
 
-fn published_replacement(tx: &mut dyn Tx, message: &str, previous: &str) -> MiniResult<Option<Replacement>> {
+fn published_replacement(tx: &mut Tx<'_>, message: &str, previous: &str) -> MiniResult<Option<Replacement>> {
     Ok(tx.partner_result_replacement(message, previous)?.filter(|row| row.published_at.is_some()))
 }
 
@@ -402,7 +402,7 @@ pub(super) struct AttachIn {
 }
 
 fn available_preview(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     receipt: &ProposalReceipt,
     row: &Attachment,
@@ -512,7 +512,7 @@ struct ResultAnswer {
 }
 
 pub(super) fn for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     // This authenticated lookup binds the exact original message, originating org, named recipient
@@ -596,7 +596,7 @@ pub(super) fn result_versions_unverified() -> MiniError {
 }
 
 pub(super) fn versions_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     // Only a published replacement can change the current version. A private save cannot.
@@ -695,7 +695,7 @@ pub(super) fn result_unavailable() -> MiniError {
 }
 
 pub(super) fn open_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -731,7 +731,7 @@ pub(super) struct ReceivedOpenIn {
 }
 
 fn open_exact_artifact(
-    tx: &mut dyn Tx, signer: &Host, recipient: &Address, candidate: &Preview, now: i64,
+    tx: &mut Tx<'_>, signer: &Host, recipient: &Address, candidate: &Preview, now: i64,
 ) -> MiniResult<OpenArtifact> {
     // Match the saved snapshot in the same transaction as the P40 open and audit.
     let (share_row, snapshot) = share::authorize_open(tx, signer, &candidate.share_id, &recipient.to_string(), now)
@@ -753,7 +753,7 @@ pub(super) struct VersionOpenWire {
 }
 
 pub(super) fn open_version_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     if !valid_digest(&input.result_digest) || !matches!(input.version, 1 | 2) { return Err(result_open_changed()); }
     if input.version == 1 {
@@ -913,7 +913,7 @@ pub(super) fn result_revision_changed() -> MiniError {
         "partner_result_revision_changed", json!({}))
 }
 
-fn revision_approval(tx: &mut dyn Tx, message: &str, recipient: &Address, row: &Attachment, next: &Replacement) -> MiniResult<Option<i64>> {
+fn revision_approval(tx: &mut Tx<'_>, message: &str, recipient: &Address, row: &Attachment, next: &Replacement) -> MiniResult<Option<i64>> {
     let Some((digest, named, at)) = tx.partner_result_revision_approval(message, &row.result_digest)? else { return Ok(None); };
     if digest != next.result_digest || named != recipient.to_string() || next.published_at.is_none_or(|published| at < published) {
         return Err(MiniError::internal("Revised result approval does not match its publication."));
@@ -941,7 +941,7 @@ struct RevisionApproval {
 }
 
 pub(super) fn version_approval_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, approve_at: Option<i64>,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, approve_at: Option<i64>,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     if input.version != 2 || !valid_digest(&input.result_digest) { return Err(result_revision_changed()); }
@@ -1016,7 +1016,7 @@ async fn received_revision_decision(
     Ok(no_store(reply))
 }
 
-fn accepted_result(tx: &mut dyn Tx, message: &str) -> MiniResult<Option<Value>> {
+fn accepted_result(tx: &mut Tx<'_>, message: &str) -> MiniResult<Option<Value>> {
     let Some((digest, at)) = tx.partner_result_acceptance(message)? else { return Ok(None); };
     let row = tx.partner_proposal_result(message)?.ok_or_else(not_available)?;
     if row.result_digest != digest {
@@ -1057,7 +1057,7 @@ fn result_already_decided() -> MiniError {
         "partner_result_already_decided", json!({}))
 }
 
-fn change_request(tx: &mut dyn Tx, message: &str) -> MiniResult<Option<Value>> {
+fn change_request(tx: &mut Tx<'_>, message: &str) -> MiniResult<Option<Value>> {
     let Some((digest, note, at)) = tx.partner_result_change_request(message)? else { return Ok(None); };
     let row = tx.partner_proposal_result(message)?.ok_or_else(not_available)?;
     if row.result_digest != digest {
@@ -1067,7 +1067,7 @@ fn change_request(tx: &mut dyn Tx, message: &str) -> MiniResult<Option<Value>> {
 }
 
 pub(super) fn request_changes_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ChangeRequestWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ChangeRequestWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -1096,7 +1096,7 @@ pub(super) fn request_changes_partner(
 }
 
 pub(super) fn read_changes_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     let row = tx.partner_proposal_result(&input.message.id)?.ok_or_else(not_available)?;
@@ -1128,7 +1128,7 @@ struct OriginalFeedbackAnswer {
 }
 
 pub(super) fn original_feedback_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     if input.version != 2 || !valid_digest(&input.result_digest) { return Err(result_revision_changed()); }
@@ -1291,7 +1291,7 @@ pub(super) async fn received_request_changes(
 }
 
 pub(super) fn accept_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -1321,7 +1321,7 @@ pub(super) fn accept_partner(
 }
 
 pub(super) fn read_partner_decision(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
