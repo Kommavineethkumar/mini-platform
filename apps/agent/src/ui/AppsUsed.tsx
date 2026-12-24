@@ -7,6 +7,7 @@ import type { Run } from "../core/types";
 import { openView } from "./common";
 import type { Controller } from "./controller";
 import { shownMasked } from "./numbersShown";
+import { readRuns } from "./readRuns";
 
 const LIMIT_WORDS = { read: "agents may only read it", off: "agents may not use it" } as const;
 
@@ -49,7 +50,7 @@ export function AppsUsed({ c, run }: { c: Controller; run: Run }) {
   const runs = (c.state as Controller["state"] | undefined)?.runs;
   const missing = run.steps.flatMap((s) => [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)]).filter((id): id is string => !!id && !runs?.[id]).join(",");
   useEffect(() => {
-    if (missing && typeof c.loadRun === "function") for (const id of missing.split(",")) void c.loadRun(id).catch(() => undefined);
+    if (missing) readRuns(c, missing.split(","));
   }, [missing]);
   const line = appsLine(useAppsUsed(c, run));
   if (!line) return null;

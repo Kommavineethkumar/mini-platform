@@ -9,6 +9,7 @@ import { fileElsewhere } from "../core/worksIn";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { shownMasked } from "./numbersShown";
+import { readRuns } from "./readRuns";
 import { appIconSrc } from "./stepIcons";
 
 /** Chips under an answer before "+N more". */
@@ -28,8 +29,7 @@ export function useMade(c: Controller, run: Run, ended: boolean): MadeThing[] {
   const runs = s?.runs, actions = s?.actions;
   const unread = useMemo(() => (ended ? unreadRuns(run, runs).join(",") : ""), [ended, run, runs]);
   useEffect(() => {
-    if (!unread || typeof c.loadRun !== "function") return;
-    for (const id of unread.split(",")) void c.loadRun(id).catch(() => undefined);
+    if (unread) readRuns(c, unread.split(","));
   }, [c, unread]);
   return useMemo(() => (ended ? madeThings(run, runs, actions) : []), [ended, run, runs, actions]);
 }

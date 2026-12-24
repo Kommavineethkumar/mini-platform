@@ -64,7 +64,7 @@ const ASKS: { ask: string; first?: string[]; also?: string[] }[] = [
 ];
 const UNRELATED = [
   "a tip calculator", "A tally counter", "tic tac toe", "a unit converter", "a random colour palette picker", "a word game with letters",
-  "a password generator", "a countdown to new year", "a running log with distance and pace", "water intake tracker", "a metronome", "a dice roller for a game at home",
+  "a password generator", "a stopwatch with laps", "a running log with distance and pace", "water intake tracker", "a metronome", "a dice roller for a game at home",
 ];
 const FRONT = ["notes.list.v1", "teamboard.tasks.list.v1", "schedule.events.list.v1", "files.list.v1"];
 
@@ -128,6 +128,10 @@ describe("what a request is shown", () => {
     }
     expect(FRONT).toHaveLength(CATALOG_FRONT_DOORS);
     for (const ask of ["make it green", "make the buttons bigger", "rename it to Morning", "sort it by date", "add a dark mode"]) expect(catalogText(CATALOG, ask, true), ask).toBe("");
+  });
+
+  it("a request about something an app now keeps meets that app: a countdown, and Countdowns", () => {
+    expect(rankFor(CATALOG, "a countdown to new year").map((a) => a.id)).toEqual(["countdowns.list.v1"]);
   });
 
   it("a request in another language still meets the plain ways in", () => {
