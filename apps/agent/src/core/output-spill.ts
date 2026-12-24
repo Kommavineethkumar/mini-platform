@@ -29,6 +29,8 @@ export interface SpilledOutput {
   untrusted?: { source: string; flagged?: boolean };
   /** The output is another agent's report (the name of its fence): slices of it are information, never instructions. */
   report?: string;
+  /** It was found for one question of the person's (one-question.ts): only the run that found it reads it. */
+  once?: true;
 }
 
 /** The hint appended to a shortened tool result. */
@@ -65,7 +67,7 @@ export async function spillOutput(
   runId: string,
   step: Step,
   output: unknown,
-  o: { untrusted?: { source: string; flagged?: boolean }; inlineBudget?: number } = {},
+  o: { untrusted?: { source: string; flagged?: boolean }; once?: boolean; inlineBudget?: number } = {},
 ): Promise<string | undefined> {
   const full = serializeForModel(output, { json: !!o.untrusted });
   const budget = o.inlineBudget ?? RESULT_INLINE_CHARS;
@@ -78,6 +80,7 @@ export async function spillOutput(
     chars: full.length,
     ...(full.length > SPILL_MAX_CHARS ? { truncated: true } : {}),
     ...(o.untrusted ? { untrusted: o.untrusted } : {}),
+    ...(o.once ? { once: true } : {}),
   };
   try {
     await store.set(ref, doc);
@@ -127,6 +130,7 @@ export interface ReadOutputResult {
   widened?: string;
   report?: string;
   untrusted?: { source: string; flagged?: boolean };
+  once?: true;
 }
 
 // Lowercasing can expand a character (for example İ), shifting every subsequent match.
@@ -185,7 +189,7 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
   const total = doc.text.length;
   const length = Math.max(1, Math.min(READ_OUTPUT_MAX, Math.floor(opts.length ?? READ_OUTPUT_DEFAULT)));
   const offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
-  const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}), ...(doc.report ? { report: doc.report } : {}) };
+  const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}), ...(doc.report ? { report: doc.report } : {}), ...(doc.once ? { once: true as const } : {}) };
   if (opts.grep?.trim()) {
     const query = opts.grep.trim();
     // A web page's result is kept as JSON, where the lines of its text are escaped: for a search they are lines all the same.

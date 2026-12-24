@@ -73,3 +73,18 @@ it("holds a question another app handed over to be sent", async () => {
   await show(state({ models: [{ id: "m1", name: "M1" }], model: "m1" }));
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("does not say that the person sent it, unless they pressed Send themselves", async () => {
+  const one = { id: "m1", name: "M1" };
+  for (const [text, prefill, pressed, own] of [["/goal Read all I saved", { handedOver: true }, false, false], ["Read all I saved", { handedOver: true }, true, true], ["Read all I saved", {}, false, true]] as const) {
+    send.mockClear(); drafts.clear(); render(null, root);
+    const ctl = c(), show = (s: unknown) => act(async () => { render(<Composer c={ctl as never} s={s as never} />, root); });
+    // In the words of another app a "/" starts nothing either, as when there is a model.
+    await show(state({ prefill: { text, n: 1, send: true, ...prefill } }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    if (pressed) { await press("Don't send"); await press("Send"); }
+    await show(state({ models: [one], model: "m1" }));
+    expect(send.mock.calls).toEqual([[text, expect.objectContaining(own ? { fromDraft: true } : { literal: true, handedOver: true })]]);
+    if (own) expect((send.mock.calls[0] as unknown[])[1]).not.toHaveProperty("handedOver");
+  }
+});

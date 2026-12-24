@@ -15,6 +15,7 @@ import { sharedKeyOf } from "@mini/types/sharedItem";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
+import { personSaid } from "../state/agentHandoff";
 import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn, listedAbove } from "../state/deskHourStore";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -79,7 +80,7 @@ function askHere(column: number, text: string): boolean {
   if (!agent) return false;
   const shown = columns(layout.peek()).some((c) => c.appId === agent.id);
   const id = openView({
-    appId: agent.id, params: { prompt: text, source: "palette" },
+    appId: agent.id, params: personSaid({ prompt: text, source: "palette" }),
     ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }),
   });
   if (id === null) return false;

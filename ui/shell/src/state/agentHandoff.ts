@@ -57,6 +57,27 @@ const usedOnce = (appId: string, params: Record<string, unknown>): boolean => ty
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * "The person typed this in Mini's own search bar", or said it to Say it: the Agent takes such words as their own question. It sends them
+ * at once, and may look in what an app keeps for the person's questions only (apps/agent/src/core/asked.ts). The Agent reads that
+ * in `source`, which any app can write into the params of a view it opens, in its own window or through the host. So the shell's own
+ * places say it of the very object they made (`personSaid`), and every way params reach a frame goes through `givenParams`, which takes
+ * the name off all others. An object from an app, the host, a saved layout or another window is never that object: it is a copy.
+ */
+const OWN_WORDS: ReadonlySet<unknown> = new Set(["palette", "sayit"]);
+const said = new WeakSet<object>();
+/** Params with the person's own words, made here from what they just typed or said. Only the shell's own bar, empty pane and Say it may. */
+export function personSaid<T extends { source: "palette" | "sayit" }>(params: T): T {
+  said.add(params);
+  return params;
+}
+/** A view's params as its frame gets them: words that only claim to be the person's are another app's. */
+export function givenParams(appId: string, params: unknown): unknown {
+  if (appId !== AGENT || !isRecord(params) || !OWN_WORDS.has(params.source) || said.has(params)) return params;
+  const { source: _claimed, ...rest } = params;
+  return rest;
+}
+
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
   if (appId === BUILDER && isRecord(params) && "forProject" in params) return withoutProject(params);

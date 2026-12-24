@@ -3,6 +3,7 @@
 // that only read, in the workspace it was found in. When one cannot be read nothing is sent, and the reason is said.
 import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
+import { personSaid } from "../../state/agentHandoff";
 import { AGENT_APP, type CrossHit } from "../../state/crossSearch";
 import { protection, showsLock } from "../../state/lock";
 import { agentApp, contexts, failToast, openView, toast } from "../../state/store";
@@ -33,7 +34,7 @@ export async function readMentions(held: readonly Mention[], actions: readonly A
 /** The Agent, beside, with the things attached. A question is sent, as "Ask the agent" sends it; without one it is a draft. */
 export function openWith(text: string, held: readonly Mention[], given: readonly Given[]): void {
   const asks = asksSomething(text, held), attachments = attachmentsOf(given);
-  openView({ appId: AGENT_APP, params: asks ? { prompt: text.trim(), source: "palette", attachments } : { source: "launcher", attachments }, placement: "beside" });
+  openView({ appId: AGENT_APP, params: asks ? personSaid({ prompt: text.trim(), source: "palette", attachments }) : { source: "launcher", attachments }, placement: "beside" });
 }
 
 /** What the floating launcher tells the main window: which things, never what is in them. */

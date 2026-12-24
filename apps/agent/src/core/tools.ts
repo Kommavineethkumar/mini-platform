@@ -1,6 +1,7 @@
 // Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
+import { onlyWhenAsked } from "./one-question";
 import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
@@ -71,6 +72,8 @@ export interface ToolFilter {
   memory?: boolean;
   /** Leave out the earlier-chat search and read (`RECALL_TOOLS`): they are for the person's own chats, not a bot's or a mail chat's run. */
   recall?: boolean;
+  /** The person's own question started this run (asked.ts). Without it, actions that are only for such a question are left out. */
+  personAsked?: boolean;
   /**
    * Bot or caller action allowlist. Mutations must match; an app's reads remain available. Platform tools are the
    * exception: its reads (activity log, scratch storage, git) must match too, and only its guide is always offered.
@@ -217,6 +220,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk;
       if (!ownTool) return false;
     }
+    if (!f.personAsked && onlyWhenAsked(a)) return false;
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
     if (/^canvas\.((live)?board|kit)\./.test(a.id)) return false;
     if (isConnectAction(a)) {

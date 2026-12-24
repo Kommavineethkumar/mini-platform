@@ -24,4 +24,9 @@ export function placeOf(params: unknown): Place | null {
   const add = p.add === true ? { url: str(p.url) ?? "", page: false } : to ? { url: to, page: false } : undefined;
   return tab || add ? { ...(tab ? { tab } : {}), ...(add ? { add } : {}) } : null;
 }
+/** What a link to one post or page (`mini://open?…&item=…`, as Mini's Agent gives them) asks for, as `placeOf` takes it. */
+export function ofItem(key: string): { site: string; post: string } | { saved: string } | null {
+  const [, site, post, saved] = /^(?:post:([a-z0-9]{1,40}):([a-z0-9]{1,40})|page:([a-z0-9]{1,40}))$/.exec(key) ?? [];
+  return saved ? { saved } : site && post ? { site, post } : null;
+}
 export const keyOf = (r: Reading): string => (r.kind === "post" ? `post:${r.siteId}:${r.id}` : `page:${r.id}`);

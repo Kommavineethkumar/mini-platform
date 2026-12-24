@@ -9,6 +9,8 @@ export interface Steer {
   attachments?: ContextAttachment[];
   /** The name of a picture given with it on the board: the run reads the picture itself when it takes this (liveboard/pictures.ts). */
   picture?: string;
+  /** The person sent it in the chat (session.ts `Queued.asked`). One from outside the chat never says so. */
+  asked?: boolean;
 }
 
 /** One run's remote control: the Tasks view pauses it, the composer steers it. */

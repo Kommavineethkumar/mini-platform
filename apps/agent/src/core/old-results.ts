@@ -1,6 +1,7 @@
 // What a step returned, kept whole when it gives way in the model's history (core/compact.ts): the history then holds its
 // start and a reference, and `read_output` reads the rest back. Without it the model has to do the step again, or guesses.
 import { outputKey, SPILL_MAX_CHARS, type SpilledOutput } from "./output-spill";
+import { forOneQuestion } from "./one-question";
 import type { KeepResult } from "./compact";
 import type { KvStore, Run } from "./types";
 
@@ -40,6 +41,7 @@ export function oldResults(store: KvStore, run: Run): OldResults {
         ...(body.length > SPILL_MAX_CHARS ? { truncated: true } : {}),
         ...(page ? { untrusted: { source: page[1]!, ...(page[2] ? { flagged: true } : {}) } } : {}),
         ...(report ? { report } : {}),
+        ...(forOneQuestion(step) ? { once: true } : {}),
       };
       step.keptRef = ref;
       fresh.push(ref);

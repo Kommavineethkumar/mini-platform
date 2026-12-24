@@ -84,6 +84,8 @@ describe("a command of several steps", () => {
     expect(opened).toEqual(["https://a.example/?q=rain%20%26%20sun"]);
     expect(views()).toEqual(expect.arrayContaining(["dev.t.books", agentApp.value!.id]));
     expect(JSON.stringify(layout.value.items)).toContain("Plan rain & sun");
+    // Its words may be an app's or an agent's, so the Agent is not told that the person typed them.
+    expect(layout.value.items.find((i) => i.appId === agentApp.value!.id)?.params).toMatchObject({ send: true, source: "launcher" });
     expect(said()).toBe("“Start my day”: all 4 steps are done.");
   });
 

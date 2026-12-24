@@ -52,7 +52,7 @@ function doOne(s: Exclude<ReadyStep, { do: "run" }>, open: Open): Went {
     case "link": return openUrl(s.url) ? DONE : { is: "out", name: "opening an address", why: "Mini cannot open it" };
     case "ask":
       if (!agentApp.peek()) return { is: "out", name: "asking the agent", why: "there is no agent app in Mini" };
-      askAgent(s.prompt);
+      askAgent(s.prompt, false);
       return DONE;
   }
 }

@@ -14,6 +14,8 @@ import { BROWSER, fake, rss, YOU } from "./fake";
 const FROM_BROWSER = ["articles.site.find.v1", "articles.site.follow.v1", "articles.saved.put.v1", "articles.saved.picture.v1", "articles.saved.done.v1"];
 type Any = Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>>;
 const run = worker as unknown as Any;
+/** For Mini's Agent when the person asked: who may call these is in look.test.ts. */
+const LOOKS = ["articles.look.v1", "articles.look.read.v1"], OTHERS = manifest.actions.map((a) => a.id).filter((id) => !LOOKS.includes(id));
 const sideOf = (id: string) => manifest.actions.find((a) => a.id === id)?.sideEffect;
 
 describe("the manifest", () => {
@@ -36,7 +38,7 @@ describe("the manifest", () => {
       const post = (await f.worker["articles.posts.list.v1"]({ scope: "new" }, f.ctx)).posts[0];
       const saved = (await f.worker["articles.saved.put.v1"]({ url: "https://a.example/", title: "x", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx)).page;
       const before = JSON.stringify([...f.store]), asked = f.asked.length;
-      await run[a.id]?.({ scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
+      await run[a.id]?.({ unattended: false, scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id === "articles.look.read.v1" ? `page:${saved.id}` : a.id.includes("saved") ? saved.id : post?.id }, LOOKS.includes(a.id) ? { ...f.as({ kind: "agent", runId: "run_1", appId: "dev.mini.agent" }), task: "run_1", settings: { agentLooks: true } } : f.ctx);
       expect([a.id, JSON.stringify([...f.store]) === before, f.asked.length]).toEqual([a.id, true, asked]);
     }
   });
@@ -49,7 +51,7 @@ describe("who may call", () => {
     const e = await run[id]?.({}, f.as(actor)).then(() => null, (x: Error & { code?: string }) => x);
     return e?.code === "forbidden" ? e.message : null;
   };
-  it.each(manifest.actions.map((a) => a.id))("%s", async (id) => {
+  it.each(OTHERS)("%s", async (id) => {
     expect(await refusedBy(id, YOU)).toBeNull();
     expect(await refusedBy(id, { kind: "app", appId: "dev.mini.articles" })).toBeNull();
     // Mini's agent, also when it runs in Articles' name, and one from outside.
