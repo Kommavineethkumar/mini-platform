@@ -638,7 +638,7 @@ async fn run_action(state: &S, app: &InstalledApp, def: &WidgetDef, action_app: 
     }
     // Another app's action, or one handled by the app's own view: the dispatcher decides, and nothing waits for a person.
     let target = action_app.map(|a| format!("{a}: ")).unwrap_or_default();
-    let req = InvokeRequest { action: action.to_string(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+    let req = InvokeRequest { action: action.to_string(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
     match dispatch::invoke(state, actor, req).await {
         Ok(InvokeResponse::Ok { output, .. }) => (Ok(output), RunStats::default()),
         Ok(InvokeResponse::Pending { .. }) => (Err(MiniError::new(ErrorCode::DeniedByRule, format!("{target}{action} needs a decision before a widget may read it."))), RunStats::default()),
