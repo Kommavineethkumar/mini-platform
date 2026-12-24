@@ -32,6 +32,8 @@ import { SessionStore, toSession } from "./session";
 import { useFileShown } from "./motion";
 import { type RecentFile, RecentStore } from "./recent";
 import { type LeftAt, LeftStore } from "./leftAt";
+import { askMark, LastWorkStore } from "./lastWork";
+import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
 import type { FindMemory } from "./findMemory";
@@ -82,6 +84,7 @@ import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
+import { useLeftOff } from "./leftoff/useLeftOff";
 import type { Indent } from "./indent/detect";
 import { useGuides } from "./guides/useGuides";
 import { useIndent } from "./indent/useIndent";
@@ -115,6 +118,8 @@ const LazyChangesView = lazyModule(() => import("./commit/ChangesView").then((m)
 /** Run and fix (Labs, ./run): the list to pick from and the results load with the first press. */
 const LazyRunPicker = lazyModule(() => import("./run/RunPicker").then((m) => m.RunPicker));
 const LazyRunResults = lazyModule(() => import("./run/RunViews").then((m) => m.RunResults));
+/** Where you left off in the code (Labs, ./leftoff): loads when there is something to say. */
+const LazyLeftOff = lazyModule(() => import("./leftoff/LeftOffCard").then((m) => m.LeftOffCard));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -397,6 +402,10 @@ export function App() {
   const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
   /** Where each file was left (leftAt.ts), and until when a file just shown is still being scrolled to its place. */
   const left = useMemo(() => new LeftStore(mini.kv), []), settling = useRef(0);
+  /** Files that changed since they were left: the line the person was at then, and where that line is now. */
+  const shifted = useRef(new Map<string, { was: number; now: number }>());
+  /** The line edited last and when the Editor was last used here (lastWork.ts), for the project widget and "Where you left off". */
+  const lastWork = useMemo(() => new LastWorkStore(mini.kv, () => !takenRef.current.includes(STORAGE_CAP)), []);
   /** The newest few recent files, for the welcome screen while no tab is open; tagged with the workspace they were read for. */
   const [recentShown, setRecentShown] = useState<{ ws: string; files: RecentFile[] } | null>(null);
   const [restored, setRestored] = useState(0);
@@ -447,6 +456,7 @@ export function App() {
       const t = tabsRef.current.find((x) => x.path === p);
       if (t && t.dirty !== dirty) patchTab(p, { dirty });
       const ws = wsRef.current;
+      if (dirty) lastWork.edited(p, spotOf(p, v.state.doc, v.state.selection.main.head));
       saver.schedule(ws, p, () => draftSource(ws, p));
       if (autosaveOn()) autosaver.touch(p);
       cursor.total(v.state.doc.lines);
@@ -514,9 +524,10 @@ export function App() {
   const keepPlace = () => {
     const path = activeRef.current, v = view.current;
     if (!path || !v || !states.current.has(path)) return;
-    const { head } = v.state.selection.main, line = v.state.doc.lineAt(head), box = v.scrollDOM;
+    const { head } = v.state.selection.main, box = v.scrollDOM;
     const top = box.clientHeight > 0 && Date.now() > settling.current ? v.state.doc.lineAt(v.lineBlockAtHeight(box.getBoundingClientRect().top - v.documentTop).from).number : undefined;
-    left.keep(wsRef.current, path, { line: line.number, column: head - line.from + 1, top }, !takenRef.current.includes(STORAGE_CAP));
+    left.keep(wsRef.current, path, { ...spotOf(path, v.state.doc, head), top }, !takenRef.current.includes(STORAGE_CAP));
+    lastWork.use();
   };
   const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The cursor or the scroll moved: noted once it rests, so a window that goes away without a word loses little. */
@@ -557,7 +568,7 @@ export function App() {
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active, tabs.length]);
   useScrollEdges(tabStrip, tabs.length, "x");
-  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
+  useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); lastWork.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** Review and commit (Labs, ./commit): asking for a file puts the Changes view away. Set where the feature is, below. */
   const leaveChanges = useRef<() => void>(() => {});
@@ -723,7 +734,10 @@ export function App() {
     await places;
     checkContext();
     if (tabsRef.current.some((t) => t.path === path)) return null;
-    const s = cursorAt(newState(core, restore ? restore.text : text, lang, path), left.of(path));
+    const made = newState(core, restore ? restore.text : text, lang, path), was = left.of(path), at = was && spotNow(was, made.doc);
+    // The file changed since: its place goes with the line it was at (sameLine.ts).
+    if (was && at && at.line !== was.line) { shifted.current.set(path, { was: was.line, now: at.line }); left.keep(ws, path, at, !takenRef.current.includes(STORAGE_CAP)); } else shifted.current.delete(path);
+    const s = cursorAt(made, at);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
     states.current.set(path, s); saved.current.set(path, disk); noteEnding(path, text); changes.begin(path, disk);
@@ -793,10 +807,12 @@ export function App() {
     const canActivate = () => !activeRef.current || picks.current === pick;
     // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
     /** The front file's cursor as the tabs remember it, with the lines that were on screen when they were kept for that same line. */
-    const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path); return { line: s.line, column: s.column, top: kept?.line === s.line ? kept?.top : undefined }; };
+    const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path), moved = shifted.current.get(path), line = moved && moved.was === s.line ? moved.now : s.line; return { line, column: s.column, top: kept?.line === line ? kept?.top : undefined }; };
     const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
     try {
-      const s = await openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false); // host kv: async, may fail (then nothing is restored)
+      const kept = openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false);
+      void lastWork.open(wsRef.current, kept);
+      const s = await kept; // host kv: async, may fail (then nothing is restored)
       if (!s || !live(seq)) return;
       const seen = new Set<string>();
       const orderedPaths = s.paths.map((p) => { try { return relPath(p); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
@@ -854,6 +870,17 @@ export function App() {
       if (live(seq)) { restoreOwed.current = true; setError(explain(e)); }
     } finally { if (live(seq) && !restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } }
   }, [activate, loadTabRecord, openTabs, revealInTree]);
+
+  /** Where you left off in the code (Labs, ./leftoff): after a break, where the person stopped, once. */
+  const launched = useRef<Promise<boolean>>(Promise.resolve(false));
+  const leftOff = useLeftOff({
+    work: lastWork, launched: () => launched.current, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, docOf: (p) => stateOf(p)?.doc,
+    go: async (path, line) => {
+      await openFile(path);
+      const doc = stateOf(path)?.doc;
+      if (line && doc && activeRef.current === path) activate(path, line(doc));
+    },
+  });
 
   // Remember the open files, the one in front and its cursor, per workspace (session.ts: debounced, written to host kv).
   // `restored` re-runs this once the restore is over, so tabs opened while the read was out are remembered too.
@@ -1291,6 +1318,7 @@ export function App() {
     refreshTree();
     void recentFiles.moved(ws, from, to);
     left.moved(from, to);
+    lastWork.moved(from, to);
     void followMove({ workspace: ws, from, to }).then(() => act.current.refreshPlaces()).catch(() => {});
   };
 
@@ -2140,7 +2168,17 @@ export function App() {
     const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
     if (draft) act.current.openParams(launch);
     const tabsBack = loadDir("").then(() => act.current.restoreTabs(draft)).catch(() => {});
-    void tabsBack.then(() => { if (!draft) act.current.openParams(launch); }).finally(() => void act.current.refreshPlaces());
+    // Mini keeps what a view was opened for and says it again after a restart. The Editor went there then; now the person goes
+    // back to where they were in the file since (leftAt.ts), unless tabs do not come back at all.
+    const instance = () => { try { return mini.view.instance; } catch { return undefined; } }, mark = askMark(instance(), launch);
+    launched.current = tabsBack.then(async () => {
+      if (draft) return true;
+      if (mark && mini.settings?.["general.reopenWindowsAndTabs"] !== false && await lastWork.askedBefore(mark)) return false;
+      lastWork.asksFor(mark);
+      act.current.openParams(launch);
+      return !!mark;
+    });
+    void launched.current.finally(() => void act.current.refreshPlaces());
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
@@ -2155,7 +2193,7 @@ export function App() {
       if (parked >= RELIST_AFTER_PARKED_MS) reloadTree(false);
     });
     const onFocus = () => { if (!hidden) void checkExternal(); };
-    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); };
+    const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); lastWork.flush(); };
     // A parked frame can be the only copy of an unsaved edit. Acknowledge only after
     // the host has stored the exact document revisions we saw when asked.
     const offCheckpoint = mini.handle("view.checkpoint.v1", async () => {
@@ -2178,7 +2216,7 @@ export function App() {
       gridLink.commit(); grid.clear();
       saver.flush(); // drafts of the workspace being left, under its own key
       autosaver.clear(); autoFailed.current.clear(); // a wait started in the workspace being left must not save in the next
-      keepPlace(); void left.flush();
+      keepPlace(); void left.flush(); lastWork.flush();
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
@@ -2214,7 +2252,11 @@ export function App() {
     const offCmd = mini.on("command", (c) => {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
-      if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args);
+      if (c.name === "view.params") {
+        const params = (c.args as { params?: unknown } | undefined)?.params ?? c.args;
+        lastWork.asksFor(askMark(instance(), params));
+        act.current.openParams(params);
+      }
     });
     const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number; review?: unknown }) => {
       if (input.review !== undefined) return act.current.showReview(input.review);
@@ -2645,9 +2687,10 @@ export function App() {
                   <Button kind="primary" icon="plus" onClick={openNewFile}>New file</Button>
                 </div>
               </> : <>
+                {!tabs.length && leftOff.about && <LazyLeftOff left={leftOff} allChanges={git.offered ? git.show : undefined} />}
                 <p class="welcome-s">{showTree ? <>Pick a file from the sidebar, or press {formatShortcut("Mod+Shift+F")} to find text in files.</> : <>Press {formatShortcut("Mod+Shift+F")} to find text in files.</>}</p>
                 <div class="welcome-a">
-                  <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
+                  <Button kind={!tabs.length && leftOff.about?.edit ? undefined : "primary"} icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
@@ -2656,6 +2699,7 @@ export function App() {
             </div></div>
           )}
 
+          {tab && leftOff.about && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>

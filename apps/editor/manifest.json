@@ -447,7 +447,7 @@
     {
       "id": "project",
       "title": "Project",
-      "description": "Your workspace folder and the files changed in it lately, so you can pick up where you left off.",
+      "description": "Your workspace folder, the line you edited last and the files changed lately, so you can pick up where you left off.",
       "action": "editor.widget.project.v1",
       "sizes": [
         "s",
@@ -472,8 +472,8 @@
         "items": [
           {
             "id": "src/App.tsx",
-            "title": "App.tsx",
-            "subtitle": "src",
+            "title": "App.tsx, line 128",
+            "subtitle": "Your last edit · src",
             "icon": "code",
             "time": 1763640000000,
             "private": true,
@@ -481,7 +481,8 @@
               "app": "dev.mini.editor",
               "view": "main",
               "params": {
-                "path": "src/App.tsx"
+                "path": "src/App.tsx",
+                "line": 128
               }
             }
           },
@@ -734,6 +735,13 @@
       "type": "boolean",
       "title": "Labs: Replace in every file",
       "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCodeLeftOff",
+      "type": "boolean",
+      "title": "Labs: Where you left off in the code",
+      "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

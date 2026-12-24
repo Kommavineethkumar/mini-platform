@@ -37,6 +37,8 @@ import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
+import { EndedRun, putBack } from "./endedRun";
+import { keepRuns, type LastRun, readRuns } from "./lastRun";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -312,11 +314,14 @@ export function App() {
   // ---- persistence of the arrangement (tabs, splits, per-session colours, and where each pane's shell was)
   /** Folder and name of each pane's session, kept after the session is gone so a new one can open in the same place. */
   const places = useRef<Record<string, Place>>({});
+  /** What was run last in each pane and how it ended (lastRun.ts), for the ones whose shell is gone when Terminal opens again. */
+  const runs = useRef<Record<string, LastRun>>({});
   const saveLayout = useRef(debounce(() => {
     const keep = new Set(tabsRef.current.flatMap((t) => panes(t.layout)));
     const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
     const where = Object.fromEntries(Object.entries(places.current).filter(([id]) => keep.has(id)));
-    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch, places: where });
+    runs.current = keepRuns(runs.current, keep, (id) => live.current.get(id)?.last?.entry, settingsRef.current.persistHistory);
+    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch, places: where, runs: runs.current });
   }, 300, 1200)).current;
   const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) void kvSet(HISTORY_KEY, history.toJSON()); }, 1000, 5000)).current;
 
@@ -425,7 +430,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
+    onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
@@ -437,6 +442,7 @@ export function App() {
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       metaRefresh();
+      saveLayout();
     },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
@@ -715,6 +721,12 @@ export function App() {
       if (opening.current.delete(s)) setBusy(opening.current.size > 0);
     }
   }, [folderOf, forgetEnded, newLive, refresh, setTabs]);
+
+  /** A new session where an ended pane is; `command`, the one that was run there last, waits at its prompt. */
+  const startAgain = async (id: string, command?: string) => {
+    const at = places.current[id], made = await newSession({ into: id, cwd: at?.cwd, name: at?.name });
+    if (made && command) void putBack(() => live.current.get(made), command);
+  };
 
   const focusPane = useCallback((id: string) => {
     const t = tabOf(tabsRef.current, id);
@@ -1327,7 +1339,7 @@ export function App() {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
       const [saved, prof] = await Promise.all([
-        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown }>(LAYOUT_KEY),
+        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
         mini.kv.get<unknown>(PROFILES_KEY).then((raw) => ({ ok: true as const, raw }), () => ({ ok: false as const })),
         // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
@@ -1337,6 +1349,7 @@ export function App() {
         tabsRef.current = readTabs(saved.tabs);
         activeTabRef.current = typeof saved.active === "string" ? saved.active : null;
         places.current = readPlaces(saved.places);
+        runs.current = readRuns(saved.runs, settingsRef.current.persistHistory);
         for (const [id, v] of Object.entries(saved.schemes ?? {})) if ((SCHEME_IDS as readonly unknown[]).includes(v)) schemes.current[id] = v as SchemeId;
         // Into the rendered state too: the first refresh only calls setTabs when reconciling changes something.
         setTabsState(tabsRef.current);
@@ -1376,6 +1389,7 @@ export function App() {
       sayIt.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
+      if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
@@ -1838,11 +1852,13 @@ export function App() {
               <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
                 style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
                 <EmptyPanel icon="term" level={2} title="Session ended"
-                  body={places.current[id]
+                  body={<>{places.current[id]
                     ? <>This shell stopped when Mini quit or while Terminal was closed. A new session opens in <span class="endcwd">{places.current[id].cwd}</span></>
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
+                    {runs.current[id] && <EndedRun run={runs.current[id]} />}</>}
                   actions={<>
-                    <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
+                    <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void startAgain(id)}>New session</Button>
+                    {runs.current[id]?.command && <Button disabled={noStart} title="Opens a new session here with that command at the prompt. It runs only when you press Enter" onClick={() => void startAgain(id, runs.current[id]?.command)}>Put it back at the prompt</Button>}
                     {id === leadEnded && ended.size > 1 && <Button disabled={noStart} onClick={() => void startEnded([...ended])}>{`Start all ${ended.size}`}</Button>}
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
