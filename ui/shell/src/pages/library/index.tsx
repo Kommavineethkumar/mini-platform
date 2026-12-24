@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -697,7 +697,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
 /** The catalogue while its first answer is on the way: the cards' own shape, so nothing jumps when they arrive. */
 function CardsLoading() {
   return (
-    <div role="status">
+    <Waiting role="status">
       <span class="sr-only">Loading…</span>
       <div class="lib-grid lib-grid-wait" aria-hidden="true">
         {Array.from({ length: 8 }, (_, i) => (
@@ -707,7 +707,7 @@ function CardsLoading() {
           </div>
         ))}
       </div>
-    </div>
+    </Waiting>
   );
 }
 
