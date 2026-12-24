@@ -723,7 +723,7 @@ export function routinesFor(output: unknown, convId: string): BotRoutine[] {
 }
 
 /** A past moment as a day and a time, in the person's own format: "23 Nov, 14:05". */
-export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** When a routine runs next, in words: "in 5 min", "today 08:30", "tomorrow 08:30", "Mon 08:30". */
 export function whenText(at: number | undefined, now = Date.now()): string {

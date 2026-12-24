@@ -41,7 +41,8 @@ export const handedToMe = computed<readonly Handed[]>(() => {
 /** The island may show it: only the person sees the screen, and they did not ask for quiet. */
 const calm = computed(() => !audienceContext.value.locked && !audienceContext.value.presenting && !screenShared.value && !dnd.value && !quietActive.value && !focusDimActive.value);
 
-function putAway(h: Handed): void {
+/** The person answered this one: it goes from the island and the phone. */
+export function putAway(h: Handed): void {
   const scope = activeTeamScope.peek();
   if (!scope) return;
   // Another window may have answered one since: start from what is stored.

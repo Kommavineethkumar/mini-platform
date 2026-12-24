@@ -56,6 +56,12 @@ export function parseSharedItem(raw: unknown): SharedItem | null {
   return title ? { key, title } : null;
 }
 
+/** The most a few words about a change may hold, in characters; more is cut. */
+export const DID_MAX = 60;
+/** What an app or a teammate says a person did to an item ("added 3 tasks"): one short line without its full stop. Undefined when nothing is left of it. */
+export const parseDid = (raw: unknown): string | undefined =>
+  parseSharedItem({ key: "n", title: raw })?.title.slice(0, DID_MAX).replace(/[\ud800-\udbff]$/, "").replace(/[\s.,;:!]+$/, "") || undefined;
+
 /** The key in view params Mini opened the app with, or null when they are not exactly that. */
 export function sharedKeyOf(params: unknown): string | null {
   if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length !== 1) return null;

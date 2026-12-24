@@ -1,10 +1,12 @@
 /* Messages (Messages.tsx): the list on the left, the open thread on the right; under 720 px one at a time. Tokens only. */
 .msg-root { height: 100%; min-height: 0; display: flex; min-width: 0; background: var(--ground); }
-.msg-list { width: clamp(260px, 32%, 360px); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
+.msg-list { width: clamp(280px, 32%, 360px); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
 .msg-root[data-narrow] .msg-list { width: 100%; border-right: 0; }
-.msg-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-35) var(--sp-35) var(--sp-15); }
-.msg-h1 { margin: 0; flex: 1; font-size: var(--fs-lead); font-weight: 650; }
-.msg-list-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25); }
+.msg-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--pt-page-y) var(--sp-35) var(--sp-15) var(--pt-page-x); }
+.msg-h1 { margin: 0; flex: none; }
+.msg-list-head > .btn { margin-inline-start: auto; }
+.msg-sum { min-width: 0; font-size: var(--fs-sm); }
+.msg-list-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25) var(--pt-page-x); }
 .msg-search-row { display: flex; align-items: center; gap: var(--sp-2); }
 /* The search field keeps its magnifier inside, so it reads as search even when its hint is short. */
 .msg-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; color: var(--muted); }
@@ -13,7 +15,7 @@
 .msg-list-tools .inp { width: 100%; min-width: 0; }
 .msg-list-tools .msg-search > .inp { padding-left: calc(var(--sp-25) + var(--sp-5)); }
 .msg-list-tools .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
-.msg-rows { list-style: none; margin: 0; padding: 0 var(--sp-15) var(--sp-3); overflow-y: auto; flex: 1; min-height: 0; }
+.msg-rows { list-style: none; margin: 0; padding: 0 var(--sp-15) var(--sp-3) calc(var(--pt-page-x) - var(--sp-2)); overflow-y: auto; flex: 1; min-height: 0; }
 .msg-row {
   width: 100%; display: flex; align-items: flex-start; gap: var(--sp-25); text-align: left; border: 0; background: transparent; color: var(--ink);
   border-radius: var(--c-row-r, var(--r-md)); padding: var(--sp-2) var(--sp-2); min-height: max(44px, var(--row)); cursor: pointer; font: inherit;
@@ -41,6 +43,7 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 /* A row the keyboard reaches never stops behind that line. */
 .msg-rows[data-grouped] { scroll-padding-bottom: calc(max(36px, var(--row)) + var(--sp-2)); }
 .msg-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-35); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.msg-list > .msg-note { padding-inline-start: var(--pt-page-x); }
 
 .msg-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .msg-thread-empty { align-items: center; justify-content: center; padding: var(--sp-6); }
@@ -201,11 +204,20 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-route-stop { padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--hair2); overflow-wrap: anywhere; }
 
 /* Conversations as briefs (Labs; @mini/briefs draws the shared parts): this list and head around them. */
-.msg-h1-brief { flex: none; }
 .msg-root[data-brief] .msg-row { padding: var(--sp-25) var(--sp-2); }
 .msg-root[data-brief] .msg-row-main { gap: var(--sp-1); }
-.msg-root[data-brief] .msg-list-head > .btn { margin-inline-start: auto; }
 .msg-root[data-brief] .msg-input textarea { display: block; min-height: var(--field-h); field-sizing: content; resize: none; }
 .msg-root[data-brief][data-narrow] .msg-compose-row { flex-direction: row; align-items: flex-end; }
 .msg-root[data-brief] .msg-thread-head:has(+ .brief-facts) { border-bottom: 0; padding-bottom: 0; }
 .msg-root[data-brief] .brief-days + .msg-compose { border-top: 0; padding-top: var(--sp-1); }
+
+/* "Add to…" on a message (FromMessage.tsx): quiet until the message is under the pointer or Tab is on it. It keeps its room, so nothing moves when it shows. */
+.msg-add { position: relative; margin: 0; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; line-height: inherit; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.msg-add::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-15)) 0; }
+.msg-item:hover .msg-add, .msg-item:focus-within .msg-add, .msg-add[aria-expanded="true"] { opacity: 1; }
+.msg-add:hover, .msg-add[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.msg-add:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (hover: none), (pointer: coarse) { .msg-add { opacity: 1; } .msg-add::after { inset: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-1)); } }
+:root[data-pointer="coarse"] .msg-add { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .msg-add { transition: none; } }
+:root[data-motion="reduced"] .msg-add, :root[data-motion-off] .msg-add { transition: none; }

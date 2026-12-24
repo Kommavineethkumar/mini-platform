@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -28,6 +28,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "trips.launcher.open.v1"
+    },
     "commands": [
       {
         "id": "open",
@@ -371,7 +374,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and who brings what for everyone. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone and who wants which ideas. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -654,7 +657,7 @@
           },
           "ideas": {
             "type": "array",
-            "description": "On the plan without a day",
+            "description": "On the plan without a day. On a shared trip, the most wanted first",
             "items": {
               "type": "object",
               "properties": {
@@ -711,6 +714,17 @@
                 "open": {
                   "type": "boolean",
                   "description": "On a shared trip, a booking that nobody made yet"
+                },
+                "iWant": {
+                  "type": "boolean",
+                  "description": "On a shared trip, the user wants to do it"
+                },
+                "wants": {
+                  "type": "array",
+                  "description": "On a shared trip, the teammates who want to do it",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [

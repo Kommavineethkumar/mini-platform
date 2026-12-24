@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2871,6 +2871,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "keepintouch.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",

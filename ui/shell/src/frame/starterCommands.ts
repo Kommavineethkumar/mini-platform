@@ -1,6 +1,7 @@
 // Starting a place with a set, in the command bar: the dialog at any time (Home offers it only while the place is empty), and for a
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { openHelp } from "../state/firstDayStore";
+import { openSteps } from "../state/firstStepsStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
@@ -10,7 +11,7 @@ const TAKE_OUT = "starter.takeOut";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
@@ -20,6 +21,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "getStarted", title: "Get a teammate started…", sub: "A first task, a time to say hello and a few words",
   keywords: ["welcome", "teammate", "joined", "onboard", "first", "day", "hello", "task", "new", "person"], icon: "users", available: () => canStart.value,
+}, {
+  name: "firstSteps", title: "First steps for everyone new…", sub: "The short list a new teammate finds on Home here, and how far each one is",
+  keywords: ["onboard", "onboarding", "first", "steps", "checklist", "new", "teammate", "joined", "welcome", "guide", "day"], icon: "check", available: () => activeTeamScope.value?.self != null,
 }, {
   name: "readStory", title: "Read the story so far…", sub: "What was finished, written and held here, week by week, and what is next",
   keywords: ["story", "history", "catch up", "past", "progress", "summary", "timeline", "weeks", "what happened", "milestones", "project"], icon: "history", available: () => activeTeamScope.value?.self != null,

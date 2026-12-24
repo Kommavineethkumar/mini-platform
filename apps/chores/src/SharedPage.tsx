@@ -2,8 +2,7 @@
 import { Avatar, Button, IconButton, ListRow, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { menuAt, type MenuAt } from "./ChoreMenu";
-import { dateText, fullDate } from "./days";
-import { capital } from "./glances";
+import { capital, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
 import { doneWhen, mayThank, namesText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";

@@ -196,7 +196,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const { dnd, presenting } = ctl.snapshot.shell;
   // Calm at rest: the alerts pill only when something is live, Do Not Disturb is on or Mini is presenting.
   const showAlerts = alerts > 0 || dnd.enabled || presenting;
-  const paired = (ctl.pairing?.devices.length ?? 0) > 0 || !!ctl.pairing?.relayConnected;
+  const paired = (ctl.pairing?.devices.length ?? 0) > 0;
+  // With room and no phone yet, the button says in words what it is for; once one is paired it is a quiet mark.
+  const named = layout === "deck" && !!ctl.pairing && !paired;
 
   // More: the actions the scrubber has no room for (destructive ones last), then the top-bar panel when its pill is
   // hidden, and how this Remote is shown.
@@ -300,8 +302,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             </button>
           )}
           {onPair && (
-            <button type="button" class={`tb-btn icon pair${paired ? " live" : ""}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
-              <Icon name="qr" size={14} />{paired && <span class="live-dot" aria-hidden="true" />}
+            <button type="button" class={`tb-btn pair${paired ? " icon live" : named ? "" : " icon"}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
+              <Icon name="qr" size={14} />{named && <span class="pair-word">Pair a phone</span>}{paired && <span class="live-dot" aria-hidden="true" />}
             </button>
           )}
           {rows.length > 0 && (

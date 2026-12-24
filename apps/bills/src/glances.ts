@@ -48,6 +48,12 @@ function item(b: BillOut, say: Say): LauncherItem {
   };
 }
 
+/** For the launcher's search: Return opens the bill, since a name typed in passing should pay nothing. */
+export function findScreen(o: Overview, say: Say): LauncherAnswer {
+  const items = o.bills.slice(0, SCREEN_ROWS).map((b) => item(b, say)).map((i) => ({ ...i, actions: [...(i.actions ?? [])].sort((a, b) => Number(b.do === "open") - Number(a.do === "open")) }));
+  return { screen: "list", placeholder: "Find a bill", items, empty: { title: "No bills yet", text: "Add one with “Add a bill”, or open Bills." } };
+}
+
 export function upcomingScreen(o: Overview, say: Say, team?: TeamCopy | null): LauncherAnswer {
   const shared = team ? teamSection(team, o.today, TEAM_SCREEN_ROWS) : null;
   let room = SCREEN_ROWS - (shared?.items.length ?? 0);

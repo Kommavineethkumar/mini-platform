@@ -75,6 +75,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     await act("Ben", "habits.tick.v1", { name: "Read" });
     await asha.says("Read: you reached 2 this week, between you."); await ben.says("You reached 2 this week, between you");
     expect(room.get("g:" + room.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2))?.value).toEqual({ times: 2 });
+
+    // Ben says he is away: his habit rests, Asha reads when he is back, and it ends when he says so.
+    await ben.press("More", ben.root); await ben.menu("Say you are away"); await ben.confirm("Say I am away");
+    await asha.says("Ben is away, back on"); await ben.says("You are away, back on"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.status).toBe("paused");
+    await ben.press("I am back"); await until("Ben back for Asha", () => !asha.root.textContent?.includes("is away")); await until("Ben's habit on", async () => (await act("Ben", "habits.list.v1", {})).habits[0]?.status === "active");
     await asha.press("Back");
 
     // What is in the room: who wrote each entry, and not a word of the other habit.

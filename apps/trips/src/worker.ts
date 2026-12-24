@@ -114,7 +114,7 @@ function outOf({ by, keeper, mine, who, ...b }: Booking, day: string, self?: str
     ...(self && !b.open && (who ?? by) ? { who: (who ?? by)?.id } : {}),
   };
 }
-const itemOut = ({ by: _by, ...p }: PlanItem): PlanItem => p;
+const itemOut = ({ by: _by, wants: _wants, ...p }: PlanItem): PlanItem => p;
 /** On a shared trip a code or phone number stays with the person who types it, until they say otherwise. */
 function held(b: Booking, { team }: Trip, onlyMe: boolean | undefined, was?: Booking): Booking {
   if (!team) return b;
@@ -177,7 +177,7 @@ export default defineWorker<Actions>({
     const day = today(), row = await which(ctx, input?.trip), open = input?.bookings === true;
     const { trip, contents: c } = await openTrip(ctx, row.id), self = trip.team?.self.id;
     // What the person put on the plan themselves goes without their name.
-    const l = layOut(row, { ...c, plan: c.plan.map((p) => (p.by?.id === self ? itemOut(p) : p)) }, day), show = open ? (e: Entry) => e : (e: Entry) => (e.kind === "item" ? e : bare(e));
+    const l = layOut(row, { ...c, plan: c.plan.map(({ by, ...p }) => (by && by.id !== self ? { ...p, by } : p)) }, day, self), show = open ? (e: Entry) => e : (e: Entry) => (e.kind === "item" ? e : bare(e));
     return {
       today: day, trip: row, days: l.days.map((d) => ({ ...d, entries: d.entries.map(show) })), outside: l.outside.map(show), ideas: l.ideas,
       bookings: [...c.bookings].sort(byStart).map((b) => outOf(b, day, self)).map((b) => (open ? b : covered(b))),

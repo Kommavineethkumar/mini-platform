@@ -1,5 +1,7 @@
-// What People keeps and what its parts say to each other. No imports: the worker, the view and the tests all read it.
+// What People keeps and what its parts say to each other. No code: the worker, the view and the tests all read it.
 // docs/design/people.md says why it is shaped this way.
+
+import type { FilePicture } from "./core/photo";
 
 export const PEOPLE_APP = "dev.mini.people";
 
@@ -33,6 +35,8 @@ export interface Contact {
   /** Where they are, as a time zone the person chose: "Europe/Stockholm" (core/zones.ts). */
   zone?: string;
   starred?: boolean;
+  /** The id of their photo, which is kept beside the cards and never on one (photoStore.ts). Only an action of its own, an import and a merge set it. */
+  photo?: string;
   /** Where the card came from: typed here, or a file by name. */
   from?: { kind: "typed" } | { kind: "file"; name: string };
   createdAt: number;
@@ -43,6 +47,8 @@ export interface Contact {
 export type Draft = Omit<Contact, "id" | "createdAt" | "updatedAt"> & {
   /** Who a file says they are connected to. Never kept on a card: an import makes links of it. */
   related?: Related[];
+  /** The picture a contacts file has of them. Never kept: the view makes a small photo of it and sends that ahead (ui/filePhotos.ts). */
+  picture?: FilePicture;
 };
 
 /** Someone a card names, and what they are to the person on it ("partner"), if it says. */
@@ -58,7 +64,7 @@ export interface FileRead {
   drafts: Draft[];
   /** Cards that hold no name, email, phone or company: nothing to keep. */
   empty: number;
-  /** Cards with a part People does not keep (a photo, a sound), by plain word: { photo: 12 }. */
+  /** Cards with a part People does not keep (a sound), or that cannot be read (a photo), by plain word: { sound: 12 }. */
   left: Record<string, number>;
   /** Values cut to the limits above. */
   shortened: number;
@@ -72,7 +78,7 @@ export type SameReason = "email" | "phone" | "name";
 export interface SamePair { a: string; b: string; reason: SameReason; /** The value they share, as shown. */ value: string }
 
 /** A card that is here already, with what a file adds to it. */
-export type Filled = Contact & Pick<Draft, "related">;
+export type Filled = Contact & Pick<Draft, "related" | "picture">;
 
 /** What importing `drafts` would do, worked out before anything is written. */
 export interface ImportPlan {
@@ -119,7 +125,13 @@ export interface PeopleActions {
    * `same`: cards that were so already; `full`: cards where the new tag did not fit (LIMITS.tags). `change` is null when nothing had to be written.
    */
   "people.tag.v1": { input: { ids: string[]; add?: string; remove?: string }; output: { changed: number; same: number; full: number; change: Change | null } };
-  /** Writes a plan the person has seen. Cards are checked again here. */
+  /** The photos of these ids, as an <img> takes them, 40 at most in one call. One that is not there is left out. */
+  "people.photos.v1": { input: { ids: string[] }; output: { photos: Record<string, string> } };
+  /** Keeps photos ahead of the import that puts them on cards, so that no call grows too large. Each is a square of at most 256 pixels and 40 KB, checked by its bytes. */
+  "people.photos.keep.v1": { input: { photos: string[] }; output: { ids: string[] } };
+  /** Puts a photo on a card in place of any other; null takes it off. `change` is null when there was none to take off. */
+  "people.photo.set.v1": { input: { id: string; photo: string | null }; output: { contact: Contact; change: Change | null } };
+  /** Writes a plan the person has seen. Cards are checked again here. A card's `photo` is an id from `people.photos.keep.v1`. */
   "people.import.v1": { input: { fileName: string; add: Draft[]; fill: Filled[] }; output: { added: number; filled: number; change: Change } };
   /** `keep` takes `result`; `drop` goes. */
   "people.merge.v1": { input: { keep: string; drop: string; result: Draft }; output: { contact: Contact; change: Change } };

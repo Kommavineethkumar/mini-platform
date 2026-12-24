@@ -1,7 +1,7 @@
 // Going on where the person stopped: what is kept, for how long, and that a text goes as soon as it is not needed.
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
-import { Kept, KEPT_DAYS, KEPT_MAX, KEPT_MS, READ_LIST_KEY, READ_TEXT_PREFIX, readId, readPlaces } from "../src/core/readKept";
+import { Kept, KEPT_DAYS, KEPT_MAX, KEPT_MS, movedTo, NEXT_MAX, READ_LIST_KEY, READ_NEXT_KEY, READ_TEXT_PREFIX, readId, readNext, readPlaces } from "../src/core/readKept";
 import type { ToRead } from "../src/core/readAloud";
 
 function store(fail = false) {
@@ -59,5 +59,54 @@ describe("kept places", () => {
     await k.keep(text(1), "Note 1", 0, 2);
     expect(await k.list()).toEqual([]);
     expect(await k.open(good)).toBeNull();
+  });
+});
+
+describe("up next", () => {
+  it("keeps the order, says what it did, and stops at the limit", async () => {
+    const kv = store(), k = new Kept(kv, () => 1);
+    expect(await k.add(text(1), "Note 1", 2.2)).toBe("added");
+    expect(await k.add(text(1), "Note 1", 2.2)).toBe("there");
+    for (let i = 2; i <= NEXT_MAX; i++) await k.add(text(i), `Note ${i}`, 1);
+    expect(await k.add(text(99), "Note 99", 1)).toBe("full");
+    await k.move(readId(text(3)), 0);
+    const list = await k.next();
+    expect(list.map((x) => x.title).slice(0, 3)).toEqual(["Note 3", "Note 1", "Note 2"]);
+    expect(list[1]).toEqual({ id: readId(text(1)), title: "Note 1", from: "dev.mini.notes", min: 3, when: 1, back: { view: "main", params: { noteId: "n1" } } });
+    const first = list[1];
+    expect(first && await k.take(first)).toEqual(text(1));
+    expect(await k.next()).toHaveLength(NEXT_MAX - 1);
+  });
+  it("shares a text with the kept places, and lets it go when neither needs it", async () => {
+    let now = 1;
+    const kv = store(), k = new Kept(kv, () => now), key = READ_TEXT_PREFIX + readId(text(1));
+    await k.keep(text(1), "Note 1", 0, 3); await k.add(text(1), "Note 1", 1);
+    await k.drop(readId(text(1)));
+    expect(kv.data.has(key)).toBe(true);
+    await k.keep(text(1), "Note 1", 0, 3);
+    for (const row of await k.next()) await k.take(row);
+    expect(kv.data.has(key)).toBe(true);
+    await k.drop(readId(text(1)));
+    expect([...kv.data.keys()]).toEqual([]);
+    await k.add(text(2), "Note 2", 1);
+    now += KEPT_MS;
+    expect(await k.next()).toEqual([]);
+    expect([...kv.data.keys()]).toEqual([]);
+    expect(READ_NEXT_KEY.startsWith("voice.read.")).toBe(true);
+  });
+  it("reads whatever is stored without trusting it, and says when nothing could be kept", async () => {
+    const good = { id: "abcd12", title: "T", from: "x", min: 1, when: 5 };
+    expect(readNext([good, good, null, { ...good, id: "../x" }, { ...good, id: "zzzz1", title: 3 }, { ...good, id: "zzzz2", min: 1e9 }], 6)).toEqual([good, { ...good, id: "zzzz2", min: 600 }]);
+    expect(readNext("x", 0)).toEqual([]);
+    expect(await new Kept(store(true), () => 1).add(text(1), "Note 1", 1)).toBe("lost");
+    expect(movedTo([{ id: "a" }, { id: "b" }], "a", 9).map((x) => x.id)).toEqual(["b", "a"]);
+    expect(movedTo([{ id: "a" }], "z", 0)).toEqual([{ id: "a" }]);
+  });
+  it("forgets that a text was over when it is sent to that pane again", async () => {
+    const kv = store(), k = new Kept(kv, () => 1);
+    await k.over("p1", "aaaa"); await k.over("p1", "bbbb");
+    expect([await k.isOver("p1", "aaaa"), await k.isOver("p1", "bbbb")]).toEqual([true, true]);
+    await k.notOver("p1", "aaaa");
+    expect([await k.isOver("p1", "aaaa"), await k.isOver("p1", "bbbb")]).toEqual([false, true]);
   });
 });

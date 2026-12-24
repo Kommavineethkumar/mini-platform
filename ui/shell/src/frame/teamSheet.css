@@ -1,4 +1,4 @@
-/* What the discussion list and the team shelf share (ItemDiscussion.tsx, TeamShelf.tsx), so a teammate's thing looks the same in both:
+/* What the discussion list, the team shelf and What changed share (ItemDiscussion.tsx, TeamShelf.tsx, TeamActivity.tsx), so a teammate's thing looks the same in each:
    a kit row with the app's icon, up to two lines under the name, and the line that says the list may be out of date. */
 .team-list { margin: 0; padding: 0; list-style: none; }
 .team-list .mini-lr[data-two] { --lr-pb: var(--sp-2); }

@@ -39,6 +39,8 @@ import { useBoardMotion } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
 import type { UndoDelete, UndoDue, UndoStep } from "./undo";
 import type { ListItem, UnsureItem } from "./TasksFromList";
+import { BringTasks, exportTasks } from "./BringTasks";
+import { IMPORT_VIA } from "./bringBoard";
 import { isTyping, keyIntent, nearestIndex, stepIndex } from "./keys";
 import { useKeepPlace } from "./keepPlace";
 import { BlockedMoveDialog } from "./Blocked";
@@ -254,6 +256,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [fieldFilter, setFieldFilter] = useState<{ id: string; value: string } | null>(null);
   const [groupId, setGroupId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bringOpen, setBringOpen] = useState(false);
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
@@ -1213,7 +1216,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     busy.current++;
     try {
       const made = await api.createTask({ title: item.title, column: item.column, assignee: item.person ? userAddress(item.person) ?? undefined : undefined,
-        ...(item.due ? { due: item.due } : {}), ...(item.notes ? { notes: item.notes } : {}), fields: Object.keys(fields).length ? fields : undefined });
+        ...(item.due ? { due: item.due } : {}), ...(item.notes ? { notes: item.notes } : {}), fields: Object.keys(fields).length ? fields : undefined,
+        ...(item.labels?.length ? { labels: item.labels } : {}), ...(item.via ? { via: item.via } : {}) });
       if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== now.board.id || now.tasks.some((t) => t.id === made.id))
         throw new Error("Board could not confirm this task.");
       if (liveBoardApi.current === api) addCard(made);
@@ -1600,7 +1604,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1667,7 +1671,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // The empty state carries its own "New task" unless it reports a failed read, so the header leaves it out only then.
   const emptyHasNew = empty && !(!personal && boardReadError);
   const newTask = can.write ? emptyHasNew ? undefined : <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
-  const syncTime = syncedAt ? ` · Updated ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+  const syncTime = syncedAt ? ` · Updated ${new Date(syncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "";
   const syncText = `${boardReadError ? "Last confirmed: the board could not refresh" : live ? "Live: changes from your team appear as they happen" : "Auto-refresh: checks for changes every few seconds"}${syncTime}`;
   // A quiet "x of y done" beside the header actions: how far the whole board is, whatever the filters show.
   const doneCount = doneColumn ? (totalByColumn[doneColumn] ?? []).length : 0;
@@ -1838,6 +1842,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && !personal && <MenuItem icon="send" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
           {labs.plan && data && <MenuItem icon="sun" shortcut="T" onClick={() => { closeMore(); labs.show("plan"); }}>Plan today</MenuItem>}
+          {data && can.write && <MenuItem icon="download" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
+          {data && tasks.length > 0 && <MenuItem icon="upload" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
@@ -1868,7 +1874,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {!personal && boardReadError
             ? <Empty icon="kanban" title="Current task list unavailable" sub="The last confirmed board was empty. Use Refresh board to check again." />
             : <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
-                action={can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : undefined} />}
+                action={can.write ? <><Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> <Button onClick={() => setBringOpen(true)}>Import tasks</Button></> : undefined} />}
         </div>
       )}
 
@@ -1937,6 +1943,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
             mini.ui.toast(words);
             say(words);
           }} onClose={() => labs.show(null)} />
+      )}
+      {data && can.write && (
+        <BringTasks open={bringOpen} onOpen={() => setBringOpen(true)} onClose={() => setBringOpen(false)} data={data} api={api} change={local?.change ?? null} workspace={ctx.workspace} today={today} meId={meId}
+          required={requiredDefs} agents={allAgents} isTied={(id) => !!surface.linkOf(id) || (linked.links.get(id)?.length ?? 0) > 0} onRead={async () => (await api.board()).tasks} onFound={addCard}
+          onAdd={(c) => addListed({ title: c.title, column: c.column, person: null, due: c.due, notes: c.notes || null, labels: c.labels, fields: c.fields, via: IMPORT_VIA })}
+          onGone={(id) => { since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); }}
+          onChanged={(words) => { say(words); void load(true); void sync(true); }} />
       )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}

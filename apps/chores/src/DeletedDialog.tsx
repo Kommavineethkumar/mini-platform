@@ -2,7 +2,7 @@
 import { Button, Dialog, ErrorNote, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { chores, explain } from "./useChores";
-import { capital } from "./glances";
+import { capital } from "./days";
 
 interface Gone { id: string; name: string; when: string }
 const own = () => chores.call("chores.deleted.v1", {}).then((r) => r.chores);

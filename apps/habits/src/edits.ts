@@ -1,6 +1,6 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, UNIT_MAX } from "./core";
+import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, pauseOn, UNIT_MAX } from "./core";
 import { DAY_IDS, longDate, parseDate, wordList } from "./days";
 
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
@@ -82,7 +82,17 @@ export function paused(h: Habit, on: boolean, today: number): Habit {
   if (on === pausedOn(h, today)) return h;
   if (on) return { ...h, pauses: [...h.pauses.filter((p) => p.from < today), { from: today }] };
   // A pause that began today leaves nothing behind.
-  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined && p.to <= today ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+}
+
+/** Off from today, or from when it was paused already, up to `until`, the first day it counts again. */
+export function pausedUntil(h: Habit, until: unknown, today: number): Habit {
+  const to = parseDate(until);
+  if (to === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
+  if (to <= today) throw invalid("Choose a day that is still to come.");
+  if (to > today + 366) throw invalid("Choose a day within a year.");
+  const now = pauseOn(h, today);
+  return { ...h, pauses: [...h.pauses.filter((p) => p !== now && p.from < today), { from: now?.from ?? today, to }] };
 }
 
 /** No longer tracked, with everything kept; taken up again, the time between counts as a pause, so a run is still there. */

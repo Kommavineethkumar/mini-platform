@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -147,13 +147,29 @@
                         "added",
                         "changed"
                       ]
+                    },
+                    "fresh": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Its cards that the person has not begun."
+                    },
+                    "begun": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Its cards that the person began today."
+                    },
+                    "by": {
+                      "type": "integer",
+                      "description": "The day by which the person wants to have begun them all, in days since 1 January 1970."
                     }
                   },
                   "required": [
                     "place",
                     "id",
                     "where",
-                    "edits"
+                    "edits",
+                    "fresh",
+                    "begun"
                   ]
                 }
               },
@@ -1013,13 +1029,29 @@
                       "added",
                       "changed"
                     ]
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person has not begun."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person began today."
+                  },
+                  "by": {
+                    "type": "integer",
+                    "description": "The day by which the person wants to have begun them all, in days since 1 January 1970."
                   }
                 },
                 "required": [
                   "place",
                   "id",
                   "where",
-                  "edits"
+                  "edits",
+                  "fresh",
+                  "begun"
                 ]
               }
             },
@@ -1556,6 +1588,54 @@
         "required": [
           "deck",
           "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.pace.v1",
+      "title": "Learn a shared flashcard deck by a day",
+      "description": "Gives as many new cards a day as it takes to have begun all of them by a day, or the usual number again. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck."
+          },
+          "by": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999,
+            "description": "The day, in days since 1 January 1970. Left out for the usual number."
+          }
+        },
+        "required": [
+          "deck"
         ]
       },
       "output": {
@@ -2130,13 +2210,29 @@
                       "added",
                       "changed"
                     ]
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person has not begun."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its cards that the person began today."
+                  },
+                  "by": {
+                    "type": "integer",
+                    "description": "The day by which the person wants to have begun them all, in days since 1 January 1970."
                   }
                 },
                 "required": [
                   "place",
                   "id",
                   "where",
-                  "edits"
+                  "edits",
+                  "fresh",
+                  "begun"
                 ]
               }
             },
@@ -2297,9 +2393,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "flashcards.launcher.find.v1",
+      "title": "Find a flashcard in the launcher",
+      "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "flashcards.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "review",

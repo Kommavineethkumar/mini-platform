@@ -13,7 +13,8 @@ import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
-import { ExportCard, ImportCard } from "./Transfer";
+import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
+import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { focusFell } from "./focus";
 import { heldDelete } from "./heldDelete";
 import { NoteFields } from "./NoteFields";
@@ -700,6 +701,18 @@ export function App() {
     const groups = reuse.current?.groups(saved.map(s => s.id));
     return groups ? saved.filter(s => groups.has(s.id)).length : 0;
   }
+  /** The way back from the last import (importUndo.ts). Only ids and times are kept; storage that refuses costs only the later take-back. */
+  const importUndo: ImportUndo = {
+    load: async () => { try { return readLastImport(await mini.kv.get(LAST_IMPORT_KEY)); } catch { return null; } },
+    save: async last => { try { await (last ? mini.kv.set(LAST_IMPORT_KEY, last) : mini.kv.delete(LAST_IMPORT_KEY)); } catch { /* see above */ } },
+    items: async () => {
+      const now = await waitingOn(mini.vault.listStatus());
+      if (now.locked) throw new Error("The vault is locked.");
+      return appItems(now.items);
+    },
+    remove: id => waitingOn(mini.vault.delete(id)),
+    removed: async ids => { for (const id of ids) reuse.current?.forget(id); await refresh(); },
+  };
   function closeForm() { setFormOpen(false); setForm(blankForm()); setEscapeAgain(false); }
   function onFormEscape(e: KeyboardEvent) {
     // Escape that ends an input method's composition is not a wish to close the form.
@@ -727,7 +740,7 @@ export function App() {
     if (before === card) return;
     // After the More menu has closed and handed focus back.
     const timer = setTimeout(() => {
-      if (card) focusOn(".create-card form input, .create-card input", ".create-card");
+      if (card) focusOn(".create-card form input, .create-card .bring-drop button", ".create-card");
       else if (focusFell()) focusOn(before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
     }, 0);
     return () => clearTimeout(timer);
@@ -869,7 +882,7 @@ export function App() {
               {SORTS.map(([value, label]) => <MenuItem key={value} check={sort === value} onClick={() => { setMenuAt(null); setSort(value); setSaid(`Sorted by ${label.toLowerCase()}.`); }}>{`Sort: ${label.toLowerCase()}`}</MenuItem>)}
             </>}
             <MenuSep />
-            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import logins…</MenuItem>
+            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import…</MenuItem>
             {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
           </>}
         </Popover>}
@@ -896,7 +909,7 @@ export function App() {
           </ChipGroup>}
         </div>}
 
-        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} onClose={() => setPanel(null)} />}
+        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} onClose={() => setPanel(null)} />}
         {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
 
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>
@@ -961,7 +974,7 @@ export function App() {
             title={vault.items.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
             body={vault.items.length ? `${vault.items.length} ${vault.items.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Save logins, API keys, and secure notes in your encrypted vault."}
             action={vault.items.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "New item", icon: "plus", onClick: startCreate }}
-            secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
+            secondary={vault.items.length ? undefined : { label: "Import from another tool", icon: "upload", onClick: () => openPanel("import") }} />)}
 
           {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>

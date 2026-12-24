@@ -314,6 +314,13 @@ describe("the team's things, where Belongings is not open", () => {
     expect(await there("belongings.shared.v1")).toMatchObject({ count: 3 });
     expect(await there("belongings.shared.v1", { query: "boat" })).toMatchObject({ summary: expect.stringContaining("Nothing shared in Studio fits that."), things: [] });
   });
+  it("says that one does not work, and what is wrong", async () => {
+    kept("i:2", item({ name: "Camera", owner: ben, fault: { ...asha, on: "2026-12-21", note: "The shutter sticks" } }));
+    expect(await there("belongings.shared.v1", { query: "camera" })).toMatchObject({ summary: expect.stringContaining("Camera: Does not work."), things: [{ now: "Does not work", wrong: "Asha, 21 Dec: The shutter sticks" }] });
+    const all = await find({ query: "camera" });
+    expect(checkLauncherScreen(all)).toBeNull();
+    expect(all.sections?.[1]?.items).toMatchObject([{ icon: "warn", subtitle: "Does not work", detail: { facts: expect.arrayContaining([{ label: "What is wrong", value: "Asha, 21 Dec: The shutter sticks" }]) } }]);
+  });
   it("puts what I have to bring back or booked in Coming up", async () => {
     const w = await there<WidgetData>("belongings.widget.coming.v1");
     expect(checkWidgetData(w)).toBeNull();

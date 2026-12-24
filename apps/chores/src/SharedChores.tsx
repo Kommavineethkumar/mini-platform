@@ -98,7 +98,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team onClose={shut} onSave={async (next) => { await setReminder(next); shut(); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : dialog.kind === "gone" ? <DeletedDialog title="Taken off the shared list" load={async () => shared.gone.map((g) => ({ id: g.id, name: g.name, when: `taken off ${doneWhen(g.on, today)}` }))} onRestore={shared.bringBack} onClose={shut} />
     : !at ? null
-    : dialog.kind === "edit" ? <ChoreForm row={at.row} sub={`Changes it for everyone in ${shared.place}.`} places={places} today={today} onSave={(v) => save(`Saved: ${v.name.trim()}`, shared.edit(at, v))} onClose={shut} />
+    : dialog.kind === "edit" ? <ChoreForm row={at.row} sub={`Changes it for everyone in ${shared.place}.`} places={places} today={today} onSave={(v, changed) => save(`Saved: ${v.name.trim()}`, shared.edit(at, changed))} onClose={shut} />
     : dialog.kind === "done-on" ? <EntryDialog name={at.chore.name} today={today} onSave={(day, note) => save(`Marked done: ${at.chore.name}`, shared.done(at, day, note))} onClose={shut} />
     : dialog.kind === "put-off" ? <PutOffDialog row={at.row} today={today} onSave={(to) => save(`Put off for everyone: ${at.chore.name}`, shared.putOff(at, { to }))} onClose={shut} />
     : dialog.kind !== "entry" ? null

@@ -65,10 +65,11 @@ export function useLanded(a: LandedArgs): Landed {
       if (live) setKnown((was) => ({ place, is: withKnown(was?.place === place ? was.is : {}, is) }));
     });
     read();
-    const offs = [
-      mini.on("visibility", (visible) => { if (visible) read(); }),
-      mini.on("storage.changed", (e) => { if ((e as { key?: unknown } | null)?.key === KNOWN_KEY) read(); }),
-    ];
+    const offs: (() => void)[] = [];
+    try {
+      offs.push(mini.on("visibility", (visible) => { if (visible) read(); }),
+        mini.on("storage.changed", (e) => { if ((e as { key?: unknown } | null)?.key === KNOWN_KEY) read(); }));
+    } catch { /* not hosted yet */ }
     return () => { live = false; for (const off of offs) off(); };
   }, [place]);
   const saving = useRef<Promise<unknown>>(Promise.resolve());

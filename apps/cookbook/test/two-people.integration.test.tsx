@@ -4,6 +4,7 @@
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { TeamAnswer } from "../src/teamGlance";
 
 const APP = "dev.mini.cookbook";
 
@@ -128,6 +129,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
     await ben.press("Plan"); await inDialog("Add to plan");
     for (const p of [asha, vic]) await p.says("Planned for today");
     await asha.press("This week"); await asha.press("Dal"); await asha.says("Cook the lentils."); await asha.press("The shared week"); await asha.press("Dishes");
+
+    // Where Cookbook is not open the same is told from the copy each has.
+    const told = await until("what Asha is told", async () => { const a = (await t.of("Asha").action("cookbook.team.v1", {})) as TeamAnswer; return a.dinners.length > 0 && a; });
+    expect(told).toMatchObject({ place: "Studio", dinners: [{ name: "Dal", when: "today", cooks: [] }], dishes: [{ name: "Dal", sharedBy: "You", ingredients: ["lentils"], wouldLikeIt: [], planned: "today" }], toBuy: [] });
 
     // Asha takes it off and thinks better of it. Meanwhile Ben's open page says that it is gone.
     await asha.press("More for Dal");

@@ -190,7 +190,7 @@ describe("an intent in words", () => {
     expect(choiceDoing("create.task", {})).toBe("adding a task");
   });
   it("one an app made up is this kind of request", () => {
-    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to", "this kind of request", "this kind of request"]);
+    for (const i of ["acme.zap", "toString", "constructor"]) expect([intentVerb(i), choiceNoun(i, {}), choiceDoing(i, {})]).toEqual(["Send to…", "this kind of request", "this kind of request"]);
   });
   it("only one of Mini's own views is no choice", () => {
     expect(onlyView([h("dev.mini.agent/view:panel")])).toBe(true);

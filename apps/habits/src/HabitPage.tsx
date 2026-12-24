@@ -63,7 +63,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
   );
 }
 
-export function HabitPage({ habit, version, today, onBack, onTick, onDay, onCommand, together, children }: { habit: HabitView; version: number; today: number; together?: "can" | "is"; /** Who it is kept with. */ children?: ComponentChildren; onBack: () => void; onTick: OnTick; onDay: OnDay; onCommand: OnCommand }) {
+export function HabitPage({ habit, version, today, onBack, onTick, onDay, onCommand, together, away, children }: { habit: HabitView; version: number; today: number; together?: "can" | "is"; away?: boolean; /** Who it is kept with. */ children?: ComponentChildren; onBack: () => void; onTick: OnTick; onDay: OnDay; onCommand: OnCommand }) {
   const [weeks, setWeeks] = useState(WEEKS), [history, setHistory] = useState<HistoryView | null>(null), [error, setError] = useState("");
   // Read again after every change, here or elsewhere: an old day put right may change none of the habit's own numbers.
   useEffect(() => {
@@ -82,7 +82,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
         <span class="head-acts">
           {stopped || status === "paused" ? <Button kind="primary" onClick={() => onCommand(habit, stopped ? "restart" : "resume")}>Start again</Button> : status === "active" && <Button title="Pause until I start again" onClick={() => onCommand(habit, "pause")}>Pause</Button>}
           {!stopped && <Button onClick={() => onCommand(habit, "edit")}>Edit</Button>}
-          <HabitMenu page habit={habit} onCommand={onCommand} together={together} />
+          <HabitMenu page habit={habit} onCommand={onCommand} together={together} away={away} />
         </span>
       </header>
       <div class="now card">

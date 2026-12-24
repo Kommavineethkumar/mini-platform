@@ -22,6 +22,8 @@ export const listEntry = (id: string): string => `d:${id}`;
 export const liveEntry = (id: string): string => `r:${id}`;
 /** Beside it, when somebody set a time for a live round. */
 export const planEntry = (id: string): string => `t:${id}`;
+/** Beside it, when somebody set a day by which people want to know its cards. */
+export const byEntry = (id: string): string => `b:${id}`;
 /** A room holds 2,000 entries: this many cards and some room to spare. */
 export const TEAM_CARDS_MAX = 1900;
 /** How many cards one answer of the worker sends on. */
@@ -45,6 +47,8 @@ export interface TeamLink {
   /** Cards that others added or changed since the person last looked at this deck. Left out until the whole of it was read once: what
    *  was there by then is no news. */
   news?: News;
+  /** The day by which the person wants to have begun every card. It is theirs, and set when they said so (decks.ts, `newADay`). */
+  by?: number;
 }
 /** Cards by their ids in the workspace's deck. */
 export interface News { added: string[]; changed: string[] }
@@ -53,6 +57,8 @@ export interface Head { name: string; from: string; who: string }
 export interface Listed extends Head { cards: number }
 /** A live round that is on, or one that is to be: `at` is when it began, or when it is to begin. */
 export interface Live extends Head { at: number }
+/** `day` is a day of the calendar, the same one for people in different places (days.ts). */
+export interface KnowBy extends Head { day: number }
 export interface TeamCard extends Pair { who: string }
 
 export const TAG = /^[a-z0-9]{6,24}$/;
@@ -65,9 +71,12 @@ export const shortWho = (v: unknown): v is string => short(v, WHO_MAX);
 export function indexProblem(id: string, v: unknown): string | null {
   if (id.startsWith("r:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isFinite(v.at) ? null : "not a live round";
   if (id.startsWith("t:")) return TAG.test(id.slice(2)) && isHead(v) && isMoment(v.at) ? null : "not a time for a live round";
+  if (id.startsWith("b:")) return TAG.test(id.slice(2)) && isHead(v) && isDay(v.day) ? null : "not a day to know a deck by";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;
   return good ? null : "not a shared deck";
 }
+/** A day that a calendar here can name. */
+export const isDay = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 100_000;
 /** A moment a clock can show. */
 const isMoment = (v: unknown) => Number.isInteger(v) && Math.abs(v as number) <= 8.64e15;
 const isHead = (v: unknown): v is Record<string, unknown> => isObj(v) && short(v.name, NAME_MAX) && tidyName(v.name) === v.name && short(v.from, 200) && short(v.who, WHO_MAX);
@@ -99,7 +108,7 @@ export function cleanTeam(v: unknown): TeamLink | undefined {
   const ids = (list: unknown) => (Array.isArray(list) ? list.filter((i): i is string => typeof i === "string" && TAG.test(i)) : []);
   const past = (Array.isArray(v.past) ? v.past : []).flatMap((p) => (isObj(p) && typeof p.id === "string" && TAG.test(p.id) ? [{ id: p.id, plan: cleanPlan(p.plan), ...(p.paused === true ? { paused: true as const } : {}) }] : []));
   const news = isObj(v.news) ? { added: ids(v.news.added).slice(-NEWS_MAX), changed: ids(v.news.changed).slice(-NEWS_MAX) } : undefined;
-  return { place: v.place, id: v.id, where: typeof v.where === "string" ? v.where : "", name: v.name, as: v.as, edits: Number.isSafeInteger(v.edits) ? (v.edits as number) : 0, gone: ids(v.gone), past: past.slice(-PAST_MAX), ...(news ? { news } : {}) };
+  return { place: v.place, id: v.id, where: typeof v.where === "string" ? v.where : "", name: v.name, as: v.as, edits: Number.isSafeInteger(v.edits) ? (v.edits as number) : 0, gone: ids(v.gone), past: past.slice(-PAST_MAX), ...(news ? { news } : {}), ...(isDay(v.by) ? { by: v.by } : {}) };
 }
 
 // ---------------------------------------------------------------- what the person changes (decks.ts calls these)

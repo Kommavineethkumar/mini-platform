@@ -146,7 +146,7 @@ describe("Change key on the page", () => {
 
   it("says that removing a provider takes its key along, as the host does", async () => {
     press("More for Anthropic");
-    act(() => must(document.querySelector<HTMLElement>('[role="menuitem"]')).click());
+    act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove")).click());
     await vi.waitFor(() => expect(dialog()?.textContent).toContain("Its key is deleted from the vault too."));
   });
 });

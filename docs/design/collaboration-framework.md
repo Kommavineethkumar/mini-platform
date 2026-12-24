@@ -89,6 +89,7 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `onOpen` gets a teammate's key. Look it up, and say so in the app when it is gone. If the view holds unsaved work, ask as you would for any other open.
 - `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
+- `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
 - An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
@@ -145,6 +146,7 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
 - **On the home page** "With your team" lists the discussions with messages the person has not read, and who is at a shared item now ([home.md](home.md)). It reads the index and "Who is here" as they are, and fetches nothing.
 - **In the island** what a teammate handed to the person waits in the top bar: "Priya handed this to you", the item's name, and "Open" or "Not now" (`ui/shell/src/state/handed.ts`, rules in `handedLogic.ts`). One entry at most, the newest, with how many more there are. "Open" brings up the item with its discussion beside it. The entry goes when the discussion is read anywhere, the item is settled or taken back, or after 7 days; what was opened or put away is remembered on this computer, and the same item handed over again is news again. It waits while Mini is locked, presenting or shared on screen, and while Do Not Disturb, a quiet hour or a focus block is on. It is the shell's own, so it never reaches a paired device or the menu bar.
+- **On the phone** a paired phone lists the same hand-overs, and teammates who ask the person to join them, under "From your team" in Remote's "Needs you" (`ui/shell/src/state/phoneTeam.ts`, `apps/remote/src/teamcard.ts`, `ui/TeamCards.tsx`). "On it" writes that in the item's discussion, with the person's own rights there; "Open on computer" brings the item up; "Not now" puts it away. A press is a `focus_app` for `core/team` that names an entry the phone has now, so a phone sends no words and names no item of its own. A phone that may only read sees the list and is refused when it presses; one limited to some apps, or to approvals, does not get it. While Mini is locked the phone learns how many wait and nothing else.
 - **In Portal's Messages** (`apps/portal/src/itemDiscussions.ts`) these channels read as the item ("Launch plan in Canvas"), sit in their own "About items" group, and have "Open in Canvas" in their header. Only a channel that Mini made (`open: true`) counts; a channel someone titled that way by hand never reads as an item's, and Portal refuses such a title.
 
 ### A task or project in a message
@@ -157,9 +159,20 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### Work from a message
+
+Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
+
+- **What it starts with.** The line the message is most about, or the words selected in it, and a day if it names one. Everything can be changed before it is added.
+- **What a board learns.** The title as typed, and a link back in the task's notes. Not who wrote the message, in which conversation, or what else it said: people on a board may not be in the conversation, and the form says so. An event and a note stay with the person who made them.
+- **The way back.** A shared item with the key `message:<conversation>/<message>` in the Portal app. Portal reads the message as whoever follows it, so it opens only for people in that conversation.
+- **In the conversation.** "Show the task in this conversation" sends the new task as a card (above). It is off to start with, since that is a message to everyone there.
+
 ### What comes first in the inbox
 
 Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
+
+**What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
 
 ### One catch-up on coming back
 
@@ -196,6 +209,16 @@ Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/i
 - **Said once.** At its time one notice, "Launch plan is back", in the window in front. Someone who was away gets it with the catch-up. Not during a focus block.
 - **Where it is kept.** The core setting `inbox.snoozes`, at most 100, on this computer, with the notification but not its text: by the time it is due it may be older than the 100 the Portal answers with. One the Portal no longer has because the person cannot see it does not come back.
 
+### What reaches the inbox without an @
+
+Added 2026-12-24. Someone who is answered, or written to directly, should not have to be named to hear of it.
+
+- **A reply** tells the person whose message it answers: "Dana replied to you in Launch plan". A reply that also names them is one row, and answering yourself tells nobody.
+- **A direct message** tells the other person: "Dana sent you a message". A direct conversation has one row, its latest message, so ten lines in a row are one thing to look at.
+- **Only what a person writes** counts. A bot has to name someone. The person has to be a member who can see the conversation, and nobody is added to one by being answered.
+- **Reading is reading.** Reading a conversation anywhere (Portal's Messages, a discussion beside its item) reads its inbox rows up to that message, on the Portal, so on every computer. The host says so with `inbox.read` and the bell counts again.
+- The row is a `message` with `why: "reply" | "direct"`; an older Mini shows it as a mention.
+
 ### Team shelf
 
 Added 2026-12-24. The few items a workspace or project is working from, on one short list that everyone there sees (`ui/shell/src/state/teamShelf.ts`, `teamShelfLogic.ts`, `frame/TeamShelf.tsx`). It holds the items apps name with `mini.shared.show`; no app takes part. A person's own pins stay their own, and the Dashboard's Team links stay the place for web addresses and app pages.
@@ -208,6 +231,16 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** The home page shows the first three things under "With your team" ([home.md](home.md)). "Team shelf" in the workspace menu, in a team's workspace or project, opens the sheet. The menu has it where a personal workspace has Rename and Remove, so it is no longer than there, and the sidebar gets no new row. View options ("Keep for the team", "Take off the team shelf") and the command bar (the same two, "Team shelf", and each item by name) have it as before. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace. Until the Portal was asked they are what this computer saw last, so a page drawn at the start has them from its first paint.
 
+### Ticking off a shared list
+
+Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, `runbookRoom.ts`): steps that one person writes and the whole team ticks off. The rules hold for any list like it.
+
+- **A tick is an entry of its own**, `t~<list>~<step>~<person>`, and counts only when the Portal's `by` is the person its id ends with. Two people never write over each other, and each takes off only their own.
+- **Starting over deletes nothing.** It writes `o~<list>~<person>` with a new run id, and the one the Portal numbered last is the run now. A tick carries the run it was made in and counts only there, so one that waited without a connection cannot appear in a later run, and Undo brings the earlier run back whole.
+- **A step that says something else is another step.** It gets a new id when its author changes it, so an old tick never vouches for new words or a new command.
+- **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
+- **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
+
 ### What comes of a discussion
 
 Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with the keyboard, always on a touch screen). It can mark the comment as decided, or make a task of it (`ui/shell/src/frame/ItemOutcomes.tsx`, `state/itemThread.ts`, `state/itemTask.ts`). Someone who may not write has no menu.
@@ -219,6 +252,33 @@ Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with th
 - **All of them.** The list "Discussions" has a third choice, "Decisions", once there is one: by item, the newest decision first, resolved items too. A row opens the item with its discussion. Its lines are the ones in the index: no conversation is read for a list.
 - **A task** is made by a small form in the composer's place: the comment as its title, and "No one yet" or somebody the board can give work to. Nothing is written before "Make task". It goes on the Portal's board of the item's workspace or project by the route Team Board uses (`POST /workspaces|projects/{id}/tasks`), as the person who pressed. Its description says which item it came from, has the whole comment when the title is not all of it, and ends with the link to the item. It is offered only where Team Board is on.
 - **Known limits.** "Task made" under a comment, with "Open", is remembered by the window that made the task and no longer; nobody else sees it. Team Board shows the link in a description as text, to be pasted in Mini's search. An answer that is lost on the way back is said as that, because the Portal cannot tell a second try from a second task. A Mini from before this drops `decided` when it writes the entry. `by` proves nothing, as in the rest of the entry.
+
+### What changed
+
+Added 2026-12-24. What teammates did to the items of a workspace or project, over every app: "Priya added 3 tasks", once for each item, newest first, with a line between what is new since this person last looked and what they have seen (`ui/shell/src/state/teamActivity.ts`, `teamActivityLogic.ts`, `frame/TeamActivity.tsx`).
+
+**What an app does.** It calls `did` after a change is saved, on the item it already names with `show`:
+
+```ts
+await api.addTasks(board.id, tasks);
+mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tasks`);
+```
+
+- Say what was done, never what is in it: everyone in the workspace or project reads the words. No names of people, no text of a note, no amounts.
+- Call it for what this person did by hand here. Not for a teammate's change that arrived, a sync, an agent's work, or each key typed (once an edit is finished, or without words).
+- Calling it often is fine. Mini gathers calls for 2 s, then writes at most once a minute for each item. An older Mini ignores it.
+- Mini tells of its own: kept on the team shelf, handed over, a discussion resolved. Comments are not in the list; discussions have their own.
+
+**How it works.**
+
+- **The room.** `activity` under app id `core`, one entry for each item and person: `{ v: 1, app, view?, key, title, by, byName, did? }`. Its id is a hash of app, key and person. `did` holds the last two different phrases. Changes less than 4 hours after the one before are put together; after that the old words go.
+- **Who and when are the Portal's.** An entry counts only when the person in it is the one the Portal says wrote it, so nobody can say what somebody else did, and the time shown is the Portal's. A teammate can still write over an entry; it then says nothing and is not shown.
+- **At most 200.** Whoever writes takes the room down to 180, the longest unchanged first, with `ifSeq`, so two people doing it at once do no harm.
+- **New or seen** goes by the room's own numbers, not by a clock. The mark is kept on this computer for each workspace and project (the last 40), and moves once the sheet was looked at. The first time in a place, what is there already counts as seen. A person's own changes are in the list and are never news.
+- **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
+- **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
+- **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar.
+- **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects are the first to call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
 
@@ -257,6 +317,7 @@ Added 2026-12-24. Platform tools (`apps/platform/src/team.ts`) gives an agent th
 - **Teammates' words are content.** An answer with titles, notes or messages carries `untrusted: { source, notice }`, so the Agent wraps and scans it like a web page.
 - **What teammates will see is asked about, as it will be.** `platform.team.discussion.reply.v1`, `platform.team.discussion.resolve.v1`, `platform.team.item.handover.v1`, `platform.team.item.done.v1`, `platform.team.shelf.keep.v1` and `platform.team.shelf.remove.v1` (`teamWrite.ts`) are `external`, so every mode asks. The card names the item, the person it goes to and the words, so the action takes the item's title and refuses one that is not the title the team knows; a mention is written `@Name` and listed, never as an address the card would not show; a name two people share is answered with their addresses, never guessed.
 - **An agent can close what it was handed.** `platform.team.item.done.v1` ends a hand-over to or from the person (never one between two others), and `platform.team.discussion.resolve.v1` resolves the discussion, which then reads "Resolved by Sara via Claude". A note goes in the discussion first, so whoever handed it over reads what was done. They are two actions because the card names an action, and not what its fields say. A hand-over made while the agent was asking is another one, and stays.
+- **"This" is what is on screen.** `platform.team.items.v1` with `show: "on_screen"` lists the shared items the person's own window shows, whether or not the team has anything on them yet, with the one they were in last marked `front`: an Agent chat beside a board leaves the board "this". It is how "hand this to Ben" or "put this on the shelf" finds an item that nobody shared before. The window tells the host (`portal.api` `openItems`, HOST_API.md), a locked window tells nothing, and the choice about what teammates see of it does not matter here: it goes to the person's own agents only.
 - **The agent's name is on it.** The host stamps `via` on the messages. Entries in `items` (`with.via`) and `shelf` (`via`) carry the agent's name as the action's worker writes it: "Asha via Claude" on the shelf, "from Asha via Claude" on a hand-over. Like `by`, it says whom to ask and proves nothing.
 
 ## Membership

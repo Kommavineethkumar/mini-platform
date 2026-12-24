@@ -648,7 +648,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
           onCancel={closeSheet} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
-        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
+        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>.</span>
       </div>
       {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" role="region" tabIndex={0} aria-label="Request details">{raw}</div></details>}
       {org && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}

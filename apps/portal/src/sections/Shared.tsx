@@ -1,9 +1,9 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, QuietSelect, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
@@ -17,7 +17,6 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
-import { Fold } from "../fold";
 import { answered, Panel, Rows } from "../moves";
 
 type Tab = "snapshots" | "partners" | "skills";
@@ -76,9 +75,7 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
     { value: `ws:${bare(w.id)}`, label: w.name },
     ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
   ])];
-  const matches = where ? whereOptions.filter(option => option.value === where) : [];
-  const location = matches.length === 1 ? matches[0]?.label.trim() : undefined;
-  const selectedFilters = [where ? `Where: ${location || "selection not confirmed"}` : "", mine ? "Only mine" : ""].filter(Boolean).join(" · ");
+  const narrowed = where !== "" || mine;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
@@ -89,12 +86,12 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
         <Chip pressed={kind === ""} count={found.length} onClick={() => setKind("")}>All</Chip>
         {kinds.map((c) => <Chip key={c.kind} pressed={kind === c.kind} count={c.n} onClick={() => setKind(c.kind)}>{snapshotLabel(c.kind)}</Chip>)}
       </ChipGroup>}
-      <Fold id="shared-snapshot-filters" title="More options" sub={selectedFilters || "Where it was shared, and only yours"} autoOpen={where !== "" || mine}>
-        <div class="portal-toolbar">
-          {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
-          <Checkbox checked={mine} onChange={setMine} label="Only mine" />
-        </div>
-      </Fold>
+      {(loaded.length > 1 || q !== "" || narrowed) && <fieldset class="portal-sentence" aria-label="Shared by whom, and where">
+        <span>Shared by <QuietSelect<"anyone" | "you"> label="Shared by" value={mine ? "you" : "anyone"} set={mine} words={(name) => `${name.toLowerCase()}${whereOptions.length > 1 ? "," : ""}`} options={[{ value: "anyone", label: "Anyone" }, { value: "you", label: "You" }]} onChange={(v) => setMine(v === "you")} /></span>
+        {/* A place that was picked and is gone since is still what the list is narrowed to, so the sentence says so. */}
+        {(whereOptions.length > 1 || where !== "") && <QuietSelect label="Where" value={where} set={where !== ""} words={(name, at) => (at ? `in ${name || "a place you can no longer see"}` : "anywhere")} options={whereOptions} onChange={setWhere} />}
+        {narrowed && <LinkButton tone="muted" onClick={() => { setWhere(""); setMine(false); }}>Clear</LinkButton>}
+      </fieldset>}
       <SnapshotList key={JSON.stringify([where, mine])} q={q} kind={kind} where={where} mine={mine} onLoaded={setLoaded} onClear={() => { setQ(""); setKind(""); setWhere(""); setMine(false); }} takeLaunch={takeLaunch} />
     </div>
   );

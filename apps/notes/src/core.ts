@@ -108,6 +108,10 @@ export type NotesActions = {
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
+  "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
+  "notes.import.check.v1": { input: import("./bring/model").CheckInput | undefined; output: import("./bring/model").CheckOutput };
+  "notes.import.add.v1": { input: import("./bring/model").AddInput; output: import("./bring/model").AddOutput };
+  "notes.import.undo.v1": { input: import("./bring/model").UndoInput; output: import("./bring/model").UndoOutput };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
 

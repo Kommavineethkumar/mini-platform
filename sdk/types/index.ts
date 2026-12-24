@@ -29,6 +29,7 @@ export * from "./topbar";
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
 export * from "./launcherSettings"; // what a person changed about it
+export * from "./launcherList"; // a list an app or an agent shows in it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -1051,10 +1052,11 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, with a few words or none. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: SharedItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
+  | { mini: 1; type: "shared.did"; words?: string }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.

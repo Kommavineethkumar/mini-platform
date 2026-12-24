@@ -1,5 +1,5 @@
 // Carry on from last time: a team meets again, and what it agreed last time is still to do. When a session starts on an empty
-// board, Creative looks for the last one of the same kind here that has ended: one with the same title, else the newest. Its
+// board, Creative looks for the last one of the same kind here that has ended: one with the same title (a copy's too), else the newest. Its
 // open actions (`toDo`, recapNote.ts: a meeting's Actions lane, or a card labelled Action that is not in Done) are offered in one
 // line, "Last time, on 17 December: 3 actions" (LastTimeLine.tsx).
 //
@@ -10,8 +10,10 @@
 //
 // The old session is read with presence off, so nobody is shown in it. One that cannot be read offers nothing.
 import { feedbackNoteId, LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { copyBase } from "./duplicate";
 import { onDevice } from "./kept";
-import { boardOf, fold, KIND_LABEL, lastDay, LAST_ID, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
+import { boardOf, fold, lastDay, LAST_ID, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
+import { givenTitle } from "./nextSession";
 import { toDo } from "./recapNote";
 import { roomSettled } from "./trail";
 
@@ -29,9 +31,9 @@ const heldAt = (s: { starts?: number; at: number }): number => s.starts ?? s.at;
 export function earlierSessions(sessions: Iterable<{ id: string; value: SessionInfo }>, opening: Opening, kind: Kind, now = Date.now()): Earlier[] {
   const all = [...sessions].filter((e) => SESSION_ID.test(e.id) && sessionProblem(e.value) === null);
   const mine = all.find((e) => e.id === opening.session)?.value;
-  const when = opening.starts ?? (mine ? heldAt(mine) : now), title = fold(opening.title);
+  const when = opening.starts ?? (mine ? heldAt(mine) : now), title = fold(copyBase(opening.title));
   return all.filter((e) => e.id !== opening.session && e.value.kind === kind && heldAt(e.value) < when)
-    .map((e) => ({ session: e.id, info: e.value, same: fold(e.value.title) === title ? 1 : 0 }))
+    .map((e) => ({ session: e.id, info: e.value, same: fold(copyBase(e.value.title)) === title ? 1 : 0 }))
     .sort((a, b) => b.same - a.same || heldAt(b.info) - heldAt(a.info) || (a.session < b.session ? -1 : 1))
     .slice(0, LAST_LIMITS.sessions).map(({ session, info }) => ({ session, info }));
 }
@@ -66,8 +68,7 @@ export async function readLastTime(collab: Rooms, scope: string, earlier: readon
 const actionCount = (n: number): string => (n === 1 ? "1 action" : `${n} actions`);
 /** "Last time, on 17 December: 3 actions", with the session's name when it is another one's (never one it was given by itself). */
 export function lastTimeText(l: LastTime, title: string, now = Date.now()): string {
-  const given = Object.values(KIND_LABEL).some((k) => l.title.startsWith(`${k} · `));
-  return `Last time, on ${lastDay(l.at, now)}${given || fold(l.title) === fold(title) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}`;
+  return `Last time, on ${lastDay(l.at, now)}${givenTitle(l.title) || fold(copyBase(l.title)) === fold(copyBase(title)) ? "" : ` (${l.title})`}: ${actionCount(l.cards.length)}`;
 }
 /** What everyone in the session hears once the actions are there. */
 export const broughtText = (m: Pick<LastMark, "at" | "cards">): string => `${actionCount(m.cards)} from ${lastDay(m.at)} brought in.`;

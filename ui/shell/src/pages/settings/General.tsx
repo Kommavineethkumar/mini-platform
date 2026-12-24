@@ -1,5 +1,6 @@
 // General: where Mini opens, how it lays out, the window (start in the strip), quicklinks, running in the background, first-run
 // tips, the welcome tour. (Look and feel: Appearance.)
+import { useState } from "preact/hooks";
 import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { contexts, apps as installedApps, launchable } from "../../state";
 import { lockedStartLine, startLabel as labelOfStart, startOptions } from "../../state/startPage";
@@ -14,6 +15,7 @@ import { palettePins } from "../../frame/palette/pins";
 import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
+import { ChangedSettings } from "./ChangedSettings";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
@@ -27,6 +29,8 @@ import { startTour } from "../../state/welcomeTour";
 export function General(props: PageProps) {
   const cs = useCoreSettings();
   const act = useAction();
+  // Goes up when something was put back from Changed from default: the rows that read the host then read it again.
+  const [putBack, setPutBack] = useState(0);
   const apps = launchable.value;
   const startChoices = startOptions(apps.map((a) => ({ id: a.id, name: a.manifest.name })));
   // The host's default ("home") and apps that are gone behave like "restore" (see state/store.ts), so show that.
@@ -89,7 +93,8 @@ export function General(props: PageProps) {
               onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
         </SettingGroup>
       )}
-      <Background toast={props.toast} />
+      <Background key={putBack} toast={props.toast} />
+      {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
           Workspace, an edited layout, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
       {!loading && (

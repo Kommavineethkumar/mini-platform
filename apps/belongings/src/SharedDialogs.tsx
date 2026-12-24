@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
-import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
+import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -70,6 +70,16 @@ export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: 
         {days.length > 0 && <p class="hint">{`Taken already: ${days.map((b) => `${spanText(b, today)} (${b.id === me.id ? "you" : b.name})`).join(", ")}.`}</p>}
         {back && back >= today && <p class="hint">{`${item.holder?.name} says it is back by ${dateText(back, today)}.`}</p>}
       </>}
+    </Form>
+  );
+}
+
+export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
+  const [note, setNote] = useState(""), { item } = row;
+  return (
+    <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" onSave={() => onSave(note)} onClose={onClose}
+      check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
+      {(save) => <Field label="What is wrong (optional)" value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
     </Form>
   );
 }

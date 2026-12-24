@@ -1,7 +1,7 @@
 // What a shared trip's rooms hold, and how carefully it is read: by itself, without a room.
 import { describe, expect, it } from "vitest";
 import { emptyContents, rowOf, type Contents, type Trip } from "../src/core";
-import { changesFrom, fromRoom, goingRow, isOwn, leftWith, listedFrom, listProblem, readListed, reads, rowsFor, same, toOwn, toShare, tripProblem, type Whole } from "../src/team";
+import { changesFrom, fromRoom, goingRow, isOwn, leftWith, listedFrom, listProblem, readListed, reads, rowsFor, same, toOwn, toShare, tripProblem, wantsRow, type Whole } from "../src/team";
 
 const ASHA = { id: "u1", name: "Asha" }, BEN = { id: "u2", name: "Ben" }, ID = "trip000001", TEAM = { scope: "w:1", project: "", place: "Mini HQ", by: ASHA, self: ASHA };
 const trip: Trip = { v: 1, id: ID, name: "Lisbon", from: "2026-09-12", to: "2026-09-15", places: "Hotel Alma" };
@@ -50,6 +50,15 @@ describe("a shared trip", () => {
     expect(left?.contents.plan).toEqual([{ id: "plan000002", text: "Fado" }]);
     expect(left?.contents.packing).toEqual(contents.packing);
     expect(leftWith({ ...was, contents: { ...was.contents, plan: [], packing: [] } }, "trip000002")).toBeNull();
+  });
+  it("says who wants what, and forgets it when it is a trip of one's own again", () => {
+    const rows = [...rowsFor(toShare(whole, ASHA, false)), wantsRow(BEN, ["plan000001", "gone000001"]), wantsRow(ASHA, ["plan000001"])], back = fromRoom(ID, rows, TEAM, emptyContents());
+    expect(back?.contents.plan[0]?.wants).toEqual([ASHA, BEN]);
+    expect(back && changesFrom(back, { ...back, contents: { ...back.contents, plan: back.contents.plan.map(({ wants: _wants, ...p }) => p) } })).toEqual([]);
+    expect(back && toOwn(back).contents.plan).toEqual(contents.plan);
+    // Whatever a teammate's Mini wrote there.
+    for (const ids of [undefined, "plan000001", [4, null, "../x"]]) expect(fromRoom(ID, [...rowsFor(whole), { id: "w.u9", value: { ids } }], TEAM, emptyContents())?.contents.plan[0]?.wants).toBeUndefined();
+    expect(tripProblem("w.u9", "x")).not.toBeNull();
   });
   it("says who goes, and is nobody's next trip until they do", () => {
     const back = fromRoom(ID, [...rowsFor(toShare(whole, ASHA, false)), goingRow(BEN)], TEAM, emptyContents());

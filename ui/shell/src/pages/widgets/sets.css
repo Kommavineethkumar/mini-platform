@@ -12,7 +12,7 @@
 .wset-pv:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; }
 /* A widget of an app that is not here yet: the words under the picture say which. */
 .wset-pv[data-missing] .wg-pv { opacity: .5; }
-.wset-tick { position: absolute; top: var(--sp-1); right: var(--sp-1); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--ok); color: var(--on-accent); }
+.wset-tick { position: absolute; top: var(--sp-1); right: var(--sp-1); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--ok-fill); color: var(--on-accent); }
 .wset-foot { display: flex; flex-direction: column; gap: var(--sp-2); }
 .wset-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); outline: none; }
 .wset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); }

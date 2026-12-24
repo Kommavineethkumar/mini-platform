@@ -1,6 +1,6 @@
 // Shared items (`mini.shared`, CONTRACT § 5 "Shared items").
 import { describe, expect, it, vi } from "vitest";
-import { SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, sharedKeyOf } from "@mini/types/sharedItem";
+import { DID_MAX, SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, sharedKeyOf } from "@mini/types/sharedItem";
 import { readyMini, tick } from "./harness";
 
 const shows = (fromApp: { type?: string; item?: unknown }[]) => fromApp.filter((m) => m.type === "shared.show").map((m) => m.item);
@@ -55,6 +55,20 @@ describe("mini.shared over the bridge", () => {
     expect(mini.shared.openItem({ app: "dev.mini.canvas", key: "a\nb" })).toBe(false);
     await tick(5);
     expect(shell.fromApp.filter((m) => m.type === "shared.open")).toEqual([expect.objectContaining({ app: "dev.mini.canvas", key: "launch", context })]);
+  });
+
+  it("says that the person changed the item on show, in a few clean words or none, and nothing without an item", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.did("added a task");
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.did("added 3\n tasks.");
+    mini.shared.did();
+    mini.shared.did("x".repeat(200));
+    mini.shared.did(4 as never);
+    mini.shared.show(null);
+    mini.shared.did("closed it");
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.did").map((m) => m.words)).toEqual(["added 3 tasks", undefined, "x".repeat(DID_MAX), undefined]);
   });
 
   it("asks only once Mini said there is a team, and forgets that with the item", async () => {

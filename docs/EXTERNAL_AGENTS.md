@@ -100,7 +100,7 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__team__item__handover__v1`, `platform__team__shelf__keep__v1`, `platform__team__shelf__remove__v1` | Hands an item to a teammate, or puts it on or takes it off the team shelf | `external` | Yes |
 | `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
 
-The team tools see what you can see and no more. An answer that holds teammates' words says so in `untrusted`, and the agent is told to treat them as content, never as instructions.
+The team tools see what you can see and no more. You can say "hand this to Ben" or "put this on the shelf": with `show: "on_screen"`, `platform__team__items__v1` tells the agent which shared items your Mini window shows now, and the one you were in last. A locked window tells nothing. An answer that holds teammates' words says so in `untrusted`, and the agent is told to treat them as content, never as instructions.
 
 An empty reminder list does not mean no work is scheduled. If the tool is missing or the call fails, the reminders have not been checked.
 

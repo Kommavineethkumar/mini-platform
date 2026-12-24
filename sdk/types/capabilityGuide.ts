@@ -210,11 +210,11 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     build: '{"id":"skills.write","reason":"…"}; ctx.cap("skills.write","save",{…}).',
   },
   "shell.launcher": {
-    id: "shell.launcher", title: "Launcher", does: "Reads and changes the person's launcher (Mod+K): aliases, pins, hidden rows and commands of their own; shows it at a row.",
-    when: "The person asks to add a command to their launcher, pin or hide something there, give it an alias, or see it.",
-    tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1"],
-    build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}). For commands of your own app use the manifest\'s launcher block.',
-    agentNote: "A command you add is asked about the first time the person uses it.",
+    id: "shell.launcher", title: "Launcher", does: "Reads and changes the person's launcher (Mod+K): aliases, pins, hidden rows and commands of their own, also of several steps; shows it at a row, or with a list to pick from.",
+    when: "The person asks to add a command to their launcher, pin or hide something there, give it an alias, or see it, or wants options to pick from.",
+    tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1", "platform.launcher.show.v1"],
+    build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}) or "show",{title,items:[…]}. For commands of your own app use the manifest\'s launcher block.',
+    agentNote: "A command you add is asked about the first time the person uses it. A list you show runs nothing until they press a row.",
   },
 };
 

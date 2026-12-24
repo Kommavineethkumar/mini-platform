@@ -1,5 +1,6 @@
 // Contact cards (.vcf): what is read from 2.1, 3.0 and 4.0, what is written, and what is left out and said.
 import { describe, expect, it } from "vitest";
+import { base64, bytesOf, jpeg, photo, svg } from "./pictures";
 import { cutTo, readDay, readVcard, writeVcard } from "../src/core/vcard";
 import { LIMITS, type Contact, type Draft } from "../src/types";
 
@@ -31,8 +32,9 @@ describe("reading a card from Apple Contacts (3.0)", () => {
     "NOTE:Met at the fair.\\nLikes tea\\, not coffee\\; ask about C:\\\\maps", "CATEGORIES:Friends,Book\\, tea,myContacts",
     "PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ", " AAAQABAAD/2wBDAAEBAQ", " EB",
   ));
+  const [{ picture, ...asha }] = out.drafts;
   it("keeps every part People has a place for", () => {
-    expect(out.drafts).toEqual([{
+    expect([asha]).toEqual([{
       name: "Dr. Asha Meera Rao", nickname: "Ash", company: "Example Ltd", role: "Engineer",
       emails: [{ value: "asha@example.com", label: "work" }, { value: "asha.books@example.com", label: "Book club" }],
       phones: [{ value: "+1 555 0100", label: "mobile" }, { value: "555-0101", label: "mobile" }, { value: "555-0102", label: "fax" }, { value: "555-0103", label: "other" }],
@@ -46,8 +48,9 @@ describe("reading a card from Apple Contacts (3.0)", () => {
       from: { kind: "file", name: "contacts.vcf" },
     }]);
   });
-  it("says what it left out", () => {
-    expect(out.left).toEqual({ photo: 1, department: 1 });
+  it("says what it left out, and has the photo for whoever asks for it", () => {
+    expect(out.left).toEqual({ department: 1 });
+    expect(picture?.()).toEqual(bytesOf("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEB"));
     expect([out.empty, out.shortened]).toEqual([0, 0]);
   });
 });
@@ -75,11 +78,12 @@ describe("reading 2.1", () => {
     const out = read("BEGIN:VCARD\nFN;ENCODING=QUOTED-PRINTABLE:Asha=\nEND:VCARD\nBEGIN:VCARD\nNOTE;ENCODING=QUOTED-PRINTABLE:Hi=0D=0A=\n\nFN:Bina\nEND:VCARD\n");
     expect(out.drafts.map((d) => d.name)).toEqual(["Asha", "Bina"]);
   });
-  it("skips photos folded without a space, and a card inside a card", () => {
+  it("reads photos folded without a space, and skips a card inside a card", () => {
     const out = read(card("VERSION:2.1", "FN:Asha", "PHOTO;JPEG;BASE64:", "    /9j/4AAQ", "SkZJRgABAQ", "", "AGENT:", "BEGIN:VCARD", "FN:Someone Else", "TEL:555-0199", "END:VCARD", "TEL:555-0100"));
     expect(out.drafts).toHaveLength(1);
     expect(out.drafts[0]).toMatchObject({ name: "Asha", phones: [{ value: "555-0100" }] });
-    expect(out.left).toEqual({ photo: 1, "assistant's card": 1 });
+    expect(out.left).toEqual({ "assistant's card": 1 });
+    expect(out.drafts[0].picture?.()).toEqual(bytesOf("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ"));
   });
   it("reads the days and nickname Android keeps under a name of its own", () => {
     const d = one("FN:Asha", "X-ANDROID-CUSTOM:vnd.android.cursor.item/nickname;Ash;1;;;;;;;;;;;;;", "X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;2012-06-12;1;;;;;", "X-ANDROID-CUSTOM:vnd.android.cursor.item/contact_event;--03-09;0;Moved in;;;;");
@@ -99,9 +103,10 @@ describe("reading 4.0", () => {
     });
     expect(out.left).toEqual({ photo: 1, sound: 1, logo: 1, key: 1, "unnamed connection": 1 });
   });
-  it("skips a photo whose parameters are folded", () => {
+  it("reads a photo whose parameters are folded", () => {
     const out = read(card("FN:Asha", "PHOTO;X-ABCROP-RECTANGLE=ABClipRect_1&0&0&100&100&aaaaaaaaaaaaaaaa;ENCODING=b;TY", " PE=JPEG:/9j/4AAQ", " SkZJRg", "TEL:555-0100"));
-    expect(out.left).toEqual({ photo: 1 });
+    expect(out.left).toEqual({});
+    expect(out.drafts[0].picture?.()).toEqual(bytesOf("data:image/jpeg;base64,/9j/4AAQSkZJRg"));
     expect(out.drafts[0].phones).toEqual([{ value: "555-0100" }]);
   });
 });
@@ -206,7 +211,42 @@ describe("writing", () => {
   });
 });
 
+describe("photos", () => {
+  const b = jpeg(400, 300, 900), folded = base64(b).replace(/(.{74})/g, "$1\r\n ");
+  it("reads one from 2.1, 3.0 and 4.0, with any line ending, and goes on after it", () => {
+    for (const line of [`PHOTO;JPEG;ENCODING=BASE64:\r\n ${folded}\r\n`, `PHOTO;TYPE=JPEG;ENCODING=b:${folded}`, `item1.PHOTO:data:image/jpeg;base64,${folded}`, `PHOTO;VALUE=uri:data:image/jpeg;base64\\,${folded}`, `PHOTO:${folded}`]) {
+      for (const br of ["\r\n", "\n", "\r"]) {
+        const out = read(card("FN:Asha", line, "TEL:555-0100").replaceAll("\r\n", br));
+        expect(out.drafts[0]).toMatchObject({ name: "Asha", phones: [{ value: "555-0100" }] });
+        expect([out.left, out.drafts[0].picture?.()]).toEqual([{}, b]);
+      }
+    }
+  });
+  it("never follows a link, and counts it, one that is no picture and a second one", () => {
+    const out = read([["PHOTO;VALUE=uri:https://example.com/a.jpg"], ["PHOTO:http://example.com/a.jpg"], [`PHOTO;ENCODING=b;TYPE=JPEG:${base64(svg())}`], ["PHOTO:"], [`PHOTO;ENCODING=b:${folded}`, `PHOTO;ENCODING=b:${base64(jpeg(9))}`]].map((l, i) => card(`FN:P${i}`, ...l)).join(""));
+    expect(out.left).toEqual({ "linked photo": 2, photo: 1, "second photo": 1 });
+    expect(out.drafts.map((d) => d.picture?.()?.length)).toEqual([undefined, undefined, undefined, undefined, b.length]);
+  });
+  it("writes one that reads back the same, folded, and only where it is asked for", () => {
+    const kept = `data:image/jpeg;base64,${base64(jpeg(256, 256, 3000))}`, people = [contact({ photo: "f_1" }), contact({ name: "Bina" })];
+    const text = writeVcard(people, false, undefined, (c) => (c.photo ? kept : undefined));
+    expect(text).toContain("\r\nPHOTO;ENCODING=b;TYPE=JPEG:");
+    expect(text.split("\r\n").every((l) => l.length <= 75)).toBe(true);
+    const [asha, bina] = read(text).drafts;
+    expect([asha.picture?.(), bina.picture]).toEqual([bytesOf(kept), undefined]);
+    expect(writeVcard(people, false, undefined, () => photo())).toContain("PHOTO;ENCODING=b;TYPE=WEBP:UklG");
+    for (const other of [writeVcard(people), writeVcard(people, true, undefined, () => kept), writeVcard(people, false, undefined, () => "https://example.com/a.jpg")]) expect(other).not.toMatch(/PHOTO|f_1/);
+  });
+});
+
 describe("speed", () => {
+  it("reads a file of 40 MB in photos without taking them out", () => {
+    const b = `/9j/${"A".repeat(46)}\r\n${` ${"A".repeat(74)}\r\n`.repeat(520)}`.trimEnd();
+    const text = Array.from({ length: 1000 }, (_, i) => card(`FN:Asha ${i}`, `PHOTO;ENCODING=b;TYPE=JPEG:${b}`)).join("");
+    const start = performance.now(), { drafts } = read(text);
+    expect(performance.now() - start).toBeLessThan(4000);
+    expect([drafts.length, drafts[999].picture?.()?.length]).toEqual([1000, Math.floor((50 + 74 * 520) * 0.75)]);
+  });
   it("reads 3,000 cards with photos in a moment", () => {
     const photo = `PHOTO;ENCODING=b;TYPE=JPEG:${"A".repeat(50)}\r\n${` ${"A".repeat(74)}\r\n`.repeat(40)}`.trimEnd();
     const text = Array.from({ length: 3000 }, (_, i) => card("VERSION:3.0", `N:Rao;Asha ${i};;;`, `FN:Asha ${i} Rao`, `EMAIL;TYPE=WORK:a${i}@example.com`, `TEL;TYPE=CELL:555-01${i}`, "ADR;TYPE=HOME:;;12 Lake Road;Pune;;411001;India", `NOTE:${"word\\, ".repeat(40)}`, photo)).join("");

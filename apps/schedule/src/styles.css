@@ -120,7 +120,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-open { align-self: stretch; padding: var(--sp-05) var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .month-day.today .dom { display: inline-block; min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
 .schedule-app .month-ev { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 1px var(--sp-1); font-size: var(--fs-sm); border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
-.schedule-app .month-ev.ov { border-left: 3px dashed var(--muted); background: none; color: var(--ink2); }
+/* Dashed all round, as in the week's all-day row: one dashed side left stray marks at the other corners. Its words start where an event's do. */
+.schedule-app .month-ev.ov { padding: 0 var(--sp-1) 0 var(--sp-15); border: 1px dashed var(--muted); background: none; color: var(--ink2); }
 .schedule-app .month-ev.past { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
 .schedule-app .month-ev .when { flex: none; font-variant-numeric: tabular-nums; }
 .schedule-app .month-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
@@ -168,6 +169,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* "For a task on Board: …": the title opens the task, cut when it is long. */
 .event-form .about-line { display: flex; gap: var(--sp-1); min-width: 0; white-space: nowrap; }
 .event-form .about-line .about-open { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* "From Notes: Launch plan" under the title of an event another app sent: quiet, one line, and a press when it can be opened again. */
+.event-form .origin-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); min-width: 0; margin-top: calc(-1 * var(--sp-15)); }
+.event-form .origin-open { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 24px; max-width: calc(100% - 32px); padding: 0 var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.event-form button.origin-open:hover { background: var(--hover); color: var(--ink); }
+.event-form .origin-open .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-form .origin-open svg { flex: none; }
+.event-form .origin-line .when-said { flex-basis: 100%; margin: 0; }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }
@@ -450,6 +459,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- importing a calendar file */
 .import-said { display: flex; flex-direction: column; gap: var(--sp-2); }
 .import-said p { margin: 0; }
+.import-found { display: flex; flex-direction: column; gap: var(--sp-2); }
+.import-found:empty { display: none; }
+.import-over { color: var(--danger-ink); }
+.import-cals { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; max-height: 220px; padding-bottom: var(--sp-1); overflow-y: auto; overflow-wrap: anywhere; }
+.import-cals > * { flex: none; }
+.import-choice > span { padding: 0 0 var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.import-choice { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .import-skipped { margin: 0; padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- find a time (Labs: labsFindTime), in the event dialog */
@@ -564,6 +580,26 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .mn-row .btn + .mn-said { padding-left: var(--sp-1); }
 .event-form .mn-bring { padding: 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */
+.bring { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }
+.bring-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--row); }
+.bring-head h3 { flex: 1; min-width: 6em; margin: 0; }
+.bring-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bring-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+/* The rows line up with the words around them, and their wash reaches past them. */
+.bring-list, .bring-found { margin-inline: calc(-1 * var(--sp-2)); }
+.bring-row > .mini-lr { flex: 1; }
+.bring-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); }
+.bring-found .bring-mark { width: 22px; height: 22px; }
+.bring-said, .bring-news { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bring-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.bring-news:empty { display: none; }
+.bring-find { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.bring-field { display: flex; align-items: center; gap: var(--sp-1); }
+.bring-input { flex: 1; min-width: 0; }
+.bring-found { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
+.bring-found:empty { display: none; }
 
 /* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
 .share-free { display: flex; flex-direction: column; gap: var(--sp-2); }

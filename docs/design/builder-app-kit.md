@@ -6,7 +6,7 @@ state. The model re-wrote it in every app, and it left less room for what the ap
 
 ## What it does
 
-Mini now supplies that CSS. `apps/builder/src/core/app/kit.ts` holds one stylesheet (under 14 KB; it is put in the page by Mini and never written by the model), and both the
+Mini now supplies that CSS. `apps/builder/src/core/app/kit.ts` holds one stylesheet (under 11 KB, which a test holds; it is put in the page by Mini and never written by the model), and both the
 preview (`buildAppDoc`) and the installed page (`appPackage`) put it in the page as `<style data-mini-app-kit>`, after
 Mini's own tokens and before the app's own `<style>`. The two documents get the same text, so an app looks the same in
 Builder and in Mini.
@@ -18,7 +18,8 @@ The kit gives an app:
   are Mini's own (tokens.css, and the shell's accent set on `<html>`), so the kit never declares them. The other five
   are mapped onto Mini's surfaces by the theme bridge (`sanitize.ts`); the kit declares the same names with the old
   palette, light and dark, for a page the bridge has not reached.
-- **The page:** border-box sizing, body font, size and colours, `h1` and `h2` sizes, no stray margins.
+- **The page:** border-box sizing, body font, size and colours, `h1`, `h2` and `h3` sizes, no stray margins, and an 18px tick box that
+  answers a press 5px around it (28px in all).
 - **More variables:** `--surface-2`, `--border-strong`, `--faint`, `--accent-ink`, `--good`, `--warn`, the type
   variables (`--font-body`, `--font-display`, `--font-num`, `--size-base`, `--size-display`, `--display-weight`,
   `--display-track`), shape and motion (`--radius`, `--radius-lg`, `--shadow-1`, `--shadow-2`, `--ease`, `--dur`) and
@@ -30,6 +31,15 @@ The kit gives an app:
   `.enter`, `.divider`. None is a class of Mini's own kit, so no rule of tokens.css reaches a generated app through them
   (a test checks). That is why the names are `.cluster`, `.topbar`, `.digits` and `.keycap`: tokens.css already styles
   `.row`, `.kbd`, `.num` and `.mini-tabs .bar`.
+- **What the classes take care of:** a name in a list row (`.item > .button.grow`) starts at the row's left edge and wraps;
+  the chosen row (`aria-current` or `aria-selected`) gets a neutral fill and nothing in it moves; an open `.dialog` spaces
+  its heading, fields and buttons, is 520px wide with a `.form-grid` (two columns fit) and 760px with a `.data-table`,
+  whose rows scroll while the buttons stay in sight; every `.lane` is as tall as the longest, so a card can be dropped
+  anywhere beside another; a `textarea` with `rows="1"` is one line tall. The added base rules use `:where()`, so an app
+  made with an earlier kit that has its own rule for the same thing keeps it.
+- **The toast's mark is `data-shown`.** Apps are no longer told `data-open`, because they also put `data-open` on buttons of
+  their own, and a press on Undo reached the handler for those. `data-open` still shows the toast of an app made before.
+  While a toast is closed its buttons cannot be reached with Tab; its words stay, so a screen reader hears them change.
 - **Two small rules for every app:** a `:focus-visible` ring and `[hidden]{display:none!important}`.
 
 ## The style

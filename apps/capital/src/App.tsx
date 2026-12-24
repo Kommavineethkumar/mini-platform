@@ -6,6 +6,7 @@ import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
 import { categories, closeHourFromParams, explain, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
@@ -69,6 +70,8 @@ export function App() {
   const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Plan the day in one go (Labs): Capital's own `labsPlanDayHours` setting, followed live. Nothing is read from the Board before its panel opens.
   const [planDay, setPlanDay] = useState(() => { try { return planDayOn(mini.settings); } catch { return false; } });
+  // Fill in hours from your day (Labs): Capital's own `labsFillHours` setting, followed live. Nothing is read for it while it is off.
+  const [fill, setFill] = useState(() => { try { return fillOn(mini.settings); } catch { return false; } });
   const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   async function refresh() {
@@ -133,7 +136,7 @@ export function App() {
     openRow(mini.view?.params);
     const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); if (rowFromParams(args)) void refresh(); });
     let offSettings = () => {};
-    try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); }); } catch { /* a host without settings events */ }
+    try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
       if (workspace.current === mini.context?.workspace) return;
       workspace.current = mini.context?.workspace;
@@ -174,7 +177,7 @@ export function App() {
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}

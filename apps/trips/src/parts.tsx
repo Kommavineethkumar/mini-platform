@@ -4,7 +4,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
 import { useLineOpens } from "./motion";
-import { copyText, explain } from "./shared";
+import { attempt, copyText, explain, type Desk } from "./shared";
 
 const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
   flight: <path d="M12 2.5c-1 0-1.6 1-1.6 2.6v4L3 13.7v2l7.4-2.3v4.3l-2.2 1.7v1.6L12 20l3.8 1v-1.6l-2.2-1.7v-4.3L21 15.7v-2l-7.4-4.6v-4c0-1.6-.6-2.6-1.6-2.6z" />,
@@ -24,6 +24,23 @@ export const dots = (...facts: (string | false | undefined)[]): string => facts.
 
 /** On a shared trip, the teammate who added something, as a small face with their name. */
 export const AddedBy = ({ name }: { name: string }) => <span class="tr-by" title={`Added by ${name}`}><Avatar name={name} size={18} /><span class="sr-only">Added by {name}</span></span>;
+
+/** A press that is seen at once. `on`: how it stands, with the presses that are still on their way. */
+export interface Ticks<T> { on: (x: T) => boolean; tick: (x: T, on: boolean) => void }
+/** A read made after a press was kept takes over; one made while it is on its way must not turn it back. */
+export function useTicks<T extends { id: string }>(data: unknown, desk: Desk, was: (x: T) => boolean, send: (x: T, on: boolean) => Promise<unknown>): Ticks<T> {
+  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map()), going = useRef(new Set<string>());
+  useEffect(() => setTicks((t) => new Map([...t].filter(([id]) => going.current.has(id)))), [data]);
+  return {
+    on: (x) => ticks.get(x.id) ?? was(x),
+    tick: (x, on) => {
+      if (going.current.has(x.id)) return;
+      going.current.add(x.id);
+      setTicks((t) => new Map(t).set(x.id, on));
+      void attempt(desk, async () => { try { await send(x, on); } finally { going.current.delete(x.id); await desk.reload(); } });
+    },
+  };
+}
 
 const COPIED_MS = 2000;
 export function CopyButton({ text, what, onFail }: { text: string; what: string; onFail: (e: unknown) => void }) {

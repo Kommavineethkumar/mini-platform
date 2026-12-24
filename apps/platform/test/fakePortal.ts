@@ -10,7 +10,7 @@ export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
   const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
   const channels: Channel[] = [];
@@ -89,6 +89,7 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       invoke: async () => { throw new Error("unused"); },
       cap: async (capability: string, op: string, args: Args) => {
         if (capability === "portal.api" && op === "peopleHere") { if (!init.here || init.here instanceof Error) throw init.here ?? new Error("portal.api has no operation peopleHere."); return init.here; }
+        if (capability === "portal.api" && op === "openItems") return init.open ?? { known: false, items: [] };
         if (capability !== "portal.api" || op !== "request" || args.account !== "acc") throw new Error(`unexpected ${capability}/${op}`);
         if (args.method === "GET") read.push(args.path); else sent.push(args);
         return answer(args);

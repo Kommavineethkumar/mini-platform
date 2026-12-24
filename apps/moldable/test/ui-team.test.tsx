@@ -8,6 +8,7 @@ import { Session } from "../src/core/session";
 import { listPages, savePage } from "../src/pages";
 import type { TeamAccess } from "../src/services";
 import { openTeamBook, type TeamBook } from "../src/teamBook";
+import { openTeamPins } from "../src/teamPins";
 import { openTeamViews } from "../src/teamViews";
 import { App } from "../src/ui/App";
 import { Notebook } from "../src/ui/Notebook";
@@ -27,7 +28,7 @@ async function open({ role = "member" as CollabRole, workspace = "Design", mine 
   const dev = device(teamScope(role, "Sam", workspace), net), ran = vi.fn(async () => "file");
   const team: TeamAccess = {
     where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f),
-    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), session: () => new Session({ readFile: ran }), ...over,
+    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session({ readFile: ran }), ...over,
   };
   const t = makeProps({ team });
   for (const p of mine) await savePage(t.store, p);
@@ -514,7 +515,7 @@ describe("the page on show, named to Mini", () => {
   async function app({ role = "member" as CollabRole, over = {} as Partial<TeamAccess>, link = "" } = {}) {
     const dev = device(teamScope(role, "Sam"), net), items = miniItems();
     if (link) items.link(link);
-    const team: TeamAccess = { where: () => ({ key: dev.scope().key, name: "Design" }), onWhere: (f) => dev.onScope(f), open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), session: () => new Session(), items, ...over };
+    const team: TeamAccess = { where: () => ({ key: dev.scope().key, name: "Design" }), onWhere: (f) => dev.onScope(f), open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session(), items, ...over };
     const t = makeProps({ team });
     await savePage(t.store, own("Diary", "Dear diary"));
     current = mount(<App services={t.services} />);

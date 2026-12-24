@@ -129,6 +129,7 @@ export function App() {
     await refresh();
   }
   const toSpending = (e: EntryOut): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.spending.set.v1", { id: e.id }); return { text: r.message, undo: r.undo }; });
+  const confirm = (g: GroupFull, e: EntryOut, came: boolean): Promise<void> => run(async () => { const r = await costs.call("sharedcosts.payment.confirm.v1", { id: e.id, came }); return { text: `${came ? "Confirmed" : "Not confirmed any more"}: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
   /** With the switch on, shares that waited are written when the group opens: Spending may have been away. */
   async function writeWaiting(id: string): Promise<void> {
     try {
@@ -186,7 +187,7 @@ export function App() {
           <>
             <ErrorNote error={error} />
             {group ? (
-              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onExplain={(person) => setDialog({ kind: "explain", person })}
+              <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => { const was = group.shared ? team?.readsNow(group.id, entry.id) : undefined; setDialog({ kind: "entry", entry, ...(was === undefined ? {} : { read: { id: entry.id, was } }) }); }} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onExplain={(person) => setDialog({ kind: "explain", person })}
                 onPaid={(p) => void run(async () => {
                   const r = await costs.call("sharedcosts.payment.add.v1", { group: group.id, ...p });
                   return { text: `Wrote down: ${wordsOf(group, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo };

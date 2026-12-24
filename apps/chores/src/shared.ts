@@ -72,12 +72,12 @@ export function keyOf(id: string): Key | null {
   return isDay(day) && who.length ? { kind, chore, day, who: who.join(":") } : null;
 }
 
-/** For the room: why a value is not one of ours, or null. */
+/** For the room: why a value is not one of ours, or null. An older Portal leaves `null` where one of two changes took a field out. */
 export function entryProblem(id: string, value: unknown): string | null {
   const key = keyOf(id);
   if (!key) return "id";
   if (!isObj(value) || !isName(value.name)) return "name";
-  if (key.kind === "c") return readChore({ ...value, id: key.chore, logNotes: {} }) && value.name.length <= 80 && (value.gone === undefined || isDay(value.gone)) ? null : "not a chore";
+  if (key.kind === "c") return readChore({ ...value, id: key.chore, logNotes: {} }) && value.name.length <= 80 && (value.gone == null || isDay(value.gone)) ? null : "not a chore";
   if (key.kind === "d") return value.note === undefined || (typeof value.note === "string" && value.note.length <= 300) ? null : "note";
   if (key.kind === "h") return null;
   if (key.kind === "a") return Array.isArray(value.times) && value.times.length <= TIMES_KEPT && value.times.every(isAway) ? null : "times";
@@ -222,6 +222,18 @@ export function doneOps(entries: readonly SharedEntry[], chore: string, day: str
     { op: "set", id: doneId(chore, day, me.id), value: { name: myName(me.name), ...(note ? { note } : {}) } },
     ...stale.map((k): SharedOp => ({ op: "del", id: k.kind === "d" ? doneId(chore, k.day, me.id) : thanksId(chore, k.day, me.id) })),
   ];
+}
+
+// The Portal gives fields back in its own order.
+const said = (x: unknown): string | undefined => JSON.stringify(x ?? undefined, (_, v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v));
+/** Takes one change back, field by field: what someone else changed since stays theirs. */
+export function factsBack(was: FactsValue, made: FactsValue, now: FactsValue): FactsValue {
+  const next: Record<string, unknown> = { ...now };
+  for (const k of new Set([...Object.keys(was), ...Object.keys(made)]) as Set<keyof FactsValue>) {
+    if (said(was[k]) === said(made[k]) || said(now[k]) !== said(made[k])) continue;
+    if (was[k] == null) delete next[k]; else next[k] = was[k];
+  }
+  return next as unknown as FactsValue;
 }
 
 /** Everything of the chores that were taken off the list a month ago. */

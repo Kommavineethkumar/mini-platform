@@ -192,10 +192,13 @@ describe("platform worker", () => {
     const changes = [{ do: "alias", row: "app:x", alias: "x" }];
     expect(await run("platform.launcher.update.v1", { changes }, c)).toEqual({ settings });
     expect(await run("platform.launcher.open.v1", { row: "app:x" }, c)).toEqual({ shown: true });
+    const items = [{ title: "Plan it", command: { do: "ask", prompt: "Plan" } }];
+    expect(await run("platform.launcher.show.v1", { title: "Ways", items }, c)).toEqual({ shown: true });
     expect(calls).toEqual([
       { capability: "shell.launcher", op: "get", args: {} },
       { capability: "shell.launcher", op: "update", args: { changes } },
       { capability: "shell.launcher", op: "open", args: { row: "app:x", query: undefined } },
+      { capability: "shell.launcher", op: "show", args: { title: "Ways", note: undefined, items } },
     ]);
   });
 

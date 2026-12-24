@@ -35,6 +35,17 @@ describe("where the actions run", () => {
 });
 
 describe("platform.team.items", () => {
+  it("says what is on screen, by the name the team knows, and finds an item nobody shared yet", async () => {
+    const open = (key: string, title: string, front = false) => ({ app: APP, view: "board", key, title, front });
+    const p = fakePortal({ shelf: [onShelf("a")], open: { known: true, items: [open("new", "Fresh idea", true), open("a", "Renamed here only"), { app: "x y", key: "k", title: "T" }, open("bad", " ")] } });
+    const r = await run("platform.team.items.v1", { show: "on_screen" }, p);
+    expect(r).toMatchObject({ total: 2, items: [{ app: APP, key: "new", title: "Fresh idea", front: true }, { key: "a", title: "Board a", shelf: { keptBy: "Ben" } }] });
+    expect(parseItemLink(r.items[0].link)).toMatchObject({ key: "new", view: "board", project: "p1" });
+    expect(r).not.toHaveProperty("note");
+    const none = async (open?: { known: boolean; items: unknown[] }) => (await run("platform.team.items.v1", { show: "on_screen" }, fakePortal({ shelf: [onShelf("a")], open }))).note;
+    expect(await none({ known: true, items: [] })).toMatch(/Nothing on screen is an item of this project/);
+    expect(await none()).toMatch(/ask which item they mean/);
+  });
   it("lists what is with the person, the shelf and the talk as one row for each item, and says whose words they are", async () => {
     const p = fakePortal({
       shelf: [onShelf("b", { pos: 2, by: { id: "u_asha", name: "Asha" } }), onShelf("a", { pos: 1, note: "Read this first" })],

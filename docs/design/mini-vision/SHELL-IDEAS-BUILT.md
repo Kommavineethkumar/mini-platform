@@ -1693,6 +1693,11 @@ change to that spec, previewed on the same value the Tools surface already previ
   link tag says "offline: captures wait here"; each item reads Waiting, Sent, Waiting for <Room>, Landed, Held (with the Mac's
   reason) or Undone, with Undo and Clear. Waiting items go when the link is live; a Sent item not acknowledged in 30 s goes again
   and the Mac drops the repeat by id.
+- A link (added 2026-12-24): a thought that is only an http(s) address is kept whole (up to 2,000 characters, no capital, no date, no
+  Room guessed from its words). When the computer's Browser is installed the digest says `can: ["open"]`, and the phone offers
+  "Open on your computer" first; pressing it sends `to: "browser"`, and the shell opens that address as a tab in the Browser, once,
+  and says so. The shell refuses `to: "browser"` for anything but a web address. An older computer never says `can`, so there it
+  stays a line in Notes.
 - Wire: the only path is the existing relay link. The Mac publishes a small digest (`core.sayland` status item: Room names, the
   current Room, up to 30 recent-item words a Room, results of the last 12 captures; no words while the Mac is locked, private
   entries never). The phone sends a core `focus_app` command (`viewId: "sayland"`, `openIfClosed: false`), which the host already

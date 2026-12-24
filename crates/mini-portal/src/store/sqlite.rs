@@ -5526,7 +5526,9 @@ impl SqliteTx<'_> {
     pub fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
-             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
+             CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5560,6 +5562,9 @@ impl SqliteTx<'_> {
                     v["kind"] = "message".into();
                     v["conversationId"] = r.get::<_, Option<String>>(10)?.into();
                     v["messageId"] = r.get::<_, Option<String>>(11)?.into();
+                    if let Some(why) = r.get::<_, Option<String>>(19)? {
+                        v["why"] = why.into();
+                    }
                     v["workspaceId"] = match scope_kind.as_deref() {
                         Some("workspace") => scope_id.clone().into(),
                         Some("project") => r.get::<_, Option<String>>(14)?.into(),
@@ -8005,6 +8010,18 @@ impl SqliteTx<'_> {
             "UPDATE conversation_members SET read_seq = MAX(read_seq, ?3) WHERE conversation_id = ?1 AND address = ?2",
             params![id, address.to_string(), seq],
         )?;
+        // The inbox's rows about those messages are read with them. A bot reading its mail reads nothing for its owner.
+        if let Address::User { id: reader, host: None } = address {
+            self.exec(
+                "UPDATE org_notifications SET read_at = ?4 WHERE conversation_id = ?1 AND recipient_id = ?2 AND read_at IS NULL \
+                 AND message_id IN (SELECT id FROM messages WHERE conversation_id = ?1 AND seq <= ?3)",
+                params![id, reader, seq, mini_contract::now_ms()],
+            )?;
+        }
+        Ok(())
+    }
+    pub fn notifications_drop_conversation(&mut self, conversation: &str, recipient: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM org_notifications WHERE conversation_id = ?1 AND recipient_id = ?2", params![conversation, recipient])?;
         Ok(())
     }
     pub fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()> {

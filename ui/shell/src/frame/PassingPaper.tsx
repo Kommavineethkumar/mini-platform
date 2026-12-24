@@ -322,7 +322,7 @@ function PassDialog() {
   );
 }
 
-const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 function when(t: number, now: number): string {
   const a = new Date(t), b = new Date(now);
   return a.toDateString() === b.toDateString() ? clock(t) : `${a.toLocaleDateString([], { day: "numeric", month: "short" })}, ${clock(t)}`;

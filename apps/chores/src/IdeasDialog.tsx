@@ -1,8 +1,8 @@
 // Common chores to pick from: tick several and add them in one press. One that is in the list already says so.
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { capital } from "./glances";
 import { IDEAS, type Idea } from "./ideas";
+import { capital } from "./days";
 import { explain } from "./useChores";
 
 export function IdeasDialog({ have, onAdd, onClose }: { have: readonly string[]; onAdd: (ideas: Idea[]) => Promise<void>; onClose: () => void }) {

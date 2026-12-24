@@ -10,6 +10,7 @@ import { readTyped } from "../core/typed";
 import type { Contact, Draft, TypedKind } from "../types";
 import { choose, fixedDraft, type Fixes, kindsFor, type Piece, piecesOf } from "./typedFix";
 import { dayProblem, formOf, type Form, PersonFields, tidyForm } from "./PersonFields";
+import { Face } from "./Photo";
 import { TypedText } from "./TypedText";
 import { explain } from "../client";
 import { KIND_WORD, shownName } from "./words";
@@ -73,7 +74,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
     <div class="pp-add-foot">
         {here && (
           <div class="pp-here" role="status">
-            <Avatar name={here.name} size={24} />
+            <Face name={here.name} size={24} photo={people.find((c) => c.id === here.id)?.photo} />
             <span class="pp-here-said">{here.next ? <><bdi>{here.name}</bdi> is here already. This has something new.</> : <><bdi>{here.name}</bdi> is here already.</>}</span>
             <Button size="sm" onClick={() => onOpen(here.id)}>Open</Button>
             {here.next && <Button size="sm" onClick={() => void fill()} disabled={busy}>Add to their card</Button>}

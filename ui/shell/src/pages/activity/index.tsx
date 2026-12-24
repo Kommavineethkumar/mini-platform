@@ -235,7 +235,7 @@ export function ActivityPage(props: PageProps) {
           </div>
           {/* Counted from the events loaded below, in the time range picked there; a press narrows the list to that app, another lets go. */}
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Most active apps</div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Most active apps</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>In the list below</span></div>
             {top.length ? <ul class="act-top" aria-label="Most active apps">
               {top.map((t) => <li key={t.appId}>
                 <button type="button" aria-pressed={app === t.appId} aria-label={`${names[t.appId] ?? appWords(t.appId)}, ${plural(t.count, "event")}`} title={app === t.appId ? "Show every app again" : "Show only this app below"} onClick={() => setApp(app === t.appId ? "" : t.appId)}>

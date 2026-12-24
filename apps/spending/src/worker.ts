@@ -3,7 +3,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
+  type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
 } from "./answers";
 import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
@@ -76,6 +76,7 @@ export type Actions = {
   "spending.import.v1": { input: FileInput & { name?: string }; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
   "spending.launcher.month.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "spending.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "spending.widget.month.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -435,6 +436,13 @@ export default defineWorker<Actions>({
     const now = today(), month = monthOf(now);
     const { book, months } = await read(ctx, [month]);
     return monthScreen(months.get(month) ?? [], book, now);
+  },
+
+  async "spending.launcher.find.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query.slice(0, 200).trim() : "", { book } = await read(ctx);
+    const found: Entry[] = [], fits = matcher(query, book);
+    if (query) await eachMonth(ctx, (_month, entries) => { found.push(...entries.filter(fits).slice(0, SEARCH_LIMIT - found.length)); return found.length >= SEARCH_LIMIT; });
+    return findScreen(found, book, today());
   },
 
   async "spending.widget.month.v1"(_input, ctx) {

@@ -4,7 +4,7 @@
 
 import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
-import { handedOver, saidIn } from "./inboxAnswerLogic";
+import { handedOver, outcomeOf, saidIn, type Outcome } from "./inboxAnswerLogic";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
@@ -77,13 +77,16 @@ export const isDiscussion = (n: InboxNote): boolean => { const d = discussed(n);
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   if (isAppNotification(n)) return n.kind === "app_review";
   switch (n.kind) {
-    case "message": case "task": return handedOver(n, me) !== null;
+    case "message": case "task": return handedOver(n, me) !== null || outcomeOf(n, me)?.came === "returned";
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
     case "task_work": return n.state === "waiting_owner";
     case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for
     default: return true;
   }
 }
+
+/** Good news that asks for nothing: a teammate has what this person handed them. It is in the list, and says nothing aloud. */
+export const quiet = (n: InboxNote, me: string | undefined): boolean => !isAppNotification(n) && outcomeOf(n, me)?.came === "taken";
 
 /** What this Mini knows that the notification does not say: an app's own name, and the name of the item a discussion is about. */
 export interface NoteWords {
@@ -176,16 +179,22 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
 const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) ? openInApp(discussed(n)?.appId ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
+/** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished". */
+const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished" };
+
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
   const answered = (how: "open" | "done") => all.find((i) => words?.answer?.(i.key) === how);
   const fresh = all.filter((i) => i.note.readAt === null);
-  const given = fresh.find((i) => waitsOnMe(i.note, words?.me?.(i.account)));
+  // What a teammate has or finished since is with them: an older "gave back" under it asks for nothing any more.
+  const settled = all.find((i) => { const n = i.note; return !isAppNotification(n) && ["taken", "finished"].includes(outcomeOf(n, words?.me?.(i.account))?.came ?? ""); });
+  const given = fresh.find((i) => waitsOnMe(i.note, words?.me?.(i.account)) && !(settled && settled.note.createdAt > i.note.createdAt));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
   const n = item.note;
   const me = words?.me?.(item.account);
   const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
-  const action = !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
+  const came = isAppNotification(n) ? undefined : outcomeOf(n, me)?.came;
+  const action = came ? CAME[came] : !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = noteTitle(item, words);
   const where = placeText(tree, item);

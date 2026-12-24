@@ -244,7 +244,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         ) : !rows.length && inboxSnoozed.value.length ? (
           <Empty icon="clock" title="All clear for now" sub="What you snoozed comes back at its time." />
         ) : !rows.length ? (
-          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, gives you a task, shares an app or asks for a review, it shows up here." />
+          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, answers you, gives you a task, shares an app or asks for a review, it shows up here." />
         ) : (
           <>
             {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
@@ -269,8 +269,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         </div>
                       </div>
                       <div class="inbox-actions">
-                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
                         <MoreButton it={v.item} title={v.title} />
+                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
                         <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
                       </div>
                     </li>

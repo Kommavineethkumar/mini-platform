@@ -414,9 +414,38 @@ export interface DataProtectionStatus {
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
 /** What the header of a `.minibackup` says (readable without the secret). `wrap` is how it is sealed. */
 export interface BackupInfo { version: number; createdAt: number; wrap: "passphrase" | "recovery"; recoveryFingerprint?: string | null; producer: string }
-export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; info: BackupInfo }
+/** `olderLeftOut`: the kinds that were too many for one file, so the oldest of them are not in it (`activity`, `requests`, `history`). */
+export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; info: BackupInfo }
 export type RestoreSection = { restored: number; skipped: number };
-export interface RestoreReport { kv?: RestoreSection; activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection }
+export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
+/** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
+export interface RestoreReport {
+  /** `names`: the workspaces that were added. */
+  workspaces?: RestoreSection & { names?: string[] };
+  kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
+  activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
+  undo?: string | null;
+}
+/** One app's data in a backup, next to what is here. `id` is `core` for what Mini itself keeps. */
+export interface RestorePreviewApp { id: string; name: string; installed: boolean; add: number; same: number; differ: number; backupNewer: number; hereNewer: number }
+export interface RestorePreviewCount { add: number; here: number }
+/** What is inside a backup: counts only, nothing is written. `wayBack` says, for each answer to "what if something differs", whether the restore could be undone. */
+export interface RestorePreview {
+  madeAt: number | null;
+  apps: RestorePreviewApp[];
+  leftOut: RestoreLeftOut[];
+  /** `names`: the workspaces that would be added. */
+  workspaces: RestorePreviewCount & { names?: string[] }; activity: RestorePreviewCount; requests: RestorePreviewCount; history: RestorePreviewCount;
+  vault: RestorePreviewCount | { count: number; locked: true } | null;
+  wayBack: { keep: boolean; newer: boolean; days: number };
+}
+export type BackupSecret = { passphrase?: string; recoveryKey?: string };
+export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" | "history" | "vault";
+/** Left out, a choice is the host's own default: everything, and what is here stays. */
+export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
+export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
+export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
+export interface RestoreUndone { removed: number; putBack: number; changed: number; workspacesKept: number }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
 export interface RetentionView { classes: Record<RetentionClass, RetentionInfo>; preview: { count: number; answered: string | null }; lastSweep: number | null }
@@ -994,9 +1023,14 @@ export const api = {
   dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
-  dpBackup: (b: { passphrase?: string; recoveryKey?: string; includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
+  dpBackup: (b: BackupSecret & { includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
-  dpRestore: (file: string, secret: { passphrase?: string; recoveryKey?: string }) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret }),
+  /** When a backup was last made and which restore can be undone. */
+  dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
+  dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
+  dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
+  /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
+  dpRestoreUndo: (id: string) => req<{ undone: RestoreUndone }>("POST", "/api/v1/data/restore/undo", { id }),
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
   /** `GET /api/v1/history`: host-owned browsing history, newest first (the host caps `limit` at 1000). Read by the data receipt. */
   historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),

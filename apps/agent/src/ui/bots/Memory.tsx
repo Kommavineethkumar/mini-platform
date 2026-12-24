@@ -26,7 +26,7 @@ function memRows(doc: BotMemoryDoc | undefined): MemRow[] {
   return rows;
 }
 const rowId = (r: Pick<MemRow, "key" | "slot">) => (r.slot === undefined ? r.key : `${r.key}\u0000${r.slot}`);
-const when = (ms: number) => (ms > 0 ? new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+const when = (ms: number) => (ms > 0 ? new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 
 export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: Controller; conv: Conversation; running: boolean; rev?: number; onChanged?: () => void }) {
   const [doc, setDoc] = useState<BotMemoryDoc | undefined>();

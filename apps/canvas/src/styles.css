@@ -137,12 +137,24 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layer-ends > .layer-end { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 /* A frame's fold, at the end of its row: how many rows are folded away, and an arrow that points down while they show. */
 .canvas-app .layers > li { position: relative; }
-.canvas-app .layers > li[data-holds] > button[data-layer-id] { padding-right: calc(2 * var(--sp-6)); }
+.canvas-app .layers > li > button[data-layer-id] { padding-right: var(--row-end, var(--sp-2)); }
+.canvas-app .layers > li[data-holds] { --row-end: calc(2 * var(--sp-6)); }
 .canvas-app .layers .layer-fold { position: absolute; top: 0; right: var(--sp-2); box-sizing: border-box; justify-content: flex-end; gap: var(--sp-05); width: auto; min-width: 28px; height: 100%; padding: 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .layers .layer-fold:hover { background: transparent; color: var(--ink); }
 .canvas-app .layers button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .canvas-app .layers button[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* A row's lock and eye: there on pointing at the row or with the keyboard in it, and for good while one is set. */
+.canvas-app .layers .layer-marks { position: absolute; top: 0; right: var(--sp-2); display: flex; height: 100%; pointer-events: none; }
+.canvas-app .layers > li[data-holds] > .layer-marks { right: calc(2 * var(--sp-6)); }
+.canvas-app .layers .layer-mark { justify-content: center; width: 24px; height: 100%; padding: 0; color: var(--muted); opacity: 0; }
+.canvas-app .layers .layer-mark:hover { background: transparent; color: var(--ink); }
+.canvas-app .layers > li:is(:hover, :focus-within) .layer-mark, .canvas-app .layers .layer-mark[data-set] { opacity: 1; pointer-events: auto; }
+.canvas-app .layers > li[data-off] > button[data-layer-id] { color: var(--muted); }
+/* With no pointer to rest on a row, the picked one shows them. */
+@media (hover: none) { .canvas-app .layers > li[data-on] .layer-mark { opacity: 1; pointer-events: auto; } }
+.canvas-app .layers > li:is(:hover, :focus-within, [data-marked]) { --row-end: calc(2 * var(--sp-6) + var(--sp-2)); }
+.canvas-app .layers > li[data-holds]:is(:hover, :focus-within, [data-marked]) { --row-end: calc(4 * var(--sp-6)); }
 
 /* `width: max-content` here and on the notes at the top and foot of the board: placed at `left: 50%`, a box otherwise shrinks to the half of
    the board right of its middle and folds or cuts its words while there is room beside them. */
@@ -248,6 +260,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A row carries the pane's own surface, so one sliding past another (resolve, reopen: useFlip) covers it instead of mixing their words. */
 .canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--side); }
 .canvas-app .fb-thread[data-resolved] .chat-body { color: var(--muted); }
+/* The count heads the list under it: the first thread brings its own space, so the count adds none and stays with its threads. */
+.canvas-app .chat-log > .chat-note:has(+ ol) { padding-bottom: 0; }
 /* The frame name and the thread's actions are flush text buttons: their words line up with the comment text (12 px in). */
 .canvas-app .fb-frame { padding: var(--sp-05) var(--sp-3) 0; }
 .canvas-app .chat-log ol.fb-replies { flex: none; overflow: visible; margin: 0 0 0 var(--sp-4); padding: 0; border-left: 2px solid var(--hair); }

@@ -204,10 +204,10 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} tell={tell} limit={limit} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
-        <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
+        <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
           onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
       )}
       {page.at === "round" && team && (

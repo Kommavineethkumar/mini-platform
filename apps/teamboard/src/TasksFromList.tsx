@@ -10,7 +10,7 @@ import { LIST_MAX, LIST_TITLE_MAX, dayWords, parseList, putBack, rowLine } from 
 import type { ListRow } from "./listTasks";
 import { mayHaveSaved } from "./severalTasks";
 
-export interface ListItem { title: string; column: string; person: string | null; due: string | null; notes: string | null; fields: FieldValues }
+export interface ListItem { title: string; column: string; person: string | null; due: string | null; notes: string | null; fields: FieldValues; labels?: string[]; /** Said to have been made by an app and not in the person's own words. */ via?: string }
 
 /** The last task whose adding went unanswered: it may be on the board all the same. `key` is its line in the list. */
 export interface UnsureItem { key: number; item: ListItem; before: ReadonlySet<string> }

@@ -168,6 +168,36 @@ describe("a deck that somebody else shares", () => {
     await emit("visibility", true); await heard(); expect(text()).toContain("Asha added 1 card since you last looked.");
     expect((await run<{ decks: { team?: object }[] }>("flashcards.decks.list.v1", {})).decks[0]?.team).not.toHaveProperty("news");
   });
+  it("can have a day to know it by: each sees what it takes them, and gets more cards only when they say so", async () => {
+    const words = Array.from({ length: 28 }, (_, i) => `w${String(i).padStart(2, "0")}`);
+    ashas(words); const today = Math.round(Date.UTC(2026, 11, 24) / 86_400_000);
+    team.put("decks", `b:${S}`, { name: "Spanish", from: "asha", who: "Asha", day: today + 1 });
+    await open(); expect(text()).toContain("28 cards · Shared by Asha · Know it by tomorrow");
+    await press("Add Spanish to my decks"); await heard();
+    expect(text()).toContain("Know it by tomorrow, set by Asha. 28 cards left to begin: that takes 14 a day."); expect(has("Review 10 cards")).toBe(true);
+    const row = async () => (await run<{ decks: { ready: number; team?: { by?: number; fresh: number; begun: number } }[] }>("flashcards.decks.list.v1", {})).decks[0];
+    await press("Learn 14 a day"); await heard();
+    expect(text()).toContain("28 cards left to begin, 14 a day."); expect(text()).toContain("You get 14 new cards a day until tomorrow."); expect(has("Review 14 cards")).toBe(true);
+    await press("Undo"); await heard(); expect(has("Review 10 cards")).toBe(true); await press("Learn 14 a day"); await heard();
+    // Halfway through today's, it is still 14 a day.
+    const { deck: { id: own }, cards: [first] } = await run<{ deck: { id: string }; cards: { id: string }[] }>("flashcards.deck.get.v1", { deck: "Spanish" }); await run("flashcards.review.answer.v1", { deck: own, card: first?.id, answer: "good", reps: 0 }); await heard();
+    expect(await row()).toMatchObject({ team: { fresh: 27, begun: 1, by: today + 1 } }); expect(text()).toContain("27 cards left to begin, 14 a day.");
+    expect(team.state.writes).toEqual([]);
+    // Asha moves the day: what the person said yes to was the other one.
+    await change(() => team.put("decks", `b:${S}`, { name: "Spanish", from: "asha", who: "Asha", day: today + 3 })); await heard();
+    expect((await row())?.team).not.toHaveProperty("by"); expect(text()).toContain("Know it by Sunday, set by Asha. 27 cards left to begin: your 10 a day get you there.");
+    await press("More for this day"); await press("Take the day back"); await heard(); expect(text()).not.toContain("Know it by"); expect(team.entries("decks").some((e) => e.id.startsWith("b:"))).toBe(false);
+    await press("Undo"); await heard(); expect(text()).toContain("Know it by Sunday, set by Ben.");
+    await press("All decks"); expect(text()).toContain("28 cards · With Studio · Know it by Sunday");
+  });
+  it("gets its day from anyone who may write there, a week away at first, and none that is over", async () => {
+    ashas(); await open(); await press("Add Spanish to my decks"); await heard();
+    await press("More"); await press("Set a day to know it by"); const day = find("Know it by") as HTMLInputElement; expect(day.value).toBe("2026-12-31");
+    await write("Know it by", "2026-12-20"); await inDialog("Set the day"); expect(text()).toContain("Choose a day that is still to come."); expect(team.entries("decks").some((e) => e.id.startsWith("b:"))).toBe(false);
+    await write("Know it by", "2026-12-26"); await inDialog("Set the day"); await heard();
+    expect(text()).toContain("Know it by Saturday, set by Ben. 2 cards left to begin: your 10 a day get you there."); await press("More"); expect(has("Set a day to know it by")).toBe(false);
+    team.put("decks", `b:${S}`, { name: "Spanish", from: "asha", who: "Asha", day: 20_000 }); await heard(); expect(text()).not.toContain("set by");
+  });
   it("can be kept as a copy, and joined again with Undo", async () => {
     ashas(); await open(); await press("Add Spanish to my decks"); await heard();
     await press("More"); expect(has("Stop sharing")).toBe(false); await press("Keep my own copy"); await heard();

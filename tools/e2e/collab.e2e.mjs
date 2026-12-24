@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { itemLinkContext } from "../../ui/shell/src/state/openLink.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext } from "../../ui/shell/src/state/openLink.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3798,6 +3798,81 @@ async function teamStatus() {
   return m;
 }
 
+/**
+ * What changed (collaboration-framework.md, "What changed"; core room `core/activity`): what one person did reaches the other's shell
+ * and no app, a second change of theirs stays one entry, the Portal's stamp gives away an entry in somebody else's name, what is new
+ * goes by the room's numbers, the oldest go, and a viewer reads and cannot write. Entries are written and read with the shell's own
+ * module (state/teamActivityLogic.ts), which `mini.shared.did` and Mini's own shelf, hand-over and Resolve go through.
+ */
+async function teamActivity() {
+  const m = {};
+  metrics.scenarios["team-activity"] = m;
+  const core = (h, tail = "", extra = "") => `/api/v1/collab/workspace/${enc(h.wsId)}/activity${tail}?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core${extra}`;
+  const write = async (h, ops, o) => (await h.call("POST", core(h, "/ops"), { session: `e2e-activity-${h.acct}`.slice(0, 60), ops }, o)).json;
+  const read = async (h) => {
+    const doc = (await h.call("GET", core(h))).json;
+    const slots = Object.entries(doc.entries ?? {}).filter(([, e]) => !e.tomb).map(([id, e]) => sdk.parseSlot({ id, value: e.value, seq: e.seq, by: e.by, at: e.at }));
+    return { head: doc.head, slots, entries: slots.flatMap((s) => (s.entry ? [s.entry] : [])) };
+  };
+  const a = { id: await userOf(A), name: "Alice" }, b = { id: await userOf(B), name: "Bob" };
+  const key = `${run}/plan`, item = { app: APP, key, title: "Launch plan" };
+  /** One change, put on what the person did before, as the shell writes it. */
+  const did = async (h, by, words, over = {}) => {
+    const change = { ...item, ...over, by, did: words }, id = sdk.activityId(change.app, change.key, by.id);
+    const was = (await read(h)).slots.find((s) => s.id === id);
+    const r = await write(h, [{ op: "set", id, value: sdk.activityValue(sdk.nextEntry(was?.entry, change, Date.now())), ifSeq: was?.seq ?? 0 }]);
+    must(r.applied?.length === 1, "the room refused an entry", r);
+    return { id, seq: r.applied[0].seq };
+  };
+  m.feedLiveMs = await feedsLive(roomName("team-activity"));
+  const mark = (await read(B)).head;
+
+  // Alice changes the plan; Bob's shell hears of it with who and when from the Portal, and no app does.
+  const t = now();
+  const first = await did(A, a, ["added 3 tasks"]);
+  const heard = await B.shellRec.wait("B's shell to hear of the change", (ev) => ev.type === "portal.collab.ops" && ev.target?.id === "core/activity" && JSON.stringify(ev.data).includes(first.id), 10000, t);
+  m.activityMs = r1(heard.at - t);
+  const op = heard.ev.data.ops.find((o) => o.id === first.id);
+  must(sdk.parseSlot(op).entry?.did.join() === "added 3 tasks", "the change does not read as it came", op);
+  must(!B.rec.since(t).some((f) => f.ev.target?.id === "core/activity"), "an app's socket carried what changed");
+
+  // More by Alice is the same entry; Bob's own is one beside it, and no news to him.
+  await did(A, a, ["renamed it"], { title: "Launch plan for May" });
+  await did(B, b, []);
+  let seen = await read(B);
+  const here = (l) => l.filter((e) => e.key.startsWith(run));
+  must(here(seen.entries).length === 2, "one person's changes to one item are not one entry", seen.entries);
+  const [row] = sdk.changedItems(here(seen.entries), b.id, mark);
+  must(row.fresh && row.who.map((w) => `${w.name} ${w.did}`).join() === "You changed it,Alice added 3 tasks and renamed it", "B's list does not say who did what", row);
+  must(sdk.newsLine(here(seen.entries), b.id, mark, () => false) === "Alice changed Launch plan for May since you were here", "B's line is wrong");
+  must(sdk.newsLine(here(seen.entries), b.id, seen.head, () => false) === null, "what B has seen is still news");
+  must(Math.abs(here(seen.entries)[0].at - Date.now()) < 60000, "the Portal's time is not on the entry", seen.entries[0]);
+
+  // Bob writes in Alice's name: over her entry, and for an item she never touched. The Portal says it was Bob, and neither is shown.
+  const forged = (k, title) => { const e = sdk.nextEntry(null, { app: APP, key: k, title, by: a, did: ["deleted everything"] }, Date.now()); return { op: "set", id: e.id, value: sdk.activityValue(e) }; };
+  must((await write(B, [forged(`${run}/other`, "Other")])).applied?.length === 1, "the forged entry did not reach the room");
+  seen = await read(A);
+  must(!seen.entries.some((e) => e.did.includes("deleted everything")), "an entry in somebody else's name counted");
+  must(seen.slots.some((s) => !s.entry), "the unusable entry has no place to be taken out by", seen.slots);
+
+  // A full room: whoever writes takes out the oldest, only as they saw them.
+  for (let n = 0; n < 5; n++) await write(A, Array.from({ length: 45 }, (_, i) => { const e = sdk.nextEntry(null, { app: APP, key: `${run}-fill/${n}-${i}`, title: "Filler", by: a, did: [] }, Date.now()); return { op: "set", id: e.id, value: sdk.activityValue(e), ifSeq: 0 }; }));
+  const full = await read(A), drop = sdk.thinned(full.slots);
+  must(drop.length > 0 && drop.length <= 50, "a full room is not thinned", full.slots.length);
+  const both = await Promise.all([write(A, drop), write(B, drop)]);
+  must(both.every((r) => r.applied.length + r.rejected.length === drop.length), "two people thinning at once did not get an answer for each entry", both);
+  const left = await read(B);
+  must(left.slots.length === full.slots.length - drop.length && !left.slots.some((s) => drop.some((d) => d.id === s.id)), "the oldest are still there", left.slots.length);
+  m.entries = { full: full.slots.length, left: left.slots.length };
+
+  // Someone who may only look reads it and cannot write.
+  await ensureViewer(roomName("team-activity"), m);
+  must((await read(VW)).entries.length === left.entries.length, "the viewer cannot read what changed");
+  const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-activity-v", ops: [forged(`${run}/v`, "V")] }, { allow: ["*"] });
+  must(refused.status === 403, "a viewer could write what changed", [refused.status, refused.json]);
+  return m;
+}
+
 const SCENARIOS = [
   { name: "board-review-workflow", run: boardReviewWorkflow },
   { name: "board-review-worker", run: () => boardReviewWorkflow({ workerOnly: true }) },
@@ -3827,10 +3902,11 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
-  // Mini's own: who is here, asking them to come and look, discussions, the team shelf and statuses, over any app
+  // Mini's own: who is here, asking them to come and look, discussions, the team shelf, statuses and what changed, over any app
   { name: "shared-items", run: sharedItems },
   { name: "join-me", run: joinMe },
   { name: "team-shelf", run: teamShelf },
+  { name: "team-activity", run: teamActivity },
   { name: "team-status", run: teamStatus },
   // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
   { name: "portal-messages-ui", run: portalMessagesUi },

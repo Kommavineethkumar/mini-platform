@@ -96,14 +96,15 @@ it("refuses a question it cannot read, before anything is read", async () => {
   expect(p.calls).toEqual([]);
 });
 
-it("reads a personal board's links as the board on this device wrote them, and makes no board to do it", async () => {
-  const kv = new Map<string, unknown>();
-  const ctx = { actor: { kind: "user" }, context: { workspace: "local" }, settings: {}, log() {}, invoke: async () => ({}), async cap(_c: string, op: string, a: { key: string; value: unknown; prefix: string }) {
+const personalCtx = (kv: Map<string, unknown>) => ({ actor: { kind: "user" }, context: { workspace: "local" }, settings: {}, log() {}, invoke: async () => ({}), async cap(_c: string, op: string, a: { key: string; value: unknown; prefix: string }) {
     if (op === "get") return { value: kv.get(a.key) ?? null };
     if (op === "set") { kv.set(a.key, structuredClone(a.value)); return {}; }
     if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value })) };
     throw Object.assign(new Error(op), { code: "unsupported" });
-  } } as unknown as WorkerCtx;
+  } }) as unknown as WorkerCtx;
+
+it("reads a personal board's links as the board on this device wrote them, and makes no board to do it", async () => {
+  const kv = new Map<string, unknown>(), ctx = personalCtx(kv);
   const room = await device(teamNet(), mineScope(), kv).room("board.work");
   closing.push(room);
   const keep = async (task: string, at: number) => { const l = linkOf(task, NOTE, at); if (l) await room.update(l.key, stored(l)); return l?.key ?? ""; };
@@ -115,4 +116,71 @@ it("reads a personal board's links as the board on this device wrote them, and m
   expect(await ask(about(NOTE), ctx)).toEqual({ total: 1, tasks: [{ id: task.id, title: "Fix login", column: "To do", done: false }] });
   await room.remove(key);
   expect(await ask(about(NOTE), ctx)).toEqual({ tasks: [], total: 0 });
+});
+
+const CARD: Work = { from: "creative", title: "Book the room", back: { session: "s1", title: "Retro", kind: "review", card: "c1" } };
+const makeFrom = async (p: ReturnType<typeof fakePortal>, input: Record<string, unknown>, ...ctx: Parameters<ReturnType<typeof fakePortal>["ctxFor"]>) => create({ title: "Book the room", ...input } as Parameters<typeof create>[0], p.ctxFor(...ctx));
+
+it("keeps the way back to the card a task is made from, in the same step, and tells it from its session", async () => {
+  const p = fakePortal();
+  const { task, linked } = await makeFrom(p, { work: CARD });
+  expect(linked).toBe(true);
+  expect(p.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST projects/prj_1/tasks", `GET ${ROOM}`, `POST ${ROOM}/ops`, "GET projects/prj_1/board"]);
+  const link = Object.entries(p.rooms.get(ROOM) ?? {})[0];
+  expect(link).toEqual([linkOf(task.id, CARD, 0)?.key, expect.objectContaining({ value: { t: "work", v: 1, task: task.id, at: expect.any(Number), ...CARD } })]);
+  expect((await ask(about(CARD), p.ctxFor())).tasks.map((t) => t.id)).toEqual([task.id]);
+  // The session itself is on no task, and neither is another card.
+  expect(await ask(about(RETRO), p.ctxFor())).toEqual({ tasks: [], total: 0 });
+  expect(await ask(about({ ...CARD, back: { ...CARD.back, card: "c2" } as Work["back"] }), p.ctxFor())).toEqual({ tasks: [], total: 0 });
+  // Without an item, nothing is said of a link.
+  expect(await makeFrom(p, {})).toEqual({ task: expect.objectContaining({ title: "Book the room" }) });
+});
+
+it("puts the link in the room of the project the task goes to, or of the workspace", async () => {
+  const p = fakePortal();
+  expect((await makeFrom(p, { work: CARD, project: "prj_2" })).linked).toBe(true);
+  expect((await makeFrom(p, { work: NOTE }, { kind: "user" }, WORKSPACE)).linked).toBe(true);
+  expect([...p.rooms].map(([room, rows]) => [room, Object.keys(rows).length])).toEqual([
+    ["orgs/org_1/collab/project/prj_2/dev.mini.teamboard/board.work", 1], ["orgs/org_1/collab/workspace/ws_1/dev.mini.teamboard/board.work", 1],
+  ]);
+});
+
+it("makes the task when only the link cannot be kept, and says so", async () => {
+  const p = fakePortal(), ctx = p.ctxFor();
+  const refuses = (at: RegExp, status: number): WorkerCtx => ({ ...ctx, cap: async <T,>(c: string, op: string, a: { path?: string }) => (at.test(a.path ?? "") ? { status, body: {} } as T : ctx.cap<T>(c, op, a)) });
+  for (const c of [refuses(/\/ops$/, 413), refuses(/board\.work$/, 502)]) expect((await create({ title: "Book the room", work: CARD as never }, c)).linked).toBe(false);
+  // A room that holds as many links as it can takes no more, and is not asked to.
+  p.rooms.set(ROOM, Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`w:t:${i}`, { value: {}, seq: i + 1, by: "u", at: 1 }])));
+  p.calls.length = 0;
+  expect((await create({ title: "Book the room", work: CARD as never }, ctx)).linked).toBe(false);
+  expect(p.calls.some((c) => c.path.endsWith("/ops"))).toBe(false);
+  expect(p.tasks).toHaveLength(3);
+});
+
+it("refuses an item it cannot read, or one of another app, before a task is made", async () => {
+  const p = fakePortal();
+  for (const work of [null, "x", [], {}, { from: "creative", title: "x" }, { ...CARD, at: 1 }, { ...CARD, title: "two\nlines" }, { ...CARD, back: { ...CARD.back, card: "v:c1:me" } }, { ...NOTE, from: "mail" }])
+    await expect(makeFrom(p, { work }), JSON.stringify(work)).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(makeFrom(p, { work: NOTE }, { kind: "app", appId: "dev.mini.creative" })).rejects.toMatchObject({ code: "forbidden" });
+  expect([p.tasks, p.calls]).toEqual([[], []]);
+  expect((await makeFrom(p, { work: CARD }, { kind: "app", appId: "dev.mini.creative" })).linked).toBe(true);
+});
+
+it("keeps the link of a personal board where the board on this device reads it, after what is there already", async () => {
+  const kv = new Map<string, unknown>(), ctx = personalCtx(kv);
+  const before = await device(teamNet(), mineScope(), kv).room("board.work");
+  closing.push(before);
+  const old = linkOf("tsk_old", NOTE, 1);
+  if (!old) throw new Error("no link");
+  await before.update(old.key, stored(old));
+  await before.remove(old.key);
+  const { task, linked } = await create({ title: "Book the room", work: CARD as never }, ctx);
+  expect(linked).toBe(true);
+  const room = await device(teamNet(), mineScope(), kv).room("board.work");
+  closing.push(room);
+  expect(room.entries()).toMatchObject([{ value: { task: task.id, from: "creative", back: CARD.back }, seq: 3 }]);
+  // The room goes on from there: a link put on afterwards is numbered after it.
+  await room.update(old.key, stored(old));
+  expect(room.get(old.key)?.seq).toBe(4);
+  expect((await ask(about(CARD), ctx)).tasks.map((t) => t.id)).toEqual([task.id]);
 });

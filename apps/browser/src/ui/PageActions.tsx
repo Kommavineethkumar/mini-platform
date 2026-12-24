@@ -9,6 +9,8 @@ import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
 import { copyPassage, type PassageCopy } from "../copyPassage";
 import { readerSelectedText } from "../readerSelection";
+import { canAskTeamPage } from "../teamPages";
+import { POINT_OUT_LABEL, askTeamPassage } from "../teamPassages";
 import { SELECTION_SHORTCUTS, offersShortcuts, runSelectionShortcut } from "../selectionLasso";
 
 /**
@@ -82,6 +84,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
       <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
       <MenuItem icon="copy" onClick={() => copyWords("source")}>Copy with source</MenuItem>
       <MenuItem icon="link" onClick={() => copyWords("link")}>Copy link to this passage</MenuItem>
+      {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="users" onClick={() => { if (claim()) void askTeamPassage(tabId, selection, reviewed); }}>{POINT_OUT_LABEL}</MenuItem>}
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
       {(!selection || selection.length <= 2000) && <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
     </>}

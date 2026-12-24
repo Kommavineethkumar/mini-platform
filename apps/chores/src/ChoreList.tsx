@@ -3,7 +3,7 @@ import { Button, Disclosure, Icon, IconButton, ListRow, useKeepFocus, useListMot
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { compareRows, type ChoreRow, type Status } from "./core";
-import { capital } from "./glances";
+import { capital } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useFolding } from "./motion";
 import { useRowStops } from "./rowStops";

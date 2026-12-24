@@ -111,6 +111,26 @@ with three things, all optional: a first task, a time to say hello, and a few wo
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
 
+## First steps
+
+The things everybody new has to do in a place, written once by the team: "Read the brief", "Say hello to Asha", "Ask for access to the
+test machine". The welcome says what matters today; this list is the same for everyone and stays longer.
+
+* **Writing it** (`frame/FirstStepsDialog.tsx`). Up to ten steps, one line each, in the order the team puts them. A step can open an item
+  of the team's: one from the team shelf, or one that is open here now. The dialog is in the command bar ("First steps for everyone
+  new…"), and Home offers it to whoever is told that somebody joined a place without a list. Anybody who may change the place may
+  change the list, and "Undo" puts it back. When a teammate changed it meanwhile, the dialog says so and keeps what was typed.
+* **On whose Home it is** (`frame/FirstStepsCard.tsx`). It comes with the welcome and stays after "Got it", until every step is done, it is
+  put away, or 30 days have gone. Whoever wrote it does not get it. Anybody else can put it on their own Home from the dialog.
+* **Ticks are shared, and the card says so.** What somebody ticked follows them to another computer, and the team sees in the dialog
+  how far each one is, as does whoever opens "Get Ben started…". Putting the list away is told to nobody. A viewer cannot write to the
+  place, so their ticks stay on their computer, and the card says that instead.
+* **What is kept.** In the place's `starters` room, one entry `first-steps` and one `steps-<them>` for each person who ticked something.
+  The Portal records who wrote an entry, and ticks under another person's id are ignored. A step keeps its id when its words change,
+  so its ticks stay. Ticks older than 180 days go when the list is next changed.
+
+The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
+
 ## The story so far
 
 For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next

@@ -124,6 +124,8 @@ describe("the rows", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
     // Two or more that can be put in rows: that comes first.
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up");
+    // One frame with shapes in it: they are what is tidied.
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up this frame");
     expect(names(boardRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
   });
 

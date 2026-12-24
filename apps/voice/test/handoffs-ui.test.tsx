@@ -35,6 +35,10 @@ const press = async (text: string, within?: ParentNode) => { const b = button(te
 const write = async (el: HTMLTextAreaElement | HTMLInputElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const teammate = async (name = "Kim"): Promise<HandoffTeam> => must(await openHandoffTeam(net.collab(scopeOf(name))));
 const said = () => root.textContent ?? "";
+/** The list of handoffs, without what is still open in them. */
+const handoffs = () => must(root.querySelector('[aria-labelledby="ho-home-title"]'));
+const stillOpen = () => root.querySelector('[aria-labelledby="ho-open-title"]');
+const points = () => [...(stillOpen()?.querySelectorAll("li") ?? [])].map((li) => [li.querySelector(".mini-lr-title")?.textContent, li.querySelector(".mini-lr-sub")?.textContent]);
 /** The one that has to be there. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error(`missing in ${root.textContent}`); return v; };
 
@@ -123,7 +127,7 @@ describe("a handoff someone shared", () => {
   it("is answered by several people, taken by one, and the keyboard stays on the line", async () => {
     const kim = await teammate(); await kim.share("k1", CONTENT);
     await show(scopeOf("Sam"));
-    await press("Friday notes");
+    await press("Friday notes", handoffs());
     expect(document.activeElement).toBe(root.querySelector(".ho-back"));
     expect(said()).toContain("For Priya"); expect(said()).not.toContain("Transcript"); expect(button("Stop sharing")).toBeUndefined();
     await press("Answer “Who owns the rota?”");
@@ -252,9 +256,83 @@ describe("a handoff someone shared", () => {
     expect(sam.list().map((h) => h.title)).not.toContain("Day 0"); expect(sam.list()).toHaveLength(20);
   });
 
+  it("a task is done when the one who took it says so, for everyone, and that can be taken back", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    await show(scopeOf("Sam")); await press("Friday notes", handoffs());
+    expect(button("Done: “Write the runbook”")).toBeUndefined();
+    await press("Take “Write the runbook”");
+    const value = () => net.rows.get("c~usr_kim~k1~t1")?.value;
+    expect(value()).toEqual({ v: 1, by: "Sam" });
+    await press("Done: “Write the runbook”");
+    expect(value()).toEqual({ v: 1, by: "Sam", done: true });
+    expect(said()).toContain("You finished this · "); expect(button("Let go of")).toBeUndefined();
+    expect(document.activeElement).toBe(button("Not done yet: “Write the runbook”"));
+    expect(kim.list()[0]).toMatchObject({ left: 0, open: 1, finished: false });
+    expect(root.querySelector(".ho-card header")?.textContent).not.toContain("Finished");
+    await act(async () => { await kim.answer(kim.list()[0].key, "q1", "Lee"); }); await settled();
+    expect(root.querySelector(".ho-card header")?.textContent).toContain("Finished");
+    await press("All handoffs");
+    expect(handoffs().querySelector("[data-finished]")?.textContent).toBe("Friday notes");
+    expect(handoffs().querySelector("li")?.textContent).toMatch(/Finished$/);
+    expect(stillOpen()?.textContent).toBe("Still openEvery question has an answer and every task is done.");
+    await press("Friday notes"); await press("Not done yet");
+    expect(value()).toEqual({ v: 1, by: "Sam" }); expect(said()).toContain("You took this");
+    await press("All handoffs");
+    expect(root.querySelector("[data-finished]")).toBeNull(); expect(handoffs().textContent).toContain("1 open task");
+  });
+
+  it("shows a teammate's finished task with who and when, and nothing to press on it", async () => {
+    const kim = await teammate(); const h = await kim.share("k1", CONTENT); await kim.take(h, "t1"); await kim.finish(h, "t1", true);
+    await show(scopeOf("Sam")); await press("Friday notes", handoffs());
+    const task = must([...root.querySelectorAll(".ho-item")].find((li) => li.textContent?.includes("runbook")));
+    expect(task.textContent).toMatch(/Kim finished this · .+Done$/); expect(task.querySelector("button")).toBeNull();
+  });
+
+  it("lists what is still open for this person, and each line opens its handoff there and comes back to it", async () => {
+    const kim = await teammate(); await kim.share("k1", { ...CONTENT, tasks: [...CONTENT.tasks, { id: "t2", text: "Check the backups" }, { id: "t3", text: "Call the vendor", for: "sam" }, { id: "t4", text: "Send the invoice" }] });
+    const before = net.rows.size;
+    await show(scopeOf("Sam"));
+    await act(async () => { await kim.take(kim.list()[0].key, "t4"); }); await settled();
+    expect(points()).toEqual([["Call the vendor", "For you · Friday notes"], ["Check the backups", "Free to take · Friday notes"], ["Who owns the rota?", "No answer yet · Friday notes"]]);
+    await press("Check the backups");
+    const line = must(document.activeElement);
+    expect(line.classList.contains("ho-item")).toBe(true); expect(line.textContent).toContain("Check the backups");
+    await press("All handoffs");
+    expect(document.activeElement?.textContent).toContain("Free to take");
+    await press("Check the backups"); await press("Take “Check the backups”"); await press("All handoffs");
+    expect(points()[0]).toEqual(["Check the backups", "You took this · Friday notes"]);
+    await press("Check the backups"); await press("Done: “Check the backups”"); await press("All handoffs");
+    expect(points().map((p) => p[0])).toEqual(["Call the vendor", "Who owns the rota?"]);
+    expect(document.activeElement).toBe(button("Friday notes", handoffs())); // its line is gone, so the handoff it was in
+    await press("Who owns the rota?");
+    expect(document.activeElement?.textContent).toContain("Who owns the rota?");
+    expect(net.rows.size).toBe(before + 2); // Kim's take and Sam's: looking wrote nothing
+  });
+
+  it("says honestly when nothing waits for this person, and nothing at all when nothing was asked", async () => {
+    const kim = await teammate(); const h = await kim.share("k1", { title: "Only news", summary: ["All fine."], questions: [], tasks: [] });
+    await show(scopeOf("Sam"));
+    expect(stillOpen()).toBeNull(); expect(root.querySelector("[data-finished]")).toBeNull();
+    await act(async () => { await kim.stop(h); await kim.share("k2", { ...CONTENT, questions: [] }); }); await settled();
+    expect(stillOpen()?.textContent).toBe("Still openNothing is waiting for you. 1 task for someone else is not done yet.");
+  });
+
+  it("shows a few open lines at a time", async () => {
+    const kim = await teammate(); await kim.share("k1", { ...CONTENT, tasks: Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, text: `Step ${i}` })) });
+    await show(scopeOf("Sam"));
+    expect(points()).toHaveLength(5);
+    must(button("Step 1")).focus();
+    await act(async () => { await kim.take(kim.list()[0].key, "t1"); }); await settled();
+    expect(document.activeElement?.textContent).toContain("Step 2"); // the keyboard is not lost with the line a teammate took
+    await act(async () => { await kim.letGo(kim.list()[0].key, "t1"); }); await settled();
+    await press("Show 4 more that are still open"); expect(points()).toHaveLength(9);
+    await press("Show fewer that are still open"); expect(points()).toHaveLength(5);
+  });
+
   it("shows a viewer everything and offers them nothing to press that would fail", async () => {
     const kim = await teammate(); await kim.share("k1", CONTENT);
     await show(scopeOf("Lee", "viewer"));
+    expect(stillOpen()).toBeNull(); // nothing of it is theirs to do
     const home = must(root.querySelector(".ho-home")), card = must(root.querySelector(".vcard:not(.ho-list)"));
     expect(home.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await press("Friday notes");
@@ -271,9 +349,9 @@ describe("a handoff someone shared", () => {
     net.write("usr_kim", "h~usr_sam~fake", { v: 1, by: "Sam", title: "Not from Sam" });
     for (let i = 0; i < 6; i++) await kim.share(`k${i}`, { ...CONTENT, title: `Day ${i}` });
     await show(scopeOf("Sam"));
-    expect(root.querySelectorAll(".ho-list li")).toHaveLength(5);
+    expect(handoffs().querySelectorAll("li")).toHaveLength(5);
     await press("Show 2 more handoffs");
-    expect(root.querySelectorAll(".ho-list li")).toHaveLength(7);
+    expect(handoffs().querySelectorAll("li")).toHaveLength(7);
     expect(said()).not.toContain("Not from Sam");
     await press("<img src=x");
     expect(root.querySelector(".ho-card img, .ho-card script")).toBeNull();

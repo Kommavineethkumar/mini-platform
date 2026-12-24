@@ -99,7 +99,7 @@ it("says an import once per step, not once per login", async () => {
   let finish: () => void = () => {};
   mock.create.mockImplementationOnce(async () => ({ id: "a" })).mockImplementationOnce(() => new Promise((ok) => { finish = () => ok({ id: "b" }); }));
   await start();
-  await press(button("Import logins"));
+  await press(button("Import from another tool"));
   const line = () => host.querySelector('.transfer-card > .sr-only[role="status"]')?.textContent;
   expect(line()).toBe("");
   const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));
@@ -107,9 +107,9 @@ it("says an import once per step, not once per login", async () => {
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
   await vi.waitFor(() => expect(line()).toBe("2 logins ready to import."));
-  await press(button("Import 2 logins"));
+  await press(button("Add 2 logins"));
   expect(host.querySelector(".transfer-card")?.textContent).toContain("Adding 2 of 2");
-  expect(line()).toBe("Adding 2 logins…");
+  expect(line()).toBe("Adding 2 items…");
   expect(host.querySelectorAll('.transfer-card [role="status"]')).toHaveLength(1);
   finish();
   await vi.waitFor(() => expect(line()).toBe("Import finished. Added 2 of 2 rows."));

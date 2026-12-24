@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
+import { ALL_CAP } from "../src/worker";
 import { dayKey, type Person, type ScheduleEvent } from "../src/model";
 import { replyId, type Reply } from "../src/replies";
 
@@ -17,13 +18,15 @@ const PERSONAL = "collab/v1/p/schedule";
 const teamContext = { account: "acc", org: "org", workspace: "ws1" };
 const teamPrefix = (workspace = "ws1") => `collab/v1/t/${collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: workspace })}/schedule`;
 
-function harness(opts: { settings?: Record<string, unknown>; context?: Record<string, unknown>; kv?: Record<string, unknown> } = {}) {
+function harness(opts: { settings?: Record<string, unknown>; context?: Record<string, unknown>; kv?: Record<string, unknown>; /** A host from before it could read many keys at once. */ old?: boolean } = {}) {
   const kv = new Map<string, unknown>(Object.entries(opts.kv ?? {}));
   const reads: string[] = [];
   const cap = async (c: string, op: string, args: Record<string, unknown>) => {
     if (c !== "storage.kv") return {};
     if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(String(args.prefix))) };
     if (op === "get") { reads.push(String(args.key)); return { value: kv.get(String(args.key)) }; }
+    if (op === "getMany" && opts.old) throw Object.assign(new Error("storage.kv has no operation `getMany`"), { code: "invalid_input" });
+    if (op === "getMany") { const keys = args.keys as string[]; if (keys.length > 500) throw new Error("too many keys"); reads.push(...keys); return { values: Object.fromEntries(keys.flatMap((k) => (kv.has(k) ? [[k, kv.get(k)]] : []))) }; }
     return {};
   };
   const ctx = { context: opts.context ?? { workspace: "local:home" }, settings: opts.settings ?? {}, cap, invoke: async () => undefined, log: () => {} } as never;
@@ -98,12 +101,21 @@ describe("the list action in the worker", () => {
 
   it("readEvents says when a room hit the cap", async () => {
     const kv: Record<string, unknown> = {};
-    for (let i = 0; i < READ_CAP + 5; i++) kv[`${ONLY_ME}/e/m${String(i).padStart(3, "0")}`] = saved({ title: `E${i}` });
+    for (let i = 0; i < ALL_CAP + 5; i++) kv[`${ONLY_ME}/e/m${String(i).padStart(4, "0")}`] = saved({ title: `E${i}` });
     const over = await run(harness({ kv }), { from: "2024-02-05", to: "2024-02-05", limit: 100 });
     expect(over.incomplete).toBe(true);
     const exact: Record<string, unknown> = {};
-    for (let i = 0; i < READ_CAP; i++) exact[`${ONLY_ME}/e/m${String(i).padStart(3, "0")}`] = saved();
+    for (let i = 0; i < ALL_CAP; i++) exact[`${ONLY_ME}/e/m${String(i).padStart(4, "0")}`] = saved();
     expect((await run(harness({ kv: exact }))).incomplete).toBeUndefined();
+  });
+
+  it("finds the one event of today among many that an import brought in, on an older host too", async () => {
+    const kv: Record<string, unknown> = Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`${ONLY_ME}/e/ics-${String(i).padStart(4, "0")}`, saved({ title: `Old ${i}`, start: at(5, 10) - 400 * 86_400_000, end: at(5, 11) - 400 * 86_400_000 })]));
+    kv[`${ONLY_ME}/e/zz-last`] = saved({ title: "Dentist" });
+    for (const old of [false, true]) {
+      const seen = await run(harness({ kv, settings: { chatReadsPrivate: true }, old }));
+      expect(seen.events.map((e) => e.title)).toEqual(["Dentist"]);
+    }
   });
 
   it("never throws: a refused read is one plain sentence", async () => {

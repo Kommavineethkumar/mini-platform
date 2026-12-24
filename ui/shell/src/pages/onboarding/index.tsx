@@ -748,8 +748,21 @@ export function ModelStep(c: Ctx) {
   const count = runtimes.length + usableEnvKeys(det.data).length + usableAgents(det.data).length;
   const foundNames = [...groupAgents(usableAgents(det.data)).map((g) => g.tool), ...runtimes.map((r) => r.label), ...usableEnvKeys(det.data).map((k) => k.name)];
 
+  // Connect is off while it works and then gives way to "Connected": the keyboard goes to the next Connect, else to Continue, and
+  // back to the same Connect when it did not work.
+  const foundBox = useRef<HTMLElement>(null);
+  const tried = useRef<string>();
+  useEffect(() => {
+    const k = tried.current, box = foundBox.current, a = document.activeElement;
+    if (linking || !k || !box) return;
+    tried.current = undefined;
+    if (a && a !== document.body && !a.matches(":disabled")) return;
+    (box.querySelector<HTMLElement>(`[data-detect="${CSS.escape(k)}"] button`) ?? box.querySelector<HTMLElement>("[data-detect] button.onb-act:not(:disabled)")
+      ?? box.closest("[data-onb-page]")?.querySelector<HTMLElement>(".onb-foot .btn.primary"))?.focus({ preventScroll: true });
+  }, [linking, linked]);
   const connect = async (a: AutoConnect) => {
     const k = detectKey(a);
+    if (foundBox.current?.contains(document.activeElement)) tried.current = k;
     setLinking(k);
     const ok = await act.run(() => api.autoConnectProvider(a));
     setLinking(undefined);
@@ -791,7 +804,7 @@ export function ModelStep(c: Ctx) {
   return (
     <Frame title="Give the agent a model" sub="Use one Mini found, add a key, or skip. The agent waits until it has one." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
-      <section class="onb-found" aria-labelledby="onb-found-h">
+      <section ref={foundBox} class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
           <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
           <span class="muted onb-fine" role="status" aria-live="polite">{found.loading && !d && <Spinner size={10} />} {status}</span>

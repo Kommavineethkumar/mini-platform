@@ -1,6 +1,7 @@
 // The rules of the team's shared things: what may be in the room, who may do what, and how it is said.
 import { describe, expect, it } from "vitest";
-import { askKey, askOf, backBy, book, BOOK_MAX, booked, bookProblem, clean, entryProblem, type Entry, firstFree, handTo, type Item, leftOver, mayBook, mayHand, mayTake, mayUnbook, needsMe, rowsOf, rowText, sameItem, sameWords, search, setDown, spanText, stateText, sumText, tell, unbook } from "../src/equipment";
+import { askKey, askOf, backBy, book, BOOK_MAX, booked, bookProblem, broken, clean, entryProblem, type Entry, faultText, firstFree, handTo, type Item, leftOver, mayBook, mayHand, mayTake, mayUnbook, morningOf, needsMe, rowsOf, rowText, sameItem, sameWords, search, setDown, spanText, stateText, sumText, tell, unbook, works } from "../src/equipment";
+import { addDays, dateText } from "../src/days";
 
 const DAY = "2026-12-24";
 const asha = { id: "u1", name: "Asha", manages: false }, ben = { id: "u2", name: "Ben", manages: false }, boss = { id: "u9", name: "Root", manages: true };
@@ -111,6 +112,36 @@ describe("booking days", () => {
     // Days that are over go away with the next change, and the words of a thing never touch its days.
     expect(book(later, ben, "2027-01-10", "2027-01-10", "2027-01-08").next).toHaveLength(1);
     expect(tell(later, { name: "Big drill", place: "", about: "", ask: false }).next).toEqual(later.next);
+  });
+});
+
+describe("one that does not work", () => {
+  const out = broken(drill, ben, "  The bit is\n stuck ", DAY);
+  it("may be in the room, with who said so, and is as it was once it works", () => {
+    expect(out.fault).toEqual({ ...who(ben), on: DAY, note: "The bit is stuck" });
+    expect(entryProblem("i:1", out)).toBeNull();
+    expect(entryProblem("i:1", { ...out, fault: { ...who(ben), on: "today" } })).toBe("Not what is wrong with it");
+    expect(entryProblem("i:1", { ...out, fault: { ...who(ben), on: DAY, note: "x".repeat(201) } })).toBe("Not what is wrong with it");
+    expect(broken(drill, ben, " ", DAY).fault).not.toHaveProperty("note");
+    expect(works(out)).toEqual(drill);
+    expect(tell(out, { name: "Big drill", place: "", about: "", ask: false }).fault).toEqual(out.fault);
+  });
+  it("is taken only by whoever looks after it, who sees it until it works", () => {
+    expect([mayTake(out, ben, DAY), mayTake(out, asha, DAY), mayTake(out, boss, DAY)]).toEqual([false, true, true]);
+    expect([needsMe(row(out), asha, DAY), needsMe(row(out, ben), ben, DAY)]).toEqual(["fault", null]);
+    const day = book(out, ben, DAY, DAY, DAY);
+    expect([needsMe(row(day, ben), ben, DAY), needsMe(row(works(day), ben), ben, DAY)]).toEqual([null, "booked"]);
+  });
+  it("says so before anything else", () => {
+    expect(rowText(row(out), asha, DAY)).toBe("Does not work · Shelf");
+    expect(stateText(handTo(out, asha, DAY), ben, DAY)).toBe("Does not work. Asha has it since today");
+    expect([faultText(out, asha, DAY), faultText(out, ben, "2026-12-30"), faultText(drill, ben, DAY)]).toEqual(["Ben, today: The bit is stuck", `You, ${dateText(DAY, "2026-12-30")}: The bit is stuck`, ""]);
+    expect(search([row(out)], "broken")).toHaveLength(1);
+  });
+  it("is told in the morning once, to whoever looks after it, unless they said it themselves", () => {
+    const next = addDays(DAY, 1), at1 = [at("i:1", out)];
+    expect([morningOf(at1, "u1", DAY).broken, morningOf(at1, "u1", next).broken, morningOf(at1, "u1", addDays(DAY, 2)).broken, morningOf(at1, "u2", next).broken]).toEqual([0, 1, 0, 0]);
+    expect(morningOf([at("i:1", broken(drill, asha, "", DAY))], "u1", next).broken).toBe(0);
   });
 });
 

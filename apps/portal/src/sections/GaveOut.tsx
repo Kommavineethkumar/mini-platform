@@ -9,6 +9,7 @@ import { plainError, toPortalError } from "../host";
 import { Async, toast, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ASK_MAX, GAVE_LABEL, GAVE_LIMIT, askBody, changedWords, commentsMark, gaveOut, gaveWords, inGroups, isQuiet, mayAsk, saidOf, whereOf, type GaveRow, type Said } from "../gaveOut";
+import { useOnScreen } from "../onScreen";
 import { dueText } from "../projects";
 import { addTaskComment, maybeSent, taskComments } from "../taskComments";
 import { bare } from "../util";
@@ -61,19 +62,6 @@ function useComments(account: string, meId: string, rows: readonly GaveRow[], on
       redraw((n) => n + 1);
     },
   };
-}
-
-/** True from the first time the element is on screen. */
-function useOnScreen() {
-  const [node, ref] = useState<HTMLElement | null>(null);
-  const [seen, setSeen] = useState(() => typeof IntersectionObserver !== "function");
-  useEffect(() => {
-    if (seen || !node) return;
-    const io = new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) setSeen(true); });
-    io.observe(node);
-    return () => io.disconnect();
-  }, [node, seen]);
-  return [ref, seen] as const;
 }
 
 interface Ask { task: string; text: string; error?: string; sending?: boolean }

@@ -115,6 +115,29 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
   } finally { await t.end(); }
 }, 120_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("“hand this to Ben” means what is on her screen, though nobody shared it before", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const agent = async (p: Person, input: unknown) => (await p.asAgent("Claude", "platform.team.items.v1", input)).output;
+    expect((await agent(asha, { show: "on_screen" })).note).toMatch(/has not said what it shows/);
+    // Mini's window tells the host, as ui/shell/src/state/remoteSync.ts does.
+    const here = { account: asha.account, org: t.org, workspace: asha.context.workspace };
+    await asha.call("PUT", "/remote/shell-state", { activeAppId: APP, focusedItemId: "p1", openViews: [], activities: [], statusItems: [], presenting: false, shared: [
+      { app: APP, view: "main", key: KEY, title: "Launch board", front: true, ...here, project: t.project }, { app: APP, view: "main", key: "elsewhere", title: "Other project", ...here, project: "prj_other" },
+    ] });
+    const { items: [it0], total } = await agent(asha, { show: "on_screen" });
+    expect([total, it0]).toEqual([1, { app: APP, key: KEY, title: "Launch board", front: true, link: expect.stringContaining("mini://open?") }]);
+    expect((await agent(asha, {})).total, "looking shares nothing").toBe(0);
+    expect((await agent(ben, { show: "on_screen" })).items, "what is on her screen is told to her own agents only").toEqual([]);
+    const input = { app: it0.app, key: it0.key, title: it0.title, to: "Ben" };
+    const ask = await asha.asAgent("Claude", "platform.team.item.handover.v1", input);
+    await asha.call("POST", `/requests/${ask.request}/decide`, { decision: "allow_once" });
+    expect((await asha.asAgent("Claude", "platform.team.item.handover.v1", input)).output).toMatchObject({ to: "Ben", told: true });
+    expect((await agent(ben, { show: "with_me" })).items).toEqual([expect.objectContaining({ key: KEY, title: "Launch board" })]);
+  } finally { await t.end(); }
+}, 120_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says what the team did while its person was away, with where each thing is from", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
   try {

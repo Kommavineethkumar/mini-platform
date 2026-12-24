@@ -2,18 +2,19 @@
 // decks.ts and schedule.ts, storage in store.ts; here inputs are checked and answers put together.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
-import type { WidgetData } from "@mini/types";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   addCard, allCards, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, learnMore, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { capital, counted } from "./days";
+import { findScreen } from "./glances";
 import { keptList } from "./kept";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
-import { bringTogether, freeName, link, looked, newsOf, type Outgoing, touched } from "./team";
+import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
 
 const APP = "dev.mini.flashcards";
 const ADD_MAX = 200;
@@ -46,6 +47,8 @@ export type Actions = {
   "flashcards.team.unlink.v1": { input: { deck: string }; output: { deck: DeckName } };
   "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
   "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
+  "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
+  "flashcards.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -331,9 +334,28 @@ export default defineWorker<Actions>({
     });
   },
 
+  async "flashcards.team.pace.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const { by } = input;
+    if (by !== undefined && !isDay(by)) throw new Refusal("Choose a day.");
+    return editBooks(ctx, [{ id: text(input.deck), chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books);
+      if (!deck.team) throw new Refusal("This deck is not shared any more.", "conflict");
+      if (by === undefined) delete deck.team.by; else deck.team.by = by;
+      return { deck: named(deck) };
+    });
+  },
+
   async "flashcards.kept.list.v1"(input, ctx) {
     const t = now(), limit = perDay(ctx.settings);
     return keptList(await loadDecks(ctx), (d) => readyIn(d, t, limit), input ?? {});
+  },
+
+  async "flashcards.launcher.find.v1"(input, ctx) {
+    const query = text(input?.query).slice(0, 200), cards: { deck: Deck; card: Card }[] = [];
+    const decks = query ? (await loadDecks(ctx)).sort(byName) : [];
+    for (const deck of decks) for (const card of findCards(allCards(await readBook(ctx, deck.id)), query).slice(0, FIND_MAX - cards.length)) cards.push({ deck, card });
+    return findScreen(decks, cards, query);
   },
 
   async "flashcards.widget.due.v1"(_input, ctx) {

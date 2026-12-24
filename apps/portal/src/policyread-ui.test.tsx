@@ -188,7 +188,7 @@ describe("Policies editor with the lab on", () => {
       if (!decision) throw new Error("Missing the Text from web pages select");
       const route = () => root.querySelector<HTMLSelectElement>('select[aria-label="Goes to"]');
       const need = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Missing a control"); return el; };
-      const sla = () => root.querySelector<HTMLInputElement>('input[aria-label="SLA in minutes"]');
+      const sla = () => root.querySelector<HTMLInputElement>('input[aria-label="Answer within, in minutes"]');
       expect(decision.value).toBe("admin");
       expect(route()?.value).toBe("admins");
       expect(sla()?.value).toBe("15");
@@ -207,7 +207,7 @@ describe("Policies editor with the lab on", () => {
       await type("0");
       await act(() => { save().click(); });
       await flush();
-      expect(root.textContent).toContain("The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
+      expect(root.textContent).toContain("The time to answer must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
       expect(state.writes).toEqual([]);
       // An emptied field stays empty (it does not turn into 0) and is still refused.
       await type("");

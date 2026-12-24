@@ -673,6 +673,41 @@ describe("words and pages from any app, into Creative", () => {
   });
 });
 
+describe("one card", () => {
+  const back = { view: "main", params: { session: "s-offsite", card: "c1" } };
+  const last = () => fx.send.mock.calls.at(-1)?.[0] as { intent: string; choose?: boolean; data: Record<string, unknown> };
+  const menuOf = async (id: string) => { await act(async () => { root.querySelector<HTMLElement>(`[data-card="${id}"] .card-more button`)?.click(); }); };
+  const press = async (label: string) => { await act(async () => { item(label)?.click(); }); await flush(); };
+
+  it("goes on as its words, under the session and its lane, with nobody's name and no votes", async () => {
+    await openSession();
+    await menuOf("c1");
+    await press("Send to…");
+    expect(last()).toEqual({ intent: "share.text", choose: true, data: { text: "Idea: Hack week\n", title: "Offsite ideas · Ideas", back } });
+    await menuOf("c2");
+    await press("Send to…");
+    expect(last().data).toMatchObject({ text: "Customer day\n", back: { params: { card: "c2" } } });
+    // As a teammate last wrote it, not as it was when the menu opened.
+    await menuOf("c3");
+    const room = fx.rooms.get("*") as ReturnType<typeof board>;
+    await act(async () => { await room.update("c3", { t: "card", text: "Book the big venue", lane: "decided", by, at: 3, label: "action" }); });
+    await press("Send to…");
+    expect(last().data).toMatchObject({ text: "Action: Book the big venue\n", title: "Offsite ideas · Decided" });
+    expect(item("Send to…")).toBeUndefined();
+  });
+
+  it("keeps the menu inside its rows with Card stacks on: the ways out wait behind one row, and Back returns to it", async () => {
+    fx.settings = { labsStacks: true };
+    await openSession();
+    await menuOf("c3");
+    expect(item("Send to…")).toBeUndefined();
+    await press("Use this card");
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+    await press("Back");
+    expect(document.activeElement?.textContent?.trim()).toBe("Use this card");
+  });
+});
+
 describe("What next, at the foot of the recap", () => {
   const foot = async (hidden = false) => {
     await openSession(hidden);

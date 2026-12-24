@@ -4,12 +4,12 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, parseDate } from "./days";
-import { type Cheer, cheerId, cleanPerson, entryProblem, type Goal, goalId, type Group, groups, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, unlinked, wanted, type Words, wordsId } from "./together";
+import { type Away, awayId, type Cheer, cheerId, cleanPerson, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, unlinked, wanted, type Words, wordsId } from "./together";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
 import type { Lists } from "./useHabits";
 
-type Value = SharedHabit | Member | Cheer | Goal | Words;
+type Value = SharedHabit | Member | Cheer | Goal | Words | Away;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 
@@ -32,6 +32,10 @@ export interface Together {
   leave: (link: Link) => Promise<void>;
   /** Cheers this person on for their newest day, or takes it back. */
   cheer: (group: Group, person: Person) => Promise<boolean>;
+  /** The first day the person is back, while they are away from what they keep here. */
+  away?: number;
+  /** Says that they are away until that day, or with null that they are back. */
+  setAway: (back: number | null) => Promise<boolean>;
   /** What the person says about the newest day they did it, or "" to take it back. */
   say: (group: Group, text: string) => Promise<boolean>;
   /** How often in a week they want to do it, everyone added up, or null for no goal. */
@@ -67,6 +71,7 @@ export function useTogether(lists: Lists | null): Together | undefined {
 
   if (!team || !place || !links || rs.status === "access-removed") return undefined;
   const all = groups(rs.entries, me), here = links.list.filter((l) => l.place === place);
+  const self = all.flatMap((g) => g.people).find((p) => p.me), off = self && today !== undefined && isAwayOn(self, today) ? self.away : undefined;
   return {
     place: placeName(team),
     mayKeep: !!me && (room ? !rs.readOnly : team.capabilities.canWrite),
@@ -87,6 +92,13 @@ export function useTogether(lists: Lists | null): Together | undefined {
       if (!room || !me || !news) return false;
       const id = cheerId(group.id, person.id, me), on = group.cheers.some((c) => c.from === me && c.to === person.id && c.day === news.day);
       try { await room.batch([on ? { op: "del", id } : { op: "set", id, value: { name, day: news.day } }]); return true; } catch { return false; }
+    },
+    away: off?.back,
+    setAway: async (back) => {
+      if (!room || !me || today === undefined) return false;
+      const id = awayId(me), from = off?.from ?? today, value = { name, from: dateText(from), back: dateText(back ?? today) };
+      // Back on the day they left, they were not away.
+      try { await room.batch([back === null && from >= today ? { op: "del", id } : { op: "set", id, value }]); return true; } catch { return false; }
     },
     say: async (group, text) => {
       const mine = group.people.find((p) => p.me), news = mine && today !== undefined ? newsOf(mine, today) : null;

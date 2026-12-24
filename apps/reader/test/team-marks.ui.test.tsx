@@ -142,6 +142,17 @@ it("carries a reply both ways, and only its writer can remove it", async () => {
   await vi.waitFor(() => expect(asha.all(".team-text").map((e) => e.textContent)).toEqual(["Yes"]));
 });
 
+it("says when there is no space left for a reply", async () => {
+  await ashaShares();
+  const ben = await open(fakeMini(space, personScope("Ben")));
+  await ben.press("Show");
+  space.refuse("collab_too_large");
+  await ben.press("Reply to Asha's highlight");
+  await ben.type(ben.root.querySelector(".team-write textarea"), "Is Monday firm?");
+  await ben.press("Send");
+  await ben.says("has no space for these");
+});
+
 it("keeps a copy as one's own, which is never shared on", async () => {
   await ashaShares();
   const ben = await open(fakeMini(space, personScope("Ben")));

@@ -69,8 +69,17 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   never named. The room itself says only which snippet someone is writing in.
 - **A teammate's script runs only on a press.** Shared pages run in a `Session` apart from the person's own: no variables from
   Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
-  view and are never sent. A result says when its script has changed since. What comes from the room is checked, bounded and
+  view unless the person pins one. A result says when its script has changed since. What comes from the room is checked, bounded and
   cleaned of characters that hide or reorder text.
+- **A pinned result is a plain copy.** Each person runs a shared page's scripts in their own app, so nobody sees what another one got.
+  "Pin this result" shows the copy that would go and sends that on the press (`src/teamPins.ts`, `src/core/pins.ts`): the result's own
+  drawing through `asSpec`, words and numbers only, cut to 50 rows, 12 columns, 200 letters a word, 4,000 letters of text and 20 KB,
+  which is said in words. A tree and code go as text. Live values, a treemap's paths and a graph's ids are left out, and anything that
+  looks like a secret stops it. Reading a pin draws it and does nothing else; nothing in it can be inspected. It holds a mark of the
+  script it came from (`sourceMark`), to say when it is for an older version. "Compare with mine" draws the reader's last result
+  beside it, cut the same way, on their device only. One for each person and snippet, under a key with the owner's id that is checked
+  against the room's word, and never for a page of one's own. Pins have a room of their own: the pages' room is limited to about 2,000
+  snippets, and an older Moldable that removes a page there would leave its pins in it.
 - **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
   (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
   sharer's name, as the dialog shows them, and nothing that was accepted by talking; anything in it that looks like a secret stops it. A teammate reads
@@ -107,6 +116,8 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.
 - Spotter, the Agent's page actions, the widget and Mini's sidebar rows cover the person's own pages, not the shared ones.
 - All shared pages of a team are in one room: about 2,000 snippets and 4 MB together, 64 KB for one snippet, 300 snippets a page.
+- A person has at most 50 pins in a team. Pins of a snippet or page that was removed are seen by nobody, and stay in the room until
+  their owner pins something again. A deleted snippet that is put back has a new id, so it comes back without its pins.
 - Examples and view builders called after a run use a fresh 5 M-step budget but no Stop button.
 - Tools are loaded when the app opens; one the Agent saved while it is open shows up after a reload.
 

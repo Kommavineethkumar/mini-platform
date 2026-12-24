@@ -1,4 +1,4 @@
-// The recipes a team shares (../teamRecipes.ts): the Shared tab, the sheet that looks one over, and what a recipe's own sheet
+// The recipes a team shares (../teamRecipes.ts): the Shared tab (with the results of runs, Results.tsx), the sheet that looks one over, and what a recipe's own sheet
 // says and offers about it. Only shown in a team's workspace. Nothing here runs a recipe or puts one on a schedule.
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, Sheet, Skeleton, Waiting, useListMotion, useRovingGrid } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -10,7 +10,8 @@ import { type Suggestion, hasChanges } from "../suggestions";
 import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing, withNotesOf } from "../teamRecipes";
 import { type RoutineRow, api, explain } from "./api";
 import { whenWords } from "./fresh";
-import { AppTiles, type CatalogueStatus } from "./parts";
+import { AppTiles, type CatalogueStatus, DiscussButton } from "./parts";
+import { ResultCards, resultMatches } from "./Results";
 import { type CameIn, FilledIn, LeftOut, ReviewBody, WhatGoes, useReview } from "./RecipeFile";
 import type { Discuss } from "./sharedItem";
 import { RunsNote, type Say, SuggestDialog, Suggested, SuggestionDialog, askedOf, asksFor, suggestionLine } from "./Suggest";
@@ -34,6 +35,8 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
   const [q, setQ] = useState("");
   const s = q.trim().toLowerCase();
   const shown = team.items.filter((t) => !s || `${t.opened.recipe.title} ${t.opened.recipe.description} ${t.by}`.toLowerCase().includes(s));
+  const results = team.results.filter((r) => !s || resultMatches(r, s));
+  const found = shown.length + results.length, some = team.results.length > 0;
   const clear = () => { setQ(""); bar.current?.querySelector("input")?.focus({ preventScroll: true }); };
   const grid = useRovingGrid(shown.length);
   useListMotion(grid.props.ref, shown.map((t) => t.key), { view: q });
@@ -43,7 +46,7 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
     return <Waiting class="rc-grid" aria-busy="true" aria-label="Loading shared recipes">{[0, 1, 2].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</Waiting>;
   }
   const away = team.offline && <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={13} /><span>You are offline, so the latest changes may be missing.</span></div>;
-  if (team.items.length === 0) {
+  if (!some && team.items.length === 0) {
     return <>
       {away}
       <Empty icon="users" title="Nothing shared yet" sub={team.canWrite
@@ -55,17 +58,19 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
   return (
     <>
       <div ref={bar} class="rc-bar">
-        <p class="rt-lead">Shared with everyone in {team.name}. Open one to see what it does before you add a copy.</p>
-        {team.items.length > FEW && (
+        <p class="rt-lead">Shared with everyone in {team.name}.{team.items.length > 0 && ` Open ${some ? "a recipe" : "one"} to see what it does before you add a copy.`}</p>
+        {team.items.length + team.results.length > FEW && (
           <div class="rc-search">
-            <Field value={q} onInput={setQ} placeholder="Search shared recipes" icon="search" width={compact ? "100%" : 220}
+            <Field value={q} onInput={setQ} placeholder={some ? "Search what is shared" : "Search shared recipes"} icon="search" width={compact ? "100%" : 220}
               trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clear} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
           </div>
         )}
       </div>
       {away}
-      <div class="sr-only" role="status">{s && shown.length ? `${shown.length} shared ${shown.length === 1 ? "recipe" : "recipes"} found` : ""}</div>
-      {shown.length === 0 ? <Empty icon="search" title="No matches" sub={`No shared recipe mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} /> : (
+      <div class="sr-only" role="status">{s && found ? `${found} shared ${found === 1 ? (some ? "item" : "recipe") : some ? "items" : "recipes"} found` : ""}</div>
+      {results.length > 0 && <ResultCards results={results} offline={team.offline} view={s} onOpen={onOpen} />}
+      {some && shown.length > 0 && <div class="rc-sec-h"><h2>Recipes</h2></div>}
+      {found === 0 ? <Empty icon="search" title="No matches" sub={`Nothing shared mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} /> : shown.length > 0 && (
         <div {...grid.props} class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Shared recipes">
           {shown.map((t, i) => <SharedCard key={t.key} t={t} is={standing(t, recipes, team.links)} asks={t.mine ? asksFor(team, t).length : 0} waiting={team.offline && t.waiting} tabIndex={grid.tabIndex(i)} installed={installed} catalogue={catalogue} onOpen={() => onOpen(t.key)} />)}
         </div>
@@ -189,7 +194,7 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
     <>
       <Sheet title={opened.recipe.title} sub={`${sharedBy(item)} ${whenWords(item.at, Date.now())}`} width={540} onClose={close} label={`Shared recipe ${opened.recipe.title}`}
         footer={<div class="rc-foot">{item.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setAsk("stop")} disabled={busy}>Stop sharing…</Button>}<div>
-          {discuss && !gone && <Button icon="chat" label={discuss.count ? `Discuss, ${discuss.count} ${discuss.count === 1 ? "message" : "messages"}` : undefined} onClick={discuss.open}>Discuss{discuss.count > 0 && <Badge>{discuss.count}</Badge>}</Button>}
+          {!gone && <DiscussButton discuss={discuss} />}
           {main}
         </div></div>}>
         <div class="rf">

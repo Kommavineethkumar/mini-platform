@@ -9,6 +9,11 @@
 // params}`: the host passes a core focus straight to the desktop shell and opens nothing. The shell lands it in the Room's
 // Notes as a new line (Patch cables' `cable.in`, as if typed), or, when the person said "ask" or "compare", in the Agent's
 // message box as a draft that is never sent. It reports back what happened through the same digest.
+//
+// A thought that is only a web address stays that address: it is never cut, capitalised, dated or read for words. When the
+// computer says it can (`can: ["open"]`, its Browser is there), it is offered "Open on your computer" first, and the shell opens it
+// in the Browser once the person has pressed that. An older computer never says so and gets it as a line, as before.
+import { siteOf, webLink } from "./tophone";
 
 export const SAYLAND_STATUS = "core.sayland";
 export const SAYLAND_VIEW = "sayland";
@@ -24,12 +29,16 @@ export const MAX_QUEUE = 20;
 /** A capture the Mac took but never reported on is sent again after this long (the Mac drops one it already has). */
 export const RESEND_MS = 30_000;
 
-export type LandTo = "notes" | "agent";
+export type LandTo = "notes" | "agent" | "browser";
 export interface DigestRoom { id: string; name: string; words: string[] }
 /** `waiting`: the Mac holds it until its Room is open; `held`: the Mac could not land it (`reason` says why). */
 export type ResultState = "landed" | "waiting" | "held" | "undone";
 export interface LandResult { id: string; state: ResultState; roomName: string; to: LandTo; reason?: string }
-export interface SayDigest { v: 1; rooms: DigestRoom[]; current: string | null; results: LandResult[] }
+export interface SayDigest {
+  v: 1; rooms: DigestRoom[]; current: string | null; results: LandResult[];
+  /** What else the computer takes: `open`, a web address to open in its Browser. */
+  can?: "open"[];
+}
 
 export interface CaptureWire { sayland: 1; kind: "capture"; id: string; line: string; room: string | null; roomName: string; to: LandTo; at: number }
 export interface UndoWire { sayland: 1; kind: "undo"; id: string }
@@ -42,6 +51,9 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A control, format or direction-override character: shown as a space, never kept. */
 const hidden = (c: number) => c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff;
+
+/** A captured line: a web address whole, anything else as `cleanLine` has it. */
+const lineIn = (raw: unknown): string => webLink(raw) ?? cleanLine(raw);
 
 /** Hidden and control characters out, line breaks and runs of space to one space, trimmed, cut to `max`. */
 export function cleanLine(raw: unknown, max = SAY_TEXT_MAX): string {
@@ -76,7 +88,7 @@ export function contentWords(text: string): string[] {
 export interface DigestSource { id: string; name: string; titles: readonly string[] }
 
 /** The digest the Mac publishes: each Room's name and up to MAX_WORDS words from its recent items (never the name's own). */
-export function buildDigest(rooms: readonly DigestSource[], current: string | null, results: readonly LandResult[], opts: { words?: boolean } = {}): SayDigest {
+export function buildDigest(rooms: readonly DigestSource[], current: string | null, results: readonly LandResult[], opts: { words?: boolean; open?: boolean } = {}): SayDigest {
   const out: DigestRoom[] = [];
   for (const r of rooms.slice(0, MAX_ROOMS)) {
     const name = cleanLine(r.name, 80);
@@ -93,10 +105,10 @@ export function buildDigest(rooms: readonly DigestSource[], current: string | nu
     }
     out.push({ id: r.id, name, words });
   }
-  return { v: 1, rooms: out, current: current && out.some((r) => r.id === current) ? current : null, results: results.slice(-MAX_RESULTS) };
+  return { v: 1, rooms: out, current: current && out.some((r) => r.id === current) ? current : null, results: results.slice(-MAX_RESULTS), ...(opts.open ? { can: ["open" as const] } : {}) };
 }
 
-const TO = (v: unknown): LandTo | null => (v === "notes" || v === "agent" ? v : null);
+const TO = (v: unknown): LandTo | null => (v === "notes" || v === "agent" || v === "browser" ? v : null);
 const STATES: readonly ResultState[] = ["landed", "waiting", "held", "undone"];
 
 /** A digest read back defensively (it crossed the host and the relay). Null when it is not one. */
@@ -118,7 +130,7 @@ export function parseDigest(raw: unknown): SayDigest | null {
     results.push({ id: x.id, state: x.state as ResultState, roomName: cleanLine(x.roomName, 80), to, ...(reason ? { reason } : {}) });
   }
   const current = typeof raw.current === "string" && rooms.some((r) => r.id === raw.current) ? raw.current : null;
-  return { v: 1, rooms, current, results };
+  return { v: 1, rooms, current, results, ...(Array.isArray(raw.can) && raw.can.includes("open") ? { can: ["open" as const] } : {}) };
 }
 
 /** The status item that carries the digest in the shell's Remote state. */
@@ -161,6 +173,8 @@ export interface Understood {
   because: string | null;
   /** The day a "Friday" or "tomorrow" names, when there is one. */
   date: Date | null;
+  /** The web address, when that is all the thought is. */
+  link?: string;
 }
 
 /** Choosing "Where" this lands in what is open on the Mac, not a named Room. */
@@ -210,8 +224,25 @@ export function scoreRooms(text: string, rooms: readonly DigestRoom[]): Scored[]
 const SURE = 0.5;
 const MARGIN = 0.25;
 
+const NOTES_CHOICE: SayChoice = { value: "notes", label: "A line in Notes" };
+const AGENT_CHOICE: SayChoice = { value: "agent", label: "A draft question for the Agent" };
+
+/** A web address says nothing about a Room, a day or a question, so nothing is read out of it: open it (when the computer can), or keep it. */
+function understandLink(link: string, d: SayDigest | null, settled: SaySettled): Understood {
+  const what: SayChoice[] = [...(d?.can?.includes("open") ? [{ value: "browser", label: "Open on your computer" }] : []), NOTES_CHOICE, AGENT_CHOICE];
+  const pick = Math.max(0, what.findIndex((c) => c.value === settled.to));
+  const chips: SayChip[] = [{ key: "to", name: "What", choices: what, pick }];
+  if (what[pick]?.value !== "browser") {
+    const where: SayChoice[] = [{ value: HERE, label: "What is open on your computer" }, ...(d?.rooms ?? []).map((r) => ({ value: r.id, label: r.name }))];
+    chips.push({ key: "where", name: "Where", choices: where, pick: Math.max(0, where.findIndex((c) => c.value === settled.where)) });
+  }
+  return { text: link, link, chips, because: null, date: null };
+}
+
 /** What Mini understood: the chips, each settled or not, and why. Pure: the same words, digest and choices give the same chips. */
 export function understand(input: SayInput, d: SayDigest | null, now: Date, settled: SaySettled = {}): Understood {
+  const link = webLink(input.text);
+  if (link) return understandLink(link, d, settled);
   const chips: SayChip[] = [];
   // Heard: the speech engine was unsure, so its other transcripts are offered and one must be picked.
   const alts = [...new Set([input.text, ...(input.alts ?? [])].map((a) => cleanLine(a)).filter(Boolean))];
@@ -238,7 +269,7 @@ export function understand(input: SayInput, d: SayDigest | null, now: Date, sett
   chips.push({ key: "where", name: "Where", choices: where, pick: wherePick });
   // To: Notes unless the person said "ask" or "compare". Always settled; the person can change it.
   const toAgent = settled.to ? settled.to === "agent" : ASK.test(normalize(text));
-  chips.push({ key: "to", name: "What", choices: [{ value: "notes", label: "A line in Notes" }, { value: "agent", label: "A draft question for the Agent" }], pick: toAgent ? 1 : 0 });
+  chips.push({ key: "to", name: "What", choices: [NOTES_CHOICE, AGENT_CHOICE], pick: toAgent ? 1 : 0 });
   const date = dateIn(text, now);
   if (date) chips.push({ key: "when", name: "When", choices: [{ value: "yes", label: dayLabel(date) }, { value: "no", label: "No date" }], pick: settled.when === false ? 1 : 0 });
   return { text, chips, because, date };
@@ -257,6 +288,7 @@ export function whyLine(u: Understood): string {
   }
   const l = landing(u);
   if (!l) return "";
+  if (l.to === "browser") return `Opens ${siteOf(l.line)} in the Browser on your computer.`;
   const pane = l.to === "agent" ? "the Agent, as a draft it will not send" : "Notes";
   return `Will land in ${l.roomName} › ${pane}${u.because ? `, ${u.because}` : ""}.`;
 }
@@ -265,6 +297,8 @@ const LEAD = /^(please\s+)?(remind me to|remember to|note that|note to self|don'
 
 /** The line that lands: the words after "…:" when they say where, a leading "remind me to" gone, a day added when one was named. */
 export function lineOf(text: string, roomName: string | null, date: Date | null): string {
+  const link = webLink(text);
+  if (link) return link;
   let t = cleanLine(text);
   const colon = /^([^:]{1,80}):\s*(.+)$/.exec(t);
   if (colon) {
@@ -275,7 +309,7 @@ export function lineOf(text: string, roomName: string | null, date: Date | null)
   }
   t = t.replace(LEAD, "");
   if (!t) return "";
-  t = t.charAt(0).toUpperCase() + t.slice(1);
+  if (!/^https?:/i.test(t)) t = t.charAt(0).toUpperCase() + t.slice(1);
   if (date) t = `${t} (${dayLabel(date)})`;
   return cleanLine(t);
 }
@@ -283,10 +317,12 @@ export function lineOf(text: string, roomName: string | null, date: Date | null)
 /** Where and what lands once every chip is settled, or null while one is open. */
 export function landing(u: Understood): { line: string; room: string | null; roomName: string; to: LandTo } | null {
   if (!u.text || openChips(u).length) return null;
+  const what = u.chips.find((c) => c.key === "to");
+  const to: LandTo = TO(what?.choices[what.pick]?.value) ?? "notes";
+  if (to === "browser") return u.link ? { line: u.link, room: null, roomName: "the Browser on your computer", to } : null;
   const where = u.chips.find((c) => c.key === "where");
   const w = where?.choices[where.pick];
   if (!w) return null;
-  const to: LandTo = u.chips.find((c) => c.key === "to")?.pick === 1 ? "agent" : "notes";
   const when = u.chips.find((c) => c.key === "when");
   const room = w.value === HERE ? null : w.value;
   const roomName = room ? w.label : "what is open on your computer";
@@ -301,7 +337,7 @@ export function settle(prev: SaySettled, chip: SayChip, choice: number): SaySett
   switch (chip.key) {
     case "heard": return { ...prev, heard: c.value };
     case "where": return { ...prev, where: c.value };
-    case "to": return { ...prev, to: c.value === "agent" ? "agent" : "notes" };
+    case "to": return { ...prev, to: TO(c.value) ?? "notes" };
     case "when": return { ...prev, when: c.value === "yes" };
   }
 }
@@ -373,8 +409,9 @@ export function parseQueue(raw: unknown): QueueItem[] {
   const out: QueueItem[] = [];
   for (const x of raw.slice(-MAX_QUEUE * 2)) {
     if (!isObj(x) || typeof x.id !== "string" || !ID.test(x.id)) continue;
-    const line = cleanLine(x.line);
+    const line = lineIn(x.line);
     const to = TO(x.to);
+    if (to === "browser" && !webLink(x.line)) continue;
     const state = QSTATES.includes(x.state as QueueState) ? (x.state as QueueState) : null;
     if (!line || !to || !state) continue;
     const room = typeof x.room === "string" && ID.test(x.room) ? x.room : null;
@@ -390,6 +427,16 @@ export function parseQueue(raw: unknown): QueueItem[] {
 
 /** What a queued capture's row says. */
 export function queueLine(x: QueueItem, mac: string): string {
+  if (x.to === "browser") {
+    switch (x.state) {
+      case "waiting": return `Saved on this phone. It opens in the Browser when ${mac} is reachable.`;
+      case "sent": return `Sent to ${mac}.`;
+      case "parked": return x.reason ?? `On ${mac}, waiting.`;
+      case "landed": return `Opened in the Browser on ${mac}.`;
+      case "held": return `Not opened: ${x.reason ?? `${mac} could not take it.`}`;
+      case "undone": return "Taken back.";
+    }
+  }
   switch (x.state) {
     case "waiting": return `Saved on this phone. It lands in ${x.roomName} when ${mac} is reachable.`;
     case "sent": return `Sent to ${mac}.`;
@@ -407,9 +454,11 @@ export function parseWire(raw: unknown): SayWire | null {
   if (!isObj(raw) || raw.sayland !== 1 || typeof raw.id !== "string" || !ID.test(raw.id)) return null;
   if (raw.kind === "undo") return { sayland: 1, kind: "undo", id: raw.id };
   if (raw.kind !== "capture") return null;
-  const line = cleanLine(raw.line);
+  const line = lineIn(raw.line);
   const to = TO(raw.to);
   if (!line || !to) return null;
+  // Only a web address is ever opened, and it belongs to no Room.
+  if (to === "browser") return webLink(raw.line) ? { sayland: 1, kind: "capture", id: raw.id, line, room: null, roomName: "", to, at: typeof raw.at === "number" ? raw.at : Date.now() } : null;
   const room = raw.room === null || raw.room === undefined ? null : typeof raw.room === "string" && ID.test(raw.room) ? raw.room : undefined;
   if (room === undefined) return null;
   return { sayland: 1, kind: "capture", id: raw.id, line, room, roomName: cleanLine(raw.roomName, 80), to, at: typeof raw.at === "number" ? raw.at : Date.now() };
@@ -419,4 +468,4 @@ export function parseWire(raw: unknown): SayWire | null {
 export const wireCommand = (params: SayWire) => ({ op: "focus_app" as const, appId: "core", viewId: SAYLAND_VIEW, openIfClosed: false, target: "host" as const, params });
 
 /** Whether a phone captured something to Notes or the Agent, in the words the chips use. */
-export const toName = (to: LandTo) => (to === "agent" ? "Agent" : "Notes");
+export const toName = (to: LandTo) => (to === "agent" ? "Agent" : to === "browser" ? "Browser" : "Notes");

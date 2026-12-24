@@ -161,10 +161,10 @@ export function problemWith(command: string, output: string): string | null {
 
 // ---- coming in
 
-const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const whole = (v: unknown, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= max ? v : null);
 
-const readAt = (v: unknown): number => (typeof v === "number" && v > 0 && v < 1e14 ? v : 0);
+export const readAt = (v: unknown): number => (typeof v === "number" && v > 0 && v < 1e14 ? v : 0);
 
 function readRun(v: unknown): Run | null {
   if (!isRec(v)) return null;
@@ -196,10 +196,10 @@ export function readShared(v: unknown): SharedCommand | null {
 
 // ---- keys. The last part is who wrote it, so nobody can write under a teammate's name (shareRoom.ts checks it against the server's word).
 
-const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+export const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 export const shareKey = (me: string) => `s~${newId()}~${me}`;
 export const snippetKey = (me: string) => `p~${newId()}~${me}`;
-const wroteKey = (key: string, by: string) => /^.~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
+export const wroteKey = (key: string, by: string) => /^.~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
 export const isShareKey = (key: string, by: string): boolean => key.startsWith("s~") && wroteKey(key, by);
 export const isSnippetKey = (key: string, by: string): boolean => key.startsWith("p~") && wroteKey(key, by);
 /** Terminal 1.16 kept replies beside the shares. Mini's discussion has their place; each writer's own go when they share again. */

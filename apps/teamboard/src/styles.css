@@ -219,11 +219,11 @@ button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1
 .hint.err { color: var(--danger-ink); font-size: var(--fs-sm); }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); }
 .inp.sm { height: var(--icon-hit); font-size: var(--fs-sm); padding: 0 var(--sp-6) 0 var(--sp-2); width: auto; max-width: 170px; border-radius: var(--c-field-r, var(--r-sm)); }
-/* Native selects: the closed face is drawn as the kit's Select and Listbox draw it (a thin chevron in --muted), so a sheet that mixes the three reads as one. */
+/* A field's chevron is the kit's (controls.css). This select is not a kit field, so it draws the same fine one itself. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-select.inp, select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; padding-right: var(--sp-8);
-  background-image: linear-gradient(45deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px), var(--muted) calc(50% + .75px), transparent calc(50% + .75px)), linear-gradient(135deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px), var(--muted) calc(50% + .75px), transparent calc(50% + .75px));
-  background-size: 4.5px 4.5px; background-repeat: no-repeat; background-position: calc(100% - 14.5px) calc(50% + 1px), calc(100% - 10px) calc(50% + 1px); }
+select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; padding-right: var(--sp-8);
+  background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), var(--muted) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)), linear-gradient(135deg, transparent calc(50% - 1.1px), var(--muted) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
+  background-size: 4px 4px; background-repeat: no-repeat; background-position: calc(100% - 16px) 50%, calc(100% - 13px) 50%; }
 .inp.sm.collab-follow { max-width: 15rem; }
 .collab-disclosure { font-size: var(--fs-sm); color: var(--ink2); }
 .tb-mentions { max-height: 40vh; overflow-y: auto; }
@@ -233,7 +233,6 @@ select.inp, select.pf-pick { appearance: none; -webkit-appearance: none; cursor:
 .tb-mention-row > .btn { flex: none; margin-left: auto; }
 .collab-disclosure > summary { cursor: pointer; min-height: var(--icon-hit); display: inline-flex; align-items: center; gap: var(--sp-1); }
 .collab-disclosure[open] > :not(summary) { margin: var(--sp-1) 0; }
-select.inp.sm { padding-right: var(--sp-6); background-position: calc(100% - 12.5px) calc(50% + 1px), calc(100% - 8px) calc(50% + 1px); }
 
 .t-cf { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 .cf { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

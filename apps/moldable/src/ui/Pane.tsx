@@ -10,6 +10,7 @@ import { toTable } from "./ChartViews";
 import { MenuButton } from "./MenuButton";
 import type { PaneState } from "./panes";
 import { ViewHost } from "./ViewHost";
+import { copyChart, saveChart } from "./chartPicture";
 
 type Built = { spec: ViewSpec } | { error: string };
 
@@ -100,12 +101,20 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
   };
 
+  // The drawing on screen, when the pane shows one: as a table there is none.
+  const paneEl = useRef<HTMLElement>(null);
+  const chartNow = () => paneEl.current?.querySelector<SVGSVGElement>(".mo-charted svg.mo-chart") ?? null;
+  const picture = async (chart: SVGSVGElement, how: "copy" | "save") => {
+    const ok = how === "copy" ? await copyChart(chart) : await saveChart(chart, pane.label);
+    setSaid(how === "copy" ? (ok ? "Copied the picture." : "Could not copy it here. Save it as a picture instead.") : ok ? "Sent to your downloads." : "Could not make the picture.");
+  };
+
   // Past MAX_TABS: the first four, plus the shown view when it sits further along; the rest fold under "More views".
   const folds = views.length > MAX_TABS;
   const tabs = folds ? views.filter((_, i) => i < MAX_TABS - 1 || i === shownAt) : views;
   const folded = folds ? views.filter((v) => !tabs.includes(v)) : [];
   return (
-    <section class="mo-pane" aria-label={`${pane.label}, pane ${index + 1} of ${count}`} tabIndex={-1} data-pane={pane.id}>
+    <section ref={paneEl} class="mo-pane" aria-label={`${pane.label}, pane ${index + 1} of ${count}`} tabIndex={-1} data-pane={pane.id}>
       <header class="mo-pane-head">
         <h2 class="mo-pane-title" title={pane.label}>{pane.label}</h2>
         <span class="mo-pane-type">{type}</span>
@@ -114,13 +123,15 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
         <span class="mo-pane-said" role="status">{said}</span>
         <span class="mo-pane-more">
           <MenuButton iconOnly icon="more" label="More" width={240}>
-            {(close) => (
+            {(close) => { const chart = chartNow(); return (
               <>
                 <MenuItem icon="pin" shortcut="Alt+P" onClick={() => { close(); onPin(); }}>{pane.pinned ? "Unpin this pane" : "Keep this pane open"}</MenuItem>
                 {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyTable(); }}>Copy as a table</MenuItem>}
+                {chart && <MenuItem icon="image" onClick={() => { close(); void picture(chart, "copy"); }}>Copy as a picture</MenuItem>}
+                {chart && <MenuItem icon="download" onClick={() => { close(); void picture(chart, "save"); }}>Save as a picture</MenuItem>}
                 {count > 1 && <MenuItem icon="columns" onClick={() => { close(); onCloseOthers(); }}>Close other panes</MenuItem>}
               </>
-            )}
+            ); }}
           </MenuButton>
         </span>
         <IconButton icon="x" label="Close pane" shortcut="Alt+W" onClick={onClose} />

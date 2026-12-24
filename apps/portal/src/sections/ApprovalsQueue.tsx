@@ -17,7 +17,7 @@ import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
 import { answered, Rows } from "../moves";
-import { useDecline, usePageKeys } from "../approvalKeys";
+import { useDecline, usePageKeys, useRowKeys } from "../approvalKeys";
 
 export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
   // A kind with nothing waiting is not a choice, except agent requests (their Decided list is behind that chip) and a
@@ -136,17 +136,40 @@ export function DeviceRows({ list, onDecided, now }: { now?: number; list: Devic
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
+  const asking = useRef<{ controller: AbortController; id: string }>();
+  const owner = (d: Device) => d.ownerName ?? s.nameOf(d.userId);
+  useEffect(() => () => asking.current?.controller.abort(), []);
+  // Decided by someone else while the question is open: the question goes too.
+  useEffect(() => { if (asking.current && !list.some((d) => d.id === asking.current?.id)) asking.current.controller.abort(); }, [list]);
+  /** The button approves at once. A key is pressed more easily, so A asks first, and turning a device away always does. */
+  const decide = async (d: Device | undefined, approve: boolean, ask: boolean) => {
+    if (!d || busy || asking.current) return;
+    const review = { controller: new AbortController(), id: d.id }, signal = review.controller.signal, account = api.getAccount();
+    asking.current = review;
+    try {
+      if (ask && (!(await confirmDialog({
+        title: `${approve ? "Approve" : "Deny"} ${d.name}?`,
+        body: approve ? `${owner(d)} will be able to use ${s.org.name} on this device.` : `This device will stay blocked from signing in to ${s.org.name}.`,
+        confirmLabel: approve ? "Approve" : "Deny device", danger: !approve, signal,
+      })) || signal.aborted || account !== api.getAccount())) return;
+    } finally { asking.current = undefined; }
+    await wrap(() => run({ done: `${d.name} ${approve ? "approved" : "denied"}` }, () => (approve ? api.approveDevice : api.revokeDevice)(org, d.id), onDecided));
+  };
+  const find = (id: string) => list.find((d) => d.id === id);
+  const { box, current } = useRowKeys(list.map((d) => d.id), { a: (id) => void decide(find(id), true, true), d: (id) => void decide(find(id), false, true) });
   if (!list.length) return <QueueEmpty kind="devices" />;
-  const approve = (d: Device) => wrap(() => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), onDecided));
   return (
-    <Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
+    <div ref={box}><Rows keys={list.map((d) => d.id)} class="pt-queue-list" role="list" aria-label="Devices">
       {list.map((d, i) => (
-        <li key={d.id}>
-          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
-            actions={<ApproveDevice d={d} place={i} busy={busy} onApprove={() => void approve(d)} />} />
+        <li key={d.id} data-queue-row="" tabIndex={-1} aria-current={current === d.id ? "true" : undefined}>
+          <ListRow class="decide-row" wrap selected={current === d.id} icon="laptop" title={d.name} sub={[owner(d), osName(d.os), waitingWords(d.createdAt, now)].filter(Boolean).join(" · ")}
+            actions={<>
+              <Button size="sm" disabled={busy} onClick={() => void decide(d, false, true)}>Deny</Button>
+              <ApproveDevice d={d} place={i} busy={busy} onApprove={() => void decide(d, true, false)} />
+            </>} />
         </li>
       ))}
-    </Rows>
+    </Rows></div>
   );
 }
 
@@ -178,7 +201,6 @@ export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list
     const review = pending.current;
     if (review && !review.submitted && !stillListed(review.row)) review.controller.abort();
   }, [list]);
-  if (!list.length) return <QueueEmpty kind="project" />;
   const decide = async (r: api.ProjectAccessToDecide, decision: "approve" | "deny") => {
     if (pending.current || !stillListed(r)) return;
     const account = api.getAccount();
@@ -205,17 +227,20 @@ export function ProjectAccessRows({ list, onDecided, now }: { now?: number; list
       if (current()) toast(toPortalError(e).message, "error");
     } finally { pending.current = undefined; }
   };
+  const byKey = (id: string, decision: "approve" | "deny") => { const r = list.find((x) => x.id === id); if (r && !busy) void decide(r, decision); };
+  const { box, current } = useRowKeys(list.map((r) => r.id), { a: (id) => byKey(id, "approve"), d: (id) => byKey(id, "deny") });
+  if (!list.length) return <QueueEmpty kind="project" />;
   return (
-    <Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
+    <div ref={box}><Rows keys={list.map((r) => r.id)} class="pt-queue-list" role="list" aria-label="Project access">
       {list.map((r) => (
-        <li key={r.id}>
-          <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
+        <li key={r.id} data-queue-row="" tabIndex={-1} aria-current={current === r.id ? "true" : undefined}>
+          <ListRow class="decide-row" wrap selected={current === r.id} icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={waitingWords(r.createdAt, now) || undefined}
             actions={<>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "deny")}>Deny</Button>
               <Button size="sm" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>
             </>} />
         </li>
       ))}
-    </Rows>
+    </Rows></div>
   );
 }

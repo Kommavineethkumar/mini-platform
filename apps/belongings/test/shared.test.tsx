@@ -238,6 +238,51 @@ describe("booking", () => {
   });
 });
 
+describe("one that does not work", () => {
+  it("says so to everyone, and nobody but its owner takes it", async () => {
+    team.put("u1", "i:1", drill);
+    await mount();
+    await press("Studio");
+    await press("Drill");
+    await press("More for Drill");
+    await press("Say it does not work");
+    expect(text()).toContain("Asha looks after it and sees this first.");
+    await type("What is wrong (optional)", "The bit is stuck");
+    await press("Tell the team");
+    expect(team.values()["i:1"].fault).toEqual({ ...me, on: "2026-12-24", note: "The bit is stuck" });
+    expect(text()).toContain("You, today: The bit is stuck");
+    expect(rows("Everything shared")).toEqual([expect.stringContaining("Does not work · Shelf")]);
+    expect(buttons().map(nameOf)).not.toContain("Take it");
+    button("Ask for it");
+    expect(buttons().map(nameOf)).not.toContain("More for Drill"); // there is nothing more to do with it
+    await press("It works again");
+    expect(team.values()["i:1"]).not.toHaveProperty("fault");
+  });
+  it("waits for whoever looks after it, at the top of the list", async () => {
+    team.put("me", "i:1", { ...drill, owner: me, fault: { ...cleo, on: "2026-12-22", note: "No light" } });
+    await mount();
+    expect(nameOf(button("Studio"))).toContain("1");
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Does not work. Cleo, 22 Dec: No light")]);
+    await press("Drill works again");
+    expect(rows("For you")).toEqual([]);
+    expect(team.values()["i:1"]).not.toHaveProperty("fault");
+    await press("Undo");
+    expect(team.values()["i:1"].fault).toMatchObject({ note: "No light" });
+  });
+  it("can be put right by anyone, from the menu", async () => {
+    team.put("u1", "i:1", { ...drill, fault: { ...cleo, on: "2026-12-22" } });
+    await mount(team.scope("member"));
+    await press("Studio");
+    await press("Drill");
+    expect(buttons().map(nameOf)).not.toContain("It works again");
+    await press("More for Drill");
+    await press("It works again");
+    expect(text()).toContain("It works again: Drill");
+    expect(team.values()["i:1"]).not.toHaveProperty("fault");
+  });
+});
+
 it("makes a second change while the first is still on its way", async () => {
   team.put("u1", "i:1", drill);
   await mount();

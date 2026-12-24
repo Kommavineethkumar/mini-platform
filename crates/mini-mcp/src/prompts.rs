@@ -52,12 +52,12 @@ const PROMPTS: &[Prompt] = &[
         title: "Hand something over",
         description: "Give an item to a teammate, with a note. Mini asks you before they see anything.",
         args: &[
-            Arg { name: "item", title: "Item", description: "Its name, as the team knows it: a board, a file, a list.", required: true },
+            Arg { name: "item", title: "Item", description: "Its name (a board, a file, a list), or \"this\" for what is open in Mini.", required: true },
             Arg { name: "to", title: "To", description: "A teammate's name or email address.", required: true },
             Arg { name: "note", title: "Note", description: "What is left to do, in your words.", required: false },
         ],
         actions: &["platform.team.items.v1", "platform.team.item.handover.v1"],
-        text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
+        text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
     },
 ];
 

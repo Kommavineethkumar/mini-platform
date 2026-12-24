@@ -13,6 +13,8 @@ type WorkRoom = CollabRoom<unknown, unknown>;
 const LEFT_OVER_MS = 86_400_000;
 const LEFT_OVER_EACH = 10;
 const TIDY_WAIT_MS = 3000;
+/** Where the SDK's personal rooms keep this room's entries. */
+const STORED = `collab/v1/p/${WORK_ROOM}/e/`;
 
 export interface BoardWork {
   links: LinksByTask;
@@ -53,6 +55,8 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
   const here = useRef<WorkRoom | null>(null);
   const opening = useRef<Promise<void>>(Promise.resolve());
   const reopen = useRef<() => void>(() => {});
+  /** Taken off here, so not in the room either: no reason to read it again. */
+  const dropped = useRef(new Set<string>());
   useEffect(() => {
     const collab = mini.collab;
     if (!enabled || !collab) return;
@@ -73,8 +77,14 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
     };
     reopen.current = () => { opening.current = open(); };
     const off = collab.onScope(() => { leave(); show(); reopen.current(); });
+    // On this device a task made from another app keeps its link in storage, not through this room (worker.ts `linkStore`): one the
+    // open room has never heard of means it is read again. What this board writes is in its room before it is stored.
+    const offStored = personal ? mini.on("storage.changed", (e) => {
+      const key = e.workspace === ctx.workspace && typeof e.key === "string" && e.key.startsWith(STORED) ? e.key.slice(STORED.length) : "";
+      if (key && here.current && !dropped.current.has(key) && !here.current.get(key)) reopen.current();
+    }) : () => {};
     reopen.current();
-    return () => { turn++; off(); leave(); reopen.current = () => {}; show(); };
+    return () => { turn++; off(); offStored(); leave(); reopen.current = () => {}; show(); };
   }, [enabled, personal, ctx.account, ctx.workspace, ctx.project]);
 
   const ready = useCallback(async (): Promise<WorkRoom> => {
@@ -109,11 +119,12 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
       if (!link) throw words("This task cannot hold links.");
       return put(link);
     },
-    remove: async (link) => { const room = await ready(); try { await room.remove(link.key); } catch (e) { throw why(e); } },
+    remove: async (link) => { const room = await ready(); dropped.current.add(link.key); try { await room.remove(link.key); } catch (e) { throw why(e); } },
     putBack: async (link) => { await put(link); },
     forget: (task) => {
       const room = here.current;
       const keys = room && !room.readOnly ? (linksByTask(room.entries()).get(task) ?? []).map((l) => l.key) : [];
+      for (const key of keys) dropped.current.add(key);
       if (room && keys.length) void room.batch(keys.map((id) => ({ op: "del" as const, id }))).catch(() => {});
     },
   }), [put, ready]);

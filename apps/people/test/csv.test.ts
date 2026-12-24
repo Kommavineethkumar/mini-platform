@@ -35,7 +35,7 @@ describe("Google Contacts", () => {
       phones: [{ value: "+1 555 0100", label: "mobile" }, { value: "555-0101", label: "fax" }], addresses: [{ value: "12 Lake Road, Pune 411001, IN", label: "home" }],
       links: [{ value: "asha.example", label: "Skype" }, { value: "https://asha.example.com", label: "Profile" }], dates: [{ month: 6, day: 12, year: 2010, label: "Anniversary" }], related: [{ name: "Bina Rao", word: "sister" }], from,
     }]);
-    expect(out.left).toEqual({ department: 1, "other details": 1, photo: 1 });
+    expect(out.left).toEqual({ department: 1, "other details": 1, "linked photo": 1 });
   });
   it("reads the new headings", () => {
     const out = readCsv(table({

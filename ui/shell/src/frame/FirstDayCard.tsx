@@ -4,6 +4,7 @@
 import { useEffect } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { names } from "../state/firstDay";
+import { noStepsYet, openSteps } from "../state/firstStepsStore";
 import { helpedElsewhere, joined, lookWhoJoined, openHelp, settled } from "../state/firstDayStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
@@ -25,6 +26,7 @@ export function FirstDayCard({ quiet }: { quiet: boolean }) {
       <p class="next-thing-because" id="first-day-because">{free ? `${free === 1 ? "1 task on the board has" : `${free} tasks on the board have`} nobody on ${free === 1 ? "it" : "them"}. Give ${one ? "them" : "each of them"} a first one, and a time to say hello.` : "Set a time to say hello, or leave a few words for them."}</p>
       <div class="next-thing-acts">
         <Button size="sm" kind="primary" onClick={() => openHelp(who[0].userId, scope)}>Get {who[0].name} started…</Button>
+        {noStepsYet.value && <Button size="sm" onClick={() => openSteps(scope)}>Write first steps…</Button>}
         <Button size="sm" kind="ghost" onClick={() => { settled(scope, who.map((m) => m.userId)); keepHomeFocus(); }}>Not now</Button>
       </div>
     </section>

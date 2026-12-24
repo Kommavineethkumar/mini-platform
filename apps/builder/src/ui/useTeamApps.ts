@@ -10,6 +10,8 @@ import type { TeamPick } from "../core/teamPicks";
 export interface TeamHost {
   /** The apps shown in the workspace or project that Builder is open in; null in a person's own copy. */
   teamApps?: () => Promise<TeamApps | null>;
+  /** Says when the workspace or project in front is another one: Mini has closed the rooms of the one before. */
+  onTeam?: (f: () => void) => () => void;
   /** When the person last read what was said about each of their apps, by its key, kept on this device. */
   teamSeen?: { get(): Promise<unknown>; set(v: Record<string, number>): Promise<void> };
   /** `mini.shared`. Absent outside Mini. */
@@ -69,11 +71,14 @@ export interface TeamAppsUi {
 /**
  * `open` is the app on the working screen, and `viewing` the one that is looked at as a teammate sees it. `onOwn` opens the person's
  * own project that `is` names, with what the team said, and answers false when that project is not on this device.
+ * `looking` is an app of their own that they asked to see as the team does, with the comments on it.
  */
-export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>): TeamAppsUi {
+export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>, looking: string | null = null): TeamAppsUi {
   const [team, setTeam] = useState<TeamApps | null>(null);
   const [, redraw] = useState(0);
   const [seen, setSeen] = useState<Record<string, number>>({});
+  const [place, setPlace] = useState(0);
+  useEffect(() => host.onTeam?.(() => { setTeam(null); setPlace((n) => n + 1); }), [host]);
   useEffect(() => {
     if (!host.teamApps) return;
     let gone = false, stop: (() => void) | undefined, mine: TeamApps | null = null;
@@ -88,7 +93,7 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
       }, () => { if (!gone) view(null); /* no team to show: Builder is as it is for one person */ });
     }, 0);
     return () => { gone = true; clearTimeout(wait); stop?.(); mine?.close(); };
-  }, [host]);
+  }, [host, place]);
 
   const key = team && open ? team.keyOf(open) : undefined;
   const card = team && key ? team.list().find((a) => a.key === key) : undefined;
@@ -106,7 +111,7 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
   useEffect(() => host.shared?.onOpen((k) => { if (TEAM_KEY.test(k)) view(k); }), [host]);
   // One's own app is opened to be worked on, not to be looked at, wherever it was pressed.
-  const mine = Boolean(viewing && item?.mine);
+  const mine = Boolean(viewing && viewing !== looking && item?.mine);
   useEffect(() => {
     if (!mine || !team || !viewing) return;
     let gone = false;

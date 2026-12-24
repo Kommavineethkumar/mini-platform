@@ -72,7 +72,8 @@ export function pageHost(bridge: PageBridge): CollabHost {
 export type PageRecord = Record<string, unknown> & { id: string; createdAt: number; updatedAt: number };
 export interface PageStore {
   load(table: string): Promise<unknown[]>;
-  put(table: string, record: PageRecord): void;
+  /** `from`: the record as it was before this change; the app's own store then keeps what an open copy changed on it meanwhile. */
+  put(table: string, record: PageRecord, from?: PageRecord): void;
   drop(table: string, id: string): void;
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
@@ -137,8 +138,8 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       given.set(t, new Map(rows.map((r) => [r.id, r.value])));
       return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" && !("mine" in r.value) ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
     },
-    put(t, record) {
-      if (!shared()) { own.put(t, record); return; }
+    put(t, record, from) {
+      if (!shared()) { own.put(t, record, from); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record);
       seen(t).set(record.id, value);
       team.store(t).set(record.id, value, base).catch((e) => undo(e, t, record));

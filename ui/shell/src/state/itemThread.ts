@@ -11,7 +11,7 @@ import { HostError, api, explain } from "../api/client";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, type Looked } from "./itemThreadLogic";
-import { sharedRef } from "./sharedItems";
+import { itemDid, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 
 export interface Thread {
@@ -270,11 +270,23 @@ export async function sendComment(t: Thread, d: Draft): Promise<Said> {
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e) }; }
 }
 
+/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. Null when it went, else why not. */
+export async function answerThread(item: DiscussedItem, text: string, clientId: string): Promise<string | null> {
+  try {
+    const c = await join(item);
+    const t: Thread = { ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false, looked: {} };
+    await say(t, text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
+    return null;
+  } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
+}
+
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
-  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); return null; }
+  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); }
   catch (e) { return explain(e); }
+  if (kind === "resolve") itemDid(t.item, "resolved its discussion");
+  return null;
 }
 
 /** Put a message among what was decided about the item, or put one back as it was. Null when done, else why not. */
@@ -300,6 +312,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
+    itemDid(t.item, `handed it to ${to.name}`);
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
     if (!(await notReached(t.ref, [`user:${to.id}`], [])).length) return { ok: true };
     // Nobody is told an item is with someone who cannot open it.

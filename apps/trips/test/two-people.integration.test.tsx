@@ -85,6 +85,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pb.adds("Add an idea", "Fado");
     for (const p of [pa, pb]) for (const what of ["Castle", "Fado", "Tram 28"]) await p.says(what);
     await pa.says("Added by Ben");
+    // Both say what they want to do, for themselves.
+    await pa.press("I want this: Fado");
+    await pb.press("I want this: Fado");
+    await pa.says("You and Ben want this");
+    await pb.says("You and Asha want this");
+    expect((await full(ben, lisbon)).ideas[0]).toMatchObject({ text: "Fado", iWant: true, wants: ["Asha"] });
 
     // Asha's code and packing list reached nobody.
     const room = await b.collab.room(`trip.${lisbon}`, { scope: "team" });
@@ -120,7 +126,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pv.opens(lisbon);
     await pv.says("You can look at it, not change it.");
     await pv.says("Castle");
-    expect(pv.button(/^(Add|More for|I’m going)/)).toBeUndefined();
+    await pv.says("Asha and Ben want this");
+    expect(pv.button(/^(Add|More for|I’m going|I want)/)).toBeUndefined();
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
 
     // The other trip reached nobody, not even its name.

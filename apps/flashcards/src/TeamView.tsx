@@ -3,9 +3,10 @@
 import { Button, BusyButton, ErrorNote, ListRow } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { words } from "./api";
-import { counted } from "./days";
+import { counted, dayOf } from "./days";
 import type { DeckRow } from "./decks";
 import { Ask } from "./dialogs";
+import { dayWords } from "./KnowBy";
 import { Words } from "./parts";
 import type { Shared, TeamDecks } from "./useTeamDecks";
 
@@ -62,7 +63,7 @@ export function SharedDecks({ team, focus, onFocused, onAdd }: { team: TeamDecks
       <ul class="rows decks" ref={list} aria-labelledby={id}>
         {team.others.map((d) => (
           <li key={d.id} data-shared={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<>{counted(d.cards, "card")} · Shared by <bdi>{d.who}</bdi></>}
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<>{counted(d.cards, "card")} · Shared by <bdi>{d.who}</bdi>{((by) => by && ` · Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))}</>}
               actions={<BusyButton size="sm" busy={adding === d.id} label={`Add ${d.name} to my decks`} onClick={() => void add(d)}>Add to my decks</BusyButton>} />
           </li>
         ))}

@@ -65,7 +65,7 @@ export function groupProblem(id: string, v: unknown): string | null {
  */
 function toRow(e: Entry, by: Teammate): Obj {
   const { id: _id, date, at, note, by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }, base = { v: 1, date, at, by, ...(note ? { note } : {}) };
-  if (isPayment(e)) return { ...base, payment: [{ from: e.from, to: e.to, amount: e.amount }] };
+  if (isPayment(e)) return { ...base, payment: [{ from: e.from, to: e.to, amount: e.amount, ...(e.got ? { got: e.got } : {}) }] };
   const { what, ...cost } = rest as { what: string };
   return { ...base, what, cost: [cost] };
 }
@@ -116,7 +116,9 @@ function renamed(e: Entry, was: string, now: string): Entry {
 export function toShare({ group, entries }: Whole, self: Teammate, id: string): Whole {
   const me = group.people.find((p) => p.me), others = group.people.filter((p) => p !== me).map((p) => p.name);
   const people = group.people.map((p): Person => (p === me ? { id, name: freeName(p.name === ME ? line(self.name, NAME_MAX) || "Someone" : p.name, others), user: self.id } : { id: p.id, name: p.name }));
-  return { group: { ...group, people }, entries: entries.map((e) => (me ? renamed(e, me.id, id) : e)) };
+  // They wrote down themselves what they got, so nobody has to ask them.
+  const known = (e: Entry): Entry => (isPayment(e) && e.to === id ? { ...e, got: self.id } : e);
+  return { group: { ...group, people }, entries: entries.map((e) => (me ? known(renamed(e, me.id, id)) : e)) };
 }
 
 /** Everything a group's room holds, for a group from `toShare`. */
@@ -134,7 +136,7 @@ export const listedFrom = (g: Group, by: Teammate, at: number): Listed => ({ v: 
 export function toOwn({ group, entries }: Whole): Whole {
   const { team: _team, ...rest } = group, me = group.people.find((p) => p.me);
   const others = group.people.filter((p) => p !== me).map((p): Person => ({ id: p.id, name: p.name }));
-  const own = (e: Entry): Entry => { const { by: _by, ...kept } = e; return kept; };
+  const own = (e: Entry): Entry => { const { by: _by, got: _got, ...kept } = { got: undefined, ...e }; return kept as Entry; };
   const out: Group = { ...rest, people: [{ id: "me", name: ME, me: true }, ...others], ...(me && group.last === me.id ? { last: "me" } : {}) };
   const back = entries.map((e) => own(me ? renamed(e, me.id, "me") : e));
   return { group: { ...out, sums: sumsOf(out, back) }, entries: back };
