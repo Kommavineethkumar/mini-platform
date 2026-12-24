@@ -92,3 +92,16 @@ describe("peer hues and guides", () => {
     for (const theme of ["light", "dark"] as const) for (const mark of marks) expect(parseColor(value(theme, mark))?.alpha, `${theme} ${mark}`).toBe(1);
   });
 });
+
+describe("the outline of an empty checkbox or radio", () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8");
+  const [light = "", dark = ""] = css.split("\n").filter((l) => l.includes("--ctl-line:")).map((l) => /--ctl-line:([^;]+);/.exec(l)?.[1] ?? "");
+  it("is 3:1 or more on every ground it sits on, in light and in dark", () => {
+    for (const ground of ["#ffffff", "#fafafb", "#f4f4f6", "#f2f2f3"]) expect(contrastRatio(light, ground), ground).toBeGreaterThanOrEqual(3);
+    for (const ground of ["#050505", "#0c0c0e", "#18181b", "#1d1d21"]) expect(contrastRatio(dark, ground), ground).toBeGreaterThanOrEqual(3);
+  });
+  it("is what both boxes are drawn with, at every pixel density", () => {
+    for (const kind of ["check", "radio"]) expect(css).toMatch(new RegExp(`\\.mini-${kind} > \\.box \\{[^}]*inset 0 0 0 1\\.5px var\\(--ctl-line\\)`));
+    expect(css).toContain(".mini-radio > .box:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--ctl-line); }");
+  });
+});
