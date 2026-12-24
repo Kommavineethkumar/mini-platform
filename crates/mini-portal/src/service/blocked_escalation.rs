@@ -338,7 +338,7 @@ pub fn wake_org(tx: &mut Tx<'_>, user: &User, org_key: &str, now: i64) -> MiniRe
 /// The person an escalation was routed to confirms they have it. Visible to both teams; the first acknowledgement stands.
 pub fn acknowledge(tx: &mut Tx<'_>, user: &User, id: &str, now: i64) -> MiniResult<Value> {
     let (d, wo) = must_decision(tx, id)?;
-    if !can_see(tx, user, &wo) && d.route_user.as_deref() != Some(user.id.as_str()) {
+    if !can_see(tx, user, &wo) {
         return Err(MiniError::not_found("Decision not found."));
     }
     if d.status == "resolved" {
@@ -417,7 +417,7 @@ pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order: Option<&str
             continue;
         }
         let Some(wo) = tx.esc_work_order(&org.id, &d.work_order_id)? else { continue };
-        if !mine && !can_see(tx, user, &wo) {
+        if !can_see(tx, user, &wo) {
             continue;
         }
         let mut item = decision_json(tx, &d, &wo, now)?["decision"].take();

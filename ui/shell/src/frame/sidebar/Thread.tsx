@@ -859,14 +859,16 @@ export function ThreadList({ onMenu, tabScope, search }: {
   const tabsView = (m: NonNullable<typeof tabs>) => {
     const narrow = sidebarWidth.value < GROUP_NAME_MIN_SIDEBAR;
     const earlierOpen = m.earlier || closed.length ? isOpen("thread:earlier", false) : false;
-    const stackDot = (r: { color: string | null; stack: string | null }) => ({
-      // The Tabs lens has no group header row, so the row names its group: the name, then the colour dot. In a narrow sidebar the
-      // title matters more, so the name steps aside (the dot stays, and the row still says "in <group>" to a screen reader).
-      meta: r.color ? <>{r.stack && !narrow && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
+    type InStack = { color: string | null; stack: string | null };
+    const stackDot = (r: InStack, over?: InStack) => ({
+      // The Tabs lens has no group header row, so the row names its group: the name, then a square in its colour (a round dot is news).
+      // Rows of one group that follow each other say it once, on the first. In a narrow sidebar the title matters more, so the name
+      // steps aside (the square stays, and the row still says "in <group>" to a screen reader).
+      meta: r.color ? <>{r.stack && !narrow && over?.stack !== r.stack && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot sq" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
-    const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {
-      const base = stackDot(r);
+    const dot = (r: InStack & { entry: SbEntry }, over?: InStack) => {
+      const base = stackDot(r, over);
       if (!lifted?.has(keyOf(r.entry))) return base;
       return {
         meta: <><FloatCue />{base.meta}</>,
@@ -925,7 +927,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} moved back up` : ""}</span>}
         {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
         {!q && sank && <GravitySank notice={sank} all={sunkNow} now={t} onBrought={focusBrought} onShown={focusSunk} onLeft={focusFront} />}
-        {f.hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        {f.hits.map((r, i) => rowOf(r.entry, "thread:tabs", dot(r, f.hits[i - 1])))}
         {f.earlierHits.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
         {f.sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
         {closedHits.map((e) => <ClosedRow key={keyOf(e)} e={e} />)}
@@ -939,7 +941,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
                 <span class="sb-right"><span class="sb-meta num">{earlierN}</span></span>
               </button>
             </div>
-            {earlierOpen && earlierRows.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
+            {earlierOpen && earlierRows.map((r, i) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r, earlierRows[i - 1]) }))}
             {earlierOpen && <ClosedToday list={closed} />}
           </>
         )}

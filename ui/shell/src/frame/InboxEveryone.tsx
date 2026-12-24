@@ -1,7 +1,7 @@
 // "Asked of everyone" in the inbox (frame/Inbox.tsx): a poll with its answers to pick where it is, and a look back with the way to write in
 // it, from every place of the team. What is listed, and the sending, are state/inboxEveryone.ts.
 import { useId, useState } from "preact/hooks";
-import { Avatar, Button, ErrorNote } from "@mini/kit";
+import { Avatar, Button, ErrorNote, Tile } from "@mini/kit";
 import { answerAsk, askState, openAsk, skipAsk, type EveryoneAsk } from "../state/inboxEveryone";
 import { whenText } from "../state/inboxLogic";
 import { closesWords, pressed } from "../state/itemQuestionLogic";
@@ -24,7 +24,7 @@ export function EveryoneGroup({ asks, follow }: { asks: readonly EveryoneAsk[]; 
 }
 
 function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
-  const by = a.via ? `${a.by} via ${a.via}` : a.by, line = lineOf(a), title = titleOf(a), where = whereOf(a), when = whenText(a.asked, Date.now());
+  const by = a.rule ? "A team rule" : a.via ? `${a.by} via ${a.via}` : a.by, line = lineOf(a), title = titleOf(a), where = whereOf(a), when = whenText(a.asked, Date.now());
   const wrote = a.kind === "look" && a.look.people.length ? wroteWords(a.look.people.length) : "", closes = a.until ? closesWords(a.until, Date.now()).replace(/\.$/, "") : "";
   const meta = [wrote, closes, where, when].filter(Boolean);
   useEnd(a.until);
@@ -33,7 +33,7 @@ function Row({ a, follow }: { a: EveryoneAsk; follow: () => () => void }) {
   return (
     <li data-flip-key={a.key} class="inbox-row inbox-work unread" data-rest-scope="" data-inbox-row={a.key} tabIndex={-1} aria-label={`${by} ${line}: ${title}. ${meta.join(". ")}.`} aria-keyshortcuts="Enter M"
       onClick={go} onKeyDown={(e) => { if (e.key === "Enter") go(e); }}>
-      <span class="inbox-lead" aria-hidden="true"><Avatar name={a.by} size={28} /><span class="inbox-dot" /></span>
+      <span class="inbox-lead" aria-hidden="true">{a.rule ? <Tile icon="zap" size={28} /> : <Avatar name={a.by} size={28} />}<span class="inbox-dot" /></span>
       <div class="inbox-text">
         <div class="inbox-line" title={`${by} ${line}`}>{by} {line}</div>
         <div class="inbox-title" title={title}>{title}</div>
@@ -57,7 +57,7 @@ function Picks({ a, question: q, follow }: { a: EveryoneAsk; question: Parameter
   const go = async (picked: readonly number[]) => { const then = follow(); if (await answerAsk(a, picked)) then(); };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own
-    <div class="inbox-picks" role="group" aria-label={`Answers to ${a.by}`} aria-describedby={id}>
+    <div class="inbox-picks" role="group" aria-label={`Answers to ${a.rule ? "a team rule" : a.by}`} aria-describedby={id}>
       {q.answers.map((answer, i) => (
         <Button key={answer} size="sm" disabled={busy} busy={!q.several && !!sending?.includes(i)} pressed={q.several ? chosen.includes(i) : undefined} onClick={() => (q.several ? choose(pressed(q, chosen, i)) : void go([i]))}>{answer}</Button>
       ))}

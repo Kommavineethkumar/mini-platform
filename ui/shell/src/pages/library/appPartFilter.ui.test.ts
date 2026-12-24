@@ -105,6 +105,7 @@ describe("an app's settings opened from a part", () => {
     const save = vi.spyOn(api, "saveSettings").mockResolvedValue({} as never);
     await mount({ part: { name: "Terminal screen", rows: ["scheme"], at: 1 }, focus: { section: "settings", row: "scheme", at: 1 } });
     await vi.waitFor(() => expect(rowKeys()).toEqual(["scheme"]));
+    await settle();
     expect(root.querySelector('[data-testid="app-part"]')?.textContent).toContain("1 setting styles this part");
     expect(save).not.toHaveBeenCalled();
     const sel = root.querySelector<HTMLSelectElement>('[data-app-setting="scheme"] select');

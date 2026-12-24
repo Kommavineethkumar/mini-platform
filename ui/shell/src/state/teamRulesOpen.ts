@@ -9,12 +9,18 @@ import { momentTaps, type DoneItem } from "./sharedItems";
 import { contexts, eventTaps, isRuntimeWindow } from "./store";
 import { OWED_KEY } from "./teamRulesOwed";
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
 export const rulesSheet = signal<{ scope: CollabScope; did?: boolean } | null>(null);
 export function openRules(scope = activeTeamScope.peek(), did = false): void { if (scope?.self) rulesSheet.value = { scope, ...(did ? { did } : {}) }; }
+/** An app asked for them, as the Board does: `settings {section: "team-rules", did?}`. An older shell opens Settings. False: there is no team in front. */
+export function openRulesFor(params: unknown): boolean {
+  if (!isObj(params) || params.section !== "team-rules" || !activeTeamScope.peek()?.self) return false;
+  openRules(undefined, params.did === true);
+  return true;
+}
 export const closeRules = (): void => { rulesSheet.value = null; };
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const TASK = /^task\.(created|moved|updated|assigned)$/;
 /** This person did something to a task that a rule may start with. What a rule did never starts one. */
 export const ruleMayStart = (ev: MiniEvent): boolean => {
@@ -41,10 +47,13 @@ function onMoment(item: DoneItem, moment: Moment | null): void {
   if (item.scope.kind === "personal" || RULES_LEAVE.has(item.appId)) return;
   void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.happened(item, moment); }, () => undefined);
 }
-/** A task becomes late by itself, so the main window looks: soon after it opens, then each hour. */
+/** A task becomes late by itself, a day comes, and nobody takes a task, so the main window looks: soon after it opens, then each hour. */
 const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
-function lookForLate(): void {
-  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), store()]).then(([m, s]) => { loaded = s; return m.lookForLate(); }).catch(() => undefined);
+/** What waits for somebody waits for days, and it takes a look at every place: once in so many looks. */
+const FREE_EVERY = 4;
+let looks = 0;
+function lookAtDays(): void {
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), store()]).then(async ([late, time, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); if (looks++ % FREE_EVERY === 0) await late.lookForFree(); }).catch(() => undefined);
 }
 /** What was done just before Mini was closed, or while the Portal was away. Most often there is nothing, and nothing is loaded. */
 function resume(): void {
@@ -57,5 +66,5 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
-  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookForLate(); }, LATE_FIRST_MS); setInterval(lookForLate, LATE_EVERY_MS); }
+  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(lookAtDays, LATE_EVERY_MS); }
 }

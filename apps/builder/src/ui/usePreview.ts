@@ -177,7 +177,8 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
 
 /**
  * Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log.
- * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
+ * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once. What the person
+ * puts in while trying it stays through a rebuild, until `reload`.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
   pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer;
@@ -218,14 +219,22 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const lastKv = useRef(kvKey);
   const onRead = useRef(pointer?.real?.read);
   onRead.current = pointer?.real?.read;
+  // What the person put into the app while trying it, as it was at its last save: the next version opens with it, as the app itself
+  // does once it is in use. Other data to start with (`base`) or a restart lets it go.
+  const base = kv ? JSON.stringify(kv) : "";
+  const tried = useRef<{ base: string; kv: Record<string, unknown> } | null>(null);
+  const baseRef = useRef(base);
+  baseRef.current = base;
   const buildDoc = (): { channel: string; html: string; real?: readonly string[] } => {
     const channel = previewChannel();
     // With the person's own data in it the page is locked, and has none of the parts that tell Builder what is on it.
     if (draft.app && pointer?.real) {
       return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
     }
+    if (tried.current?.base !== base) tried.current = null;
+    const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -314,6 +323,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       } else if (type === "error" && typeof message === "string") {
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
+      else if (type === "tried") tried.current = isRecord(rest.kv) ? { base: baseRef.current, kv: rest.kv } : null;
       else if (type === "toast" && typeof text === "string") setToast(text);
       else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
@@ -330,5 +340,5 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type, ...body }, "*");
   }, [doc.channel]);
 
-  return { frame, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  return { frame, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => { tried.current = null; setNonce((n) => n + 1); } };
 }

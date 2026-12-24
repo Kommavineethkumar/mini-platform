@@ -135,8 +135,12 @@ describe("progress, icons, addresses", () => {
     expect(decodeURIComponent(u)).toContain(">G<");
     expect(u.length).toBeLessThan(MAX_ICON);
     expect(decodeURIComponent(fallbackIcon("x", { private: true }))).toContain(">P<");
+    // The Browser's own pages each have a picture, not a letter a site could have too, and small enough for the shell.
+    const own = ["newtab", "history", "bookmarks", "readlater", "collections", "answers", "watched", "extensions", "compare/a,b"].map((p) => fallbackIcon(`mini://${p}`));
+    expect(new Set(own).size).toBe(own.length);
+    for (const i of own) { expect(decodeURIComponent(i)).not.toContain("<text"); expect(validIcon(i)).toBe(true); }
     expect(validIcon("data:image/png;base64,AAAA")).toBe(true);
-    expect(validIcon("data:image/png;base64," + "A".repeat(MAX_ICON))).toBe(false);
+    expect(validIcon(`data:image/png;base64,${"A".repeat(MAX_ICON)}`)).toBe(false);
     expect(validIcon("https://x.example/f.ico")).toBe(false);
     expect(validIcon("data:text/html,<script>")).toBe(false);
   });

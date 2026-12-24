@@ -8,8 +8,10 @@ import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Segme
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut, WorkoutOut } from "./answers";
-import { call, copyText, type CurrentOut, type Desk, type ExerciseOut, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
-import { ASIDE_TEXT, newlyAside } from "./aside";
+import { copyText } from "@mini/kit/src/copyText";
+import { call, type CurrentOut, type Desk, type ExerciseOut, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
+import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
+import { CopiesDialog } from "./CopiesDialog";
 import { dayOf } from "./days";
 import { EntryLine } from "./EntryLine";
 import { ExercisePage, ExercisesTab } from "./ExercisesTab";
@@ -76,7 +78,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>("workouts"), [trail, setTrail] = useState<Screen[]>([]), screen: Screen = trail[trail.length - 1] ?? { at: "tab" };
   const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [stamp, setStamp] = useState(0), [limit, setLimit] = useState(PAGE);
   const [text, setText] = useState(""), [newest, setNewest] = useState<string | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [settings, setSettings] = useState(false), [first, setFirst] = useState(0), [wish, setWish] = useState<StartFrom | "now" | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [settings, setSettings] = useState(false), [copies, setCopies] = useState({ any: false, open: false }), [first, setFirst] = useState(0), [wish, setWish] = useState<StartFrom | "now" | null>(null);
   const [importing, setImporting] = useState<{ files?: BroughtFile[] } | null>(null);
   const page = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), line = useRef<HTMLInputElement>(null), asked = useRef(0), wanted = useRef(limit);
   wanted.current = limit;
@@ -119,7 +121,13 @@ export function App() {
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [refresh]);
 
-  useEffect(() => { if (stamp) newlyAside((...a) => mini.cap(...a)).then((yes) => { if (yes) show(ASIDE_TEXT, undefined, true); }, () => { /* asked again with the next change */ }); }, [stamp]);
+  /** What could not be read was put aside: that is said once, and as long as there are copies the menu leads to them. */
+  async function lookAside(): Promise<void> {
+    const cap: Parameters<typeof asideKeys>[0] = (...a) => mini.cap(...a), keys = await asideKeys(cap);
+    setCopies((c) => (c.any === keys.length > 0 ? c : { ...c, any: keys.length > 0 }));
+    if (await newlyAside(cap, keys)) show(ASIDE_TEXT, [{ label: "See copies", run: () => { setToasts([]); setCopies({ any: true, open: true }); } }], true);
+  }
+  useEffect(() => { if (stamp) lookAside().catch(() => { /* asked again with the next change */ }); }, [stamp]);
   useEffect(() => { if (!newest) return; const t = setTimeout(() => setNewest(null), MARK_MS); return () => clearTimeout(t); }, [newest]);
 
   const work = data?.current.current ?? null;
@@ -224,6 +232,7 @@ export function App() {
                 { label: "Units and rest timer", icon: "sliders", sub: `${units.weight}, ${units.distance}`, onSelect: () => setSettings(true) },
                 { label: "Import workouts", icon: "upload", onSelect: () => setImporting({}) },
                 ...(none ? [] : [{ label: "Copy everything as a table", icon: "copy" as const, onSelect: () => void takeOut("copy") }, { label: "Save everything as a file", icon: "download" as const, onSelect: () => void takeOut("save") }]),
+                ...(copies.any ? [{ label: "Kept copies", icon: "history" as const, onSelect: () => setCopies({ any: true, open: true }) }] : []),
               ]} />
             </span>
           </header>
@@ -252,6 +261,7 @@ export function App() {
         ...(plansInMenu.length < data.plans.length ? [{ label: "All plans", icon: "right" as const, onSelect: () => setTab("plans") }] : []),
         { label: "Empty workout", icon: "plus", onSelect: () => start({}) },
       ]} />}
+      {copies.open && <CopiesDialog desk={desk} onClose={() => setCopies((c) => ({ ...c, open: false }))} />}
       {importing && <ImportWorkouts desk={desk} brought={importing.files} onClose={() => setImporting(null)} />}
       {settings && <Settings desk={desk} onClose={() => setSettings(false)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />

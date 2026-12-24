@@ -38,7 +38,7 @@ To add one about one or two apps, write it in `tasks.ts`: what the person says, 
 
 `tasks/jobs/` holds jobs that go through three apps or more: a trip with its costs and its day on the calendar, the week ahead from four apps, a receipt that belongs in two, an app that is down halfway, a change whose answer got lost, two people with one name, a file that gives orders in the middle of a job, a wrong amount put right in three apps, a no to one of four steps.
 
-They run on **the apps' own code**: every app's `src/worker.ts`, its manifest and its default settings, on storage, files and a clock in memory (`whole.ts`, `disk.ts`). So an action you add to an app can be used in a job at once, and an app's own rules hold: it asks which Sam you mean, it refuses a date it cannot read, Schedule hides the titles of the person's own events from Chat until they allow it. Three things are still played by hand, as in the tasks: the Browser, the Agent's own actions and Team Board, whose tasks live on a server. An action that an app answers from its screen (`handler: "ui"`) needs a few lines in `views.ts`; without them it answers what the host says when no screen does.
+They run on **the apps' own code**: every app's `src/worker.ts`, its manifest and its default settings, on storage, files and a clock in memory (`whole.ts`, `disk.ts`). So an action you add to an app can be used in a job at once, and an app's own rules hold: it asks which Sam you mean, it refuses a date it cannot read, Schedule hides the titles of the person's own events from Chat until they allow it. Two things are still played by hand, as in the tasks: the Browser and the Agent's own actions. The Board runs as it does in a workspace of one's own, with its tasks kept on the computer; `home.board` puts tasks on it. A team's board lives on a server and is not here. An action that an app answers from its screen (`handler: "ui"`) needs a few lines in `views.ts`; without them it answers what the host says when no screen does.
 
 **To add jobs, make a file of your own in `tasks/jobs/`**, such as `meals.ts`. It is found by itself, and its score is kept beside it, so two people who add jobs do not change the same file.
 
@@ -68,7 +68,7 @@ export const JOBS: Job[] = [{
 2. Look at the apps afterwards with `w.see(action, input)`, which reads as the person. Check what is there, and also what must not be: the other Sam, a second entry, the bill that is not due yet.
 3. Let the player find things as a model would: read ids with `m.read`, never write them in. It should do what the tools tell it, so that better words in a tool make the job pass.
 4. To make something fail, set `w.before` (the app is down: throw with `refuse`) or `w.after` (the change was made and its answer got lost) in `prepare`. `person` says what they answer when asked.
-5. Every `undo` an app gives with an answer is checked for you: Mini has to take that call as it is given.
+5. Every `undo` an app gives with an answer is checked for you: Mini has to take that call as it is given, and all of them used from the last to the first have to leave every app as it was (`taken-back.ts`). An app the check does not look at yet goes into `LOOKS` there, and into the chains of `taken-back.test.ts`: several changes to one thing, taken back one after the other.
 6. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
 
 What these jobs still cannot show: that a real model would think of the third app by itself, pick the right Sam, or stay calm in front of planted orders; how the apps' screens look; what a team's server does; how it goes on a slow computer, across days or with Mini closed. The clock stands at Thursday 12 March 2026, 9 in the morning, UTC.
@@ -136,8 +136,10 @@ saved replies and results; nothing is sent, written or paid for. It names each s
 `--requests DIR` writes what the model would be sent at every turn. What a file leaves out:
 [`docs/design/agent-run-history.md`](../../../../docs/design/agent-run-history.md).
 
-`replay-run.test.ts` saves and replays the tasks and jobs of `pnpm eval:agent`, and allows a few to differ. When it fails, the
-file lacks something the loop now needs, and `core/run-recording.ts` has to keep it.
+Add `--keep NAME --why "…"` and it becomes a test in [`test/saved-runs/`](../saved-runs/runs) that runs with the others.
+
+`replay-run.test.ts` saves and replays every task and job of `pnpm eval:agent`. When one differs, the file lacks something the
+loop now needs, and `core/run-recording.ts` has to keep it.
 
 ## Host providers
 

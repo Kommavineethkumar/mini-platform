@@ -1246,7 +1246,7 @@ describe("what the team is told of a change", () => {
     await ben.here("trips.booking.add.v1", { trip: lisbon, type: "other", title: "Dinner" });
     await ben.here("trips.update.v1", { trip: lisbon, from: "2030-09-13", to: "2030-09-16", movePlan: true });
     await ben.here("trips.remove.v1", { trip: lisbon, items: [idOf(await ben.full(lisbon), "Dinner")] });
-    await ben.undo(undo);
+    await ben.undo(undo!);
     await ben.trips.going(lisbon, true);
     await ben.trips.want(lisbon, idOf(await ben.full(lisbon), "Tram 28"), true);
     expect(did(ben)).toEqual(["added to the plan", "changed the plan", "added a booking", "changed the trip’s details", "deleted a booking", "took a change back", "is going", "picked an idea"]);

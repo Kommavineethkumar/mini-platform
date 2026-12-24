@@ -296,6 +296,7 @@ export class World extends FakePlatform {
   private readFolder(input: Obj): Obj {
     const folder = str(input.path), all = [...this.files].filter(([p]) => p.startsWith(`${folder}/`)).map(([path, text]) => ({ path, size: text.length, mtime: 1 }));
     const from = input.next ? readPlace(input.next) ?? refuse("not_found", "This list is no longer kept.") : undefined;
+    if (!from && !this.isFolder(folder)) refuse("not_found", `There is no folder ${folder}.`);
     const job = from?.job ?? `list${String(++this.made).padStart(4, "0")}`, list = this.lists.get(job) ?? all.filter((f) => !notOpened(f.path));
     this.lists.set(job, list);
     const why = (o: Record<string, string> | undefined) => (a: number, b: number) => grouped(list.slice(a, b).flatMap(({ path }) => (o?.[path] ? [{ path, why: o[path] }] : [])));
@@ -376,10 +377,13 @@ export class World extends FakePlatform {
       case "files.write.v1":
         this.files.set(str(input.path), str(input.content));
         return { path: input.path, bytes: str(input.content).length };
-      case "files.folder.create.v1":
-        if (this.isFolder(str(input.path))) refuse("invalid_input", `"${str(input.path).split("/").pop()}" already exists in this folder.`);
-        this.folders.add(str(input.path));
-        return { path: input.path };
+      case "files.folder.create.v1": {
+        let path = str(input.path);
+        if (this.isFolder(path) && input.ifTaken !== "number") refuse("invalid_input", `"${path.split("/").pop()}" already exists in this folder.`);
+        for (let n = 2; this.isFolder(path); n++) path = `${str(input.path)} ${n}`;
+        this.folders.add(path);
+        return { path };
+      }
       case "files.move.v1": {
         const from = str(input.path), text = this.files.get(from) ?? refuse("not_found", `${from} no longer exists.`);
         const to = `${str(input.to) ? `${str(input.to)}/` : ""}${from.split("/").pop()}`;
@@ -525,14 +529,14 @@ export class World extends FakePlatform {
         return { bill };
       }
       case "teamboard.tasks.list.v1":
-        return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => (!input.column || t.column === input.column) && matches(t.title, str(input.query))) };
+        return { board: { workspace: null, project: null, columns: ["To do", "Doing", "Done"].map((name, i) => ({ id: ["todo", "doing", "done"][i], name })) }, tasks: this.board.filter((t) => (!input.column || t.column === input.column) && matches(t.title, str(input.query))) };
       case "teamboard.task.create.v1": {
         const task = { id: this.id("task"), title: str(input.title), column: str(input.column) || "To do", due: str(input.due) || null, assignee: str(input.assignee) || null };
         this.board.push(task);
         return { task };
       }
       case "teamboard.task.update.v1": {
-        const task = this.board.find((t) => t.id === input.id) ?? refuse("not_found", `There is no task ${str(input.id)}.`);
+        const task = this.board.find((t) => t.id === input.id) ?? refuse("invalid_input", `There is no task ${str(input.id)}.`);
         for (const k of ["title", "column", "due", "assignee"] as const) if (input[k] !== undefined) Object.assign(task, { [k]: input[k] });
         return { task };
       }
@@ -594,7 +598,7 @@ export class World extends FakePlatform {
       case "agent.memory.remember.v1":
         return remember(this.memory, input as RememberInput, { who: { author: "agent", runId: "run", chatId: "chat" }, ctx: { workspace: "home" } });
       case "teamboard.task.get.v1": {
-        const task = this.board.find((t) => t.id === input.id) ?? refuse("not_found", `There is no task ${str(input.id)}.`);
+        const task = this.board.find((t) => t.id === input.id) ?? refuse("invalid_input", `There is no task ${str(input.id)}.`);
         return { ...task, text: task.title, count: 1 };
       }
       case "platform.team.search.v1":

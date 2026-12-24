@@ -431,10 +431,13 @@ pub fn offboard(
         member_id,
         json!({"at": at, "transferTo": transfer_to}),
     )?;
+    let u = find_user(tx, member_id)?;
     if at <= now {
         m = finalize_removal(tx, Some(user), m)?;
+    } else {
+        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this.
+        close_invites(tx, Some(user), &org.id, |i| i.email == u.email)?;
     }
-    let u = find_user(tx, member_id)?;
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
@@ -592,7 +595,24 @@ pub fn restore_member(
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
-/// Final step of offboarding: memberships dropped, work transferred, tokens and devices revoked.
+/// Revokes the org's open invites that `which` picks; returns how many.
+fn close_invites(tx: &mut Tx<'_>, actor: Option<&User>, org_id: &str, which: impl Fn(&Invite) -> bool) -> MiniResult<usize> {
+    let now = now_ms();
+    let mut closed = 0;
+    for mut inv in tx.invites_for_org(org_id)? {
+        if inv.state(now) != "pending" || !which(&inv) {
+            continue;
+        }
+        inv.revoked_at = Some(now);
+        tx.update_invite(&inv)?;
+        audit(tx, Some(org_id), actor, "invite.revoke", "invite", &inv.id, json!({"email": inv.email}))?;
+        closed += 1;
+    }
+    Ok(closed)
+}
+
+/// Final step of offboarding: memberships dropped, open invites to and from the person closed, work transferred, tokens
+/// and devices revoked.
 pub fn finalize_removal(
     tx: &mut Tx<'_>,
     actor: Option<&User>,
@@ -600,6 +620,10 @@ pub fn finalize_removal(
 ) -> MiniResult<OrgMember> {
     let now = now_ms();
     tx.remove_user_from_org_scopes(&m.org_id, &m.user_id)?;
+    // Coming back, and whoever they had asked in, takes a new invite from someone who is here. The operator still manages
+    // every organization, so what they sent stands.
+    let leaver = find_user(tx, &m.user_id)?;
+    let invites = close_invites(tx, actor, &m.org_id, |i| i.email == leaver.email || (i.created_by == leaver.id && !leaver.is_operator))?;
     // Pending submissions by the person leaving are withdrawn; their packages move to transferTo.
     let mut transferred = Vec::new();
     for mut l in tx.listings(None, Some(&m.org_id))? {
@@ -646,7 +670,7 @@ pub fn finalize_removal(
         "member.remove",
         "user",
         &m.user_id,
-        json!({"tokensRevoked": tokens, "devicesRevoked": devices, "packagesTransferred": transferred, "transferTo": m.transfer_to}),
+        json!({"tokensRevoked": tokens, "devicesRevoked": devices, "invitesRevoked": invites, "packagesTransferred": transferred, "transferTo": m.transfer_to}),
     )?;
     Ok(m)
 }
@@ -944,11 +968,21 @@ pub fn revoke_invite(tx: &mut Tx<'_>, user: &User, key: &str, id: &str) -> MiniR
     Ok(json!({"invite": invite_json(tx, &inv)?}))
 }
 
-/// No auth: what the invite page shows before signing in (PM1 step 1).
+/// No auth: what the invite page shows before signing in (PM1 step 1). An invite that can no longer be used has only its
+/// state and expiry; `org` is then a stand-in, since every Mini reads an answer without an org's id and name as an
+/// unknown link and would not say what became of it.
 pub fn preview_invite(tx: &mut Tx<'_>, token: &str) -> MiniResult<Value> {
     let inv = tx
         .invite_by_token_hash(&hash_token(token))?
         .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
+    let status = inv.state(now_ms());
+    if status != "pending" {
+        return Ok(json!({
+            "org": {"id": "org", "name": "your team", "slug": "", "logoSvg": null, "color": null},
+            "inviter": null, "email": "", "role": OrgRole::Member, "message": null, "workspaces": [], "projects": [],
+            "expiresAt": inv.expires_at, "status": status,
+        }));
+    }
     let org = tx
         .org_by_id(&inv.org_id)?
         .ok_or_else(|| MiniError::not_found("Organization not found."))?;
@@ -970,7 +1004,7 @@ pub fn preview_invite(tx: &mut Tx<'_>, token: &str) -> MiniResult<Value> {
         // A guest is told who invited them by name, as everywhere else (`guest_view`).
         "inviter": inviter.map(|u| json!({"name": u.name, "email": if inv.role == OrgRole::Guest { "" } else { u.email.as_str() }})),
         "email": inv.email, "role": inv.role, "message": inv.message, "workspaces": workspaces, "projects": projects,
-        "expiresAt": inv.expires_at, "status": inv.state(now_ms()),
+        "expiresAt": inv.expires_at, "status": status,
     }))
 }
 
@@ -1319,6 +1353,7 @@ pub fn delete_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Va
     tx.delete_app_config_scope("workspace", &w.id)?;
     tx.collab_delete_scope("workspace", &w.id)?;
     tx.conversations_delete_scope(&ConversationScope::Workspace(w.id.clone()))?;
+    tx.revoke_snapshots_of_workspace(&w.id, now_ms(), &user.id)?;
     tx.delete_workspace(&w.id)?;
     audit(
         tx,

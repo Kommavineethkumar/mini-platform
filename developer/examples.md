@@ -172,7 +172,8 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 ### 4. An action, start to finish
 
 ```ts file=../apps/notes/src/worker.ts region=create
-async "notes.create.v1"(input, ctx) {
+/** Makes a note. `id`: one agreed on with others that may be making it too (`idTogether`); null when one of them already has. */
+async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: WorkerCtx, id?: string): Promise<CreatedNote | null> {
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
   // A capture (an intent with a source) keeps where it came from as a citation footer.
   const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
@@ -189,10 +190,14 @@ async "notes.create.v1"(input, ctx) {
   // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
   // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
   const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
-  const note = withKind<Note>({ id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
+  // The same note asked for again in the same chat: one is enough, and it stays as it is.
+  const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
+  if (there) return { id: there.id, note: view(there), already: true, undo: null };
+  const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
-  await kv.set(ctx, note, input.expectedWorkspace);
+  if (id === undefined) await kv.set(ctx, note, input.expectedWorkspace);
+  else if (!await swapNote(ctx, null, note, input.expectedWorkspace)) return null;
   ctx.log("created", note.id);
   // The way back to what an app made it of. Never a reason for the note not to be there.
   const way = wayOfCreate(input, ctx.actor);
@@ -202,7 +207,7 @@ async "notes.create.v1"(input, ctx) {
   const undo = undoCreate(note);
   // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
   return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
-},
+}
 ```
 
 `requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.

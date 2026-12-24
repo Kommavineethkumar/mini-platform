@@ -1564,6 +1564,21 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
     // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).
     Migration { name: "deleted_tasks", hooks: &[], sql: deleted_tasks::SCHEMA },
+    // What a removal or a deletion ends from now on, for the ones before it: open invites to and from a removed member,
+    // their portfolio seats, and the snapshots of a deleted project or workspace.
+    Migration { name: "ended_with_their_scope", hooks: &[], sql: r#"
+UPDATE invites SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+WHERE accepted_at IS NULL AND revoked_at IS NULL AND EXISTS (
+  SELECT 1 FROM org_members m JOIN users u ON u.id = m.user_id
+  WHERE m.org_id = invites.org_id AND m.status = 'removed'
+    AND ((m.user_id = invites.created_by AND u.is_operator = 0) OR (u.email = invites.email AND invites.created_at <= m.offboard_at)));
+DELETE FROM portfolio_viewers WHERE EXISTS (
+  SELECT 1 FROM portfolios p JOIN org_members m ON m.org_id = p.org_id
+  WHERE p.id = portfolio_viewers.portfolio_id AND m.user_id = portfolio_viewers.user_id AND m.status = 'removed');
+UPDATE snapshots SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NOT IN (SELECT id FROM projects)
+  ELSE workspace_id IS NOT NULL AND workspace_id NOT IN (SELECT id FROM workspaces) END;
+"# },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -1870,6 +1885,8 @@ const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_request
 
 /// `state` of an assignment or a hand-over note that waits on nobody any more.
 const SETTLED: &str = "settled";
+/// `state` of an assignment that an agent, or a rule of the team, made for its sender: this, and its name.
+const VIA: &str = "via:";
 /// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
 /// The note that asks whoever has the task to give it back.
@@ -4509,6 +4526,10 @@ impl SqliteTx<'_> {
              (SELECT id FROM workspaces WHERE org_id = ?1)",
             [org_id, user_id],
         )?;
+        self.exec(
+            "DELETE FROM portfolio_viewers WHERE user_id = ?2 AND portfolio_id IN (SELECT id FROM portfolios WHERE org_id = ?1)",
+            [org_id, user_id],
+        )?;
         if n1 > 0 || n2 > 0 {
             let mut d = self.dirty.borrow_mut();
             d.dirty_perm_users.push(user_id.to_string());
@@ -5549,10 +5570,14 @@ impl SqliteTx<'_> {
         Ok(())
     }
     pub fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
+        let done_via;
         let (kind, task, comment, conversation, message, address, state) = match about {
             NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None, None),
             NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
-            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
+            NotificationAbout::TaskAssigned { task, assignee, via } => {
+                done_via = via.map(|v| format!("{VIA}{v}"));
+                ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), done_via.as_deref())
+            }
             NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
             NotificationAbout::ReviewRequested { task } => ("review_requested", Some(task), None, None, None, None, None),
             NotificationAbout::AssignedPlanChanges { task, result } => ("assigned_plan_changes", Some(task), None, None, None, None, Some(result)),
@@ -5606,6 +5631,8 @@ impl SqliteTx<'_> {
                             v["state"] = state.into();
                         } else if state.as_deref() == Some(SETTLED) {
                             v["settled"] = true.into();
+                        } else if let Some(via) = state.as_deref().and_then(|s| s.strip_prefix(VIA)) {
+                            v["via"] = via.into();
                         }
                         v["kind"] = kind.into();
                     } else if matches!(kind.as_str(), "review_requested" | "assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
@@ -5664,7 +5691,7 @@ impl SqliteTx<'_> {
         let (theirs, review) = (note_to_reader(&[&HANDED[..], &WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
-                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
+                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NOT '{SETTLED}' AND ( \
                  (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
                  ({theirs} AND (?3 OR 'user:' || recipient_id IS NOT ?2)) OR (?3 AND {review}))"
             ),
@@ -6598,6 +6625,18 @@ impl SqliteTx<'_> {
     }
     pub fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
+    }
+    /// Ends everything shared from a project that is about to be deleted.
+    pub fn revoke_snapshots_of_project(&mut self, project: &str, at: i64, by: &str) -> MiniResult<u64> {
+        self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE project_id = ?1 AND revoked_at IS NULL", params![project, at, by])
+    }
+    /// Ends everything shared from a workspace that is about to be deleted, its projects included.
+    pub fn revoke_snapshots_of_workspace(&mut self, workspace: &str, at: i64, by: &str) -> MiniResult<u64> {
+        self.exec(
+            "UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE revoked_at IS NULL \
+             AND ((project_id IS NULL AND workspace_id = ?1) OR project_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
+            params![workspace, at, by],
+        )
     }
     pub fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool> {
         let (at, by) = pin.map_or((None, None), |(at, by)| (Some(at), Some(by)));
@@ -8781,6 +8820,39 @@ mod tests {
         c.execute("DELETE FROM tasks WHERE id = 't'", []).unwrap();
         let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// Removals and deletions made before the `ended_with_their_scope` step end what they would end today, and nothing else.
+    #[test]
+    fn what_earlier_removals_and_deletions_left_open_is_ended() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_before(&c, "ended_with_their_scope");
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('op','op@b.c','Op','x',1,1),('a','a@b.c','A','x',0,1),('gone','g@b.c','G','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'op');
+             INSERT INTO org_members(org_id,user_id,role,status,joined_at,offboard_at) VALUES('o','op','owner','removed',1,50),('o','a','admin','active',1,NULL),('o','gone','admin','removed',1,50);
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'a');
+             INSERT INTO projects(id,workspace_id,slug,name,created_at,created_by) VALUES('p','w','api','API',1,'a');
+             INSERT INTO invites(id,org_id,email,role,workspace_ids_json,token_hash,created_by,created_at,expires_at) VALUES
+               ('by_gone','o','n@b.c','member','[]','1','gone',10,99),('to_gone','o','g@b.c','member','[]','2','a',10,99),
+               ('back','o','g@b.c','member','[]','3','a',60,99),('by_a','o','m@b.c','member','[]','4','a',10,99),('by_op','o','k@b.c','member','[]','5','op',10,99);
+             INSERT INTO portfolios(id,org_id,name,lead_user_id,created_at) VALUES('pf','o','Q3','a',1);
+             INSERT INTO portfolio_viewers(portfolio_id,user_id) VALUES('pf','gone'),('pf','a');
+             INSERT INTO snapshots(id,org_id,token_hash,title,kind,content,visibility,workspace_id,project_id,created_by,created_at,expires_at) VALUES
+               ('s_p','o','1','T','note','x','link','w','p','a',1,99),('s_p0','o','2','T','note','x','link','w','p0','a',1,99),
+               ('s_w','o','3','T','note','x','link','w',NULL,'a',1,99),('s_w0','o','4','T','note','x','link','w0',NULL,'a',1,99),('s_o','o','5','T','note','x','link',NULL,NULL,'a',1,99);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let all = |sql: &str| -> Vec<String> {
+            let mut st = c.prepare(sql).unwrap();
+            let rows = st.query_map([], |r| r.get(0)).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(all("SELECT id FROM invites WHERE revoked_at IS NOT NULL ORDER BY id"), ["by_gone", "to_gone"]);
+        assert_eq!(all("SELECT id FROM snapshots WHERE revoked_at IS NOT NULL ORDER BY id"), ["s_p0", "s_w0"]);
+        assert_eq!(all("SELECT user_id FROM portfolio_viewers"), ["a"]);
     }
 
     /// Every migration after the numbered ones runs again over a database that has it (a numbered database, or one whose

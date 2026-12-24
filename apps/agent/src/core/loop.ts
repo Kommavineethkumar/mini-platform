@@ -21,7 +21,9 @@ import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
 import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
+import { pick } from "./script-later";
 import { boundedHook, StopHookRetries } from "./hooks";
+import { lastReply, ranWith } from "./ran-with";
 import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
@@ -66,7 +68,7 @@ import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotes
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
 import type { PlannedChange } from "./together";
-import { changeTogether } from "./together-run";
+import { changeTogether, REQUEST_WITHDRAWN } from "./together-run";
 import { activateActions, askedFor, findAll, foundWords } from "./find-tools";
 import { OUTPUT_REF, outputKey, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput, type SpilledOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -399,8 +401,6 @@ const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input"
  * other failure (including `not_found`: a request already used up) may follow an approval the host acted on.
  */
 const WAIT_PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "request_expired", "expired"]);
-/** What a host's answer to `cancelRequest` must say to prove a pending request's action never ran and never will. */
-const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
 /** Approval requests one bot claim may name at once (`BotClaim.unresolvedRequests`): past this, a run does not wait on another. */
 const MAX_CLAIM_REQUESTS = 50;
 /** How long a change of a group may still take once the person pressed Stop. */
@@ -1296,6 +1296,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ...(ephemeral ? { ephemeral: true } : {}),
     ...(opts.mail && !isSub ? { mail: { messageId: opts.mail.messageId, conversation: opts.mail.conversation, from: opts.mail.from, hops: opts.mail.hops } } : {}),
     ...(opts.work && !isSub ? { work: { taskId: opts.work.taskId } } : {}),
+    ranWith: ranWith(opts),
   };
   /** Approval requests interrupted calls were still waiting on (by tool-use id), noted before their steps are stopped. */
   const awaitingApproval = new Map<string, { request: string; expiresAt?: number }>();
@@ -1303,7 +1304,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let openQuestion: { request: string; askedAt: number } | undefined;
   /** The call of `ask_user` that asked it. */
   let openQuestionFor: string | undefined;
-  /** The steps as they stood when the run was cut off. */
+  /** The steps as they stood when the run was cut off: a script also finds what a change of it gave back here. */
   let cutSteps: Step[] = [];
   if (input.resume?.resume) {
     run.tokens = { ...input.resume.resume.tokens };
@@ -1607,6 +1608,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
+  if (!input.resume) run.ranWith = { ...run.ranWith, offered: offered.length, ...(memoryOn ? { memory: true as const } : {}) };
   const activatedNamespaces = new Set<string>();
   const { tools, activeActionIds } = initialActiveTools(offered, allTools, conv.history, progressive);
   if (progressive && tablesAsked && speaksOfTable(run.prompt)) activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, new Set(["tables"]));
@@ -1804,6 +1806,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   applyContextExtras();
   run.memory = { used: core.ids.length + recalled.ids.length + memoryShown.profileItems.length, saved: 0, proposed: 0 };
   // Notebook (labs): which lines this run was shown, so the notebook can light them up. Kept on the run, on this device.
+  const notes = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 60);
+  if (notes.length) run.ranWith = { ...run.ranWith, notes };
   if (memCfg.hold) run.memory.ids = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 200);
   // Customs (labs): what this run carries, by where each thing is kept (counts only), for the run's "It carries" panel.
   // Only a run with a Room records it; it changes nothing the run reads.
@@ -4609,7 +4613,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A change that did not take is none: the script's count and its list of what was not made say so (change-held.ts).
         const held = !step.check || step.check.state === "silent";
         if (step.check) content = checkNote(step.check, !!web.web || !!planted);
-        Object.assign(forScript, { ok: !blocked && held, output: cleanOutput.output });
+        Object.assign(forScript, { ok: !blocked && held && !step.unsettled, output: cleanOutput.output });
         await afterResult(action.id, input, res, step);
         await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content, ...(blocked ? { isError: true } : {}) };
@@ -4710,7 +4714,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // ---- one script over many items (core/script.ts)
   /** Every call of the script goes through `execTool`, like a step of the model's own. This only shows the list and asks about it. */
   const execScript = async (tu: ToolUse): Promise<ContentBlock> => {
-    const given = tu.input as { title: string; script: string };
+    const raw = isPlain(tu.input) ? tu.input : {};
+    if (typeof raw.script !== "string" || !raw.script.trim()) return { type: "tool_result", toolUseId: tu.id, content: "Nothing was run: script is required.", isError: true };
+    // A title that is left out is no reason to end the run.
+    const given = { title: typeof raw.title === "string" ? raw.title : "", script: raw.script };
     const step: Step = { id: newId("step"), kind: "tool", action: SCRIPT_ACTION, toolUseId: tu.id, title: given.title.replace(/\s+/g, " ").trim().slice(0, 80) || toolNameWords(RUN_SCRIPT), input: { script: given.script.slice(0, 8000) }, status: "running", risk: "read", startedAt: now() };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -4746,6 +4753,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return progressive && (allTools.byName.has(name) || allTools.nameOf.has(name)) ? `"${name}" is not loaded. Load it with ${FIND_TOOLS} first, then run the script again` : `there is no tool "${name.slice(0, 80)}"`;
       },
       title: (action, i) => stepTitle(action, action.id, i),
+      pretend: !!dryRun,
       halted: () => (signal?.aborted ? "the person stopped the task" : ownsSteers && control?.hasSteers() ? "the person sent a new message" : turnHeld || spendOver || undefined),
       listed,
       call: async (tool, i, change) => {
@@ -4760,16 +4768,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const out = await execTool({ ...tu, id, name: tool.name, input: i }, undefined, undefined, false, mine);
         const last = run.steps.filter((s) => s.toolUseId === id).pop();
         if (last) last.batch = step.id;
+        let gave: CallEnd["gave"];
         if (change) {
+          if (last) step.listed![change.n - 1] = change.line;
           if (mine.ok) {
             made++;
+            const key = invokeKeys.get(id);
+            if (last && change.gives.length) {
+              // Made before Mini was closed: the host says so and not what it answered, which the step from then still knows.
+              gave = mine.output === undefined ? [...run.steps, ...cutSteps].find((s) => s !== last && !!key && s.sentAs === key && s.gave)?.gave : pick(mine.output, change.gives);
+              Object.assign(last, { gave, ...(key ? { sentAs: key } : {}) });
+              await saveRun();
+            }
             if (!asked) planGate?.note(changeKey(tool.name, change.action, i));
           }
           step.summary = `${made} of ${step.listed!.length} done`;
           saveRunThrottled();
         }
         const said = out.type === "tool_result" ? (typeof out.content === "string" ? out.content : "") : "";
-        return { ok: mine.ok === true, output: mine.output, content: said, refused: mine.refused ?? (!last || last.status === "denied" || last.status === "stopped"), check: mine.check, warning: mine.warning };
+        return { ok: mine.ok === true, output: mine.output, ...(gave ? { gave } : {}), content: said, refused: mine.refused ?? (!last || last.status === "denied" || last.status === "stopped"), check: mine.check, warning: mine.warning };
       },
     });
     step.endedAt = now();
@@ -5384,7 +5401,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           ? { kind: "image", label: picture.name, text: "", mediaType: picture.type, data: picture.data, untrusted: true }
           : { kind: "text", label: "Picture from the board", text: picture ? UNSEEN_PICTURE : UNOPENED_PICTURE }];
       }
-      run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
+      run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}), ...(lastReply(run) ? { after: lastReply(run) } : {}) });
       if (!workRun) guard.facts.hear(st.text);
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
@@ -5913,7 +5930,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           if (goalDecision?.continue) {
             nextCause = { kind: "continuation", ref: conv.goal?.id };
             appendUser(conv.history, goalDecision.message);
-            run.segments.push({ type: "notice", kind: "info", text: "Continuing toward the goal." });
+            run.segments.push({ type: "notice", kind: "info", text: "Continuing toward the goal.", sentBack: { after: lastReply(run) ?? "", by: "goal", said: goalDecision.message } });
             textSeg = undefined;
             thinkSeg = undefined;
             await saveConv();
@@ -6020,7 +6037,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) {
           appendUser(conv.history, continueReason);
-          run.segments.push({ type: "notice", kind: "info", text: "A check you turned on asked the agent to look at its work once more." });
+          run.segments.push({ type: "notice", kind: "info", text: "A check you turned on asked the agent to look at its work once more.", sentBack: { after: lastReply(run) ?? "", by: "check", said: continueReason } });
           textSeg = undefined;
           thinkSeg = undefined;
           await saveConv();

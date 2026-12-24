@@ -492,8 +492,8 @@ const COUNTER_AFTER = new RegExp(`^\\s?[kmb]?\\+?\\s*(?:${COUNTERS})${NOT_LETTER
 const COUNTER_BEFORE = new RegExp(`${BEFORE_WORD}(?:${COUNTERS})(?:\\s+by)?\\s*[:(\\[]?\\s*$`, "iu");
 /** Page chrome: "2 of 5", "340 results", "Cart (3)", "[12]", "© 2026". */
 const CHROME_AFTER = /^\s?(?:of\s+\d|results?(?!\p{L})|items?(?!\p{L})|unread(?!\p{L})|notifications?(?!\p{L})|messages?(?!\p{L})|alerts?(?!\p{L})|pages?(?!\p{L})|in\s+(?:your\s+)?(?:cart|basket|bag)(?!\p{L})|[)\]])/iu;
-const CHROME_BEFORE = /(?:(?<!\p{L})(?:page|showing|results?|step|slide|photo|image|item|cart|basket|bag|inbox|notifications?|unread|copyright|version|v)\s*[:(\[#]?\s*|©\s*|\(c\)\s*|[([#]|\bv)$/iu;
-const CHROME_AFTER_WORD = new RegExp(`^\\s?(?:${nfc(CHROME_AFTER_ELSE)})${NOT_LETTER}`, "iu"), CHROME_BEFORE_WORD = new RegExp(`${BEFORE_WORD}(?:${nfc(CHROME_BEFORE_ELSE)})\\s*[:(\\[#]?\\s*$`, "iu");
+const CHROME_BEFORE = /(?:(?<!\p{L})(?:page|showing|results?|step|slide|photo|image|item|cart|basket|bag|inbox|notifications?|unread|copyright|version|v)\s*[:([#]?\s*|©\s*|\(c\)\s*|[([#]|\bv)$/iu;
+const CHROME_AFTER_WORD = new RegExp(`^\\s?(?:${nfc(CHROME_AFTER_ELSE)})${NOT_LETTER}`, "iu"), CHROME_BEFORE_WORD = new RegExp(`${BEFORE_WORD}(?:${nfc(CHROME_BEFORE_ELSE)})\\s*[:([#]?\\s*$`, "iu");
 const NUMERIC_DATE = /\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d(?:st|nd|rd|th)(?!\p{L})/iu;
 const CLOCK = new RegExp(`\\d{1,2}:\\d{2}|\\d\\s?h\\d{2}|${wordRe(`am|pm|utc|gmt|${nfc(CLOCK_ELSE)}`, "iu").source}`, "iu");
 /** "3 de enero": the day stands apart from its month. */

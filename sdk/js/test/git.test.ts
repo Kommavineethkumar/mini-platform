@@ -60,8 +60,8 @@ describe("makeGit", () => {
       async cap(capability, op, args) {
         calls.push([capability, op, args]);
         if (op === "log") return { commits: [{ sha: "abc" }] } as any;
-        if (op === "commit") return { commit: { sha: "def" } } as any;
-        return {} as any;
+        if (op === "commit") return { commit: { sha: "def" } } as unknown;
+        return {} as unknown;
       },
       capStream: () => { throw new Error("unused"); },
       request: () => { throw new Error("unused"); },
@@ -87,7 +87,7 @@ describe("makeGit", () => {
     const git = makeGit({
       async cap(_capability, op, args) {
         calls.push([op, args]);
-        return (op === "stash" && (args as { action: string }).action === "list" ? { stashes: [{ sha: "s1" }] } : {}) as any;
+        return (op === "stash" && (args as { action: string }).action === "list" ? { stashes: [{ sha: "s1" }] } : {}) as never;
       },
       capStream: () => { throw new Error("unused"); },
       request: () => { throw new Error("unused"); },

@@ -36,6 +36,13 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .marked del { background: var(--danger-wash); color: var(--danger-ink); text-decoration: line-through; }
 .sign { display: inline-block; font-weight: var(--fw-semibold); }
 
+/* Side by side, the two boxes share their rows: they end at one line, also while the full count is open. */
+@media (min-width: 600px) {
+  .pair:not(.short) { grid-template-rows: auto 1fr auto; row-gap: var(--sp-2); }
+  .pair:not(.short) > .box { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+  .pair:not(.short) textarea { height: 100%; }
+}
+
 .form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .form p { margin: 0; }
 

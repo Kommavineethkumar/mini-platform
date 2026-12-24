@@ -370,3 +370,45 @@ describe("behind More", () => {
     expect(document.querySelector(".person")?.textContent).toContain("Tern");
   });
 });
+
+describe("an invoice that went out without a name", () => {
+  it("says so and takes the name when it is added, and keeps it from then on", async () => {
+    const id = await sent("Tern", "2026-12-20", 100);
+    await open({ invoice: id });
+    expect(page()).toContain("It went out without your name.");
+    await press("Add your details");
+    await type("Your name or business", "Rowan"); await submit();
+    expect(paper()).toContain("Rowan");
+    expect(page()).not.toContain("without your name");
+  });
+});
+
+describe("a print window that says nothing until Print is pressed, as on Linux", () => {
+  const begin = async (computer = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15"): Promise<string[]> => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(computer);
+    const { invoice } = await run("invoices.create.v1", { client: "Tern", lines: [{ what: "Poster", price: 5 }] }), saved: string[] = [];
+    URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    window.print = () => { setTimeout(() => window.dispatchEvent(new Event("blur")), 20); };
+    await open({ invoice: invoice.id });
+    await press("Print or save as PDF"); await settle(1700);
+    return saved;
+  };
+  it("keeps the paper ready for as long as the window is open, and saves no web page", async () => {
+    expect(await begin()).toEqual([]);
+    expect(told()).toContain("Did you send it?");
+    expect(document.querySelector(".invoice-print")?.shadowRoot?.textContent).toContain("Poster");
+    window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("beforeprint")); window.dispatchEvent(new Event("afterprint"));
+    expect(document.querySelector(".invoice-print")).toBeNull();
+  });
+  it("goes only by what the print itself says on other computers", async () => {
+    expect(await begin("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toHaveLength(1);
+  });
+  it("puts the paper away a while after the window was cancelled", async () => {
+    await begin();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.querySelector(".invoice-print")).not.toBeNull();
+    await settle(5100);
+    expect(document.querySelector(".invoice-print")).toBeNull();
+  }, 15_000);
+});

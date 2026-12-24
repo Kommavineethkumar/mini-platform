@@ -28,7 +28,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 function app(tables: object = CUSTOMERS) {
   const specs = readTables(page(tables)).tables, kv = new Map<string, unknown>();
-  const cap = async (_c: string, op: string, a: any): Promise<any> => {
+  const cap = async (_c: string, op: string, a: any): Promise<unknown> => {
     if (op === "get") return { value: kv.get(a.key) ?? null };
     if (op === "set") { kv.set(a.key, structuredClone(a.value)); return {}; }
     if (op === "setMany") { for (const [k, v] of Object.entries(a.entries)) kv.set(k, structuredClone(v)); return {}; }

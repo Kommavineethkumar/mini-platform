@@ -9,7 +9,7 @@ import { applyFix, validateDraft } from "../src/core/validate";
 import type { Draft } from "../src/core/types";
 
 const check = (d: Draft, id: string) => readiness(d).checks.find((c) => c.id === id)!;
-const input = (d: Draft, over: Partial<ReadinessInput> = {}): ReadinessInput => ({ manifest: draftToManifest(d) as any, capabilities: d.capabilities, worker: d.files.worker, view: d.files.view, styles: d.files.styles, ...over });
+const input = (d: Draft, over: Partial<ReadinessInput> = {}): ReadinessInput => ({ manifest: draftToManifest(d) as never, capabilities: d.capabilities, worker: d.files.worker, view: d.files.view, styles: d.files.styles, ...over });
 
 describe("readiness score", () => {
   it.each(BLUEPRINTS.map((b) => b.id))("%s is ready as shipped, with every surface on too", (id) => {
@@ -62,7 +62,7 @@ describe("least privilege", () => {
     expect(check(readOnly, "caps.wide")).toMatchObject({ status: "warn", fix: { kind: "setMode", mode: "r" } });
   });
   it("warns about a sensitive permission even when it is used", () => {
-    const d = setFile(toggleCapability(draftOf("live"), "host.pty", true), "worker", draftOf("live").files.worker + '\n// ctx.cap("host.pty", "open")');
+    const d = setFile(toggleCapability(draftOf("live"), "host.pty", true), "worker", `${draftOf("live").files.worker}\n// ctx.cap("host.pty", "open")`);
     expect(check(d, "caps.unused").status).toBe("pass");
     expect(check(d, "caps.wide")).toMatchObject({ status: "warn" });
     expect(check(d, "caps.wide").detail).toContain("host.pty is a sensitive permission");
@@ -134,7 +134,7 @@ describe("hard-coded colours", () => {
   });
 
   it("the readiness check and the problems list both name the line", () => {
-    const d = setFile(draftOf("live"), "styles", draftOf("live").files.styles + "\n.x { color: #ff0000; }\n");
+    const d = setFile(draftOf("live"), "styles", `${draftOf("live").files.styles}\n.x { color: #ff0000; }\n`);
     const c = check(d, "styles.tokens");
     expect(c).toMatchObject({ status: "warn" });
     expect(c.detail).toMatch(/^Line \d+: color uses #ff0000\./);

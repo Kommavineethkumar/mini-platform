@@ -28,7 +28,7 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
   events: readonly Busy[]; onEvent: () => void;
   /** Where an hour stands on the schedule, in a few words; "" for nowhere. */
   placed: (hour: Row) => string;
-  /** The buttons of an hour that is still open. */
+  /** The buttons of an hour. */
   actions: (hour: Row) => ComponentChildren;
   /** The hour as a form, while it is being changed. */
   edit: (hour: Row) => ComponentChildren;
@@ -47,7 +47,7 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
     return <ItemRow key={h.id} editing={!!form} data-row={String(h.id)} data-flip-key={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{form || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
         <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
-      {h.status !== "completed" && <div class="row-acts">{actions(h)}</div>}
+      <div class="row-acts">{actions(h)}</div>
     </>}</ItemRow>;
   })}</>;
 }

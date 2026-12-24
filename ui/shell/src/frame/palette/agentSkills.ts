@@ -62,6 +62,9 @@ export const skillSub = (s: PaneSkill, run = false): string => {
   return run ? [`Press ${enterWord()} to run it`, about].filter(Boolean).join(" · ") : about || "Skill";
 };
 
+/** "draft-reply" as people read it: "Draft reply". */
+export const skillTitle = (name: string): string => { const w = name.replace(/[-_:]+/g, " ").trim() || name; return w.charAt(0).toUpperCase() + w.slice(1); };
+
 /** Rows for the skills `query` finds (all words in the name or description); with nothing typed, the first few. */
 export function skillRows(skills: readonly PaneSkill[], query: string, itemId: string): PaletteItem[] {
   const q = query.trim().replace(/^\//, "");
@@ -74,8 +77,8 @@ export function skillRows(skills: readonly PaneSkill[], query: string, itemId: s
   return sorted.slice(0, q ? SKILLS_TYPED_CAP : SKILLS_IDLE_CAP).map((skill) => {
     const run = !!typed && skill.name.toLowerCase() === typed;
     return {
-      id: `${SKILL_ROW_PREFIX}${skill.name}`, kind: "agent", title: `/${skill.name}`, sub: skillSub(skill, run), icon: "wand",
-      keywords: ["skill"], data: { skill, itemId, run } satisfies SkillRowData,
+      id: `${SKILL_ROW_PREFIX}${skill.name}`, kind: "agent", title: query.trim().startsWith("/") ? `/${skill.name}` : skillTitle(skill.name), sub: skillSub(skill, run), icon: "wand",
+      keywords: ["skill", skill.name], data: { skill, itemId, run } satisfies SkillRowData,
     };
   });
 }
@@ -113,7 +116,7 @@ const TRAILING = new Set(["typed", "verb", "agent", "web"]);
 export function placeSkills(groups: readonly PaletteGroup[], skills: PaletteGroup, query: string): PaletteGroup[] {
   const word = query.trim().replace(/^\//, "").toLowerCase().split(/\s+/)[0] ?? "";
   const lookingForSkills = skills.items.some((i) => i.id === BROWSE_ROW_ID) && ((word.length >= 3 && "skills".startsWith(word)) || (word.length >= 5 && "browse".startsWith(word)));
-  const strong = !word || lookingForSkills || skills.items.some((i) => i.title.slice(1).toLowerCase().startsWith(word));
+  const strong = !word || lookingForSkills || skills.items.some((i) => isSkillRow(i) && i.data.skill.name.toLowerCase().startsWith(word));
   const at = (i: number) => [...groups.slice(0, i), skills, ...groups.slice(i)];
   if (strong) {
     const bar = groups.reduce((last, g, i) => (g.key === OWN_GROUP_KEY || g.key === ANSWERS_GROUP_KEY || g.key === UNDO_GROUP_KEY ? i : last), -1);

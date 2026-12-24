@@ -17,6 +17,7 @@ import { PickRecipe } from "./PickRecipe";
 import { PickForSeveral } from "./PickForSeveral";
 import { type Picked, readForThings, starterForAll, wayFor } from "../forThings";
 import { ChooseRecipe } from "./ChooseRecipe";
+import { PagePicks } from "./PagePicks";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AskSheet } from "./Asks";
@@ -47,6 +48,8 @@ import type { IdeaNote } from "../ideas";
 import { Ideas } from "./Ideas";
 import { MadeIdeas } from "./MadeIdeas";
 import type { MadeIdea } from "../madeIdeas";
+import type { WatchRef } from "../pageChange";
+import { PAGE_PICKS, type PagePick, pageStart } from "../ready/pages";
 import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { escapeClears, isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
@@ -103,6 +106,8 @@ type Panel =
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number; /** Opened to change the answer its last run stopped at. */ fixing?: Fixing }
   /** A ready idea for an app the person made, filled in and not kept yet. */
   | { kind: "made"; idea: MadeIdea }
+  /** A ready-made one for a watched page (../ready/pages.ts). */
+  | { kind: "page"; pick: PagePick; watch: WatchRef }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
   | { kind: "start"; start: Start }
   /** A teammate's ask for cover, looked over before the person says yes to it. */
@@ -518,7 +523,9 @@ export function App() {
       )}
       {panel.kind === "choose" && (
         <ChooseRecipe after={panel.after ? find(panel.after) : undefined} when={panel.start && waitWords({ triggerOnEvent: panel.start.event, watch: panel.start.watch })} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
-          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : panel.start ? { start: { ...panel.start, eventInputs: suggestedFill(panel.start.event ?? "", r.inputs, {}) } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
+          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : panel.start ? { start: { ...panel.start, eventInputs: suggestedFill(panel.start.event ?? "", r.inputs, {}) } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} without={panel.start?.watch && PAGE_PICKS.map((p) => p.id)}
+          first={((watch) => watch && <PagePicks watch={watch} actions={d.actions} catalogue={d.catalogue} installed={d.installed} recipes={d.recipes ?? []} routines={d.routines ?? []}
+            onPick={(pick) => setPanel({ kind: "page", pick, watch })} onOpen={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} />)(panel.start?.watch)} />
       )}
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
@@ -580,6 +587,10 @@ export function App() {
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
+      {panel.kind === "page" && (
+        <RoutineSheet key={`page ${panel.pick.id} ${panel.watch.id}`} recipe={find(panel.pick.id) ?? panel.pick.recipe} start={pageStart(panel.pick, panel.watch)} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={find(panel.pick.id) ? undefined : () => api.keepNew(panel.pick.recipe)}
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+      )}
       {panel.kind === "made" && (
         <RoutineSheet key={`made ${panel.idea.key}`} recipe={panel.idea.recipe} start={panel.idea.start} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={() => api.keepNew(panel.idea.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
@@ -623,7 +634,7 @@ const showsRecipe = (panel: Panel, recipeId: string) => panel.kind === "detail" 
 const MENU_WIDTH = 220;
 /** A row shows a status pill only when the last run needs the person: the rest is in the row's history. */
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
-const HEAD_MENU_WIDTH = 240;
+const HEAD_MENU_WIDTH = 260;
 /** With this many recipes or fewer, there is nowhere to go to that is not in sight. */
 const GROUPS_FROM = 12;
 
@@ -784,7 +795,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
               <button type="button" class="rc-row-open" aria-label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} aria-describedby={`routine-${r.id}-when`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>
                 <span class="chev"><Icon name={expanded ? "down" : "right"} size={14} /></span>
                 <span class="main">
-                  <span class="t">{r.label}</span>
+                  <span class="t" title={r.label}>{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={12} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
                     {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : heldNow && next === undefined ? (isOnce(r) ? (r.held?.until === undefined ? "Will not run if its day comes during the pause" : "Its day comes during the pause, so it will not run") : "Waits until routines are back on") : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : r.cover ? "No run left" : "Not scheduled") : r.cover && ended(r, Date.now()) ? "Off, as the cover is over" : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}

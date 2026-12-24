@@ -19,7 +19,7 @@ const HIT: &str = r#"(x,y) => {
     if(!media && p.matches?.('img,video,audio'))media=p;
     editable ||= !!p.isContentEditable || (p.matches?.('input,textarea') && !p.disabled && !p.readOnly);
   }
-  const selection=e?.matches?.('input,textarea') && typeof e.selectionStart==='number'
+  const selection=e?.matches?.('input[type=password]') ? '' : e?.matches?.('input,textarea') && typeof e.selectionStart==='number'
     ? e.value.slice(e.selectionStart,e.selectionEnd) : d.getSelection()?.toString()||'';
   return {linkUrl:a?.href,linkText:a?.textContent||undefined,
     mediaType:media?({IMG:'image',VIDEO:'video',AUDIO:'audio'}[media.tagName]):null,
@@ -376,8 +376,19 @@ impl Chromium {
         });
     }
 
-    pub async fn hit_test(&self, id: &str, app: &str, x: f64, y: f64) -> MiniResult<Value> {
-        self.eval(id, app, &format!("({HIT})({x},{y})")).await
+    /// `menu`: the question is for a right-click just made there, so the answer also says `menuTaken` when the page has a menu of its own.
+    pub async fn hit_test(&self, id: &str, app: &str, x: f64, y: f64, menu: bool) -> MiniResult<Value> {
+        if !menu {
+            return self.eval(id, app, &format!("({HIT})({x},{y})")).await;
+        }
+        let (t, asked) = (self.owned(id, app)?.0, Instant::now());
+        let script = format!("({HIT})({x},{y})");
+        let (hit, taken) = tokio::join!(self.eval(id, app, &script), t.auto.menu_taken(asked));
+        let mut hit = hit?;
+        if taken && hit.is_object() {
+            hit["menuTaken"] = json!(true);
+        }
+        Ok(hit)
     }
 
     pub(super) async fn update_cursor(&self, id: &str, app: &str, x: f64, y: f64) {
@@ -458,10 +469,10 @@ impl Chromium {
         let mut previous = None;
         self.update(id, |t| {
             t.announcing += 1;
+            t.announced += 1;
             previous = Some(t.clone());
         });
         let Some(previous) = previous else { return };
-        let navigation = previous.auto.nav_started();
         let (me, id) = (self.clone(), id.to_owned());
         tokio::spawn(async move {
             me.refresh_history(&id).await;
@@ -473,7 +484,9 @@ impl Chromium {
             let t = { me.tabs.lock().unwrap().get(&id).cloned() };
             let Some(t) = t else { return };
             let state = json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward});
-            if t.url == previous.url && t.auto.nav_started() == navigation {
+            // Only a newer report takes this one's place, never a load that merely starts: Chrome can say once more that the
+            // page is loading after its document has arrived, and the app would then never hear where the page went.
+            if t.url == previous.url && t.announced == previous.announced {
                 me.page_event(&t.app_id, &id, "navigated", state.clone());
             }
             if owed && !t.loading {

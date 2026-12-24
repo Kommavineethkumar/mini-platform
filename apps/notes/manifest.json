@@ -182,8 +182,15 @@
               "updatedAt"
             ]
           },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "undo": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
             "properties": {
               "action": {
@@ -2736,6 +2743,10 @@
           "title": {
             "type": "string",
             "description": "What the page, chat or document is called"
+          },
+          "code": {
+            "type": "boolean",
+            "description": "With path, for a file of code: each note also says which lines of it the note names (code: line, to), with the code it keeps of them"
           }
         }
       },
@@ -2754,7 +2765,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet, and code when it was asked for). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
           }
         },
         "required": [
@@ -4365,7 +4376,8 @@
         "files.picture.read.v1",
         "teamboard.work.tasks.v1",
         "canvas.copies.where.v1",
-        "terminal.steps.ready.v1"
+        "terminal.steps.ready.v1",
+        "editor.code.look.v1"
       ]
     }
   ],

@@ -92,7 +92,7 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - `const item = await mini.shared.pick({ title: "Link a team item" }); if (item) insertLink(item.link);` lets the person put any of the team's items in what your app holds, from a list Mini draws ("Putting an item in what you write", below).
 - `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
-- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk.
+- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk. With `discussion: "handOver"` Mini still offers "Hand to a teammate" and a look, for an app that has comments and no way to give the item to somebody.
 - Notes tells a person named in a comment on a note's text through an open channel with a plain title, `comments on the note “Launch plan”`, never through the note's discussion ([note-text-comments](note-text-comments.md)). Its link's key is `<note id>#t.<comment id>`: a key may lead to a place inside the item, and the app that made it is the one that reads it.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
@@ -245,6 +245,15 @@ Added 2026-12-24 (`ui/shell/src/state/waitingComments.ts`, `frame/WaitingComment
 - **Where it is kept.** Local storage, `mini.discussions.waiting.v1`, with its words, until it is sent: 50 at most, 30 days. The web engine keeps it, so Mini does not encrypt it ([data-protection.md](data-protection.md)).
 - **Known limits.** Only comments. A question, a look, a hand-over and a decision still ask for a connection, and say so. A half-written comment is kept for as long as the window lives.
 
+### A discussion without a connection
+
+Added 2026-12-24 (`openThread` and `showHeld` in `ui/shell/src/state/itemThread.ts`).
+
+- **Looked at before in this window:** it shows as it was, at once, under "You are offline. New comments show when you are online again."
+- **Not looked at here:** "You are offline. The comments show when you are online again. What you write here goes out then." There is a place to write a comment, and nothing else to press: whom it is with, or that it is settled, cannot be known.
+- **Back online:** it is read again by itself, as the account's status says so. "Try again" is there only when the Portal should be in reach and did not answer.
+- **What is held:** the last 30 discussions, 200 comments of each, in memory and for the person who read them. Nothing of it is written to the disk: other people's words would stand there in the web engine's own store, which Mini does not encrypt. So after a restart without a connection there is only the place to write. A discussion the Portal says no to is let go of.
+
 ### The index is kept short
 
 Added 2026-12-24. The Portal takes 2 000 entries, or 4 MB, in one room and refuses the next with 413 (`MAX_ROOM_ENTRIES`, `crates/mini-portal/src/service/collab.rs`). Nothing ever left the index, so a busy team would one day have been unable to start a discussion or show whom an item is with. Now the oldest settled lines leave it (`ui/shell/src/state/discussionsTidy.ts`, rules in `sdk/types/discussionTidy.ts`).
@@ -336,6 +345,11 @@ sent stays.
 It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry for each conversation under the account,
 organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
 newest are kept, for thirty days.
+
+A message that was sent without a connection waits in its app's own queue (`mini.messages`) and goes out while that app is open.
+Mini counts what waits there (`collab.keeps`, `ui/shell/src/state/unsent.ts`): closing the app says "1 message in Portal is not
+sent yet", and when the connection is back while the app is still closed, a notice says that it waits and offers to open Portal.
+Opening it sends the message.
 
 ### A project's conversations
 
@@ -622,7 +636,7 @@ Added 2026-12-24. "Ask with answers…", under "Ask…" in the discussion's comp
 
 - **The question is a message** in the item's channel, `subject: "question"`, so notifications, unread and the counts are those of any comment. Its body is plain text, "Blue or green?", then a line for each answer, "1. Blue", and "Pick one or several." at the end where that is so. An older Mini and Portal's Messages show that text. Who asks, the words and the answers are read from the message and from nowhere else; one that is not whole is drawn as text. An @ in the question lists people as in a comment (`frame/MentionList.tsx`), and whoever is named finds the question in their inbox, to answer there.
 - **Picking.** A press picks, a press on another answer changes it, a press on one's own takes it back. Each answer has a quiet bar, a count and a tick on one's own; who picked it shows on hover and focus and is in the button's name ("Blue, 2: Priya and Leo"). Before the first pick a line says that everyone in the workspace or project sees who picked what. The press shows at once and goes back, with words, when the Portal did not take it.
-- **The room.** `picks` under app id `core`. One entry per person and question, `pick:<message>:<their Portal user id>`: `{ v: 1, conversation, place, picks: [0], via? }`, where `place` is the message's seq and `via` the agent that picked for them, shown as "Priya via Claude" until they press themselves. One per question by whoever asked, `ask:<message>`: `{ v: 1, conversation, place, closed?, until? }`, where `closed` is how many people had picked and `until` when it closes by itself.
+- **The room.** `picks` under app id `core`. One entry per person and question, `pick:<message>:<their Portal user id>`: `{ v: 1, conversation, place, picks: [0], via? }`, where `place` is the message's seq and `via` the agent that picked for them, shown as "Priya via Claude" until they press themselves. One per question by whoever asked, `ask:<message>`: `{ v: 1, conversation, place, closed?, until? }`, where `closed` is how many people had picked and `until` when it closes by itself. The Portal keeps each of these only from the person it is of, and takes out somebody else's only when it counts nowhere or is old (PORTAL_API.md, `crates/mini-portal/src/service/collab_picks.rs`).
 - **Whose it is.** As with a status, an entry counts only when the Portal's stamp (`by`) is the person its id names, and a closing only when the stamp is whoever sent the message. No name and no result is taken from what an entry says of others: every Mini counts the picks itself. What a changed Mini of a teammate who may write can do is delete a pick or write over it, never change it into another.
 - **It waits first.** An open question by somebody else that the person has not answered stands above the decisions: "Priya asks: Blue or green?", the newest one, with how many more there are. A press goes to it. One further back than the messages on screen is found by the `place` in its `ask` entry, one read each, ten at most. It is no count and no badge.
 - **In the list.** "Discussions" says under an item that something is being asked there: "1 open question, 2 answers", or "3 open questions". It is counted from the room alone, for everyone in the place, and no message is read for it.
@@ -640,9 +654,10 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 * **In the inbox** it stands under "Asked of everyone", see that part.
 * **Names show, and the screen says so.** The Portal tells everybody in a place who wrote each entry, so a poll without names would be a promise Mini cannot keep. The form and each open poll say "Everyone in Design sees who picked what."
 * **What came out becomes work.** "Make a task…" on a closed poll that somebody answered puts it on the board of the place, for whoever is picked, with one line on where it came from (`frame/PlaceTask.tsx`, which look backs share). The poll then shows the task and how it stands, read from the board, in place of the button. "How the week went" lists what a poll came to under Decided.
-* **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers, `made:<id>:<who made it>:<task>` a task made of it. Each counts only when the Portal's stamp of who wrote it is the person the id names (`sdk/types/teamPolls.ts`).
+* **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers, `made:<id>:<who made it>:<task>` a task made of it. Each counts only when the Portal's stamp of who wrote it is the person the id names (`sdk/types/teamPolls.ts`). The Portal keeps an entry in this room only from the person its id names, and takes out somebody else's only once nobody reads or counts it (PORTAL_API.md, `crates/mini-portal/src/service/collab_asked.rs`). A Mini clears old entries by the same terms.
 * **An answer is for the words it was given to.** A pick names a short form of the question and its answers, so words changed afterwards never turn somebody's answer into another.
 * **It ends.** A new poll closes at the furthest time offered, a week at most, unless whoever asks picks another or "When I close it"; then it is 30 days, as for any question. Whoever asked can close it, open it again and take it out, each with Undo.
+* **Who it waits for.** In the list, whoever asked an open poll reads who has not answered yet, or that everyone has (`state/pollWaits.ts`). Only people the place lists who can answer count. Nobody else is shown this, and Mini sends no reminder: picking nothing is fine.
 * **Five at one time.** The last 30 that closed can be read for 30 days, and the rest are cleared when somebody asks the next one. What belongs to a poll that was taken out waits until it is 30 days old, so that Undo brings all of it back. One that was asked more than 30 days ago can not be opened again.
 * **Asked once.** A poll, and a look back, gets its id before it is sent, so pressing the button again after an answer that was lost makes no second one.
 * **When the place changes.** Undo still works after a switch to another workspace, both dialogs close, and what was typed is kept. After a break in the connection the room is read again (`askedRoom.ts`).
@@ -650,10 +665,11 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 
 ### A look back
 
-Added 2026-12-24. When a piece of work is done, a look back asks everybody in the workspace or project three questions, one after the other: what went well, what did not, and what to change next time. It starts from "Look back…" in the command bar, a finished project's card on Home, a reached goal, or "Look back on it…" where Mini says that work is finished (`frame/LookBackDialog.tsx`).
+Added 2026-12-24. When a piece of work is done, a look back asks everybody in the workspace or project three questions, one after the other: what went well, what did not, and what to change next time. It starts from "Look back…" in the command bar, a finished project's card on Home, a reached goal, or "Look back on it…" where Mini says that work is finished (`frame/LookBackDialog.tsx`). One of these pressed where a look back on the same words is open opens that one, so a finished project gets one and not one from each person who presses; the form says so too, and a second one can still be started there.
 
 * **Write first, then read.** Somebody who has not written yet sees how many have, and is asked to write before reading, so that people say what they saw themselves. "Read them now" shows it all the same. What a person writes stays on their device until "Share with everyone", and the three parts go out together.
 * **Something to go by.** Under each question, "What was finished and decided" opens the lines "How the week went" offers for the four weeks up to the look back (`frame/LookBackFacts.tsx`). They are read when it is opened, and nothing of them is kept or sent.
+* **Who it waits for.** Once somebody has written, whoever started an open look back reads who has not yet, counted as for a poll. Nobody else is shown this, and Mini sends no reminder.
 * **Me too** says a note is true for somebody else as well. The order does not move while people read. Once the look back is closed, what most people said comes first.
 * **What to change becomes work.** "Make a task…" on any note puts it on the board of the place, for whoever is picked, with one line on where it came from. The look back shows how each next step stands, read from the board. The next look back in the same place starts with what came of the last one.
 * **Copy** puts all of it on the clipboard as text, for whoever can read it, since only the last eight stay (`frame/lookBackText.ts`).

@@ -62,8 +62,8 @@ li.brief-could { display: flex; flex-wrap: wrap; align-items: center; gap: var(-
 .brief-undo { margin: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-lift); }
 /* It floats over the end of the messages: nothing moves when it comes or goes. */
 .brief-held { position: relative; height: 0; }
-.brief-held + .brief-held > div { bottom: calc(var(--sp-2) + var(--hit-lg) + var(--sp-2)); }
 .brief-held > div { position: absolute; bottom: var(--sp-2); left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 2 * var(--sp-3)); box-sizing: border-box; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-35); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--card-lift); }
+.brief-held + .brief-held > div { bottom: calc(var(--sp-2) + var(--hit-lg) + var(--sp-2)); }
 
 /* ---------------------------------------------------------------- in short */
 .brief-facts { flex: none; border-bottom: 1px solid var(--hair); }

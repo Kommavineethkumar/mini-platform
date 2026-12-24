@@ -301,7 +301,7 @@ describe("idempotency and runs per hour", () => {
     let admitted = 0;
     for (let i = 0; i < MAX_IDEMPOTENCY_ENTRIES + 20; i++) {
       const c = await claimTriggerIdempotency(kv, "bot", `n${i}`, t + i);
-      if (c.claimed) (admitted++, await recordTriggerIdempotency(kv, "bot", `n${i}`, t + i, { fired: true, conversationId: "bot" }));
+      if (c.claimed) { admitted++; await recordTriggerIdempotency(kv, "bot", `n${i}`, t + i, { fired: true, conversationId: "bot" }); }
       else expect(c).toEqual({ claimed: false, full: true });
     }
     expect(admitted).toBe(MAX_IDEMPOTENCY_ENTRIES);
@@ -558,7 +558,7 @@ describe("remote steering of a headless run", () => {
 
   it("agent.run.steer.v1 reaches a running headless run, which shows the model the message at its next step", async () => {
     const asks: any[] = [];
-    let steered: any;
+    let steered: unknown;
     const { ctx, kv } = fakeCtx(async (args, n) => {
       asks.push(args);
       if (n === 0) {
@@ -911,7 +911,7 @@ describe("a bot run's claim is settled after the last write made for its run", (
     const { ctx, kv } = fakeCtx((_args, n) => (n === 0 ? [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "milk" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 5 } }] : say("Tried.")));
     kv.set("conv:bot", botConv("bot", { botMode: "full", botAllowedActions: ["notes.create.v1"], botTriggers: [{ id: "t1", kind: "event", label: "E", enabled: true }] }));
     const cap = ctx.cap.bind(ctx);
-    ctx.cap = async (c: string, op: string, args: any = {}) => {
+    ctx.cap = async (c: string, op: string, args: unknown = {}) => {
       if (c === "actions.invoke" && op === "invoke") throw Object.assign(new Error("gateway timed out"), { code: "timeout" });
       return cap(c, op, args);
     };
@@ -967,7 +967,7 @@ describe("a bot run's claim when an approval wait or a follow-up fails", () => {
   function approvalHost(ctx: ReturnType<typeof fakeCtx>["ctx"], wait: () => Promise<any>) {
     const cap = ctx.cap.bind(ctx);
     let invokes = 0;
-    ctx.cap = async (c: string, op: string, args: any = {}) => {
+    ctx.cap = async (c: string, op: string, args: unknown = {}) => {
       if (c === "actions.invoke" && op === "invoke") {
         invokes++;
         return { status: "pending", request: "req_1", invocation: "i" };
