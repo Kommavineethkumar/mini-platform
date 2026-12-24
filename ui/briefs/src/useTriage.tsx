@@ -7,7 +7,9 @@ import { conversationTitle, type KindFilter, type Names } from "@mini/sdk/conver
 import { backWords, placeOf, type Aside } from "./aside";
 import { standingOf, type Standing, type Turn } from "./brief";
 import { AttentionTabs, KindMenu, NothingWaits, WaitingFirst, turnWords, type Attention, type ChipKind, type Put, type Waiting } from "./Briefs";
+import { WithBots } from "./BotLine";
 import { useAsides } from "./useAsides";
+import type { Bots } from "./useBots";
 
 export interface Triage<C extends MailItem> {
   standings: ReadonlyMap<string, Standing>;
@@ -104,7 +106,16 @@ export function TriageUndo({ t }: { t: Triage<MailItem> }) {
   return t.undone && <div class="brief-undo" role="status"><span class="ell">{t.undone.words}</span><Button size="sm" title="Take it back (Z)" onClick={t.undone.undo}>Undo</Button></div>;
 }
 /** Where a conversation will open: the questions that wait, or that none does. */
-export function TriageFirst({ t, convs, names, me, onAsk, onOpen, onTheirs }: {
+export function TriageFirst({ t, convs, names, me, bots, onAsk, onOpen, onLine, onTheirs }: {
+  t: Triage<MailItem>; convs: readonly MailItem[]; names: Names; me: Address; onAsk: (id: string, e: MouseEvent) => void; onOpen: (id: string, e: MouseEvent) => void; onTheirs: () => void;
+  bots?: Bots; onLine?: (id: string, at: { message: string; line: { start: number } } | null, e: MouseEvent) => void;
+}) {
+  // Only conversations still here; Board has the others' work.
+  const given = bots && onLine ? bots.open.filter((x) => convs.some((c) => c.id === x.conversation)) : [];
+  const first = <FirstOf t={t} convs={convs} names={names} me={me} onAsk={onAsk} onOpen={onOpen} onTheirs={onTheirs} />;
+  return given.length && onLine ? <div class="brief-firsts">{first}<WithBots rows={given} onOpen={onLine} /></div> : first;
+}
+function FirstOf({ t, convs, names, me, onAsk, onOpen, onTheirs }: {
   t: Triage<MailItem>; convs: readonly MailItem[]; names: Names; me: Address; onAsk: (id: string, e: MouseEvent) => void; onOpen: (id: string, e: MouseEvent) => void; onTheirs: () => void;
 }) {
   if (t.waiting.length) return <WaitingFirst rows={t.waiting} names={names} me={me} onOpen={onAsk} />;
