@@ -3,6 +3,7 @@
 // was. A box lends its fill and outline, a connector its colour, route, heads and line style; between a box and a
 // connector only the colour carries. The look can also be copied and pasted from the command menu or with Mod+Alt+C and
 // Mod+Alt+V, so it travels to shapes far apart on the board. It only ever writes fields Inspect already writes.
+import { isLocked } from "./layerFlags";
 import { patchOps, type ShapePatch } from "./review";
 import { isBox, isConnector, type Doc, type DocOp, type Fill, type Head, type Line, type Route, type Shape, type ShapeId } from "./model";
 
@@ -38,11 +39,11 @@ export function lookPatch(s: Shape, look: Look): ShapePatch | null {
   return s.kind === "text" ? null : { fill: look.stroke, ...(s.stroke !== "none" ? { stroke: look.stroke } : {}) };
 }
 
-/** The edit that gives every shape in `ids` the look, as one undo step; shapes that already wear it are left alone. */
+/** The edit that gives every shape in `ids` the look, as one undo step; shapes that already wear it, and locked ones, are left alone. */
 export function borrowOps(doc: Doc, ids: readonly ShapeId[], look: Look): DocOp[] {
   const ops: DocOp[] = [];
   for (const id of new Set(ids)) {
-    const s = doc.get(id), patch = s ? lookPatch(s, look) : null;
+    const s = doc.get(id), patch = s && !isLocked(s) ? lookPatch(s, look) : null;
     if (patch) ops.push(...patchOps(doc, [id], patch));
   }
   return ops;

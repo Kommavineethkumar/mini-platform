@@ -30,7 +30,7 @@ describe("the team's pages, for Mini's search and an agent", () => {
   it("lists each page once with who, why, its groups and its short links, and the notes that still stand", async () => {
     const d = device();
     await keepMe(d.cap, scope, asha.id, "Harbour", NOW);
-    d.hold("p:tides1", page("https://tides.example/", "Tide tables", ben, { why: "For Friday" }), ben.id);
+    d.hold("p:tides1", page("https://tides.example/", "Tide tables", ben, { why: "For Friday", needed: "2099-01-01" }), ben.id);
     d.hold("p:boats1", page("https://boats.example/", "Boats", asha), asha.id);
     d.hold("g:trip1", { v: 1, name: "Whale trip", at, by: ben }, ben.id);
     d.hold("t:trip1:page1", page("https://tides.example/", "Tides", ben), ben.id);
@@ -43,7 +43,7 @@ describe("the team's pages, for Mini's search and an agent", () => {
     d.kv.set(`${base}/e/p:gone1`, { tomb: true, by: ben.id, seq: 99, at });
     const out = await d.ask();
     expect(out.pages).toEqual(expect.arrayContaining([
-      { url: "https://tides.example/", title: "Tide tables", sharedBy: "Ben", sharedAt: at, readingList: true, why: "For Friday", unread: true, groups: ["Whale trip"], shortLinks: ["go/tides"] },
+      { url: "https://tides.example/", title: "Tide tables", sharedBy: "Ben", sharedAt: at, readingList: true, why: "For Friday", unread: true, neededBy: "2099-01-01", groups: ["Whale trip"], shortLinks: ["go/tides"] },
       { url: "https://boats.example/", title: "Boats", sharedBy: "you", sharedAt: at, readingList: true },
       { url: "https://lunch.example/", title: "Lunch", sharedBy: "Ben", sharedAt: at, groups: ["Whale trip"] },
     ]));
