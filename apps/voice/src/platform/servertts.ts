@@ -122,18 +122,35 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
   };
 }
 
+const STUCK = Symbol("stuck");
+/** Waking a context and decoding a sentence take milliseconds. */
+export const CONTEXT_STUCK_MS = 4000;
+
 /** Plays a clip with Web Audio (no media element, so the app's content policy does not come into it). */
 export function createPlayer(win: Window = window): Play | null {
   const w = win as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
   const Ctx = w.AudioContext ?? w.webkitAudioContext;
   if (typeof Ctx !== "function") return null;
   let shared: AudioContext | null = null;
-  return async (clip) => {
+  // An audio context can stop answering (seen in WebKit during a long text): neither step ever settles. It is given up for a new one.
+  const inTime = <T,>(p: Promise<T>) => new Promise<T | typeof STUCK>((yes, no) => {
+    const t = win.setTimeout(() => yes(STUCK), CONTEXT_STUCK_MS);
+    p.then(yes, no).finally(() => win.clearTimeout(t));
+  });
+  const ready = async (audio: string, again = false): Promise<{ ctx: AudioContext; buffer: AudioBuffer }> => {
     shared ??= new Ctx();
     const ctx = shared;
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
-    const bytes = Uint8Array.from(win.atob(clip.audio), (c) => c.charCodeAt(0));
-    const buffer = await ctx.decodeAudioData(bytes.buffer);
+    const woke = ctx.state === "suspended" ? await inTime(ctx.resume().catch(() => {})) : undefined;
+    // Decoding takes the bytes away, so each try has its own.
+    const buffer = woke === STUCK ? STUCK : await inTime(ctx.decodeAudioData(Uint8Array.from(win.atob(audio), (c) => c.charCodeAt(0)).buffer));
+    if (buffer !== STUCK) return { ctx, buffer };
+    if (shared === ctx) shared = null;
+    void ctx.close?.().catch(() => {});
+    if (again) throw new Error("The sound could not be played on this device.");
+    return ready(audio, true);
+  };
+  return async (clip) => {
+    const { ctx, buffer } = await ready(clip.audio);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);

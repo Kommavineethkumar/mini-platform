@@ -46,6 +46,8 @@ function isPidAlive(pid) {
   }
 }
 
+let taken = 0;
+
 /**
  * Acquire a lightweight cross-worktree execution slot. Automatically reaps dead PIDs so crashed
  * builds never leak slots. Returns `{ activeSlots, release }`.
@@ -56,7 +58,8 @@ export function acquireWorktreeSlot(cacheRoot, kind = "build") {
   let activeSlots = 1;
   try {
     mkdirSync(slotsDir, { recursive: true });
-    slotPath = join(slotsDir, `${kind}-${process.pid}-${Date.now()}.slot`);
+    // Counted, not timed: two slots taken in the same millisecond would share one file.
+    slotPath = join(slotsDir, `${kind}-${process.pid}-${Date.now()}-${++taken}.slot`);
     writeFileSync(slotPath, `${process.pid}\n${kind}\n`);
 
     let alive = 0;

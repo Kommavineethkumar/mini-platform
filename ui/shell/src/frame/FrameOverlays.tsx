@@ -18,6 +18,7 @@ import { helpSheet } from "../state/firstDayStore";
 import { stepsSheet } from "../state/firstStepsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
+import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireStatus } from "../state/teamStatus";
 import { wireTitles } from "../state/titleFollow";
@@ -81,6 +82,7 @@ const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m)
 /** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.TeamActivity));
 // Widgets at a glance (labs.widgetglance)
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
@@ -95,6 +97,12 @@ function DiscussionMount() {
 function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
+}
+
+/** What changed in the team's items, in any window: read, and told, once the window is quiet. */
+function ActivityMount() {
+  useEffect(() => whenIdle(wireActivity), []);
+  return activitySheet.value ? <TeamActivity /> : null;
 }
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
@@ -121,6 +129,7 @@ export function Overlays() {
       {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
+      <ActivityMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
