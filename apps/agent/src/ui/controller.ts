@@ -82,7 +82,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { readChatWithRuns } from "../core/recall";
-import { parseGoalCommand } from "../core/templates";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -8686,6 +8686,16 @@ export class Controller {
     const templates = [next, ...others];
     await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
     this.set({ templates });
+  }
+
+  /** Keep a message to send again: it leads the "/" list under its first words. Resolves to its name there. */
+  async savePrompt(text: string): Promise<string> {
+    const kept = savedPromptOf(text, this.state.templates);
+    if (kept) return kept.name;
+    const taken = [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...this.state.templates, ...(this.state.skills ?? [])].map((x) => x.name);
+    const prompt = savedPrompt(text, taken);
+    await this.saveTemplate(prompt);
+    return prompt.name;
   }
 
   async deleteTemplate(id: string): Promise<void> {

@@ -8,6 +8,7 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
+import { savedPromptOf } from "../core/templates";
 import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
@@ -219,6 +220,23 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
+  // A message of yours, kept to send again: "/" in the message box lists it.
+  const kept = open?.kind === "menu" && what === "message" ? savedPromptOf(text, c.state.templates) : undefined;
+  const keepPrompt = async () => {
+    const was = kept;
+    close();
+    try {
+      if (was) {
+        await c.deleteTemplate(was.id);
+        toast(c, "Removed from saved prompts. This menu can save it again");
+      } else {
+        await c.savePrompt(text);
+        toast(c, "Saved. Type / in an empty message box to use it again");
+      }
+    } catch (e) {
+      toastError(c, e instanceof Error ? e.message : String(e));
+    }
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const toSlides = async () => {
@@ -251,6 +269,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.picked; close(); c.set({ prefill: { text: quoteText(part || text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
                   <span class="l"><Icon name="chat" size={13} />Quote in reply</span>
                   {open.picked ? <span class="s">Just the part you selected</span> : null}
+                </button>
+              )}
+              {text.trim() && what === "message" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
+                  <span class="l"><Icon name="pin" size={13} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
+                  {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
                 </button>
               )}
               {notes && text.trim() && (

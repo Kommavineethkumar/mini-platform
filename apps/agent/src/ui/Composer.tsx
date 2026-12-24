@@ -17,7 +17,7 @@ import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
-import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
+import { UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { readSettings } from "../core/settings";
@@ -643,8 +643,8 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
   return room;
 }
 
-const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
-const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", command: "layers", template: "doc", skill: "wand" };
 
 /** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
 const SUGGESTIONS_ID = "ag-suggestions";
@@ -1767,7 +1767,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     c.saveDraft(convId, value);
     ta.current?.focus();
   };
-  const pick = (name: string) => fill(`/${name} `);
+  /** A saved prompt comes back as its own words, to send or change; the rest as `/name `. */
+  const pick = (name: string) => {
+    const saved = s.templates?.find((t) => t.saved && t.name === name);
+    fill(saved ? savedWords(saved) : `/${name} `);
+  };
   /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
   const savingLast = useRef(false);
   const saveLast = async () => {

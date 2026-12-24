@@ -4,7 +4,7 @@ import { openFindInChat } from "./FindInChat";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BUILTIN_TEMPLATES } from "../core/templates";
+import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
 import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
@@ -64,7 +64,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "down", label: "Back to the later ones, then the empty box", group: "Message box" },
   { keys: "alt+up", label: "Move the selected queued message up", group: "Message box" },
   { keys: "alt+down", label: "Move the selected queued message down", group: "Message box" },
-  { keys: "/", label: "Commands, templates and skills", group: "Message box" },
+  { keys: "/", label: "Saved prompts, commands, templates and skills", group: "Message box" },
   { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
   { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
   { keys: "home", label: "Go to the top of the chat (outside the message box)", group: "This chat" },
@@ -205,6 +205,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
     if (seen.has(t.name)) continue;
     seen.add(t.name);
+    if (t.saved) {
+      out.push({ id: `tpl.${t.name}`, label: `Saved prompt: ${t.description}`, group: "Saved prompts", icon: "pin", words: "reuse template", run: () => c.set({ prefill: { text: savedWords(t), n: (c.state.prefill?.n ?? 0) + 1 } }) });
+      continue;
+    }
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
