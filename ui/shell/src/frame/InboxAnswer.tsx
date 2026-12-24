@@ -16,6 +16,24 @@ export function answerable(it: InboxItem): { reply: boolean; take: boolean } {
 /** What a row shows while it is answered, and after (`NoteWords.answer`). */
 export const answerState = (key: string): "open" | "done" | undefined => { const a = answerAt(key); return a.phase === "done" ? "done" : a.open ? "open" : undefined; };
 
+/** What a row says was said: its own words, and while it is answered what was said around them, so an answer needs no trip to the conversation. */
+export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | undefined; fresh: boolean }) {
+  const a = answerAt(it.key), open = a.phase !== "done" && a.open, lines = open ? a.lines : undefined, el = useRef<HTMLUListElement>(null);
+  // Long ones scroll: the words answered are in view then, and Tab reaches the list.
+  useEffect(() => {
+    const ul = el.current;
+    if (!ul || ul.scrollHeight <= ul.clientHeight) return;
+    ul.tabIndex = 0;
+    ul.querySelector("[data-here]")?.scrollIntoView?.({ block: "nearest" });
+  }, [lines]);
+  if (lines?.length) return (
+    <ul ref={el} class="inbox-talk" aria-label="What was said">
+      {lines.map((l) => <li key={l.id} data-here={l.here ? "" : undefined} aria-current={l.here ? "true" : undefined}><b>{l.who}</b> {l.words}</li>)}
+    </ul>
+  );
+  return said && (fresh || open) ? <div class="inbox-said" data-whole={open ? "1" : undefined}>{said}</div> : null;
+}
+
 /** The answers under a row's words. `follow` is asked before one is sent, and what it returns runs once it went, so the keyboard goes on to the next row; `back` runs when the box is closed. */
 export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; who: string; /** The row is under New. */ fresh: boolean; follow: () => () => void; back: () => void }) {
   const key = it.key, a = answerAt(key), can = answerable(it);

@@ -1,6 +1,7 @@
 import { tableProblems } from "../src/core/app/records";
 import { isGlyph } from "../src/core/appIcon";
 import { describe, expect, it } from "vitest";
+import { checkApp } from "../src/core/app/check";
 import { applyEdits } from "../src/core/app/edits";
 import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
@@ -8,9 +9,11 @@ import {
   BUILD_PROMPT_TOKEN_BUDGET,
   EDIT_PROMPT_TOKEN_BUDGET,
   briefSystemPrompt,
+  continueMessages,
   createMessages,
   EDIT_INSTRUCTION,
   editMessages,
+  FILE_LIMIT_KB,
   isSmallMemory,
   MAX_POLISH_FINDINGS,
   maxTokens,
@@ -164,8 +167,34 @@ describe("repairMessages", () => {
   it("a cut-off reply asks for a shorter whole file", () => {
     const [, , , user] = repairMessages(sent, "<!doctype html><html>", { kind: "truncated" });
     expect(user.content).toBe(
-      "Your reply was cut off. Reply again with the whole file, shorter: remove extra comments and repeated styles, keep every feature.",
+      "Your reply was cut off. Reply again with the whole file, shorter, well under 90 KB: remove extra comments and repeated styles, keep every feature.",
     );
+  });
+});
+
+describe("how large a file may be", () => {
+  it("is told to the planner and the builder once, as what a reply holds and the checks take", () => {
+    for (const prompt of [briefSystemPrompt(), systemPrompt()]) expect(prompt.split("90 KB")).toHaveLength(2);
+    // Code runs at about 3.3 characters a token (measured on finished apps), so the whole reply budget is just over the number.
+    expect(FILE_LIMIT_KB * KB).toBeLessThanOrEqual(maxTokens("") * 3.3);
+    const sizeError = (kb: number) => checkApp(`<!doctype html><html><body><script>${sized(kb * KB)}</script></body></html>`, HEADER).some((p) => p.code === "html.size" && p.severity === "error");
+    expect(sizeError(FILE_LIMIT_KB)).toBe(false);
+    expect(sizeError(FILE_LIMIT_KB + 10)).toBe(true);
+  });
+
+  it("goes on with a cut-off reply only inside the budget of a turn that carries the file", () => {
+    const sent = createMessages("A habit tracker");
+    const messages = continueMessages(sent, `@@SAY Hi\n<!doctype html><html>${sized(300)}`, 5 * KB);
+    expect(messages?.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(messages?.at(-1)?.content).toContain("End the file within 5 KB more.");
+    expect(continueMessages(sent, "<<<<<<< SEARCH\n<p>", 5 * KB)?.at(-1)?.content).not.toContain("KB");
+    expect(continueMessages(sent, `<!doctype html>${sized(EDIT_PROMPT_TOKEN_BUDGET * 3)}`, 5 * KB)).toBeNull();
+  });
+});
+
+describe("what a plan says of an export", () => {
+  it("includes the linked records or says what it leaves out", () => {
+    expect(briefSystemPrompt()).toContain("an export includes linked records (a candidate's notes) or says what it leaves out");
   });
 });
 

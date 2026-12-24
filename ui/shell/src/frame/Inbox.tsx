@@ -18,7 +18,7 @@ import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
-import { InboxAnswer, answerState, answerable } from "./InboxAnswer";
+import { InboxAnswer, InboxSaid, answerState, answerable } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { SnoozedGroup } from "./InboxSnoozed";
@@ -244,7 +244,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         ) : !rows.length && inboxSnoozed.value.length ? (
           <Empty icon="clock" title="All clear for now" sub="What you snoozed comes back at its time." />
         ) : !rows.length ? (
-          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, gives you a task, shares an app or asks for a review, it shows up here." />
+          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, answers you, gives you a task, shares an app or asks for a review, it shows up here." />
         ) : (
           <>
             {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
@@ -261,7 +261,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                       <div class="inbox-text">
                         <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
                         <div class="inbox-title" title={v.title}>{v.title}</div>
-                        {v.said && (v.unread || answerState(v.item.key) === "open") && <div class="inbox-said" data-whole={answerState(v.item.key) === "open" ? "1" : undefined}>{v.said}</div>}
+                        <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />

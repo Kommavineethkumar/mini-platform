@@ -27,6 +27,7 @@ import { StainKeptOpener } from "./StainKept";
 import { TRY_FIRST, findLabs, labGroupId, labGroups, labRowId, type LabGroup } from "./labsGroups";
 import { newLabs } from "./labsNew";
 import { labWords } from "./labWords";
+import { AppMissing, appIsOff } from "./AppMissing";
 import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export { labRowId } from "./labsGroups";
@@ -97,6 +98,8 @@ async function saveWaiting(): Promise<void> {
   } finally { saving = false; }
 }
 
+/** The one line for the apps whose switches cannot be used now. */
+const awayWords = (n: number, someOff: boolean) => `${n} ${n === 1 ? "app that is" : "apps that are"} not installed${someOff ? " or turned off" : ""}`;
 const switches = (n: number) => (n === 1 ? "1 switch" : `${n} switches`);
 
 /** The app a lab shows in, when it is an app that can be opened here. */
@@ -241,8 +244,9 @@ export function Labs(props: PageProps) {
     if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);
   };
 
-  /** One lab's row. `again` is a second showing of it (Good ones to try first): it takes no row id, so links go to its own group. */
-  const row = (lab: Lab, again = false) => {
+  /** One lab's row. `again` is a second showing of it (Good ones to try first): it takes no row id, so links go to its own group.
+   *  `told`: the group above already says that this app is not here, so its rows do not each say it again. */
+  const row = (lab: Lab, again = false, told?: string) => {
     const value = now?.[lab.id];
     const on = value === true;
     const needs = labNeeds(lab, installed);
@@ -255,7 +259,7 @@ export function Labs(props: PageProps) {
     const unread = !needs && !!now && value === undefined;
     const appId = lab.switch.kind === "app" ? lab.switch.app : undefined;
     const listedButUnavailable = !!needs && apps.value.some((a) => a.id === appId && a.enabled === false);
-    const state = needs ? (listedButUnavailable
+    const state = needs ? (told && told === appId ? "" : listedButUnavailable
       ? `Needs ${needs}, which is installed but unavailable here. Check Installed apps in the Library.`
       : `Needs ${needs}, which is not installed.`)
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
@@ -321,6 +325,8 @@ export function Labs(props: PageProps) {
 
   const lead = (g: LabGroup) => <span class="lab-lead" aria-hidden="true">{g.app ? <AppIcon appId={g.app} name={g.name} size={20} /> : <Icon name={g.icon ?? "box"} size={16} />}</span>;
   const missing = (g: LabGroup) => !!g.app && !!installed && !installed.has(g.app);
+  /** The app of a group that is not here: its rows are told once, above them. */
+  const told = (g: LabGroup) => (missing(g) ? g.app : undefined);
   const fold = (g: LabGroup) => {
     const on = g.labs.filter(isOn).length, newHere = g.labs.filter((l) => fresh.has(l.id)).length;
     return (
@@ -333,7 +339,7 @@ export function Labs(props: PageProps) {
           if (was && !el.open) el.scrollIntoView?.({ block: "nearest" });
         }}>
         <summary>{lead(g)}<span class="lab-name">{g.name}</span><span class="lab-count num">{newHere ? `${newHere} new · ` : ""}{on ? `${on} of ${g.labs.length} on` : g.labs.length === 1 ? "1 switch" : `${g.labs.length} switches`}</span></summary>
-        <div class="lab-rows">{labShelves(g.place, g.labs).map((s) => <Fragment key={s.name ?? ""}>{s.name && <h4 class="lab-shelf">{s.name}</h4>}{s.labs.map((l) => row(l))}</Fragment>)}</div>
+        <div class="lab-rows">{g.app && missing(g) && <AppMissing id={`${labGroupId(g.place)}-app`} appId={g.app} name={g.name} to={g.labs.length === 1 ? "use this switch" : "use these switches"} navigate={props.navigate} />}{labShelves(g.place, g.labs).map((s) => <Fragment key={s.name ?? ""}>{s.name && <h4 class="lab-shelf">{s.name}</h4>}{s.labs.map((l) => row(l, false, told(g)))}</Fragment>)}</div>
       </details>
     );
   };
@@ -367,7 +373,7 @@ export function Labs(props: PageProps) {
       )}
       {finding && setsHere(setsFound)}
       {finding ? (
-        setsFound.length && !found.length ? null : found.length ? found.map((g) => <SettingGroup key={g.place} title={<span class="lab-found">{lead(g)}{g.name}</span>}>{g.labs.map((l) => row(l))}</SettingGroup>)
+        setsFound.length && !found.length ? null : found.length ? found.map((g) => <SettingGroup key={g.place} title={<span class="lab-found">{lead(g)}{g.name}</span>} sub={g.app && missing(g) ? `${g.name} is ${appIsOff(g.app) ? "turned off" : "not installed"}, so ${g.labs.length === 1 ? "this" : "these"} cannot be turned on yet.` : undefined}>{g.labs.map((l) => row(l, false, told(g)))}</SettingGroup>)
           : <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No switches match "{q.trim()}".</> : "No switches to show."} body={q.trim() ? (onlyOn || onlyNew ? "Only some of the switches are being looked through." : "Try a shorter word, or the name of the app it is in.") : undefined}
               action={{ label: "Show every group", onClick: () => { showAll(); bar.current?.querySelector("input")?.focus(); } }} />
       ) : (
@@ -377,7 +383,7 @@ export function Labs(props: PageProps) {
           <SettingGroup id="labs-experiments" title="Parts of Mini">{parts.map(fold)}</SettingGroup>
           <SettingGroup id="labs-apps" title="Mini apps">
             {here.map(fold)}
-            {away.length > 0 && <MoreOptions name="labs-away" summary={<>Apps that are not available here<span class="lab-count num">{away.length}</span></>}>{away.map(fold)}</MoreOptions>}
+            {away.length > 0 && <MoreOptions name="labs-away" summary={awayWords(away.length, away.some((g) => !!g.app && appIsOff(g.app)))}>{away.map(fold)}</MoreOptions>}
           </SettingGroup>
         </>
       )}

@@ -226,7 +226,7 @@ export async function discussTeamPage(row: TeamRow): Promise<void> {
   });
   off();
   if (discussed.peek()?.key !== row.id) return;
-  if (opened) mini.shared.discuss(); else mini.ui.toast("Couldn’t open the discussion. Check your connection, then try again.");
+  if (opened) mini.shared.discuss(); else mini.ui.toastError("Couldn’t open the discussion. Check your connection, then try again.");
 }
 
 /** The page in the tab in front, in one that has it already, or in a new one. From here on it is a shared item until the person leaves it. */

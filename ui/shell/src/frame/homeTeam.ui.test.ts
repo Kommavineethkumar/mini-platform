@@ -21,11 +21,13 @@ import type { Person } from "../state/peopleHereLogic";
 import { ownLayoutRev, resetSharedLayoutsForTests, team, type TeamLayout } from "../state/sharedLayouts";
 import { now } from "../state/sidebar";
 import { apps, contexts, layout, pendingRequests, recents, winW } from "../state/store";
+import { activitySheet, loadActivity, lookedAt, resetActivityForTests } from "../state/teamActivity";
+import { activityId } from "../state/teamActivityLogic";
 import { must } from "../testSupport";
 import { Panes } from "./Panes";
 
 const sb = vi.hoisted(() => ({ entries: null as unknown as { value: SbEntry[] } }));
-const room = vi.hoisted(() => ({ entries: [] as { id: string; value: unknown; seq: number; by: string; at: number }[] }));
+const room = vi.hoisted(() => ({ entries: [] as { id: string; value: unknown; seq: number; by: string; at: number }[], changed: [] as { id: string; value: unknown; seq: number; by: string; at: number }[] }));
 vi.mock("../state/sidebar", async (orig) => {
   const { signal } = await import("@preact/signals");
   sb.entries = signal<SbEntry[]>([]);
@@ -35,7 +37,7 @@ vi.mock("../state/peopleHere", async (orig) => {
   const { signal } = await import("@preact/signals");
   return { ...(await orig<Record<string, unknown>>()), peopleHere: signal<Person[]>([]), goToPerson: vi.fn(() => true) };
 });
-vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readCoreRoom: vi.fn(async () => ({ head: room.entries.length, entries: room.entries, gone: [], whole: true })) }));
+vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readCoreRoom: vi.fn(async (_s: unknown, name: string) => { const entries = name === "activity" ? room.changed : room.entries; return { head: entries.length, entries, gone: [], whole: true }; }) }));
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<Record<string, unknown>>()), openInboxItem: vi.fn() }));
 vi.mock("./LayoutPicker", async (orig) => ({ ...(await orig<Record<string, unknown>>()), LayoutPicker: () => h("div", { id: "layouts" }) }));
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, FrameLayer: () => null }));
@@ -72,9 +74,9 @@ beforeEach(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
   winW.value = 1600; layoutMode.value = "shell"; layout.value = emptyLayout();
   apps.value = [{ id: NOTES, enabled: true, scope: { kind: "local" }, manifest: { id: NOTES, name: "Notes", category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Notes", slots: ["pane"] }] } }] as never;
-  sb.entries.value = []; pendingRequests.value = []; recents.value = []; people.value = []; inboxItems.value = []; room.entries = [];
+  sb.entries.value = []; pendingRequests.value = []; recents.value = []; people.value = []; inboxItems.value = []; room.entries = []; room.changed = [];
   contexts.value = TEAM as never;
-  localStorage.clear(); resetHomeTeamForTests(); resetDiscussionsForTests(); resetSharedLayoutsForTests();
+  localStorage.clear(); resetHomeTeamForTests(); resetDiscussionsForTests(); resetSharedLayoutsForTests(); resetActivityForTests();
   vi.clearAllMocks();
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -230,4 +232,34 @@ it("someone who may only look is not sent to a discussion they cannot read", asy
   await index(talk("plan", "Launch plan"));
   show();
   expect(section()).toBeNull();
+});
+
+const change = (key: string, title: string, who: string, name: string) => { room.changed.push({ id: activityId(NOTES, key, who), seq: room.changed.length + 1, by: who, at: NOW - 60 * MIN, value: { v: 1, app: NOTES, view: "main", key, title, by: who, byName: name } }); };
+/** What changed after the person last looked at the list. */
+const changedSince = async (...c: Parameters<typeof change>[]) => {
+  const scope = must(activeTeamScope.peek());
+  await act(async () => { await loadActivity(scope); lookedAt(scope, 0, true); });
+  for (const x of c) change(...x);
+  await act(async () => { resetActivityForTests(); await loadActivity(scope); });
+};
+
+it("one quiet line says what else changed, last, and opens the list", async () => {
+  await changedSince(["plan", "Launch plan", "priya", "Priya"], ["spec", "Spec", "leo", "Leo"], ["budget", "Budget", "sam", "Sam"], ["own", "Mine", "me", "Ana"]);
+  await index(talk("plan", "Launch plan"));
+  show();
+  // Launch plan has a row of its own, so the line leaves it out.
+  expect(said()).toEqual([["Launch plan", "2 new comments, the last from Priya · 5 min ago"], [undefined, "Sam and Leo changed 2 other things since you were here"]]);
+  press(must(rows()[1]));
+  expect(activitySheet.value?.key).toBe(activeTeamScope.value?.key);
+  act(() => lookedAt(must(activeTeamScope.peek()), 4, true));
+  expect(said()).toHaveLength(1);
+});
+
+it("the line stands alone when there is nothing else, and goes while titles are held back", async () => {
+  await changedSince(["plan", "Launch plan", "priya", "Priya"]);
+  show();
+  expect(section()?.querySelector("h3")?.textContent).toBe("With your team");
+  expect(said()).toEqual([[undefined, "Priya changed Launch plan since you were here"]]);
+  act(() => { presenting.value = true; });
+  expect(root.textContent).not.toContain("Launch plan");
 });
