@@ -36,7 +36,7 @@
 .bd-working[data-room] .bd-work-stage { grid-area: stage; padding: var(--sp-05) 0 0; background: none; }
 .bd-working[data-room="chat"] .bd-work-stage { padding-left: var(--sp-3); }
 .bd-working[data-room="chat"] .bd-thread { grid-area: chat; border-top: 1px solid var(--hair); }
-.bd-working[data-room="chat"] .bd-work-split { grid-area: split; border-top: 1px solid var(--hair); }
+.bd-working[data-room="chat"] .bd-work-split { grid-area: split; }
 .bd-under-start { grid-area: start; align-self: end; display: flex; align-items: center; min-height: 48px; padding-top: var(--sp-25); }
 .bd-under-end { grid-area: end; align-self: end; display: flex; align-items: center; justify-content: flex-end; min-height: 48px; padding-top: var(--sp-25); }
 .bd-working[data-room="chat"] .bd-under-start { padding-left: var(--sp-3); }

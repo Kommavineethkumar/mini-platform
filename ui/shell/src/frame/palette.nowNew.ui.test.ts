@@ -218,6 +218,32 @@ describe("new", () => {
     expect(toasts.value.at(-1)?.text).toBe("Give this workspace a folder first. New files go in it.");
   });
 
+  const creative = () => layout.value.items.find((i) => i.appId === "dev.mini.creative");
+  it("opens Creative with the name and the kind of a session, and starts none", async () => {
+    apps.value = [...apps.value, app("creative", "Creative")] as never;
+    await show("new brainstorm Pricing ideas");
+    expect(made()).toEqual(["New brainstorm: Pricing ideas"]);
+    expect(selected()).toBe("New brainstorm: Pricing ideas");
+    await key("Enter");
+    await until(() => !!creative());
+    expect(creative()?.params).toEqual({ begin: { title: "Pricing ideas", kind: "brainstorm" } });
+    expect([calls, vi.mocked(sidebarCreate).mock.calls]).toEqual([[], []]);
+  });
+
+  it("takes a session from the floating launcher with one of four kinds and a short name, and nothing else", async () => {
+    apps.value = [...apps.value, app("creative", "Creative")] as never;
+    await show("new retro Week 52", { standalone: true }); await key("Enter");
+    const pick = { kind: "make", make: "session", name: "Retro Week 52", session: "review" };
+    expect(dispatchPalettePayload).toHaveBeenCalledWith(pick);
+    expect(creative()).toBeUndefined();
+    handlePaletteDispatch(pick);
+    await until(() => !!creative());
+    expect(creative()?.params).toEqual({ begin: { title: "Retro Week 52", kind: "review" } });
+    handlePaletteDispatch({ kind: "make", make: "session", name: "x".repeat(500), session: "party", params: { session: "s1" } });
+    await until(() => JSON.stringify(creative()?.params).includes("xxx"));
+    expect(creative()?.params).toEqual({ begin: { title: "x".repeat(120) } });
+  });
+
   it("is handed to the main window from the floating launcher", async () => {
     await show("new note Groceries", { standalone: true }); await key("Enter");
     const pick = { kind: "make", make: "note", name: "Groceries" };

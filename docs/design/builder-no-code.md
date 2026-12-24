@@ -120,6 +120,13 @@ line says so; parts can still be selected, and what is asked for them waits in l
 A menu of tools under one button was there before. It hid the tools behind a press each time and gave no sign that pressing the
 app would no longer work it. Two named modes say both.
 
+## An app for a project
+
+With Projects on (Labs, [projects.md](projects.md)), Start can be opened for a project. One line by the box says "For Trip", in the place
+of the note about words from another app and never beside it: those words win, and then nothing of the project goes with them. Under it,
+folded, is what the project is for, with "Leave it out". It goes to the model with the first version only, as background
+(`core/forProject.ts`); the chat shows the person's own words. The cross makes the app for no project, for that one app.
+
 ## What was considered
 
 - **A canvas with panels, like a design tool.** Powerful, but every control is on screen before it is needed, and D31's design

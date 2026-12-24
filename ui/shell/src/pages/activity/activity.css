@@ -21,3 +21,7 @@
 .act-filters > div:first-child { flex: 2 1 150px; max-width: 240px; }
 .act-filters-end { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .act-folded { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+/* The same thing done several times in a row is one line, which says how often. */
+.act-line { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.act-line > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.act-times { flex: none; color: var(--muted); font-size: var(--fs-meta); }
