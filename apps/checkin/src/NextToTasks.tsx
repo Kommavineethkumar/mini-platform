@@ -20,7 +20,7 @@ export function NextToTasks({ posted, ctx, client, fresh, onShown, onClose }: { 
   useEffect(() => {
     if (!board || settled.current) return;
     settled.current = true;
-    const all = linesToAdd(posted.body, board).filter(e => !lines.taskOf(e));
+    const all = !board.mayAdd ? [] : linesToAdd(posted.body, board).filter(e => !lines.taskOf(e));
     setOffered(all);
     if (all.length) onShown();
   }, [board]);

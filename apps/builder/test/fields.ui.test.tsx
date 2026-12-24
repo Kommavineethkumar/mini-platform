@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FieldRow, newRow } from "../src/core/fieldRows";
 import { composeApp } from "../src/core/ready/compose";
+import { TRADE } from "../src/core/ready/trade";
 import { WORK } from "../src/core/ready/work";
 import { FieldRows } from "../src/ui/FieldRows";
 import { FieldsPanel, type StageFields } from "../src/ui/FieldsPanel";
@@ -124,6 +125,64 @@ describe("the panel", () => {
     await press("Write it");
     expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind text.");
     expect(got.show).not.toHaveBeenCalledWith(expect.any(String));
+  });
+});
+
+describe("a field that is worked out from others", () => {
+  const html = composeApp(TRADE.find((s) => s.id === "stock") as (typeof TRADE)[number]).html;
+  const open = async (over: Partial<StageFields> = {}) => {
+    const got = { onKeep: vi.fn(), onAsk: vi.fn(), show: vi.fn() };
+    await act(async () => { render(<FieldsPanel fields={{ html, pages: () => [html], onKeep: async () => {}, onAsk: got.onAsk, ...over }} nudge={0} show={got.show} dirty={vi.fn()} onKeep={got.onKeep} onClose={vi.fn()} />, root); });
+    return got;
+  };
+  const menu = (name: string) => root.querySelector(`select[aria-label="${name}"]`) as HTMLSelectElement;
+  const words = (name: string) => [...menu(name).options].map((o) => o.text);
+  const pick = async (name: string, word: string) => { const s = menu(name); const o = [...s.options].find((x) => x.text === word); if (!o) throw new Error(`No "${word}" in ${words(name)}`); await act(async () => { s.value = o.value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await wait(); };
+  const add = async (name: string) => { await press("Add a field"); await type([...root.querySelectorAll<HTMLInputElement>(".bd-row-line input")].at(-1) as HTMLInputElement, name); await pick(`Kind of ${name}`, "Worked out"); };
+  it("is picked from what is there, tried on a record, and kept", async () => {
+    const got = await open();
+    await add("Worth");
+    expect(at()).toBe("First part of Worth");
+    expect(root.textContent).toContain("For example:");
+    await pick("Second part of Worth", "Price");
+    expect(root.textContent).toContain("For example: 24 × 6.5 = 156");
+    expect(words("Second part of Worth")).toEqual(["Choose a field", "In stock", "Low at", "Price", "A number"]);
+    await press("Done");
+    expect(at()).toBe("Change how Worth is worked out: In stock times Price");
+    await wait(300);
+    await press("Keep");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"worth": "worked: inStock times price"'), "Change what it keeps: add Worth, worked out");
+  });
+  it("takes a number, and gives the keyboard to its box", async () => {
+    await open();
+    await add("Double");
+    await pick("Second part of Double", "A number");
+    expect(at()).toBe("The number in Double");
+    expect(root.textContent).toContain("Type a number, like 12 or 0.2.");
+    await type(field("The number in Double"), "2,5");
+    expect(root.textContent).toContain("For example: 24 × 2.5 = 60");
+  });
+  it("says so when two go round in a circle, and does not keep that", async () => {
+    const got = await open();
+    await add("Worth");
+    await add("Tax");
+    await pick("First part of Tax", "Worth");
+    await pick("First part of Worth", "Tax");
+    expect(root.textContent).toContain("This and “Tax” are worked out from each other, so neither has an answer.");
+    await press("Keep");
+    expect(got.onKeep).not.toHaveBeenCalled();
+  });
+  it("keeps a field it uses from being hidden, and says why", async () => {
+    await open();
+    await add("Worth");
+    await pick("Second part of Worth", "Price");
+    await press("More for Price");
+    expect(button("Hide").disabled).toBe(true);
+    expect(document.body.textContent).toContain("Worth is worked out from it");
+  });
+  it("is not offered where a list is only being started", async () => {
+    await act(async () => { render(<FieldRows rows={[newRow("Name"), newRow("Price", "number")]} onChange={vi.fn()} label="Fields" />, root); });
+    expect(words("Kind of Price")).not.toContain("Worked out");
   });
 });
 

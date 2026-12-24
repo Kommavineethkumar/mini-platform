@@ -3,7 +3,7 @@
 // shell's copy of the settings and writes changes.
 import { computed, signal } from "@preact/signals";
 import { api } from "../api/client";
-import { eventTaps, failToast, toast } from "./store";
+import { eventTaps, failToast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import {
   ALERTS_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, withTrigger,

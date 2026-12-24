@@ -183,6 +183,8 @@ export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** A project keeps its own files and terminals (labs.projectdesk): the Editor and Terminal keep their tabs apart by project (frame/projectDeskFrames.ts). Off: neither hears of it, and every tab is in one row as before. */
+export const labProjectDesk = signal(false);
 /** Events in projects (labs.projectEvents): a project can hold events of Schedule, listed by when they are next (state/projectEvents.ts; docs/design/projects.md, "Events"). Off: they are neither offered, shown nor counted, and what was saved is kept. */
 export const labProjectEvents = signal(false);
 /** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */

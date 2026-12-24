@@ -23,6 +23,7 @@ import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireClipKeep } from "../state/clipKeepStore";
 import { wireUnsent } from "../state/unsent";
+import { wireWaitingComments } from "../state/waitingComments";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
 import { wireDeskTab } from "../state/deskTabStore";
@@ -37,6 +38,7 @@ import { wireFileCarry } from "../state/fileCarry";
 import { wirePiecesBrowser } from "./piecesBrowser";
 import { wireCarryBuilder } from "./carryBuilder";
 import { wirePlayerLab } from "../state/playerLab";
+import { wireProjectDeskFrames } from "./projectDeskFrames";
 import { wirePlaceCopy } from "./placeCopyFrames";
 import { wireProjectFrames } from "./projectFrames";
 import { wireWorkspaceNamesFrames } from "./workspaceNamesFrames";
@@ -44,6 +46,7 @@ import { wireProjectEnvFrames } from "./projectEnvFrames";
 import { wireProjectKeepFrames } from "./projectKeepFrames";
 import { wireProjectNamesFrames } from "./projectNamesFrames";
 import { wireProjectPickFrames } from "./projectPickFrames";
+import { wireProjectSessionFrames } from "./projectSessionFrames";
 import { wireContactPickFrames } from "./contactPickFrames";
 import { wireOtherScheduleFrames } from "./otherScheduleFrames";
 import { wireTouchPortal } from "./touchPortal";
@@ -97,7 +100,6 @@ import "./native.css";
 import "./liquid.css";
 import { resolvePage } from "../state/pages";
 import { Overlays } from "./FrameOverlays";
-import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { isLabKey, isShellKey, shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
@@ -398,7 +400,7 @@ export function Frame() {
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
   useEffect(() => wireSitesWait(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

@@ -858,6 +858,7 @@ It takes nothing.
 | `checked` | number |  |
 | `matched` | number |  |
 | `waiting` | number |  |
+| `nothingToDo` | boolean |  |
 
 ## Snooze a link
 
