@@ -1171,6 +1171,262 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "articles.highlights.list.v1",
+      "title": "List highlights",
+      "description": "Lists every article with highlights, the one highlighted last first, with the highlighted words and the person's notes. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "articles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+            }
+          }
+        },
+        "required": [
+          "articles"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.add.v1",
+      "title": "Highlight words in an article",
+      "description": "Keeps a passage of an article as a highlight, with a few letters from around it so that it is found again when the article changes. It stays when the post itself is let go of. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The article's address"
+          },
+          "title": {
+            "type": "string",
+            "description": "The article's title"
+          },
+          "site": {
+            "type": "string",
+            "description": "The name of its site"
+          },
+          "fromPost": {
+            "type": "object",
+            "description": "The post it is, by its site's id and its own"
+          },
+          "highlight": {
+            "type": "object",
+            "description": "The words (at most 1200 characters), the letters before and after them, how many letters come before them, and optionally a colour and a note",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              },
+              "place": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "enum": [
+                  "yellow",
+                  "blue",
+                  "pink",
+                  "green"
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "instead": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of highlights it lies over: it takes their place and their notes"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "highlight"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.update.v1",
+      "title": "Change a highlight",
+      "description": "Changes a highlight's colour or the person's note about it. An empty note takes the note away. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string",
+            "description": "The article's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          },
+          "color": {
+            "type": "string",
+            "description": "Its colour",
+            "enum": [
+              "yellow",
+              "blue",
+              "pink",
+              "green"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "The person's own words about it, at most 500 characters"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          }
+        },
+        "required": [
+          "article"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.remove.v1",
+      "title": "Remove a highlight",
+      "description": "Removes a highlight and its note. It is kept for 30 days, so it can be put back. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string",
+            "description": "The article's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "description": "How to take this back: one of Articles' own actions and its input, with what it does in a line."
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "articles.highlight.restore.v1",
+      "title": "Put back a highlight",
+      "description": "Puts back a highlight removed in the last 30 days, with its note. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string",
+            "description": "The article's id"
+          },
+          "id": {
+            "type": "string",
+            "description": "The highlight's id"
+          }
+        },
+        "required": [
+          "article",
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "object",
+            "description": "The article: its id, address, title, site and its highlights in reading order, each with its words, colour, note and time."
+          }
+        },
+        "required": [
+          "article"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -1353,7 +1609,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the sites you follow, their posts and your saved pages with their pictures on this device"
+      "reason": "Keep the sites you follow, their posts, your saved pages with their pictures, and your highlights on this device"
     },
     {
       "id": "net.fetch",

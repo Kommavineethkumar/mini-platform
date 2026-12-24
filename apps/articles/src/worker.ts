@@ -9,6 +9,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { isNew } from "./core/cadence";
 import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
+import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight, sweepHighlights } from "./core/keptHighlights";
 import { fail } from "./core/net";
 import { refresh } from "./core/refresh";
 import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, listPages, readTo, removePage, restorePage } from "./core/saved";
@@ -19,7 +20,7 @@ import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicP
 import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
 import { foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
-import { undoFollow, undoRemove, undoUnfollow } from "./undo";
+import { undoFollow, undoHighlight, undoRemove, undoUnfollow } from "./undo";
 
 type All = { [K in keyof Actions]: Actions[K] } & {
   "articles.widget.new.v1": { input: { limit?: number }; output: WidgetData };
@@ -124,6 +125,7 @@ export default defineWorker<All>({
     if (input?.id === undefined) {
       // A check with nobody waiting for it is the time to tidy up, and to put back an hourly check that is not there.
       await quietly(ctx, "sweep", () => sweep(ctx));
+      await quietly(ctx, "highlights", () => sweepHighlights(ctx));
       await quietly(ctx, "copies", () => dropAuto(ctx));
       if (input?.force !== true) await quietly(ctx, "words", () => getReady(ctx, Date.now() + 800));
       await quietly(ctx, "schedule", async () => syncSchedule(ctx, await following(ctx)));
@@ -271,6 +273,34 @@ export default defineWorker<All>({
   async "articles.search.ready.v1"(_input, ctx) {
     allowed(ctx);
     return { left: !(await getReady(ctx, Date.now() + READY_MS)) };
+  },
+
+  async "articles.highlights.list.v1"(_input, ctx) {
+    allowed(ctx);
+    return { articles: await markedArticles(ctx) };
+  },
+
+  async "articles.highlight.add.v1"(input, ctx) {
+    allowed(ctx);
+    const { fromPost, ...rest } = input ?? {};
+    return addHighlight(ctx, { ...rest, ...(fromPost ? { fromPost: { siteId: idOf(fromPost.siteId, "siteId"), id: idOf(fromPost.id) } } : {}) });
+  },
+
+  async "articles.highlight.update.v1"(input, ctx) {
+    allowed(ctx);
+    return { article: await changeHighlight(ctx, { ...input, article: idOf(input?.article, "article"), id: idOf(input?.id) }) };
+  },
+
+  async "articles.highlight.remove.v1"(input, ctx) {
+    allowed(ctx);
+    const article = idOf(input?.article, "article"), id = idOf(input?.id);
+    const gone = await removeHighlight(ctx, article, id);
+    return gone ? { removed: true, article: gone.article, undo: undoHighlight(article, id, gone.text) } : { removed: false };
+  },
+
+  async "articles.highlight.restore.v1"(input, ctx) {
+    allowed(ctx);
+    return { article: await restoreHighlight(ctx, idOf(input?.article, "article"), idOf(input?.id)) };
   },
 
   async "articles.widget.new.v1"(input, ctx) {

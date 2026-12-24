@@ -1,5 +1,5 @@
 // The preview: the real App over lab/fake.ts, in a frame whose width and theme can be changed. Built to one file by lab/build.mjs.
-// In the address: #dark=1 &width=380|900|1400 &bar=0 &scene=first|quiet|offline|short|shortnone|shortwait &params={"tab":"saved"}
+// In the address: #dark=1 &width=380|900|1400 &bar=0 &scene=first|quiet|marks|offline|short|shortnone|shortwait &params={"tab":"saved"}
 import "@mini/kit";
 import { Button, Segmented } from "@mini/kit";
 import { render } from "preact";
@@ -9,9 +9,15 @@ import "../src/styles.css";
 import "./lab.css";
 import { BROUGHT } from "./lists";
 import { fake, play, query } from "./mini";
+import { fakeVoice } from "./voice";
 
 // For the scripts that take pictures of it: a list to paste.
 Object.assign(window, { BROUGHT });
+
+if (!window.speechSynthesis) {
+  const { engine, Utterance } = fakeVoice({ letter: 60 });
+  Object.assign(window, { speechSynthesis: engine, SpeechSynthesisUtterance: Utterance });
+}
 
 function Lab() {
   const [dark, setDark] = useState(query.get("dark") === "1" ? "dark" : "light");

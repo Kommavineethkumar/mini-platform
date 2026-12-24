@@ -1,6 +1,7 @@
-// What `@mini/sdk` is in the preview: the stand-in host, with the scene the address names (#scene=first|offline|quiet|short|shortnone|shortwait).
+// What `@mini/sdk` is in the preview: the stand-in host, with the scene the address names (#scene=first|offline|quiet|marks|short|shortnone|shortwait).
 import { sample } from "./data";
 import { makeFake } from "./fake";
+import { withHighlights } from "./marked";
 import { withStories } from "./short";
 
 export const query = new URLSearchParams(location.hash.slice(1));
@@ -16,6 +17,7 @@ function start(scene: string) {
   const data = sample();
   if (scene === "first") Object.assign(data, { sites: [], posts: [], saved: [] });
   if (scene === "quiet") data.posts = data.posts.map((p) => ({ ...p, readAt: p.readAt ?? 1 }));
+  if (scene === "marks") withHighlights(data);
   const short = scene.startsWith("short");
   if (short) withStories(data);
   const made = makeFake(data, { wait: 40, picture: bitmap, settings: { labsShort: short }, ...(params ? { params: JSON.parse(params) } : {}) });

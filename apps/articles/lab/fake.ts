@@ -1,19 +1,33 @@
 // A stand-in for the host: the actions of core/types.ts over a sample held in memory, and the parts of the SDK the view uses.
+import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight } from "../src/core/keptHighlights";
+import type { Ctx } from "../src/core/net";
 import type { Actions, Block, Post, SavedPage, Site } from "../src/core/types";
 import type { Sample } from "./data";
 import { LINES } from "./short";
 import { DOWN } from "./lists";
 import { searchIn } from "./search";
 
-type Handlers = { [K in keyof Actions]: (input: Actions[K]["input"]) => Actions[K]["output"] };
+type Handlers = { [K in keyof Actions]: (input: Actions[K]["input"]) => Actions[K]["output"] | Promise<Actions[K]["output"]> };
+/** The highlights are kept by the worker's own code, over a storage in memory. */
+function memory(kept: Map<string, unknown>, data: Sample): Ctx {
+  // biome-ignore lint/suspicious/noExplicitAny: a double of the host's untyped call
+  const cap = async (_capability: string, op: string, a: any): Promise<any> => {
+    if (op === "get") return { value: kept.get(a.key) ?? (data.saved.find((p) => `saved:${p.id}` === a.key) ?? null) };
+    if (op === "getPrefix") return { entries: [...kept].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value })) };
+    if (op === "compareExchange") { if (a.replacement.present) kept.set(a.key, structuredClone(a.replacement.value)); else kept.delete(a.key); return { swapped: true }; }
+    throw new Error(op);
+  };
+  return { cap };
+}
 type From = (sel: { editable: boolean }) => { url?: string; title?: string } | null | undefined;
-export interface Fake { mini: Record<string, unknown> & { call: (action: string, input: unknown) => Promise<unknown> }; calls: [string, unknown][]; opened: string[]; titles: string[]; /** Asks the view where selected text is from, as the SDK does. */ from: { now: From | null }; emit: (event: string, value: unknown) => void; go: (params: unknown) => void; fail: Map<string, Error>; data: Sample }
+export interface Fake { mini: Record<string, unknown> & { call: (action: string, input: unknown) => Promise<unknown> }; calls: [string, unknown][]; opened: string[]; /** What was handed to other apps. */ shared: unknown[]; titles: string[]; /** Asks the view where selected text is from, as the SDK does. */ from: { now: From | null }; emit: (event: string, value: unknown) => void; go: (params: unknown) => void; fail: Map<string, Error>; data: Sample }
 
 const NEW_DAYS = 14 * 86_400_000;
 export function makeFake(data: Sample, o: { wait?: number; params?: unknown; picture?: (src: string) => Promise<string>; settings?: Record<string, unknown> } = {}): Fake {
   const gone = { sites: new Map<string, [Site, Post[]]>(), saved: new Map<string, SavedPage>() };
-  const calls: [string, unknown][] = [], opened: string[] = [], titles: string[] = [], from: Fake["from"] = { now: null }, fail = new Map<string, Error>();
+  const shared: unknown[] = [], calls: [string, unknown][] = [], opened: string[] = [], titles: string[] = [], from: Fake["from"] = { now: null }, fail = new Map<string, Error>();
   const heard = new Map<string, Set<(v: unknown) => void>>(), kv = new Map<string, unknown>();
+  const highlights = memory(new Map(Object.entries(data.marks ?? {})), data);
   let onParams: ((p: unknown) => void) | null = null, made = 0;
   const need = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("It is not here any more."); return v; };
   const site = (id: string) => need(data.sites.find((s) => s.id === id));
@@ -62,6 +76,11 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.saved.get.v1": ({ id }) => ({ page: page(id), body: { blocks: data.savedBlocks[id] ?? [] } }),
     "articles.saved.progress.v1": ({ id, progress, finished, keep }) => ({ page: edit(id, { ...(keep ? { auto: undefined } : {}), progress, openedAt: Date.now(), ...(finished ? { finishedAt: Date.now() } : {}) }) }),
     "articles.saved.remove.v1": ({ id }) => { gone.saved.set(id, page(id)); data.saved = data.saved.filter((p) => p.id !== id); link(id); return { removed: true }; },
+    "articles.highlights.list.v1": async () => ({ articles: await markedArticles(highlights) }),
+    "articles.highlight.add.v1": (input) => addHighlight(highlights, input),
+    "articles.highlight.update.v1": async (input) => ({ article: await changeHighlight(highlights, input) }),
+    "articles.highlight.remove.v1": async ({ article, id }) => { const r = await removeHighlight(highlights, article, id); return r ? { removed: true, article: r.article } : { removed: false }; },
+    "articles.highlight.restore.v1": async ({ article, id }) => ({ article: await restoreHighlight(highlights, article, id) }),
     "articles.saved.restore.v1": ({ id }) => { const p = need(gone.saved.get(id)); data.saved = [p, ...data.saved]; return { page: p }; },
     "articles.search.v1": (input) => searchIn(data, input),
     "articles.search.ready.v1": () => ({ left: false }),
@@ -71,7 +90,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     if (o.wait) await new Promise((r) => setTimeout(r, (o.wait ?? 0) * (/find|fetch|picture/.test(action) ? 6 : action === "articles.line.write.v1" ? 12 : 1)));
     const e = fail.get(action);
     if (e) throw e;
-    const out = structuredClone(need((act as unknown as Record<string, (i: unknown) => unknown>)[action])(input));
+    const out = structuredClone(await need((act as unknown as Record<string, (i: unknown) => unknown>)[action])(input));
     if (action === "articles.picture.fetch.v1" && o.picture) return { src: await o.picture((out as { src: string }).src) };
     return out;
   };
@@ -81,8 +100,8 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     onViewParams: (f: (p: unknown) => void) => { onParams = f; if (o.params) f(o.params); return () => { onParams = null; }; },
     onActive: (f: (on: boolean) => void) => { f(true); return () => {}; },
     ui: { setTitle: (t: string) => { titles.push(t); }, selectionFrom: (f: From) => { from.now = f; return () => { if (from.now === f) from.now = null; }; } },
-    intents: { send: async (req: { data: { url: string } }) => { opened.push(req.data.url); return { ok: true, handler: "dev.mini.browser" }; } },
+    intents: { send: async (req: { intent: string; data: { url: string } }) => { if (req.intent === "open.url") opened.push(req.data.url); else shared.push(req); return { ok: true, handler: "dev.mini.browser" }; } },
     kv: { get: async (k: string) => { const m = /^savedpic:(.+):(\d+)$/.exec(k); return (m ? data.pictures[`${m[1]}:${m[2]}`] : kv.get(k)) ?? null; }, set: async (k: string, v: unknown) => { kv.set(k, v); } },
   };
-  return { mini, calls, opened, titles, from, fail, data, emit: (event, value) => { for (const f of heard.get(event) ?? []) f(value); }, go: (p) => onParams?.(p) };
+  return { mini, calls, opened, shared, titles, from, fail, data, emit: (event, value) => { for (const f of heard.get(event) ?? []) f(value); }, go: (p) => onParams?.(p) };
 }

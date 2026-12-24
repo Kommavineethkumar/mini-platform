@@ -8,6 +8,8 @@ const KEYS: [string[], string][] = [
   [["O"], "Open the page in the Browser"],
   [["/"], "Search saved pages and posts"],
   [[formatShortcut("Mod+F")], "Find in the article"],
+  [["H"], "Highlight the chosen words"],
+  [["L"], "Listen to the article, or pause"],
   [["R"], "Look for new posts"],
   [["+", "-"], "Text size"],
   [["?"], "Show these shortcuts"],

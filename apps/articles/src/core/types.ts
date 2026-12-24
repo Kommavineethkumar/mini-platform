@@ -3,6 +3,9 @@
 // Everything a site sends is a stranger's text. The worker keeps it as plain strings; the view turns it into `Block`s with
 // core/blocks.ts and draws those with text nodes. No string from a site is ever set as HTML, and only http and https links survive.
 
+import type { Anchor } from "./anchor";
+import type { HighlightColor, MarkedArticle } from "./highlights";
+
 export const ARTICLES_APP = "dev.mini.articles";
 export const BROWSER_APP = "dev.mini.browser";
 
@@ -170,6 +173,8 @@ export const KEYS = {
   saved: (id: string) => `saved:${id}`,
   savedBody: (id: string) => `savedbody:${id}`,
   savedPic: (id: string, n: number) => `savedpic:${id}:${n}`,
+  /** The highlights of one article (core/keptHighlights.ts), by the id a saved copy of it has. */
+  marks: (id: string) => `marks:${id}`,
   lastLook: "lastlook",
   /** Which words stand in the posts of a site ("s:<site>") or in a share of the saved pages ("p:<n>"): core/pack.ts. */
   words: (name: string) => `words1:${name}`,
@@ -226,4 +231,11 @@ export interface Actions {
   "articles.search.v1": { input: { query: string; more?: SearchMore }; output: { found: Found[]; more?: SearchMore; looking?: true; over?: true; short?: true } };
   /** Makes what is kept quick to search, a little in each call. `left`: there is more to do. Searching works without it, only slower. */
   "articles.search.ready.v1": { input: Record<string, never>; output: { left: boolean } };
+  /** Every article with highlights, the one marked last first. */
+  "articles.highlights.list.v1": { input: Record<string, never>; output: { articles: MarkedArticle[] } };
+  /** `instead`: highlights it lies over, whose place and notes it takes. */
+  "articles.highlight.add.v1": { input: { url: string; title: string; site?: string; fromPost?: { siteId: string; id: string }; highlight: Anchor & { color?: HighlightColor; note?: string }; instead?: string[] }; output: { article: MarkedArticle; id: string } };
+  "articles.highlight.update.v1": { input: { article: string; id: string; color?: HighlightColor; note?: string }; output: { article: MarkedArticle } };
+  "articles.highlight.remove.v1": { input: { article: string; id: string }; output: { removed: boolean; article?: MarkedArticle; undo?: unknown } };
+  "articles.highlight.restore.v1": { input: { article: string; id: string }; output: { article: MarkedArticle } };
 }
