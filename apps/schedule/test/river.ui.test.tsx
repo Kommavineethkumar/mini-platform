@@ -869,7 +869,7 @@ describe("buoys, the river across and the next two islands", () => {
   it("runs across when chosen, remembers that on this device, and still plans and undoes there", async () => {
     await openRiver();
     expect(root.querySelector(".river-view.across")).toBeNull();
-    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
+    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=radio]")].find((b) => b.textContent === "Across"), "Across");
     await act(() => across.click());
     expect(root.querySelector(".river-view.across")).toBeTruthy();
     expect(mock.cap).toHaveBeenCalledWith("storage.kv", "set", { key: LAYOUT_KEY, value: "horizontal" });
@@ -912,7 +912,7 @@ describe("buoys, the river across and the next two islands", () => {
         await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
         await act(() => need(button("At a glance"), "River").click());
       };
-      const selected = () => root.querySelector('.river-direction [role="tab"][aria-selected="true"]')?.textContent;
+      const selected = () => root.querySelector('.river-direction [role="radio"][aria-checked="true"]')?.textContent;
 
       await openLocalRiver();
       expect(reads).toBe(1);
@@ -1197,7 +1197,7 @@ describe("due dates as flags", () => {
 
   it("stands on the bank across the pane too", async () => {
     await openRiver();
-    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
+    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=radio]")].find((b) => b.textContent === "Across"), "Across");
     await act(() => across.click());
     expect(root.querySelector(".river-view.across")).toBeTruthy();
     expect(flag("Ship the docs").style.left).toBe(`${7 * 60 * 2}px`);
@@ -1300,9 +1300,9 @@ describe("the River on its own", () => {
   it("chooses the direction from the keyboard", async () => {
     const onLayout = vi.fn();
     await act(async () => render(<River {...props({ onLayout })} />, root));
-    const list = need(root.querySelector<HTMLElement>(".river-direction [role=tablist]"), "direction");
+    const list = need(root.querySelector<HTMLElement>(".river-direction [role=radiogroup]"), "direction");
     expect(list.getAttribute("aria-label")).toBe("Which way the day runs");
-    const down = need(list.querySelector<HTMLButtonElement>("[aria-selected=true]"), "selected");
+    const down = need(list.querySelector<HTMLButtonElement>("[aria-checked=true]"), "selected");
     expect(down.textContent).toBe("Down");
     await act(() => { down.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(onLayout).toHaveBeenCalledWith("horizontal");

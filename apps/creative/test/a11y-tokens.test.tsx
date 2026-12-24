@@ -75,8 +75,9 @@ describe("the stylesheet", () => {
   });
 
   it("lifts rows, cards and the stage with the kit's shadows, which follow light, dark and more contrast", () => {
-    for (const sel of [".session-row:hover", ".card:hover", ".kind-start:hover:not(:disabled)"]) {
-      expect(css).toMatch(new RegExp(`${sel.replace(/[.()]/g, "\\$&")} \\{[^}]*box-shadow: var\\(--hover-shadow\\)`));
+    // A row and a kind are raised cards, so pointing at one takes the step above the card's own shadow; a card in a lane is flat until then.
+    for (const [sel, lift] of [[".session-row:hover", "card-lift"], [".card:hover", "hover-shadow"], [".kind-start:hover:not(:disabled)", "card-lift"]] as const) {
+      expect(css).toMatch(new RegExp(`${sel.replace(/[.()]/g, "\\$&")} \\{[^}]*box-shadow: var\\(--${lift}\\)`));
     }
     expect(css).toMatch(/\.creative-app \.stage \{[^}]*box-shadow: var\(--hover-shadow\)/);
   });

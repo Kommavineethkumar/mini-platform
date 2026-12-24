@@ -6,7 +6,7 @@ import type { EntryOut } from "./answers";
 import { nameOf } from "./answers";
 import { dayTitle } from "./days";
 import { byDay } from "./month";
-import { useChanged } from "./motion";
+import { Sum, useChanged } from "./motion";
 import { type Desk, minorOf, signedOf } from "./shared";
 import { columnDecimals } from "./viewMoney";
 
@@ -62,14 +62,16 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
       {days.map((d) => {
         const rows = d.entries.filter((e) => drawn.has(e));
         return rows.length > 0 && (
-          <section key={d.date} class="day" aria-label={dayTitle(d.date, today)}>
-            <h3 class="day-head" data-flip-key={d.date}><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all"><RollingTally key={decimals} value={money.column(d.total, decimals)} /></span></h3>
-            <ul>
+          <section key={d.date} class="day">
+            <h3 class="day-head" data-flip-key={d.date}><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all"><Sum money={money} minor={d.total} decimals={decimals} about=" in all" /></span></h3>
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            <ul role="list">
               {rows.map((e) => {
                 const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? "", e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(" · ");
+                const amount = money.say(minorOf(e.amount, money)), said = [nameOf(e), e.moneyBack ? `${amount} money back` : amount, e.what && !plainCategory ? e.category : "", e.note, e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(", ");
                 return (
                   <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
-                    <ListRow tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
+                    <ListRow tabIndex={e.id === stop ? 0 : -1} aria-label={said} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
                       tip={about ? `${nameOf(e)}, ${about}` : nameOf(e)}
                       title={<>{nameOf(e)}{about && <span class="row-about"> {about}</span>}</>}
                       trail={<span class="num row-amount"><RollingTally key={decimals} value={money.column(signedOf(e, money), decimals)} /></span>}

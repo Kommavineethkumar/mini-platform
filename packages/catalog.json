@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.41.0",
+    "version": "1.42.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.41.0",
+      "version": "1.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5488,7 +5488,7 @@
           "key": "memoryLearnQuietly",
           "type": "boolean",
           "title": "Learn while it works",
-          "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+          "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
           "default": true
         },
         {
@@ -7626,8 +7626,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.9.0",
-    "sha256": "d9741b2cf09e089f7729e8d0480cdd22645a0323ef01c965c7ab871ea1f960aa",
-    "size": 272928,
+    "sha256": "84aed90df15c77ad0a7397bf4e7e75877bc2b9608de9118f95d8f1bc10418da4",
+    "size": 273904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -25161,14 +25161,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.11.0",
-    "sha256": "e89dbf09967581d5d5d762aadc351cfd1bd81264f0987d92f153d0fc88876a77",
-    "size": 298991,
+    "version": "0.12.0",
+    "sha256": "2d6bd4bd21888aa6bea3dfb2d38e657fd5fb21870e5a9a93591bd7424017a90f",
+    "size": 302306,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25211,6 +25211,30 @@
         {
           "id": "shell.views",
           "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning what is for dinner tonight"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "provides": [
@@ -28157,6 +28181,32 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "cookbook.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is for dinner tonight"
+          }
         },
         {
           "id": "cookbook.widget.tonight.v1",
@@ -32891,14 +32941,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.11.0",
-    "sha256": "9dc08a7a3076610d06f937240f69553eccc0f91b70bbf44e9508d6309f3a5a80",
-    "size": 256978,
+    "version": "0.12.0",
+    "sha256": "609a0dab7f8ee580976698fe2afc6082696a4993fe8fe637d0764f343b9ca0bd",
+    "size": 259948,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
