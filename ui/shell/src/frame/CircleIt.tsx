@@ -5,7 +5,7 @@
 // press on a control stays that control's. Once a result with Undo has closed, a small Undo stays where the prompt was
 // for a short while, and ⌘Z (Ctrl+Z) does the same while the shell's focus is not in a field.
 import { useEffect, useRef } from "preact/hooks";
-import { Button, formatShortcut, modPressed, useOverlayHold } from "@mini/kit";
+import { Button, modPressed, useOverlayHold, formatShortcut } from "@mini/kit";
 import { inkLeavesAlone } from "@mini/types/ink";
 import { closeInk, inkAlt, inkDo, inkNotThat, inkPoints, inkPrompt, inkTrace, inkUndo, inkUndoKept, inkUndoKey } from "../state/circleitStore";
 import { strokePath } from "../state/circleit";

@@ -463,6 +463,11 @@ pub fn window_key_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey({on})")
 }
 
+/// The window was maximized (`true`) or restored (`false`), on Windows: `window.__MINI_SHELL__.maximized(on)`.
+pub fn maximized_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized({on})")
+}
+
 /// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
 /// Linux: the desktop's accent colour (`#rrggbb`, or `null` when it has none), which the shell shows as its System accent.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -943,6 +948,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn full_screen_is_a_guarded_call_with_a_boolean() {
         assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(maximized_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized(true)");
+        assert_eq!(maximized_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized(false)");
         assert_eq!(window_key_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(true)");
         assert_eq!(window_key_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(false)");
         assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");

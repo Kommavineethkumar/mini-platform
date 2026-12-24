@@ -7,7 +7,7 @@
 // Kept calm (docs/dev/SIMPLE_FIRST.md): All apps leaves out what Pinned and Recent already show (search still finds every app),
 // the field says how many apps there are, and the footer holds Library, Manage apps and More…, which shows the keyboard tips.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, enterWord, formatShortcut, useExit, useFocusScope, useOverlayHold } from "@mini/kit";
+import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold, enterWord } from "@mini/kit";
 import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";

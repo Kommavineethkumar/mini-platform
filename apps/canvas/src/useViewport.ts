@@ -7,11 +7,12 @@
 // the board is going; only what is painted (`shownRef`) travels there. A wheel, a pinch, a pan or a press on the board
 // ends the easing on the spot, and with reduced motion there is none. A new destination while the picture is still on
 // its way starts from where the picture is, and keeps moving rather than stopping first (it eases out from there).
-import { reducedMotion } from "@mini/kit";
+import { platformKind, reducedMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { easeOutCubic, sameView, tweenViewport, ZOOM_EASE_MS } from "./motion";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
+import { wheelZoom } from "./wheelZoom";
 
 export const ZOOM_MIN = 0.1, ZOOM_MAX = 8, VP_DEBOUNCE_MS = 100;
 export const HOME: Viewport = { x: -40, y: -40, zoom: 1 };
@@ -149,7 +150,7 @@ export function useViewport(host: ViewportHost): ViewportApi {
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const v = vpRef.current;
-    if (e.ctrlKey || e.metaKey) { zoomAt(host.local(e), Math.exp(-e.deltaY * 0.01)); return; }
+    if (e.ctrlKey || e.metaKey) { zoomAt(host.local(e), wheelZoom(e.deltaY, platformKind())); return; }
     // Like Mini's Shell, map a line to 16 CSS pixels. A page moves by the visible span of that axis.
     const mode = e.deltaMode;
     const line = mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;

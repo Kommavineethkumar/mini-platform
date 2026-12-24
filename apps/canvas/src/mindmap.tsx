@@ -12,8 +12,8 @@
 //   Delete / Backspace  the node, its branch and their connectors, as one undo step
 // While typing in a node, Enter is done (Shift+Enter is a line break) and Tab is done and a child.
 
+import { formatShortcut } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { isApplePlatform } from "@mini/kit";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import type { EditReceipt } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
@@ -224,7 +224,7 @@ export function useMindMap(host: MindMapHost): MindMap {
       // A direct outline paste supersedes a pending command read as well as its old notice.
       const current = () => pasteNotice.current === notice && target();
       const fail = () => {
-        if (current()) live.current.say(`Could not read the clipboard here. Click the board and paste with ${isApplePlatform() ? "Ctrl+V or Cmd+V" : "Ctrl+V"} instead.`, false);
+        if (current()) live.current.say(`Could not read the clipboard here. Click the board and paste with ${formatShortcut("Mod+V")} instead.`, false);
       };
       if (!navigator.clipboard?.readText) { fail(); return; }
       navigator.clipboard.readText().then((text) => {

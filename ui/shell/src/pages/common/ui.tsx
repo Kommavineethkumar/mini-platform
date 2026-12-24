@@ -26,7 +26,7 @@ export function Page({ children, ownFocus }: { children?: ComponentChildren; /**
 /** Scrolling content column. */
 export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }: { children?: ComponentChildren; max?: number; pad?: string; gap?: number }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    <div data-page-scroll="" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
       <div style={{ maxWidth: max, margin: "0 auto", padding: pad, display: "flex", flexDirection: "column", gap }}>{children}</div>
     </div>
   );

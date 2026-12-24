@@ -114,10 +114,8 @@
 .bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
 .bd-app:hover { background-color: var(--hover); }
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
-.bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 14%, transparent); color: color-mix(in srgb, var(--app-accent) 72%, var(--ink)); }
-/* On a dark card the app's own (light) colour needs more of itself in the tile and more ink in the mark to be seen. */
-.dark .bd-app-mark.own { background: color-mix(in srgb, var(--app-accent) 34%, transparent); color: color-mix(in srgb, var(--app-accent) 35%, var(--ink)); }
+/* The app's icon, as Mini shows it (core/appIcon.ts): a picture with its own ground, so it is the same in light and dark. */
+.bd-face { flex: none; display: block; -webkit-user-drag: none; }
 .bd-app-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 /* A long name wraps to a second line before it is cut: the name is how the person finds the app. */
 .bd-app-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
@@ -397,7 +395,6 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 /* The panel is outside .bd, where --r-in has no value. */
-.bd-pub .bd-app-mark { border-radius: var(--r-sm); }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }
@@ -467,6 +464,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
   /* The tool row scrolls sideways here; an end that hides more tools fades, so the row reads as scrollable. */
   .bd nav.bd-side { scrollbar-width: none; }
   .bd-side::-webkit-scrollbar { display: none; }
+  :root[data-platform="windows"] .bd-side { scrollbar-width: none; } /* the kit's thin-bar rule for every element weighs more than one class */
   .bd-side[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }

@@ -6,9 +6,9 @@
 // A kind whose job is to change prices or pay (coupon finders, cashback, crypto wallets) is matched to nothing on purpose, and the
 // panel says so. Pure: the live half is src/extHole.ts and the piece and its panel are ui/ExtHole.tsx.
 
-import { formatShortcut } from "@mini/kit/src/platform";
 
 /** Which store a listing is on. */
+import { modChord } from "./keyNames";
 export type Store = "chrome" | "firefox";
 
 /** A store listing address, read from the address alone. */
@@ -148,7 +148,7 @@ export const KINDS: readonly Kind[] = [
     does: "saves pages to read later",
     words: ["read later", "read it later", "reading list", "pocket", "raindrop", "instapaper", "bookmark manager", "bookmarks"],
     offers: [
-      { via: "builtin", name: "Bookmarks", how: `Bookmark a page with ${formatShortcut("Mod+D")} into a folder of its own; Bookmarks lists them.`, target: { kind: "bookmarks" } },
+      { via: "builtin", name: "Bookmarks", get how() { return `Bookmark a page with ${modChord("D")} into a folder of its own; Bookmarks lists them.`; }, target: { kind: "bookmarks" } },
       { via: "recipe", name: "Read later digest", how: "A recipe that groups your bookmarks by topic in one note, to read when you have time.", target: { kind: "recipe", id: "read-later-digest" } },
     ],
   },
