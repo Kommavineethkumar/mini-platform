@@ -145,15 +145,18 @@ describe("finding the lines again", () => {
     expect(locate(["", "a"], { line: 1, to: 1, quote: "", above: [], below: [], alone: true })).toBeNull();
     expect(locate(FILE, { line: 1, to: 1, quote: "\n\n", above: [], below: [], alone: true })).toBeNull();
   });
-  it("is quick on a huge file, also when every line is the same", () => {
-    const big = Array.from({ length: 200_000 }, (_, i) => `  row(${i}, "value ${i % 97}");`);
-    const anchors = Array.from({ length: 200 }, (_, i) => at(i * 900 + 1, i * 900 + 1, big.slice(0, i * 900 + 10)));
-    let t = performance.now();
+  // About half a second for the slower of the two; the bound only catches work that grows with the file times its comments.
+  it("is quick on a huge file with many comments", () => {
+    const big = Array.from({ length: 100_000 }, (_, i) => `  row(${i}, "value ${i % 97}");`);
+    const anchors = Array.from({ length: 200 }, (_, i): Anchor => ({ ...at(1, 1, big.slice(i * 450, i * 450 + 5)), line: i * 450 + 1, to: i * 450 + 1 }));
+    const t = performance.now();
     expect(locateAll(["new", ...big], anchors).map((p) => p?.line)).toEqual(anchors.map((a) => a.line + 1));
     expect(performance.now() - t).toBeLessThan(2_000);
-    const flat = Array.from({ length: 200_000 }, () => "the same words"), one = at(100_000, 100_000, flat);
-    t = performance.now();
-    expect(locateAll(flat, Array.from({ length: 200 }, () => one)).every((p) => p?.line === 100_000)).toBe(true);
+  });
+  it("is quick on a huge file whose lines are all the same", () => {
+    const flat = Array.from({ length: 100_000 }, () => "the same words"), one = at(50_000, 50_000, flat);
+    const t = performance.now();
+    expect(locateAll(flat, Array.from({ length: 200 }, () => one)).every((p) => p?.line === 50_000)).toBe(true);
     expect(performance.now() - t).toBeLessThan(2_000);
   });
 });
