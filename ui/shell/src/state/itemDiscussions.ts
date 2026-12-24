@@ -6,7 +6,7 @@
 // Nothing here makes a channel: that takes a message somebody sends. The index changes with a message, a button somebody presses, or
 // the new name of an item it has (state/titleFollow.ts).
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { CollabScope, Context, MiniEvent } from "@mini/types";
+import type { CollabScope, Context, Message, MiniEvent } from "@mini/types";
 import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { api } from "../api/client";
@@ -218,18 +218,34 @@ function entryFor(entries: ReadonlyMap<string, DiscussionEntry>, title: string):
   return ref.key ? entries.get(discussionEntryId(ref.appId, ref.key)) : [...entries.values()].find((e) => discussionTitle(e.app, e.key) === title);
 }
 
+/** The item a mention in a discussion is about, where the index of its workspace has it. */
+function discussedIn({ account, org, note }: InboxItem): { scope: CollabScope; entry: DiscussionEntry } | undefined {
+  if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
+  for (const { scope: s, entries } of indexes.value.values()) {
+    const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;
+    if (s.account !== account || bareId(s.orgId) !== bareId(org) || bareId(note.workspaceId ?? "") !== bareId(s.workspaceId) || !here) continue;
+    const entry = entryFor(entries, note.title);
+    return entry && { scope: s, entry };
+  }
+  return undefined;
+}
+
 /** The words the inbox uses for a mention in a discussion: the item's name where the index of its workspace has it. */
 export const noteWords: NoteWords = {
   app: (id) => appById.value.get(id)?.manifest.name,
-  item: ({ account, org, note }: InboxItem) => {
-    if (typeof note.title !== "string" || !parseDiscussionTitle(note.title)) return undefined;
-    for (const { scope: s, entries } of indexes.value.values()) {
-      const here = s.kind === "project" ? bareId(note.projectId ?? "") === bareId(s.projectId) : !note.projectId;
-      if (s.account === account && bareId(s.orgId) === bareId(org) && bareId(note.workspaceId ?? "") === bareId(s.workspaceId) && here) return entryFor(entries, note.title)?.title;
-    }
-    return undefined;
-  },
+  item: (it) => discussedIn(it)?.entry.title,
+  me: (account) => bareId(contexts.value?.accounts.find((a) => a.id === account)?.user.id) || undefined,
 };
+
+/** A reply given from the inbox, put in the index so everyone's counts have it. Where the index is not here, the next person to open the discussion puts it right. */
+export async function noteSaid(it: InboxItem, m: Pick<Message, "seq" | "at" | "conversation">): Promise<void> {
+  const at = untracked(() => discussedIn(it));
+  if (!at?.scope.self || at.entry.conversation !== m.conversation) return;
+  const { scope, entry } = at;
+  markRead(scope, m.conversation, m.seq);
+  await changeEntry({ appId: entry.app, ...(entry.view ? { viewId: entry.view } : {}), key: entry.key, title: entry.title, scope }, m.conversation,
+    { kind: "said", seq: m.seq, at: m.at, by: { id: at.scope.self.id, name: at.scope.self.name || "A teammate" } }).catch(() => {});
+}
 
 /** An item's name as it is known now: what its view says, else what the index has. Empty when nobody said. */
 export function titleOf(item: DiscussedItem): string {
