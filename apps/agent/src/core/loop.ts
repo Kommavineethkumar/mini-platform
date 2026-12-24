@@ -51,7 +51,9 @@ import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./cus
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
+import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -526,6 +528,11 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 // An external agent can act on behalf of a delegate. Its parent and siblings must stop before
 // the parent can retry the work or release a bot claim. This signal lives only for this run tree.
 async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
+  if (input.options.dryRun) {
+    // Before anything starts: an outside agent's own tools are real even when Mini's are only simulated.
+    await refuseOutsideAgent(p, input.options.provider, input.options.model);
+    p = rehearsalPlatform(p);
+  }
   const deadline = new AbortController();
   const link = anySignal(input.signal, deadline.signal, providerLoss.signal);
   const timer = p.deadlineAt === undefined ? undefined : setTimeout(() => deadline.abort(), Math.max(0, p.deadlineAt - Date.now() - 5_000));
@@ -1006,8 +1013,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
   if (!isSub && opts.interactionMode) conv.interactionMode = interaction;
+  // The person's Chat, Work or Vibe choice stays with the chat it was sent in; null: back to their default.
+  if (!isSub && opts.keepPermission) conv.permission = opts.keepPermission;
+  else if (!isSub && opts.keepPermission === null) delete conv.permission;
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
-  const executingPlan = rawPlan?.status === "approved" ? { ...rawPlan, status: "executing" as const } : rawPlan;
+  // A skill used as a runbook brings its own steps (core/skillSteps.ts). A plan the person approved is not pushed aside for them.
+  const skillSteps = interaction === "act" && !isSub && !conv.bot && !input.resume && !input.contextReview && (!rawPlan || rawPlan.skill) ? skillPlan(input.attachments, startedAt, newId) : undefined;
+  const chosenPlan = skillSteps ?? rawPlan;
+  const executingPlan = chosenPlan?.status === "approved" ? { ...chosenPlan, status: "executing" as const } : chosenPlan;
   if (!isSub && executingPlan) conv.activePlan = executingPlan;
   const run: Run = input.resume ?? {
     id: runId,
@@ -1074,6 +1087,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (!isSub && !dryRun && !ephemeral) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
+  // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
+  const holdFor = (skill: string | undefined) => {
+    if (!skill || conv?.bot) return;
+    run.heldBySkill = skill;
+    opts.hooks = holdForStops(skill, opts.hooks);
+  };
+  if (!isSub) holdFor(run.heldBySkill ?? planWithStop(executingPlan) ?? skillWithStop(input.attachments));
   // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
   const eventHook = async (event: import("./types").HookEvent, payload: Record<string, unknown>) => {
     try {
@@ -1788,6 +1808,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     conv!.updatedAt = run.endedAt;
     conv!.doneAt = run.endedAt;
     if (run.todo) conv!.todo = run.todo;
+    // A skill's steps belong to the run that followed them. They stay with the chat only while one
+    // of its stops still has to hold (`keepSkillPlan`).
+    if (executingPlan?.skill && conv?.activePlan?.id === executingPlan.id) {
+      if (untouched(executingPlan)) delete run.plan;
+      if (!keepSkillPlan(executingPlan, status === "done")) delete conv.activePlan;
+    }
     if (board?.on) {
       // The board's last picture: the flow as it ended, drawn before the run is saved as finished.
       syncBoard();
@@ -3648,6 +3674,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     for (const st of control.takeSteers()) {
       run.segments.push({ type: "steer", text: st.text });
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
+      if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;
       thinkSeg = undefined;
       appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
