@@ -53,7 +53,7 @@ async function fetched(ctx: LoadCtx, url: string, blocked: (url: string) => bool
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef; waiting?: boolean; blocked: (url: string) => boolean }): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef; waiting?: boolean; drawn?: (r: Reading) => boolean; blocked: (url: string) => boolean }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const rest = want.waiting ? 0 : restBefore(closedAt, Date.now());
   if (rest) await wait(rest);
@@ -87,7 +87,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
         if (r.ready && !readyAt) readyAt = now;
       }
       // Loaded, and its text has held still for a second; or it had its time to draw itself.
-      if (readyAt && (still(2) || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
+      if (readyAt && ((still(2) && last && (want.drawn?.(last) ?? true)) || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
       // Closed before it was done. Text that has long held still is the page's, however long the rest of it takes; else it is half a page.
       if (over) { if (!still(over === "data" ? 2 : 20)) cut = over; break; }
     }
@@ -121,20 +121,22 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
  * first: only that answer says that the page is gone or the site is down. `enough` looks at what the plain request brought: a shop whose
  * price its script draws is opened too. With it, an opened page is read as a shop's. `waiting`: the person is looking on, so nothing is put off.
  * `blocked`: whether the organisation keeps Mini from an address. It is asked of every address the page leads to.
+ * `drawn`: whether a page whose text holds still has what the caller came for. One that says "Loading…" is opened, and gets the rest of
+ * its time to draw itself.
  *
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; waiting?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef; drawn?: (r: Reading) => boolean; waiting?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Loaded> {
   const blocked = o.blocked ?? (() => false), plain = await fetched(ctx, url, blocked);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
-  const thin = plain.ok && !problem && !o.part && !!o.enough && !o.enough(plain.reading);
+  const thin = plain.ok && !problem && !o.part && ((!!o.enough && !o.enough(plain.reading)) || (!!o.drawn && !o.drawn(plain.reading)));
   const held = o.part && plain.ok && !problem ? onlyPart(plain.reading, treeOfHtml(plain.html ?? ""), o.part) : null;
   if (o.part) {
     if (held?.lines.length && o.via !== "page" && (o.via || saysAsPicked(held, o.part))) return { ok: true, reading: held, bytes: plain.bytes };
   } else if (plain.ok && !problem && !thin && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, blocked, ...(o.part ? { part: o.part } : { shop: !!o.enough }) });
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, { waiting: o.waiting === true, blocked, ...(o.part ? { part: o.part } : { shop: !!o.enough, ...(o.drawn ? { drawn: o.drawn } : {}) }) });
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = page.reading.part ? null : readingProblem(page.reading, url);

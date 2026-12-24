@@ -40,6 +40,7 @@ import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { watchChoices } from "./watch/recipes";
 
@@ -289,6 +290,8 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActionsForAll,
+  /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
+  ...answerActions,
   ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**

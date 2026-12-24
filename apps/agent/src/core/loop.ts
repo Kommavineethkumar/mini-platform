@@ -22,7 +22,7 @@ import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mai
 import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
 import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -52,6 +52,7 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { DOCUMENT_TOOLS, DOCUMENT_WRITE, NOTE_GET, NOTE_UPDATE, prepareDocument, type Reader, readRecord, refreshed, refreshedWords, saveRecord, writtenWords } from "./document";
 import { aboutSearch, askedApps, canSearchApps, searchApps, searchSources, searchSummary, searchTitle, thingsText, type Answer, type Search } from "./search-apps";
 import { searchCallStopped, wallSearchOutput } from "./customs-search";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
@@ -80,6 +81,7 @@ import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, 
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableRules, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
+import { privateWords, type Place } from "./private-facts";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
@@ -325,6 +327,8 @@ export class InitialAdmissionError extends Error {
 
 const RESEARCH_MIN_STEPS = 50;
 const MAX_WAIT_ROUNDS = 1000;
+/** Runs of the chat whose results are read again for what is private in them (./private-facts.ts). */
+const FACTS_FROM_RUNS = 6;
 /** At most this many waits are kept on one step (a request asked again and again stays bounded). */
 const MAX_STEP_WAITS = 8;
 const MAX_THINKING_CHARS = 20_000;
@@ -1107,6 +1111,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // One guard per run, sharing the mode, the injection flag and the approved sites with the task it belongs to (H7, H6b).
   const guard = parent ? parent.guard.fork(readOnly ? "read" : undefined) : new RunGuard(readOnly ? "read" : opts.mode, input.resume?.firstSite ?? opts.firstSite);
   for (const site of input.resume?.sites ?? []) guard.approve(site);
+  /** Where a call of this run lands, for who would see what it writes. Another workspace than the one in front may be a team's. */
+  const placeNow = (): Place => {
+    const at = chatScope(conv, opts)?.workspace, here = !at || at === opts.context?.workspace;
+    const name = conv!.projectId ? conv!.project : here ? opts.context?.projectName ?? opts.context?.workspaceName : undefined;
+    return { team: here ? !!opts.context?.org : true, ...(name ? { name: name.slice(0, 60) } : {}), ...(guard.current ? { site: guard.current } : {}) };
+  };
   if (input.resume?.resume?.guardState) {
     const saved = input.resume.resume.guardState;
     guard.current = saved.current;
@@ -1133,6 +1143,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // A page's value the person pasted into this message, or an earlier one of the chat, from a copy out of the Agent that
     // carried the private clipboard flavour is marked again too (round seventy-seven, ./stain-clipboard.ts).
     carry.markPrompt([input.resume?.prompt ?? input.text ?? "", ...personTexts(conv.history)]);
+  }
+  // Private facts (./private-facts.ts): what the last turns of the chat read is still in front of the model, and what the person
+  // typed says what they asked for. Mail, a task somebody gave and a trigger's words are not the person's.
+  if (!parent) {
+    const ids = conv.items.flatMap((i) => (i.kind === "run" && i.runId !== runId ? [i.runId] : [])).slice(-FACTS_FROM_RUNS);
+    const earlier = await store.getRuns(ids).catch(() => new Map<string, Run>());
+    for (const r of [...ids.map((id) => earlier.get(id)), input.resume]) for (const st of r?.steps ?? []) {
+      if (st.status === "ok" && st.action && st.output !== undefined) guard.facts.record({ id: st.action, appName: "", sideEffect: st.risk === "read" ? "none" : "local" }, st.input, st.output, placeNow());
+    }
+    if (!workRun && !opts.triggerSource) {
+      for (const i of conv.items) if (i.kind === "user") guard.facts.hear(i.text);
+      guard.facts.hear(input.resume?.prompt ?? input.text);
+    }
   }
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
@@ -2364,12 +2387,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await refused("hop_limit");
       return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
     }
-    if ((policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
+    const told = guard.facts.check({ id: "agent.mail.send.v1", appName: "Agent", sideEffect: "external" }, { to: thread?.to ?? parsed.to, subject: parsed.subject, body: parsed.body }, "send_publish", placeNow());
+    if (told?.refused) return finish(`Not sent: your owner already said no. ${privateWords(told)}`, true);
+    if ((told || policy.kind === "ask" || (policy.kind === "reply" && policy.ask)) && !approvedVirtual.has(tu.id)) {
       if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
-      const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
+      const question = `${told ? `${privateWords(told)}\n` : ""}${virtualApprovalPrompt(MAIL_SEND_TOOL, parsed)}`;
       const long = tooLongToAsk(question);
       if (long) return finish(long, true);
       const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Send" }, { id: "deny", label: "Don't send" }], allowText: false }, question);
+      if (told && approval.res?.status === "answered") guard.facts.answered(told, approval.res.choiceId === "allow");
       if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return finish("Not sent: your owner did not approve this mail. Do not send it another way.", true);
     }
     if (dryRun || ephemeral) return finish(`Dry run: nothing was sent. It would have gone ${thread ? `to the thread of ${thread.replyTo}` : `to ${parsed.to.join(", ")}`}.`, false, "Dry run: not sent");
@@ -3638,6 +3664,59 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
   const invokeKeys = new Map<string, string>();
+  /** Calls the loop makes inside one of the model's own (a document reads its facts): any tool of the run, loaded or not. */
+  const within = new Set<string>();
+  /**
+   * A document from facts (./document): each app is read by a call of its own, then the note is saved by the model's call
+   * itself, as Notes' action. So every read and the write go through the same gate, hooks, walls and approval as any other, the
+   * person is asked once, with the finished words, and undo is Notes' own.
+   */
+  const execDocument = async (tu: ToolUse, doc: ActionInfo, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+    const no = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    const toolWords = (b: ContentBlock) => (b.type === "tool_result" ? toolContentText(b.content) : "");
+    const gated = await prepareToolCall({ action: doc.id, info: doc, schema: doc.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
+    if (gated.kind === "denied") return no(`Denied (policy): ${gated.reason}`);
+    const input = gated.call.input;
+    let nth = 0, orders = "";
+    const call = async (id: string, args: Record<string, unknown>, use?: string): Promise<{ result: ContentBlock; output?: unknown }> => {
+      const name = allTools.nameOf.get(id), at = use ?? `${tu.id}~${++nth}`;
+      if (!name) return { result: no(`${id} can't be used in this run.`) };
+      stallResults.delete(at);
+      within.add(at);
+      const result = await (use ? execTool({ ...tu, name, input: args }, stopReason, reattach, retried) : execTool({ id: at, name, input: args })).finally(() => within.delete(at));
+      const words = toolWords(result);
+      if (/^<untrusted /.test(words)) orders ||= words.includes(' flagged="true"') ? "flagged" : "untrusted";
+      return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
+    };
+    const reader: Reader = {
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
+    };
+    const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
+    const said = isSub ? "" : [run.prompt, ...conv!.items.flatMap((i) => (i.kind === "user" ? [i.text] : [])), ...run.segments.flatMap((x) => (x.type === "steer" ? [x.text] : []))].join("\n");
+    // What was read may hold somebody's orders, and the values are given back to the model.
+    const told = (words: string) => (orders ? wrapUntrusted(doc.id, { web: false, envelope: false, source: "the apps the facts were read from", flagged: orders === "flagged", reasons: [], notice: "" }, words) : words);
+    if (doc.id === DOCUMENT_WRITE) {
+      const made = await prepareDocument(input, reader, { said, ...(record ? { before: record } : {}), asked: askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }) });
+      if ("error" in made) return no(made.error);
+      if (signal?.aborted) return no("Stopped by the person.");
+      const { result, output } = await call(made.save.action, made.save.input, tu.id), note = (output as { id?: unknown } | undefined)?.id;
+      if (typeof note !== "string" || (result.type === "tool_result" && result.isError)) return result;
+      await saveRecord(p.store, made.record(note));
+      return { type: "tool_result", toolUseId: tu.id, content: told(writtenWords(note, made)) };
+    }
+    if (!record) return no("Mini has no record of where the facts of that note come from: it was not written with agent.report.write.v1, or on another computer.");
+    const got = await call(NOTE_GET, { id: record.note }), note = (got.output as { note?: { text?: unknown; updatedAt?: unknown } } | undefined)?.note;
+    if (typeof note?.text !== "string") return no(toolWords(got.result) || "That note could not be read.");
+    const { next, record: after, troubles } = await refreshed(record, note.text, reader);
+    if (signal?.aborted) return no("Stopped by the person.");
+    if (next.text !== note.text) {
+      const saved = await call(NOTE_UPDATE, { id: record.note, text: next.text, ...(typeof note.updatedAt === "number" ? { expectedUpdatedAt: note.updatedAt } : {}) }, tu.id);
+      if (saved.output === undefined || (saved.result.type === "tool_result" && saved.result.isError)) return saved.result;
+    }
+    await saveRecord(p.store, after);
+    return { type: "tool_result", toolUseId: tu.id, content: told(refreshedWords({ changed: next.changed, kept: next.kept, troubles, facts: after.facts.length })) };
+  };
   /** What the call to an app carries: the model's input, and what only the run knows. */
   const callInput = (action: ActionInfo, input: unknown): unknown => {
     let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
@@ -3668,6 +3747,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         p, run, action: virtualActionId(CHANGE_TOGETHER), mode: () => guard.mode, ctx: runContext, recorder, signal, now, newId, dryRun: !!dryRun, asksEach: guard.wary,
         find: (name) => {
           const action = resolveTool(tools, name);
+          // A report reads its apps while it is written, so it can't be on a list that is approved before that.
+          if (action && DOCUMENT_TOOLS.has(action.id)) return { error: `call ${name} by itself, after these changes.` };
           if (action) return { tool: tools.nameOf.get(action.id) ?? name, action };
           const hidden = allTools.byName.get(name);
           if (!hidden) return { error: `there is no tool "${name}".` };
@@ -3737,7 +3818,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content, isError: true };
     }
     const virtual = VIRTUAL_TOOLS.has(tu.name);
-    const action = resolveTool(tools, tu.name);
+    const action = resolveTool(tools, tu.name) ?? (within.has(tu.id) ? resolveTool(allTools, tu.name) : undefined);
+    if (action && DOCUMENT_TOOLS.has(action.id)) return execDocument(tu, action, stopReason, reattach, retried);
     const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
     if (!action && !virtualSpec) {
       // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
@@ -4027,7 +4109,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const attended = !!action.asks && !!conv && !simulated && !dryRun && !ephemeral && askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven });
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
-    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
+    // Something private the task read, on its way to where others see it: the host asks, whatever was allowed before, and its card says what.
+    const told = simulated || reattach ? undefined : guard.facts.check(action, input, risk, placeNow());
+    if (told?.refused) return { type: "tool_result", toolUseId: tu.id, content: `Not run: the person already said no. ${privateWords(told)} Do it without that, or tell the person what you could not do.`, isError: true };
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || told || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(told ? { private: told } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     ruleNotice(gated.call.cause);
     const callStop = group?.stop ?? signal;
@@ -4201,6 +4286,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
 
     step.endedAt = now();
+    if (told && (res.status === "ok" || (res.status === "denied" && errorCode(res.error) === "request_denied"))) guard.facts.answered(told, res.status === "ok");
     if (res.status === "ok") {
       if (isConnectAction(action) && !(res.output as { isError?: unknown } | null)?.isError) toolsStale = true;
       if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
@@ -4386,6 +4472,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           step.customs = ns;
         } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
+      if (!simulated && !web.web) guard.facts.record(action, input, cleanOutput.output, placeNow());
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
@@ -4494,7 +4581,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         type: "tool_result",
         toolUseId: tu.id,
         // A person's "no" is about this ask. It binds the model until they say otherwise, so a later message that asks for it again is a new ask.
-        content: code === "request_denied"
+        content: code === "request_denied" && told
+          ? `Denied (request_denied): ${step.error} ${privateWords(told)} If the rest is still what the person asked for, do it once without that and without hinting at it; otherwise tell them what you could not do.`
+          : code === "request_denied"
           ? `Denied (request_denied): ${step.error} Do not retry ${action.id} on your own; continue without it or tell the person what you could not do. If the person later asks for it again, call it again and they will be asked again.`
           : `Denied (${code ?? "denied"}): ${step.error} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
         isError: true,
@@ -5184,6 +5273,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           : { kind: "text", label: "Picture from the board", text: picture ? UNSEEN_PICTURE : UNOPENED_PICTURE }];
       }
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
+      if (!workRun) guard.facts.hear(st.text);
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;

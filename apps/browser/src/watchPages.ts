@@ -36,7 +36,11 @@ export interface WatchAsk {
 }
 /** What the form is open for, or null. ui/WatchDialog.tsx draws it. */
 export const watchAsk = signal<WatchAsk | null>(null);
-export const askWatch = (ask: WatchAsk): void => { watchAsk.value = ask; };
+export const askWatch = (ask: WatchAsk): void => {
+  // "Get one thing from a page" has a form and a list of its own (pageAnswer/): this one is for things to wait for.
+  if (ask.watch?.rule.kind === "answer") void openToolTab("mini://answers").catch(() => sorry("Couldn’t open Answers. Try again."));
+  else watchAsk.value = ask;
+};
 
 export const watched = signal<readonly ShownWatch[]>([]);
 export const watchedStatus = signal<"loading" | "ready" | "unavailable">("loading");
@@ -84,7 +88,7 @@ export const canWatch = (t: WatchTab | null | undefined): t is WatchTab => !!t &
 /** The person's own watches of this page that still go on. */
 export const watchesOf = (url: string | undefined): ShownWatch[] => {
   const u = url ? watchUrl(url) : null;
-  return u ? watched.value.filter((w) => w.url === u && w.owner.kind !== "app" && (w.status === "on" || w.status === "paused")) : [];
+  return u ? watched.value.filter((w) => w.url === u && w.rule.kind !== "answer" && w.owner.kind !== "app" && (w.status === "on" || w.status === "paused")) : [];
 };
 /** The list of watched pages, in the tab that shows it already when there is one. */
 export async function openWatched(): Promise<void> {

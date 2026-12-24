@@ -126,7 +126,7 @@ describe("comments on the text of a team note", () => {
     await asha.select("the red balloon"); await asha.do(() => { document.dispatchEvent(new Event("selectionchange")); }); await tick(260);
     const bars = () => [...document.querySelectorAll(".nc-bubble, .format-bar")];
     expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual([name]);
-    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Suggest a change", "Reword"]);
+    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Suggest a change", "Reword", "Find support for this"]);
     await asha.press("Comment", bars()[0]);
     expect(asha.box("Your comment")).toBeTruthy();
     expect(bars()).toEqual([]);

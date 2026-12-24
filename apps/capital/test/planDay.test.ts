@@ -34,6 +34,12 @@ describe("what the day can be made of", () => {
     expect(dueTasks(null, today, true)).toBeNull();
     expect(dueNote("2026-12-25", today)).toBe("Due tomorrow");
   });
+  it("says the date of a picked task that is due after the next week, never a weekday that reads as this week's", () => {
+    const answer = { tasks: [{ id: "1", title: "Tax return", due: "2027-01-15", done: false }] }; // a Friday, three weeks on
+    expect(pickedTasks(answer, today)?.[0]?.note).toBe(`Due ${new Date(2027, 0, 15).toLocaleDateString([], { month: "short", day: "numeric" })}`);
+    expect(dueNote("2026-12-31", today)).toBe("Due Thu");
+    expect(dueNote("2027-01-01", today)).not.toMatch(/Fri/);
+  });
   it("takes the open backlog, the newest first, with its category", () => {
     const rows = [{ id: "a", title: "Read", category: "Learning", status: "open", minutes: 45, createdAt: "2026-12-01" }, { id: "b", title: "Post", category: "Unheard of", status: "open", createdAt: "2026-12-02" }, { id: "c", title: "Done", status: "completed" }] as Row[];
     expect(backlogIdeas(rows)).toMatchObject([{ key: "backlog:b", title: "Post", category: undefined }, { key: "backlog:a", category: "Learning", note: "45 minutes" }]);
