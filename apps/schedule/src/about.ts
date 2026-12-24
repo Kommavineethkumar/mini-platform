@@ -18,7 +18,7 @@ export const MAX_TASKS = 100;
 export const AHEAD_DAYS = 366;
 export const PER_TASK = 10;
 
-export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
+export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string; /** One time of an event that repeats. */ repeats?: true }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
 
 /** Who is asking, as the host says it (never as the input says it). */
 export interface Asker { kind: string; appId?: string | undefined }
@@ -59,7 +59,7 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
       .flatMap(({ x, task }) => {
         const n = (count.get(task) ?? 0) + 1;
         count.set(task, n);
-        return n > PER_TASK ? [] : [{ task, eventId: x.eventId, start: localStamp(x.value.start), end: localStamp(x.value.end) }];
+        return n > PER_TASK ? [] : [{ task, eventId: x.eventId, start: localStamp(x.value.start), end: localStamp(x.value.end), ...(x.repeating ? { repeats: true as const } : {}) }];
       }),
     ...(incomplete ? { incomplete: true } : {}),
   };
@@ -145,7 +145,7 @@ export function taskPlace(about: EventAbout, here: TaskPlace | null | undefined)
 }
 
 /** One thing an event is for, as it is stored. */
-export interface Ref { app: string; task: string; title: string }
+export interface Ref { app: string; task: string; title: string; /** For a Board task, the project it is in, where that is known. */ project?: string }
 /** The same with the name it goes by here: a Board task's own id, or a to-do's note and words. */
 export interface Thing extends Ref { key: string }
 

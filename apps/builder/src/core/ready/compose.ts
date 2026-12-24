@@ -15,7 +15,7 @@ import type { Js, ListView, ReadySpec, ReadyView } from "./spec";
 const isJs = (v: unknown): v is Js => typeof v === "object" && v !== null && typeof (v as Js).js === "string";
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "dueBack" as a person reads it: "Due back". */
-const words = (field: string) => capital(field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
+const words = (field: string) => capital(field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase());
 const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Data as script: keys without quotes, one entry to a line where it is long, pieces of script as they are. */
@@ -47,8 +47,10 @@ function shown(f: TableField): string {
   const r = `r.${f.name}`;
   switch (f.type) {
     case "date": return `dateWords(${r})`;
+    case "datetime": return `line(dateWords(day(${r})), clock(${r}))`;
     case "yesno": return `${r} ? "Yes" : "No"`;
     case "url": return `website(${r})`;
+    case "file": return `attached(${r})`;
     case "link": return `nameOf(${JSON.stringify(f.table)}, ${r})`;
     default: return r;
   }
@@ -201,7 +203,7 @@ const examples = (spec: ReadySpec) => [
 ].join("\n");
 
 /** The parts of app.txt and of the markup this app uses. */
-function usesOf(spec: ReadySpec, tables: readonly TableSpec[]): Set<string> {
+function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set<string> {
   const uses = new Set<string>(Object.keys(firstOf(spec, tables)).length ? ["first"] : []);
   for (const v of Object.values(spec.views)) {
     uses.add(v.kind);
@@ -209,6 +211,10 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[]): Set<string> {
   }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
+  for (const show of Object.values(spec.show)) for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k);
+  if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
+  // Helpers an app's own words call.
+  for (const [part, call] of [["money", /\bmoney\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/]] as const) if (call.test(own)) uses.add(part);
   return uses;
 }
 
@@ -220,9 +226,9 @@ function tablesBlock(spec: ReadySpec): string {
 }
 
 /** The script: small parts first, since the app's own words use them, then what the app keeps, its examples, and what draws it. */
-function scriptOf(spec: ReadySpec, tables: readonly TableSpec[], uses: ReadonlySet<string>): string {
+function scriptOf(spec: ReadySpec, own: string, uses: ReadonlySet<string>): string {
   const [parts, rest] = partsOf(script, uses).split("\n// ---- Records ") as [string, string];
-  return [parts, config(spec, tables, TABLES_ATTR), `// ---- Records ${rest}`.replace("// ---- Views -", `${examples(spec)}\n\n// ---- Views -`)].map((t) => t.trim()).join("\n\n");
+  return [parts, own, `// ---- Records ${rest}`.replace("// ---- Views -", `${examples(spec)}\n\n// ---- Views -`)].map((t) => t.trim()).join("\n\n");
 }
 
 /** A whole app from a spec: its page, cleaned as every made app's page is, and its header. */
@@ -230,7 +236,8 @@ export function composeApp(spec: ReadySpec): { html: string; header: AppHeader }
   const block = tablesBlock(spec);
   const { tables, problems } = readTables(block);
   if (problems.length) throw new Error(`${spec.id}: ${problems.join(" ")}`);
-  const uses = usesOf(spec, tables);
+  const own = config(spec, tables, TABLES_ATTR);
+  const uses = usesOf(spec, tables, own);
   const views = Object.entries(spec.views);
   const many = views.length > 1;
   const page = `<!doctype html>
@@ -240,7 +247,7 @@ export function composeApp(spec: ReadySpec): { html: string; header: AppHeader }
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${text(spec.name)}</title>
 <style>
-${look.trim()}
+${partsOf(look, uses).trim()}
 </style>
 </head>
 <body>
@@ -253,11 +260,11 @@ ${look.trim()}
 ${many ? `  <nav class="view-tabs" role="tablist" aria-label="Views">\n${views.map(([name, v], i) => `    <button type="button" role="tab" data-view="${name}" aria-selected="${i === 0}">${text(v.label)}</button>\n`).join("")}  </nav>\n` : ""}  <p class="examples" id="examples" hidden>These are examples, so you can look around. They go when you add something of your own.</p>
 ${views.map(([name, v], i) => viewMarkup(name, v, i === 0, many)).join("\n")}
 ${partsOf(RECORD.slice(1), uses)}
-</main>
+${uses.has("money") ? '  <div class="sub" id="currency"></div>\n' : ""}</main>
 ${EDITOR.slice(1)}
 ${block}
 <script>
-${scriptOf(spec, tables, uses)}
+${scriptOf(spec, own, uses)}
 </script>
 </body>
 </html>`;

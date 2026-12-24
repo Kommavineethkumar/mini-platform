@@ -981,7 +981,7 @@ const out = await ctx.invoke("trips.packing.tick.v1", {});
 | `progress` | object |  |
 | `progress.packed` | integer |  |
 | `progress.total` | integer |  |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Start a packing list
 
