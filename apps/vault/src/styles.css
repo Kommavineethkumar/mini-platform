@@ -202,7 +202,7 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
-.item-row + .item-row { border-top: 1px solid var(--hair); }
+.item-row + .item-row { border-top: 1px solid var(--hair-0); }
 .item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
 .item {
   width: 100%;
@@ -233,7 +233,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--c-tile-r, 7px);
   background: var(--fill2);
   color: var(--ink2);
-  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-tile-sh, none);
 }
 .item-icon.lg {
   width: 32px;
