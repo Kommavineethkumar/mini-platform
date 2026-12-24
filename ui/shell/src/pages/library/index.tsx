@@ -40,6 +40,7 @@ import { SORT_OPTIONS, countLine, readSort, saveSort, sortCatalog, type CatalogS
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
+import { UpdateAllButton } from "./UpdateAllButton";
 import { UpdatesList } from "./UpdatesList";
 import { UpdateStatus } from "./UpdateStatus";
 import { askedOf } from "./installSteps";
@@ -546,6 +547,9 @@ export function LibraryPage(props: PageProps) {
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
             <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span>
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
+            {!checkingContext && !catalog.error && <UpdateAllButton offers={updates.flatMap((e) => offerFromEntry(e) ?? [])} onDone={refresh}
+              onGone={() => { if (focusIsLost()) document.querySelector<HTMLElement>('.lib-bar [role="tab"][aria-selected="true"]')?.focus(); }}
+              mayStart={(o) => updates.some((e) => e.packageId === o.appId && mayStartUpdate(e))} />}
           </div>
         )}
         {tab === "updates" && browserUnverified && <div role="status" class="lib-strip">Couldn’t verify the built-in Browser update.</div>}
