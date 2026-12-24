@@ -91,7 +91,7 @@ describe("the Focus widget", () => {
     await call(more.undo.id, more.undo.input, c);
     expect((await call("focus.widget.active.v1", {}, c)).progress.max).toBe(25);
     await press("Finish");
-    expect((await call("focus.widget.active.v1", {}, c)).glance.text).toBe("Idle");
+    expect((await call("focus.widget.active.v1", {}, c)).glance.text).toBe("Not started");
   });
   it("counts only the blocks finished today", async () => {
     const { c, store } = ctx();
