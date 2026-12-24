@@ -4586,9 +4586,9 @@
     {
       "key": "labsGathered",
       "type": "boolean",
-      "title": "Labs: Gathered highlights",
-      "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Highlights in Reader",
+      "description": "Mark passages while you read an article in Reader. They gather beside it, to copy, share, send to Notes, ask the Agent about or jump back to. They are kept on this device.",
+      "default": true
     },
     {
       "key": "labsZoom",
@@ -4600,9 +4600,9 @@
     {
       "key": "labsDownloads",
       "type": "boolean",
-      "title": "Labs: A card for finished downloads",
-      "description": "A finished download lands as a card at the bottom of the pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "A card for finished downloads",
+      "description": "A finished download shows as a card at the bottom of the pane that started it. One press keeps a copy in your workspace and opens it, or shows it in Files. You can also drag it or copy its location, and a shelf keeps recent ones.",
+      "default": true
     },
     {
       "key": "labsTypeset",
@@ -4649,9 +4649,9 @@
     {
       "key": "labsMarkup",
       "type": "boolean",
-      "title": "Labs: Mark up a page",
-      "description": "Take a picture of a page, what shows or all of it, and point at things with numbered arrows and boxes. What you say about each one stays text beside the picture. Cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Take a picture of a page",
+      "description": "Adds “Take a picture of this page…” to the Browser's menu, under Save from this page. Take what shows or the whole page, point at things with numbered arrows and boxes, cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured.",
+      "default": true
     },
     {
       "key": "labsGuide",
@@ -4663,9 +4663,9 @@
     {
       "key": "labsCollect",
       "type": "boolean",
-      "title": "Labs: Save what's on this page",
-      "description": "See every document, picture and recording a page holds in one list, tick what you want, and save it all to one folder in Files. Files get readable names from the page, nothing is replaced, and a note in the folder says where they are from. Come back later and Mini ticks only what is new. It reads the one page you are on. Private tabs leave nothing behind but the files. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Save what's on a page",
+      "description": "Adds “Save what’s on this page…” to the Browser's menu, under Save from this page. It lists the documents, pictures and recordings on the page you are reading, and saves the ones you tick to one folder in Files with readable names. Nothing is replaced, and next time only what is new is ticked.",
+      "default": true
     },
     {
       "key": "labsFrameRefused",

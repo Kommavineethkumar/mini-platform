@@ -251,7 +251,7 @@ function seesPrivateBookmarks(ctx: Ctx): boolean {
  * agent or another app.
  */
 async function keptHighlights(ctx: Ctx): Promise<unknown> {
-  if (ctx.settings?.labsGathered !== true || !isPersonOrNotes(ctx)) return undefined;
+  if (ctx.settings?.labsGathered === false || !isPersonOrNotes(ctx)) return undefined;
   return (await get<unknown>(ctx, KV.highlights)) ?? {};
 }
 
