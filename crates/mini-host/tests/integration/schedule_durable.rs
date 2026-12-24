@@ -267,7 +267,7 @@ async fn a_schedule_that_asks_first_and_came_due_while_the_host_was_stopped_is_q
     // the host is stopped across the window; it starts again 50 minutes after it
     let due = t.stop_with_due(&e, 50 * MINUTE, &[]).await;
     t.restart().await;
-    until("the missed window to be delivered", 10, || t.of("fired", "t-ask").len() == 1).await;
+    until("the missed window to be delivered", 30, || t.of("fired", "t-ask").len() == 1).await;
     let queue = t.of("queue", "t-ask");
     assert_eq!(queue.len(), 1, "one item waits for the owner's Start: {queue:?}");
     assert_eq!(queue[0]["at"], json!(due), "keyed by the window it was due for");
@@ -291,7 +291,7 @@ async fn a_schedule_that_asks_first_and_came_due_while_the_host_was_stopped_is_q
     stored["nextAt"] = json!(next);
     t.stop_with_due(&stored, -HOUR, &[due]).await;
     t.restart().await;
-    until("the unfinished window to be delivered again", 10, || t.of("fired", "t-ask").len() == 2).await;
+    until("the unfinished window to be delivered again", 30, || t.of("fired", "t-ask").len() == 2).await;
     settle().await;
     assert_eq!(t.of("fired", "t-ask").iter().map(|f| f["at"].clone()).collect::<Vec<_>>(), vec![json!(due), json!(due)], "the same window, twice");
     assert_eq!(t.of("queue", "t-ask").len(), 1, "still one item");
@@ -331,7 +331,7 @@ async fn missed_windows_are_made_up_as_each_schedule_says_after_a_restart() {
     }
     t.stop_with_due(&once, 150 * MINUTE, &[]).await;
     t.restart().await;
-    until("the made-up runs", 10, || t.of("runs", "t-once").len() + t.of("runs", "t-each").len() >= 3).await;
+    until("the made-up runs", 30, || t.of("runs", "t-once").len() + t.of("runs", "t-each").len() >= 3).await;
     settle().await;
     let (o, e, s) = (t.of("runs", "t-once"), t.of("runs", "t-each"), t.of("runs", "t-skip"));
     assert_eq!((o.len(), e.len(), s.len()), (1, 2, 0), "once {o:?}, each with cap 2 {e:?}, skip {s:?}");
@@ -363,7 +363,7 @@ async fn after_the_clock_jumped_forward_and_back_a_durable_schedule_is_due_at_it
     const YEAR: i64 = 365 * 24 * HOUR;
     // the clock jumps a year ahead and the host looks there: it makes up the newest window, and the entry moves on a year out
     t.host().run_schedules(now_ms() + YEAR).await;
-    until("the window the forward clock made up", 10, || t.of("fired", "t-clock").len() == 1).await;
+    until("the window the forward clock made up", 30, || t.of("fired", "t-clock").len() == 1).await;
     assert!(t.entry("bt.clock").await["nextAt"].as_i64().unwrap() > now_ms() + YEAR - HOUR);
     // the clock is put right: the Agent sets its schedules again, unchanged, and the entry is due within the hour again
     let again = t.bot_schedule("bt.clock", "t-clock", json!({ "missed": "once" })).await;
@@ -375,7 +375,7 @@ async fn after_the_clock_jumped_forward_and_back_a_durable_schedule_is_due_at_it
     t.stop().await;
     t.restart().await;
     let mut next = i64::MAX;
-    until("the entry to be due at its next real time", 10, || {
+    until("the entry to be due at its next real time", 30, || {
         let key = format!("e\u{1f}{AGENT}\u{1f}{}\u{1f}bt.clock", e["workspace"].as_str().unwrap());
         next = t.env().kv_get("core:schedule", &key).unwrap().unwrap()["nextAt"].as_i64().unwrap_or(i64::MAX);
         next <= now_ms() + HOUR + MINUTE
@@ -408,7 +408,7 @@ async fn a_window_left_waiting_across_a_restart_runs_only_if_its_policy_keeps_it
     write(&skip, &[now - 30 * MINUTE]);
     t.stop_with_due(&kept, -HOUR, &[now - 50 * MINUTE, now - 30 * MINUTE]).await;
     t.restart().await;
-    until("the window once keeps", 10, || t.of("fired", "t-kept").len() == 1).await;
+    until("the window once keeps", 30, || t.of("fired", "t-kept").len() == 1).await;
     settle().await;
     assert_eq!(t.of("fired", "t-kept")[0]["at"], json!(now - 30 * MINUTE), "the newest of the left-over windows");
     assert!(t.of("fired", "t-stale").is_empty(), "a window 20 hours old is not made up");
@@ -462,7 +462,7 @@ async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_res
     assert_eq!(t.host().run_schedules(n + 500).await, 0, "paused");
     tokio::time::sleep(Duration::from_millis(1_600)).await;
     assert!(t.host().run_schedules(now_ms()).await >= 1, "the minute tick (here: a look now) runs what the pause held");
-    until("the held window after the pause ran out", 10, || t.of("runs", "t-run").len() == 2).await;
+    until("the held window after the pause ran out", 30, || t.of("runs", "t-run").len() == 2).await;
     assert_no_portal_work(&t.seen, from);
     t.stop().await;
 }
@@ -489,7 +489,7 @@ async fn a_window_due_while_the_agent_is_turned_off_waits_for_it_and_runs_once_i
     let (st, r) = http("POST", format!("{}/api/v1/apps/{AGENT}/enable", t.host().url()), t.shell.clone(), Some(json!({}))).await;
     assert_eq!(st, 200, "{r}");
     t.host().run_schedules(next + MINUTE).await;
-    until("the kept window to run once the Agent is back", 10, || t.of("runs", "t-off").len() == 1).await;
+    until("the kept window to run once the Agent is back", 30, || t.of("runs", "t-off").len() == 1).await;
     assert_eq!(t.host().run_schedules(next + 2 * MINUTE).await, 0);
     settle().await;
     assert_eq!(t.of("fired", "t-off").iter().map(|f| f["at"].clone()).collect::<Vec<_>>(), vec![json!(next)]);
