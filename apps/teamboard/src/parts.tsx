@@ -146,3 +146,11 @@ export function ProgressMark({ done, total }: { done: number; total: number }) {
     </span>
   );
 }
+
+/** A mention's words with each `@{id}` as the person's name, never the raw id. */
+export function MentionText({ text, people }: { text: string; people: readonly { id: string; name: string }[] }) {
+  return <>{text.split(/(@\{[^}]+\})/).map((part, i) => {
+    const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
+    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : part;
+  })}</>;
+}

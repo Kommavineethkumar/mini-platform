@@ -189,7 +189,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
               {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Portfolio not available" : p.name}</option>)}
             </select>
-          ) : <h1 class="pf-title">{data?.portfolio.name ?? (error ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
+          ) : <h1 class="pf-title">{data?.portfolio.name ?? (error || listError ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
@@ -254,9 +254,31 @@ export function markerRows(markers: readonly Pick<PortfolioMarker, "offset">[]):
   return rows;
 }
 
+/** Fades the edge of a sideways scroller that hides more (the CSS reads the two attributes), so a cut column reads as "scroll". */
+function useEdgeFade<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const cue = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    cue();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(cue);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [cue]);
+  return { ref, onScroll: cue };
+}
+
 function PortfolioTimelineView({ timeline, selected, onReveal }: { timeline: PortfolioTimeline; selected: string | null; onReveal: (marker: PortfolioMarker, project: string) => void }) {
+  const fade = useEdgeFade<HTMLDivElement>();
   return (
-    <div class="tl-scroll pf-tl" role="group" aria-label="Timeline by project">
+    <div class="tl-scroll pf-tl" {...fade} role="group" aria-label="Timeline by project">
       <div class="tl-grid" style={{ "--days": timeline.days } as never}>
         <div class="tl-row tl-head-row">
           <div class="tl-label tl-corner"><span class="muted">Project</span></div>
@@ -303,11 +325,12 @@ function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: {
     next.focus();
     onSelect(next.dataset.key ?? "");
   };
+  const fade = useEdgeFade<HTMLDivElement>();
   if (!rows.length) return <EmptyPanel size="compact" icon={null} announce={!!detailPhase}
     title={detailPhase === "checking" ? "Checking shared commitments…" : detailPhase === "unavailable"
       ? "Could not confirm current shared commitments." : "Nothing is shared into this portfolio yet."} />;
   return (
-    <div class="pf-table-wrap" onKeyDown={onKeyDown as never}>
+    <div class="pf-table-wrap" {...fade} onKeyDown={onKeyDown as never}>
       <table class="tv pf-table">
         <caption class="tb-sr">Shared commitments across {data.projects.length} projects, with waits and risks. Use the up and down arrow keys to move between rows.</caption>
         <thead>

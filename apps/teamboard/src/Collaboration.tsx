@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { Avatar, CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { MentionText } from "./parts";
 import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
@@ -191,14 +192,6 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
       </details>}
     </div>
   );
-}
-
-/** A mention's words with each `@{id}` as the person's name, never the raw id. */
-function MentionText({ text, people }: { text: string; people: readonly { id: string; name: string }[] }) {
-  return <>{text.split(/(@\{[^}]+\})/).map((part, i) => {
-    const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
-    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : part;
-  })}</>;
 }
 
 export function BoardMentions({

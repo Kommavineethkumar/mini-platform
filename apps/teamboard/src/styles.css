@@ -542,6 +542,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .pf-mark.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pf-mark:focus-visible, .pf-open:focus-visible, .pf-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pf-table-wrap { flex: none; overflow-x: auto; }
+.pf-table-wrap[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
+.pf-table-wrap[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
+.pf-table-wrap[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
+.pf-body > .btn { align-self: flex-start; }
+/* In a narrow pane the last review gets a line of its own instead of three words and dots. */
+@media (max-width: 860px) { .pf .tb-head-row { flex-wrap: wrap; } .pf .tb-head-sub:not(:empty) { order: 1; flex: 1 0 100%; } }
 .pf-c-project { white-space: nowrap; }
 .pf-c-link { min-width: 7.5rem; }
 .pf-table th, .pf-table td { vertical-align: top; }
@@ -693,6 +699,13 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .set-disc > summary[hidden] { display: none; }
 .cm .cm-acts > :not(.has) { opacity: 0; }
 .cm:hover .cm-acts > *, .cm:focus-within .cm-acts > * { opacity: 1; }
+/* With no reaction yet, Reply and the reactions float at the comment's corner while you point at it, so they leave no empty
+   line under each comment. */
+@media (hover: hover) {
+  .cm { position: relative; }
+  .cm-acts:not(:has(> .has)) { position: absolute; top: calc(-1 * var(--sp-2)); right: 0; border-radius: var(--r-md); }
+  .cm:hover > .cm-main > .cm-acts:not(:has(> .has)), .cm:focus-within > .cm-main > .cm-acts:not(:has(> .has)) { background: var(--pop); box-shadow: var(--pop-shadow); }
+}
 @media (hover: none) { .cm .cm-acts > * { opacity: 1; } }
 
 /* ---------------------------------------------------------------- Labs views over the board (WalkBoard.tsx, WhoHasRoom.tsx)

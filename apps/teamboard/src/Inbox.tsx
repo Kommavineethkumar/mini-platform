@@ -643,7 +643,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         void load();
       }} onChanged={load} />
   ) : (
-    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." /></div>
+    <div class="tb-in-thread tb-in-thread-empty">{state === "ready" && <Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." />}</div>
   );
 
   return (
