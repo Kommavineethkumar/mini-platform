@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.30.0",
+  "version": "1.31.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Plan a time for it, and the runbook says who will do it and when, with an event in Schedule if you want one. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -425,9 +425,10 @@
   "capabilities": [
     { "id": "host.pty", "reason": "Run shell sessions" },
     { "id": "storage.kv", "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history" },
-    { "id": "shell.views", "reason": "Send a selection or an error to the Agent. Labs, off unless you turn it on: open Notes with the text of a session you chose and read, which Notes saves only when you press Save there" },
+    { "id": "shell.views", "reason": "Send a selection or an error to the Agent, and open Schedule's form for a new event with the name of a runbook and the time you planned, which is made only when you press Create event there. Labs, off unless you turn it on: open Notes with the text of a session you chose and read, which Notes saves only when you press Save there" },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "List the scripts your project can run, such as those in its package.json, when you open Run a script" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Say what you want done (your words, with your operating system, shell and folder name, go to the model you chose in Settings › Models, which writes a command for you to read), and What went wrong (the failed command and the end of what it printed, with values that look like secrets taken out, go to the same model, which explains it). Only when you press, and nothing runs until you press Enter" },
+    { "id": "actions.invoke", "reason": "Say on a runbook you planned whether your Schedule still has it at that time. It asks only about events you made from that runbook", "actions": ["schedule.origin.events.v1"] },
     { "id": "shell.sidebar", "create": "New session", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
   ],
   "requires": ["host.pty"],

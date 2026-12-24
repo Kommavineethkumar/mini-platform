@@ -3,6 +3,7 @@
 // run-throughs under them are in RunThroughs.tsx. Every text in it was written by a teammate and arrives cleaned (runbook.ts `readRunbook`).
 import { Button, Checkbox, Icon, IconButton, LinkButton, ProgressLine, useKeepFocus } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
+import { Plans, type PlanActs } from "./PlanTime";
 import { doneWord } from "./runbook";
 import type { TeamRunbook, TeamStep, Tick } from "./runbookRoom";
 import { EarlierRuns, StepNotes, UnsentNote, type NoteActs } from "./RunThroughs";
@@ -23,6 +24,8 @@ export interface RunbookPanelProps {
   onStartOver(): void;
   /** Absent for someone who may only read. */
   notes?: NoteActs | undefined;
+  /** Absent for someone who may only read. */
+  plans?: PlanActs | undefined;
   /** An earlier run-through goes, for everyone. */
   onForget(run: string): void;
   /** Absent with no terminal in front. */
@@ -93,6 +96,7 @@ export function RunbookPanel(p: RunbookPanelProps) {
             <ProgressLine value={b.done / b.steps.length} color="var(--accent)" label="Steps done" />
             {b.started && <p>Started over by <bdi>{b.started.mine ? "you" : b.started.by}</bdi>, {when(b.started)}</p>}
           </div>
+          <Plans book={b} now={now} acts={p.plans} />
           <ol class="booksteps">{b.steps.map((s, i) => step(s, i + 1))}</ol>
           {p.onPut && b.steps.some((s) => s.command) && <p class="bookfacts">A command goes to your own prompt. It does not run until you press Enter.</p>}
           {b.earlier.length > 0 && <EarlierRuns book={b} now={now} onForget={b.mine && p.canShare ? p.onForget : undefined} />}

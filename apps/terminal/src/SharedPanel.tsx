@@ -4,9 +4,11 @@
 // shell without Enter.
 import type { CollabStatus } from "@mini/sdk";
 import { Badge, Button, Dialog, EmptyPanel, Icon, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
+import { whenWords } from "./plan";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
 import { Names } from "./RunThroughs";
@@ -84,12 +86,17 @@ export function SharedPanel(p: SharedPanelProps) {
   };
 
   const last = (x: { at: number; people: string[] }) => <>{dayWord(x.at, now)} by <Names of={x.people} /></>;
-  const bookRow = (b: TeamRunbook) => (
+  const bookRow = (b: TeamRunbook) => {
+    // What is ahead stands in the place of what was.
+    const next = b.plans.find((x) => x.when > now), under = (words: ComponentChildren) => <span class="booklastdone"><span class="sr-only">. </span>{words}</span>;
+    return (
     <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
       lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}
-        {b.lastDone && (b.done === b.steps.length ? <>, {last(b.lastDone)}</> : <span class="booklastdone"><span class="sr-only">. </span>Last done {last(b.lastDone)}</span>)}</>}
+        {b.lastDone && (b.done === b.steps.length ? <>, {last(b.lastDone)}</> : !next && under(<>Last done {last(b.lastDone)}</>))}
+        {next && under(<>Planned for {whenWords(next.when, now)}, by <Names of={[next.by]} /></>)}</>}
       trail={!b.mine && b.got > p.lookedAt && <span class="sharenew"><span class="sr-only">, </span>{b.at > p.lookedAt ? "New" : "Changed"}</span>} />
-  );
+    );
+  };
 
   return (
     <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}

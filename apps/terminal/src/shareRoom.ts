@@ -5,6 +5,7 @@
 import type { CollabRoomOptions, CollabStatus, MiniCollab } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { isOldReply, isShareKey, isSnippetKey, once, plainName, plainText, plainWords, readShared, readSharedSnippet, shareKey, snippetKey, stored, NOTE_MAX, type SharedCommand, type SharedSnippet } from "./commandShare";
+import { readPlan } from "./plan";
 import { isBookKey, looksLikeBook, markOf, readMark, readRunbook, type BookDraft } from "./runbook";
 import { readNote, readRecord } from "./runThrough";
 import { runbooksOf, type RunbookRoom, type Shared } from "./runbookRoom";
@@ -82,7 +83,7 @@ export interface ShareRoom extends RunbookRoom, SuggestRoom {
 export async function openShareRoom(collab: Pick<MiniCollab, "scope" | "room">): Promise<ShareRoom | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
-  const options: CollabRoomOptions<Shared> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || readRunbook(v) || readMark(v) || readNote(v) || readRecord(v) || readSuggestion(v) || readWorked(v) || isOldReply(id) ? null : "not a shared command") };
+  const options: CollabRoomOptions<Shared> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, notifySetConfirmation: true /* "waits for a connection" ends then */, validate: (id, v) => (readShared(v) || readSharedSnippet(v) || readRunbook(v) || readMark(v) || readNote(v) || readRecord(v) || readPlan(v) || readSuggestion(v) || readWorked(v) || isOldReply(id) ? null : "not a shared command") };
   const room = await collab.room<Shared, never>(SHARES_ROOM, options);
   const name = plainName(scope.self?.name) || "A teammate";
   const readCommand = once(readShared), readSnippet = once(readSharedSnippet);

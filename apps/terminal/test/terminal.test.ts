@@ -90,8 +90,9 @@ describe("terminal manifest and worker", () => {
   it("ui actions are the ones the view answers", () => {
     expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.last.ask.v1", "terminal.last.repeat.v1", "terminal.last.run.v1", "terminal.output.v1", "terminal.scripts.v1", "terminal.show.v1", "terminal.start.v1", "terminal.view.v1"]);
   });
-  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, shell.sidebar for its sessions, and to read (never write) the workspace folder for its scripts", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "model", "shell.sidebar"]);
+  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, shell.sidebar for its sessions, actions.invoke for the one question to Schedule about its own events, and to read (never write) the workspace folder for its scripts", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "model", "actions.invoke", "shell.sidebar"]);
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["schedule.origin.events.v1"] });
     expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r", roots: [WORKSPACE] });
     expect(manifest.requires).toEqual(["host.pty"]);
   });

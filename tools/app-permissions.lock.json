@@ -626,8 +626,13 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.origin.events.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [

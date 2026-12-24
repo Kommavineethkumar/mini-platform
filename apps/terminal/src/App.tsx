@@ -50,7 +50,7 @@ import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
-import { useTeamShare } from "./teamShare";
+import { useTeamShare, type TeamShareApp } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
 import { EndedRun, putBack } from "./endedRun";
 import { keepRuns, type LastRun, readRuns } from "./keptRun";
@@ -506,6 +506,7 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  const teamShare = useRef<TeamShareApp | null>(null);
   /** See what changed, after a coding agent's turn (agentChangesBar.tsx). */
   const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
@@ -1493,6 +1494,7 @@ export function App() {
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
     const offParams = mini.on("params", (params) => {
+      teamShare.current?.openFrom(params);
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
       // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
@@ -1761,6 +1763,7 @@ export function App() {
   const team = useTeamShare({
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
+  teamShare.current = team;
   const serving = useServers({
     activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });

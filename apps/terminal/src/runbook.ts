@@ -128,8 +128,8 @@ export const looksLikeBook = (key: string): boolean => key.startsWith("b~");
 export const bookId = (key: string): string => key.split("~")[1] ?? "";
 export const tickKey = (book: string, step: string, me: string) => `t~${bookId(book)}~${step}~${me}`;
 export const startKey = (book: string, me: string) => `o~${bookId(book)}~${me}`;
-const MARK = /^(?:[tn]~([a-z0-9]{8,20})~([a-z0-9]{8,20})|o~([a-z0-9]{8,20}))~([\s\S]+)$/;
-/** Which runbook and step a tick, a note (runThrough.ts) or a start is for, when its key is that of who wrote it. */
+const MARK = /^(?:[tn]~([a-z0-9]{8,20})~([a-z0-9]{8,20})|[od]~([a-z0-9]{8,20}))~([\s\S]+)$/;
+/** Which runbook and step a tick, a note (runThrough.ts), a start or a plan (plan.ts) is for, when its key is that of who wrote it. */
 export function markOf(key: string, by: string): { book: string; step: string | null } | null {
   const m = MARK.exec(key);
   return m && m[4] === by ? { book: m[1] ?? m[3] ?? "", step: m[2] ?? null } : null;

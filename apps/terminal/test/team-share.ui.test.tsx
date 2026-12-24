@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { CollabScope, MiniCollab } from "@mini/sdk";
 import { makeShared, type SharedRuntime } from "../../../sdk/js/src/shared";
+import { dayField, nextHour, planKey, timeField, whenWords } from "../src/plan";
 import { openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
 import { device, personalScope, portal, teamScope } from "./teamNet";
 
@@ -18,12 +19,19 @@ const f = vi.hoisted(() => ({
   toast: vi.fn<(m: string, action?: string) => void>(),
   copied: vi.fn<(t: string) => Promise<void>>(async () => {}),
   stored: new Map<string, unknown>(),
+  /** The view's params. */
+  params: undefined as unknown,
+  /** Another app: the actions that apps offer here, what one answers, and what was sent. */
+  offers: [] as string[],
+  answer: vi.fn<(id: string, input: unknown) => Promise<unknown>>(async () => ({ events: [] })),
+  intent: vi.fn<(i: unknown) => Promise<{ ok: boolean; status?: string }>>(async () => ({ ok: true })),
+  openView: vi.fn<(v: unknown) => void>(),
 }));
 
 vi.mock("@mini/sdk", async (actual) => ({
   ...await actual<typeof import("@mini/sdk")>(),
   mini: {
-    theme: "light", get settings() { return f.settings; }, view: { slot: "pane" }, visible: true,
+    theme: "light", get settings() { return f.settings; }, view: { slot: "pane", get params() { return f.params; } }, visible: true,
     get collab() { return f.collab; },
     get shared() { return f.shared; },
     wsUrl: (p: string) => `ws://127.0.0.1:1${p}`,
@@ -33,8 +41,8 @@ vi.mock("@mini/sdk", async (actual) => ({
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), kill: vi.fn(), list: async () => [{ id: "one", customName: "First", status: "running", cwd: "/w" }],
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (k: string) => f.stored.get(k), set: async (k: string, v: unknown) => { f.stored.set(k, v); }, delete: async () => {} },
-    intents: { send: async () => ({ ok: true }) },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast },
+    intents: { send: f.intent }, call: f.answer, cap: async () => ({ actions: f.offers.map((id) => ({ id })) }),
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
   },
 }));
@@ -119,6 +127,7 @@ afterEach(async () => {
   await vi.waitFor(() => expect(net.members.size, "a closed Terminal leaves the room").toBe(0));
   root.remove(); document.body.replaceChildren();
   f.on.clear(); f.stored.clear(); f.toast.mockClear(); f.copied.mockClear();
+  f.params = undefined; f.offers = []; f.answer.mockReset(); f.answer.mockResolvedValue({ events: [] }); f.intent.mockReset(); f.intent.mockResolvedValue({ ok: true }); f.openView.mockClear();
 });
 
 describe("where it is", () => {
@@ -1401,6 +1410,231 @@ describe("a runbook", () => {
     expect(shell.posted.at(-1)).toEqual(["shared.ask", { act: "discuss" }]);
     await act(async () => { shell.rt.open("b~gone00000000~usr_kim"); });
     await until(() => expect(panel()?.textContent).toContain("This is no longer shared"));
+  });
+
+  describe("that is planned", () => {
+    const ASK = "schedule.origin.events.v1", HOUR = 3_600_000, DAY = 24 * HOUR;
+    const plans = () => panel()?.querySelector<HTMLElement>(".bookplans")?.textContent ?? "";
+    const day = nextHour(Date.now()) + 2 * DAY, on = (when: number) => whenWords(when, Date.now());
+    const fill = async (when: number) => { await write("Day", dayField(when)); await write("Time", timeField(when)); };
+    const events = (...starts: number[]) => f.answer.mockImplementation(async () => ({ events: starts.map((start, i) => ({ id: `e${i}`, start, end: start + HOUR, params: { runbook: book().key } })) }));
+    const back = async () => { await pause(1100); await act(async () => { window.dispatchEvent(new Event("focus")); }); await pause(40); };
+    const planIt = async (when: number) => { await press("button", "Plan a time…"); await until(() => expect(dialog()?.textContent).toContain("Plan a time")); await fill(when); await press("button", "Plan it for Design"); await until(() => expect(book().plans).toHaveLength(1)); };
+
+    it("shows what goes to the team and to Schedule, sends nothing before the press, and then only the name, the time and the way back", async () => {
+      f.offers = [ASK];
+      await kim.shareRunbook(QUEUE);
+      await boot();
+      await open();
+      const before = net.sent.length;
+      await press("button", "Plan a time…");
+      await until(() => expect(dialog()?.textContent).toContain("Plan a time"));
+      expect(dialog()?.textContent).toContain(QUEUE.title);
+      expect(dialog()?.textContent).toContain("Everyone in Design sees on the runbook that you planned it and when, in their own time.");
+      expect(dialog()?.textContent).toContain("Then Schedule opens with a new event: this runbook’s name, this time and a link back to it. It is on your Schedule once you create it there.");
+      expect(named()).toBeNull();
+      await write("Day", "2020-01-01");
+      await press("button", "Plan it for Design");
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("That time has passed.");
+      await fill(day);
+      expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+      expect(net.sent).toHaveLength(before);
+      expect(f.intent).not.toHaveBeenCalled();
+      await press("button", "Plan it for Design");
+      await until(() => expect(f.intent).toHaveBeenCalledTimes(1));
+      expect(net.sent.slice(before)).toMatchObject([{ op: "set", id: planKey(book().key, SAM.id), value: { v: 1, kind: "plan", by: "Sam", when: day } }]);
+      expect(Object.keys((net.sent.at(-1) as { value: object }).value).sort()).toEqual(["at", "by", "kind", "v", "when"]);
+      expect(f.intent).toHaveBeenCalledWith({ intent: "create.event", data: { title: QUEUE.title, start: day, back: { view: "main", params: { runbook: book().key, project: "" } } }, beside: true });
+      expect(f.toast).toHaveBeenLastCalledWith("Planned for Design");
+      expect(dids().at(-1)).toEqual(["planned a time for it", QUEUE.title]);
+      expect(dialog()).toBeNull();
+      await until(() => expect(plans()).toContain(`Planned for ${on(day)}, by you`));
+      expect(typed()).toBe("");
+    });
+
+    it("tells the team alone when Schedule is missing, off or older, and says nothing of a Schedule after that", async () => {
+      await kim.shareRunbook(QUEUE);
+      await boot();
+      await open();
+      await press("button", "Plan a time…");
+      await until(() => expect(dialog()?.textContent).toContain("Schedule can’t be reached here, so only your team is told."));
+      await fill(day);
+      await press("button", "Plan it for Design");
+      await until(() => expect(plans()).toContain("by you"));
+      expect(f.intent).not.toHaveBeenCalled();
+      expect(f.answer).not.toHaveBeenCalled();
+      expect(plans()).not.toContain("Schedule");
+    });
+
+    it("keeps the plan when Schedule does not open, and says so", async () => {
+      f.offers = [ASK];
+      f.intent.mockResolvedValue({ ok: false, status: "none" });
+      await kim.shareRunbook(QUEUE);
+      await boot();
+      await open();
+      await planIt(day);
+      await until(() => expect(f.toast).toHaveBeenLastCalledWith("Schedule could not be opened. Try again."));
+      await until(() => expect(plans()).toContain("Add it to your Schedule…"));
+      f.intent.mockResolvedValue({ ok: false, status: "cancelled" });
+      f.toast.mockClear();
+      await press("button", "Add it to your Schedule…");
+      expect(f.intent).toHaveBeenCalledTimes(2);
+      expect(f.toast).not.toHaveBeenCalled();
+    });
+
+    it("says what my Schedule has, and leaves it to me to tell the team when the event was moved there", async () => {
+      f.offers = [ASK];
+      await kim.shareRunbook(QUEUE);
+      await boot();
+      await open();
+      events(day);
+      await planIt(day);
+      await until(() => expect(plans()).toContain("Open it in Schedule"));
+      expect(f.answer).toHaveBeenLastCalledWith(ASK, { app: "dev.mini.terminal", params: { runbook: book().key } }, { timeoutMs: 15_000 });
+      expect(plans()).not.toContain("Your Schedule has it");
+      await press("button", "Open it in Schedule");
+      expect(f.openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "e0", day: dayField(day) } });
+      events(day + DAY);
+      await back();
+      await until(() => expect(plans()).toContain(`Your Schedule has it for ${on(day + DAY)}.`));
+      expect(book().plans).toMatchObject([{ when: day }]);
+      await press("button", /^Tell Design/);
+      await until(() => expect(book().plans).toMatchObject([{ when: day + DAY }]));
+      expect(dids().at(-1)).toEqual(["changed when it is planned", QUEUE.title]);
+      expect(f.intent).toHaveBeenCalledTimes(1);
+      await until(() => expect(plans()).not.toContain("Your Schedule has it"));
+      // Deleted there: it is not found, so it is offered, and the plan stands.
+      events();
+      await back();
+      await until(() => expect(plans()).toContain("Add it to your Schedule…"));
+      expect(plans()).not.toMatch(/deleted|gone/i);
+      expect(book().plans).toHaveLength(1);
+      // Not known: nothing is said.
+      f.answer.mockRejectedValue(new Error("no"));
+      await back();
+      await until(() => expect(plans()).not.toContain("Schedule"));
+    });
+
+    it("is changed and taken off, with Undo, while the event stays where it is", async () => {
+      f.offers = [ASK];
+      await boot();
+      const mine = await openShareRoom(sam.collab) as ShareRoom; // Sam's other window
+      await mine.shareRunbook(QUEUE);
+      await open();
+      events(day);
+      await planIt(day);
+      await until(() => expect(plans()).toContain("Open it in Schedule"));
+      await press("button", "Change when you planned it");
+      await until(() => expect(dialog()?.textContent).toContain("Change the plan"));
+      expect([field("Day")?.value, field("Time")?.value]).toEqual([dayField(day), timeField(day)]);
+      expect(dialog()?.textContent).toContain(`The event on your Schedule stays on ${on(day)}. You can move it there.`);
+      await fill(day + HOUR);
+      await press("button", "Change it for Design");
+      await until(() => expect(book().plans).toMatchObject([{ when: day + HOUR }]));
+      expect(f.intent).toHaveBeenCalledTimes(1);
+      await until(() => expect(plans()).toContain(`Your Schedule has it for ${on(day)}.`));
+      await press("button", "Take your plan off");
+      await until(() => expect(book().plans).toEqual([]));
+      expect(f.toast).toHaveBeenLastCalledWith("Took your plan off. The event is still on your Schedule", "Undo");
+      expect(plans()).toBe("Plan a time…");
+      await toastPress("Undo");
+      await until(() => expect(book().plans).toMatchObject([{ when: day + HOUR }]));
+      await until(() => expect(plans()).toContain("Open it in Schedule"));
+      await press("button", "Stop sharing");
+      await until(() => expect(f.toast).toHaveBeenLastCalledWith("Stopped sharing. The event is still on your Schedule", "Undo"));
+      expect([...net.entries].filter(([, e]) => "value" in e)).toEqual([]);
+      mine.close();
+    });
+
+    it("by several people reads out each one's own, in my time, and is what stands in the list", async () => {
+      const { key } = await kim.shareRunbook(QUEUE);
+      const more = await Promise.all(["Lee", "Dana", "Noor", "Ravi"].map(async (name) => (await openShareRoom(device(teamScope("member", { id: `usr_${name.toLowerCase()}`, name }), net).collab)) as ShareRoom));
+      await kim.plan(key, day);
+      for (const [i, r] of more.entries()) { await vi.waitFor(() => expect(r.runbooks()).toHaveLength(1)); await r.plan(key, day + (i + 1) * HOUR); r.close(); }
+      await boot();
+      await openTeam();
+      await until(() => expect(rows()[0]).toContain(`Planned for ${on(day)}, by Kim`));
+      await press("[data-prow]", QUEUE.title);
+      await until(() => expect(plans()).toContain(`Planned for ${on(day)} your time, by Kim`));
+      expect(plans()).toContain("And 2 more teammates planned it.");
+      expect(plans()).not.toContain("Ravi");
+      expect(find("button", "Change when you planned it")).toBeUndefined();
+      expect(find("button", "Plan a time…")).toBeDefined();
+      for (const s of book().steps) await act(async () => { await kim.tick(key, s.id, true); });
+      await until(() => expect(plans()).toBe("Plan a time…"));
+    });
+
+    it("is said as waiting without a connection, and tells the team's list nothing yet", async () => {
+      await kim.shareRunbook(QUEUE);
+      await boot();
+      await open();
+      await act(async () => { net.offline(true); });
+      await press("button", "Plan a time…");
+      await until(() => expect(dialog()?.textContent).toContain("You are offline. Design sees it when you are back online."));
+      await fill(day);
+      await press("button", "Plan it for Design");
+      await until(() => expect(plans()).toContain("by you, not sent yet"));
+      expect(f.toast.mock.lastCall?.[0]).not.toContain("Planned for Design");
+      expect(dids()).toEqual([]);
+      await act(async () => { net.offline(false); });
+      await until(() => expect(plans()).not.toContain("not sent yet"));
+      expect(book().plans).toMatchObject([{ by: "Sam", when: day }]);
+    });
+
+    it("keeps the dialog when the team could not be told, and closes with the workspace", async () => {
+      f.offers = [ASK];
+      await kim.shareRunbook(QUEUE);
+      await boot();
+      await open();
+      await press("button", "Plan a time…");
+      await until(() => expect(dialog()).not.toBeNull());
+      await fill(day);
+      net.fill(true);
+      await press("button", "Plan it for Design");
+      await until(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("There is no room left"));
+      expect(field("Day")?.value).toBe(dayField(day));
+      expect(f.intent).not.toHaveBeenCalled();
+      await act(async () => { sam.move(teamScope("member", SAM, "Other")); });
+      await until(() => expect(dialog()).toBeNull());
+      expect(book().plans).toEqual([]);
+    });
+
+    it("is a viewer's to read, with nothing to press and nothing asked of Schedule", async () => {
+      f.offers = [ASK];
+      const { key } = await kim.shareRunbook(QUEUE);
+      await boot(teamScope("viewer", SAM));
+      await open();
+      expect(panel()?.querySelector(".bookplans")).toBeNull();
+      await act(async () => { await kim.plan(key, day); });
+      await until(() => expect(plans()).toBe(`Planned for ${on(day)} your time, by Kim`));
+      expect(panel()?.querySelector(".bookplans button")).toBeNull();
+      expect(f.answer).not.toHaveBeenCalled();
+    });
+
+    it("is found again from the event: the runbook opens, and it says so when it is gone, elsewhere or a team's", async () => {
+      const { key } = await kim.shareRunbook(QUEUE);
+      f.params = { runbook: key, project: "" };
+      await boot();
+      await until(() => expect(steps()).toHaveLength(3));
+      expect(named()).toEqual({ key, title: QUEUE.title });
+      expect(typed()).toBe("");
+      const come = (params: unknown) => act(async () => { f.on.get("params")?.(params); });
+      await press("button", "Back to the list");
+      f.toast.mockClear();
+      await come({ runbook: key, project: "prj_other" });
+      expect(f.toast).toHaveBeenLastCalledWith("That runbook is shared somewhere else in this workspace. Switch there, then open it again.");
+      expect(steps()).toHaveLength(0);
+      await come({ runbook: "s~x" }); await come(null);
+      expect(f.toast).toHaveBeenCalledTimes(1);
+      await act(async () => { await kim.stop(key); });
+      await come({ runbook: key, project: "" });
+      await until(() => expect(panel()?.textContent).toContain("This is no longer shared"));
+      await act(async () => { render(null, root); });
+      f.params = { runbook: key, project: "" };
+      await boot(personalScope());
+      expect(panel()).toBeNull();
+      expect(f.toast).toHaveBeenLastCalledWith("That runbook is shared with a team. Switch to that workspace, then open it again.");
+    });
   });
 });
 
