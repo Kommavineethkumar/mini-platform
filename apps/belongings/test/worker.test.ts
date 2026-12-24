@@ -245,6 +245,10 @@ describe("the widget and the launcher", () => {
     const action = w.items?.[1]?.action;
     await host.run(worker, action?.id ?? "", action?.input);
     expect((await get(drill.id)).lent).toBeUndefined();
+    expect([action?.icon, action?.done]).toEqual(["check", "Marked as back"]);
+    await host.run(worker, action?.undo?.id ?? "", action?.undo?.input);
+    expect(await widget()).toEqual(w);
+    await host.run(worker, action?.id ?? "", action?.input);
   });
   it("says one thing once, and how many more there are", async () => {
     const drill = await add("Drill");
