@@ -100,6 +100,7 @@ import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused"
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
+import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
@@ -1005,7 +1006,9 @@ export function Main() {
   }
 
   function openFind() {
-    if (!web || !findIsCurrent()) return;
+    // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
+    if (!web) { focusPageSearch(); return; }
+    if (!findIsCurrent()) return;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
       return;

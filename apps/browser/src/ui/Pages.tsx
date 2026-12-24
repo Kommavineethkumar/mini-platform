@@ -22,6 +22,7 @@ import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clea
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
 import { focusFell } from "./focusFell";
+import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
 import { useOpens, useRowMotion, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
@@ -917,9 +918,10 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   };
   const list = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLDivElement>(null);
+  usePageSearchKeys(searchBox, q, () => setQ(""));
   const slowDelete = useDelayed(busy && !restoring);
-  // A removed page fades and the others close up; You, Agent or All is another list. The lines that come and go above push it.
-  useRowMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
+  // A removed page fades and the others close up; You, Agent or All is another list, and so is one with older pages added. The lines that come and go above push it.
+  useRowMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
   const pageBox = useRef<HTMLDivElement>(null);
   const pageHead = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => { pageHead.current = pageBox.current?.firstElementChild as HTMLElement | null; });
@@ -1025,7 +1027,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         <Button size="sm" onClick={retryHistory}>Retry history</Button>
       </div>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
-        <div ref={searchBox} style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
+        <div ref={searchBox} data-page-search="" style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" trailing={slashHint(q)} /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
         {narrowed && rows.length > 0 && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
       </div>
@@ -1062,6 +1064,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   );
 }
 
+/** The "/" drawn in an empty search, as on Extensions and Downloads: the key that goes to it. */
+const slashHint = (value: string) => value ? undefined : <span class="lff-key" aria-hidden="true">/</span>;
 /** How many visits History draws at first, and how many more each "Show older pages" brings in. */
 const HISTORY_PAGE_STEP = 400;
 // The clock the person's own language uses, as the rest of Mini writes times.
@@ -1135,6 +1139,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   // BRW-17: search, and rename in place (a bookmark or a folder) with an Undo that stands until the next change.
   const [search, setSearch] = useState("");
+  const searchBox = useRef<HTMLDivElement>(null);
+  usePageSearchKeys(searchBox, search, () => setSearch(""));
   type Renamed = { kind: "bookmark" | "folder"; id: string; from: string; to: string };
   type RenameDraft = Omit<Renamed, "to"> & { opener: HTMLButtonElement; scope: string; tabId?: string };
   const [renaming, paintRename] = useState<RenameDraft | null>(null);
@@ -1466,7 +1472,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     if (r.workspace !== mini.context?.workspace) { setFolderGone(null); return; }
     folderWrite.current = true;
     try {
-      const next = await mutateBookmarks(state => bm.restoreFolder(state, r));
+      const next = await save(state => bm.restoreFolder(state, r));
       deletedFolderAt.current = r.index;
       setFolderGone(null);
       if (!next.folders.some(f => f.id === r.folder.id)) setFolderProblem(`Another folder is named “${r.folder.name}” now, so the old one was not put back.`);
@@ -1577,7 +1583,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
         </nav>
         <div ref={bookmarkList} style={{ flex: 1, minWidth: 0 }}>
           <div class="bm-tools">
-            <div class="bm-search"><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
+            <div ref={searchBox} data-page-search="" class="bm-search"><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" trailing={slashHint(search)} /></div>
             {b.items.length > 1 && <div style={{ width: 150 }}><Select ariaLabel="Sort bookmarks" value={order} onChange={(v) => setBookmarkOrder(readBookmarkOrder(v))} options={BOOKMARK_ORDER_OPTIONS} /></div>}
             {folderRecord && openAllUrls.length > 1 && (
               <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
