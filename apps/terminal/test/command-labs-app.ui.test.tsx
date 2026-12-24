@@ -112,7 +112,7 @@ it("lists commands newest first in the place of the sessions, and the keyboard m
   await vi.waitFor(() => expect(panel()).not.toBeNull());
   expect(root.querySelector('aside[aria-label="Sessions"]')).toBeNull();
   expect(rows()).toEqual(["npm test", "npm ci"]);
-  expect(panel()?.querySelector(".mini-lr-sub")?.textContent).toMatch(/^Failed · under 1s · Just now$/);
+  expect(panel()?.querySelector(".mini-lr-sub")?.textContent).toMatch(/^Failed · under 1s · just now$/);
   expect(document.activeElement?.textContent).toContain("npm test");
   await key(document.activeElement, "ArrowDown");
   expect(document.activeElement?.textContent).toContain("npm ci");
@@ -324,6 +324,17 @@ it("follows the session in front, and closes when its lab is turned off", async 
   expect(rows()).toEqual([]); // what was known before is gone
 });
 
+it("keeps the start and the last two names of a long folder in sight, and writes it whole in its tip", async () => {
+  await boot({ labsCommandList: true });
+  await feed(ran("cd deep", "", 0, "/w/clients/site/packages/kit"));
+  await feed(ran("ls"));
+  await chord("o");
+  const head = root.querySelector(".spanel h3");
+  expect(head?.querySelector(".from")?.textContent).toBe("/w/clients/site");
+  expect(head?.querySelector(".end")?.textContent).toBe("/packages/kit");
+  expect(head?.getAttribute("title")).toBe("/w/clients/site/packages/kit");
+});
+
 it("offers the errors of a failed command, opens each at its line, and goes when the next command starts", async () => {
   await boot({ labsOpenErrors: true });
   await feed(ran("make", "ok\r\n"));
@@ -332,7 +343,7 @@ it("offers the errors of a failed command, opens each at its line, and goes when
   const button = () => by<HTMLButtonElement>("button", /^2 errors to open$/);
   await vi.waitFor(() => expect(button()).toBeDefined());
   await press(button());
-  await vi.waitFor(() => expect(panel("Errors to open")).not.toBeNull());
+  await vi.waitFor(() => expect(panel("Problems to open")).not.toBeNull());
   expect(rows()).toEqual(["first", "later", "second"]);
   expect([...root.querySelectorAll(".spanel h3")].map((h) => h.textContent)).toEqual(["lib/a.c", "lib/b.c"]);
   await press(root.querySelector<HTMLElement>(".spanel [data-prow]") ?? undefined);
