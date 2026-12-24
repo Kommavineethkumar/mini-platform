@@ -16,7 +16,7 @@ import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
 import { AGENT_STATUS, SUBMISSION_STATUS, statusChoices, statusPicked, type StatusChoice } from "../submissionfilter";
 import type { AgentRequest, Listing } from "../types";
-import { answered, Arrive, Panel, Rows, TableRows } from "../moves";
+import { answered, Arrive, Panel, Rows, TableRows, List } from "../moves";
 
 export function MyRequests() {
   const s = useSession();
@@ -202,9 +202,9 @@ function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememb
   return (<>
     <StatusChips choices={choices} value={picked} total={entries.length} onChange={setStatus} />
     <Rows as="section" rows="li" view={picked} keys={[...waiting, ...closed].map((e) => e.r.key)} aria-label="My requests">
-      {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
+      {waiting.length > 0 && <List class="portal-list gap">{waiting.map(line)}</List>}
       {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={plural(closed.length, "request")} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
-        <ul class="portal-list gap">{closed.map(line)}</ul>
+        <List class="portal-list gap">{closed.map(line)}</List>
       </Fold>}
     </Rows>
     {chosen && <Arrive key={chosen.key}><RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} accessReady={accessReady} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} /></Arrive>}
