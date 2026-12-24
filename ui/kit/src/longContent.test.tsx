@@ -98,8 +98,11 @@ describe("menu rows", () => {
   it("a long label carries itself as a tooltip, so two names that differ at the end can be told apart; a short one has none", () => {
     const a = "Customer Research Interviews Synthesis and Recommendations 2026 Q1 — Final v1";
     act(() => { render(<div><MenuItem>{a}</MenuItem><MenuItem>Rename</MenuItem><MenuItem><b>{a}</b></MenuItem></div>, root); });
-    const tips = [...root.querySelectorAll<HTMLElement>(".mi .t")].map((el) => el.getAttribute("title"));
-    expect(tips).toEqual([a, null, null]);
+    const names = [...root.querySelectorAll<HTMLElement>(".mi .t")];
+    const tips = () => { for (const el of names) el.dispatchEvent(new Event("pointerover", { bubbles: true })); return names.map((el) => el.getAttribute("title")); };
+    expect(tips()).toEqual([null, null, null]); // it fits: a tooltip would only cover the row below
+    for (const el of names) { Object.defineProperty(el, "clientWidth", { value: 100 }); Object.defineProperty(el, "scrollWidth", { value: 300 }); }
+    expect(tips()).toEqual([a, null, null]);
   });
 });
 

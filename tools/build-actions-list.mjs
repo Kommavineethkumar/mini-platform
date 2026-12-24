@@ -20,7 +20,7 @@ const SURFACE_ID = /\.(?:launcher|widgets?|kept|dates|live)\.|^platform\.(?:guid
 export const NOT_FOR_APPS = [
   /\bLabs\b|^diagnostics?\b/i,
   /\bMini's own (?:window|screens|card)\b|\bin the top bar\b/i,
-  /^For an app that\b|^\w+ only:|\b[Aa]nswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
+  /^For Mini itself\b|^For an app that\b|^\w+ only:|\b[Aa]nswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
   /\bonly for the (?:person|app that)\b|\bfor [\w ]+ itself and the person\b|\bfor the person and \w+ itself\b|\bfor the person only\b/i,
   /\b(?:other|another) apps? (?:and|or) (?:an )?agents?\b[^.]*\b(?:refused|empty)\b|\bagents? (?:and|or) (?:other|another) apps? (?:is|are) refused\b|\bnever (?:for |from )?an agent\b[^.]*\banother app\b/i,
   /\ban agent\b[^.]*\band other apps are refused\b/i,

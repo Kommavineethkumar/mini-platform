@@ -35,9 +35,9 @@ export const LAB_SETS: readonly LabSetInfo[] = [
   },
   {
     id: "web", name: "Pages on the web", icon: "globe",
-    gives: "Compare, translate and save pages. Mini presses no on cookie notices for you. Translating sends a page's words to your AI model.",
+    gives: "Compare and translate pages. Mini presses no on cookie notices for you. Translating sends a page's words to your AI model.",
     words: ["Web pages", "Websites", "Reading the web"],
-    labs: ["translate", "comparepages", "collectpage", "player", "darkpages", "cookienotices"],
+    labs: ["translate", "comparepages", "player", "darkpages", "cookienotices"],
   },
   {
     id: "day", name: "Plan my day", icon: "cal",

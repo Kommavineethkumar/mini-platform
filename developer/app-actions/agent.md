@@ -18,7 +18,7 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [List bots](#list-bots) | The workspace's bots with their health: mode, circuit state, failures in a row, open dead letters and triggers. | Reads |
 | [Bot picture](#bot-picture) | One bot's own picture, for an app that lists bots to draw in place of the generated face. | Reads |
 | [Recall from memory](#recall-from-memory) | Looks up the agent's memory for this chat: notes, preferences, procedures and finished tasks, best match first (keywords, newest and most used win ties). | Reads |
-| [List what's coming up](#list-whats-coming-up) | Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. | Reads |
+| [List what's coming up](#list-whats-coming-up) | Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. | Reads |
 | [Read memory as files](#read-memory-as-files) | Reads the agent's memory for this chat as a folder of markdown files: a profile, people and organisations, knowledge, this chat, a timeline of days and weeks, and work in progress. | Reads |
 | [Review a receipt](#review-a-receipt) | Turns a receipt, invoice or order mail (a photo or text the person gave) into suggested entries: the cost for Spending, what was bought to keep for Belongings with its warranty, and a bill that comes again for Bills. | Reads |
 | [Read a skill](#read-a-skill) | Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. | Reads |
@@ -552,7 +552,7 @@ const out = await ctx.invoke("agent.memory.recall.v1", {});
 
 `agent.coming.list.v1`
 
-Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.
+Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.
 
 **Changes nothing. Nobody is asked.**
 
@@ -567,6 +567,7 @@ const out = await ctx.invoke("agent.coming.list.v1", {});
 | `from` | string | The first day, YYYY-MM-DD. |
 | `to` | string | The last day, YYYY-MM-DD, at most 28 days in all. |
 | `tzOffsetMinutes` | integer | Filled in by the Agent. Leave it out. |
+| `timeZone` | string | Filled in by the Agent. Leave it out. |
 | `unattended` | boolean | Filled in by the Agent. Leave it out. |
 
 **What comes back**
@@ -620,6 +621,7 @@ const out = await ctx.invoke("agent.coming.list.v1", {});
 | `couldNotRead` | list of objects | Apps that are missing, or only partly here, and why. Say so in the answer. |
 | `couldNotRead[].app` | string |  |
 | `couldNotRead[].why` | string |  |
+| `teamListNotOpened` | list of strings | Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything. |
 | `onlyInSchedule` | list of strings | Apps that show their dates to the person in Schedule and to no assistant. Mention them only when asked whether this is everything. |
 | `more` | integer | Things that did not fit, from the last day on. Ask again from that day. |
 | `forOthers` | integer | Events and tasks that are other people's. |

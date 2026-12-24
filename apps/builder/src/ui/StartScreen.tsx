@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, ComponentType, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, pointerKind, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
@@ -60,13 +60,13 @@ export function editedOn(at: number): string {
 
 const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS, ...APP_IDEAS].map((x) => x.text), ...SURPRISES]);
 
-/** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. */
-export function startHint(text: string, offers: readonly SeedOffer[] = []): string {
+/** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. `touch`: a finger has no Shift+Enter, so the button is named instead. */
+export function startHint(text: string, offers: readonly SeedOffer[] = [], touch = pointerKind() === "coarse"): string {
   if (IDEAS.has(text.trim()) || offers.some((o) => o.words === text.trim())) return "Change any of it first, or make it as it is";
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return words > 0 && words < 4
     ? "A few more words help: what it keeps track of, or who it's for"
-    : "Enter to make it, Shift+Enter for a new line";
+    : touch ? "Tap Make it when you are ready" : "Enter to make it, Shift+Enter for a new line";
 }
 
 export interface StartScreenProps {

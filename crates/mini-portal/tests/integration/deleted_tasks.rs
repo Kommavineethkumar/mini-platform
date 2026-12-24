@@ -133,6 +133,24 @@ fn a_bots_work_does_not_start_again_and_the_board_hears_of_it() {
     assert!(log.contains("task.restore"));
 }
 
+/// Only a manager resumes a paused work order: deleting its task and bringing it back is no way round that.
+#[test]
+fn a_paused_work_order_comes_back_paused() {
+    let p = start();
+    let t = team(&p);
+    let bot = format!("bot:{}/helper", t.rahul_id);
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &t.rahul, json!({"address": bot, "name": "Helper", "workspaceId": t.ws})));
+    let id = add(&p, &t, &t.rahul, json!({"title": "For the bot", "assignee": bot}));
+    p.ok(p.post(&format!("/tasks/{id}/control/pause"), &t.priya, json!({"revision": 0, "reason": "Wait for the audit."})));
+    let resume = || p.post(&format!("/tasks/{id}/control/resume"), &t.rahul, json!({"revision": 1, "reviewed": true})).0;
+    assert_eq!(resume(), 403);
+    p.ok(p.delete(&format!("/tasks/{id}"), &t.rahul));
+    p.ok(p.post(&format!("/tasks/{id}/restore"), &t.rahul, json!({})));
+    let order = p.ok(p.get(&format!("/tasks/{id}/control"), &t.priya))["order"].clone();
+    assert_eq!((&order["paused"], &order["revision"], &order["control"]["reason"]), (&json!(true), &json!(1), &json!("Wait for the audit.")));
+    assert_eq!(resume(), 403);
+}
+
 #[test]
 fn a_deleted_task_is_kept_for_thirty_days() {
     let p = start();

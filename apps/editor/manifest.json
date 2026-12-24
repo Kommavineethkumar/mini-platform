@@ -792,7 +792,7 @@
         "l"
       ],
       "defaultSize": "m",
-      "refreshSec": 120,
+      "refreshSec": 60,
       "placements": [
         "sidebar",
         "dashboard"

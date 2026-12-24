@@ -1,6 +1,6 @@
 // What has to be done before the trip, over its plan. A tick is one press anywhere on the line. On a shared trip each thing says who does it,
 // or that everyone does it for themselves, with how many have and who has not yet.
-import { Avatar, BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select, textPx } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { dateText } from "./days";
 import { AddSection, dots, enterSaves, useSaving, useTicks } from "./parts";
@@ -20,7 +20,7 @@ export function TodoForm({ item, people, onSave, onClose }: { item: TodoOut; /**
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" {...wrong(text)} value={text} onInput={setText} onEnter={save} autoFocus />
-        <DateField label="Do it by (optional)" value={day} onInput={setDay} width={170} />
+        <DateField label="Do it by (optional)" value={day} onInput={setDay} width={textPx(170)} />
         {people.length > 0 && <Select label="Who does it" value={who} onChange={setWho} options={[...people.map((p) => ({ value: p.id, label: p.you ? "You" : p.name })), { value: EVERYONE, label: "Everyone, each for themselves" }, { value: "", label: "Nobody yet" }]} />}
         <ErrorNote id={errorId} error={error} />
       </div>

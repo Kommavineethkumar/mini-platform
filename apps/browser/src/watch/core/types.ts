@@ -10,6 +10,8 @@ import type { StockState } from "../../shop/core/stock";
 export type Rule =
   /** Anything worth showing changed. Dates, counters and a paragraph that only moved do not count. */
   | { kind: "change" }
+  /** A time, a place such as a gate, or how things stand changed: what "change" leaves out, for a flight, a train or a venue (core/pageDetails.ts). */
+  | { kind: "details" }
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
   /**
@@ -45,7 +47,7 @@ export type ProblemCode =
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
   | "part_gone"      // the page is there, the part of it that is watched is not
   | "not_public"     // an address on the person's own network
-  | "blocked"        // the organisation's policy does not let it open
+  | "blocked"        // the organization's policy does not let it open
   | "not_allowed"    // the person or a rule took from the Browser what a check needs
   | "mini_error"     // Mini itself could not finish the check
   | "no_model"       // the words need a model, and none is set up or allowed

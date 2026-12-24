@@ -65,3 +65,4 @@ ol.bd-press-rows { display: flex; flex-direction: column; gap: var(--sp-1); marg
   :root:not([data-motion="full"]) .bd-press-line[data-on] { opacity: 1; }
 }
 :root[data-frame-hidden] .bd-press-glyph-sheet { animation: none; }
+@media (forced-colors: active) { .bd-press-slot, .bd-press-sheet, .bd-press-pill { border: 1px solid CanvasText; } }
