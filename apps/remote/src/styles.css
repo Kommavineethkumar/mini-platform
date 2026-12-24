@@ -132,6 +132,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
 .field-label { font-size: var(--fs-sm); color: var(--muted); }
+/* A label that writes its words straight above the field reads like .field-label; the field keeps its own size. */
+label.field:not(:has(> .field-label)) { font-size: var(--fs-sm); color: var(--muted); }
+:where(label.field:not(:has(> .field-label))) > :is(select, textarea) { font-size: var(--field-fs); }
 .field-err { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 textarea { resize: vertical; min-height: 64px; }
 
@@ -146,6 +149,8 @@ textarea { resize: vertical; min-height: 64px; }
 .modal-head > div { flex: 1; display: flex; flex-direction: column; }
 .modal-body { display: flex; flex-direction: column; gap: var(--sp-35); }
 .modal h3 { margin: var(--sp-1) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.modal p { margin: 0; }
+.devices > p { margin-top: var(--sp-15); }
 .modal h3 .muted { font-weight: var(--fw-regular); font-size: var(--fs-sm); margin-left: var(--sp-1); }
 
 .pair-live { display: flex; gap: var(--sp-4); flex-wrap: wrap; }
@@ -159,6 +164,9 @@ textarea { resize: vertical; min-height: 64px; }
 .soon { color: var(--warn-ink); }
 .pair-start { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .pair-start .copy-row { width: 100%; }
+/* The apps a phone may control: a plain list under its name, not the browser's grooved box. */
+.pair-start fieldset { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-15) var(--sp-3); }
+.pair-start legend { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .pair-more { width: 100%; }
 .pair-more-body { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; padding-top: var(--sp-15); }
 .pair-more-body .copy-row { width: 100%; }
