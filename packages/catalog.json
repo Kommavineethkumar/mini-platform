@@ -48739,8 +48739,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.16.0",
-    "sha256": "6cc5f189c3683c015e9fc76213b8c9353d11a1ead20a45075a0c630a0f029640",
-    "size": 316693,
+    "sha256": "b8f9cba29a9ebe82c9836a0c1db9625e0da404a7c22b00437203e4de993d2474",
+    "size": 317009,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
