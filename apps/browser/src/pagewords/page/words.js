@@ -77,6 +77,8 @@
       if (editable === null) at.removeAttribute("contenteditable"); else at.setAttribute("contenteditable", editable);
     }
     getSelection()?.removeAllRanges();
+    // A button that was typed in is not one that was gone to.
+    document.activeElement?.blur?.();
     tell();
     redraw();
     return now;
