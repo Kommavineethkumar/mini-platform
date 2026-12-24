@@ -324,8 +324,9 @@ const ADDED_RULES: readonly string[] = [
   ".presence-stack > li:has(+ li .peer-chip) .peer-chip{padding-inline-end: 10px;}",
   ".collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge){margin-inline-end: var(--sp-1);}",
   // The compact team button rests as quietly as the icons beside it.
-  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
-  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover{background: var(--hover);}',
+  '.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]){border-color: transparent;background: transparent;}',
+  'button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover{background: var(--hover);}',
+  ".collab-pill-waiting{flex: none;font-variant-numeric: tabular-nums;}",
   // A vertical step's name is level with its mark; the line under a loading title is centred like the title.
   '.stepper[data-orientation="vertical"] .step-label{padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2));}',
   ".flow-state-load .es{text-align: center;}",
@@ -476,6 +477,9 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // The "+3" after the faces has no ring under a finger (tokens.css).
+  ':root[data-pointer="coarse"] .presence-more{margin-left: 0;}',
+  ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){border-color: transparent;background: transparent;}',
   // Right to left: native select chevron, slider fill, switch and date parts.
   '[dir="rtl"] select.inp:not([multiple], [size]:not([size="1"])){padding-right: var(--sp-25);padding-left: calc(var(--sp-2) * 3 + var(--sp-15));background-position: 13px 50%, 16px 50%;}',
   ':where([dir="rtl"]) .mini-range::-webkit-slider-runnable-track{background: linear-gradient(to left, var(--accent) var(--p), var(--faint) var(--p));}',
