@@ -1076,6 +1076,9 @@ importers:
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
+      '@mini/past':
+        specifier: workspace:*
+        version: link:../../ui/past
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js

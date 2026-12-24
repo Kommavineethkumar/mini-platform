@@ -72591,14 +72591,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
     "size": 375167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

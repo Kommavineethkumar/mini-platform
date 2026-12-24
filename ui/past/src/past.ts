@@ -89,6 +89,8 @@ export interface Past<T> {
   back(of: string): Promise<void>;
   /** Remove everything kept of an item, for everyone. */
   forget(of: string): Promise<void>;
+  /** Remove everything kept of every item, for everyone: what they were in is not shared any more. */
+  empty(): Promise<void>;
   subscribe(cb: () => void): () => void;
   close(): void;
 }
@@ -235,6 +237,15 @@ export function createPast<T>({ room: opens, self, same, limits = PAST_LIMITS, n
       await inLine(async () => {
         if (!await open() || !room) throw new Error("What was kept of it could not be read. Try again.");
         const ids = room.entries().filter((e) => e.value.of === of).map((e) => e.id);
+        for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id })));
+      });
+    },
+    async empty() {
+      for (const s of sittings.values()) clearTimeout(s.timer);
+      sittings.clear();
+      await inLine(async () => {
+        if (!await open() || !room) throw new Error("What was kept could not be read. Try again.");
+        const ids = room.entries().map((e) => e.id);
         for (let i = 0; i < ids.length; i += 50) await room.batch(ids.slice(i, i + 50).map((id) => ({ op: "del" as const, id })));
       });
     },

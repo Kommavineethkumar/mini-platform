@@ -16,7 +16,7 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
   const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
   return [`Shared with ${s.with} by ${sharedBy(s)}${more.length ? "." : ""}`, ...more].join(" ");
 }
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop" | "day" | "budget";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop" | "day" | "budget" | "deleted";
 
 export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
@@ -49,7 +49,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         <div class="head-acts">
           {fixed || waiting ? null : g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
             : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add cost</Button>}
-          {!waiting && !(fixed && blank) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
+          {!waiting && !(fixed && blank && g.archived) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
         </div>
       </header>
       {g.shared && !waiting && !fixed && !g.archived && !mine && <WhoAreYou group={g} onPick={onWho} />}
@@ -81,6 +81,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           {!blank && <MenuItem icon="download" onClick={pick("export")}>Export as a spreadsheet</MenuItem>}
           {!g.archived && !g.shared && <MenuItem icon="upload" onClick={pick("import")}>Import costs</MenuItem>}
           {(g.intoSpending || (desk.spending.there && (!g.shared || mine))) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
+          {g.shared && sharing && !g.archived && <MenuItem icon="trash" onClick={pick("deleted")}>Recently deleted…</MenuItem>}
           {!g.shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
           {!fixed && <MenuSep />}
           {!g.archived && !fixed && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}

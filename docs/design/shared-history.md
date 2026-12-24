@@ -1,6 +1,6 @@
 # History and undo for what a team edits together
 
-Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A room keeps only the newest value of an entry, and a deletion leaves nothing behind, so one wrong paste or one Delete lost a teammate's work for good. `@mini/past` (`ui/past`) is the one small piece that apps use to keep what a write takes away. Shared notes in Notes are the first to have it. It is on for everybody and has no Labs switch: it only ever adds a way back.
+Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A room keeps only the newest value of an entry, and a deletion leaves nothing behind, so one wrong paste or one Delete lost a teammate's work for good. `@mini/past` (`ui/past`) is the one small piece that apps use to keep what a write takes away. Shared notes in Notes were the first to have it; a shared group in Shared costs has it for what was deleted. It is on for everybody and has no Labs switch: it only ever adds a way back.
 
 ## What people get in Notes
 
@@ -9,6 +9,14 @@ Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A r
 - **A deleted note** is kept for 30 days. The toast after deleting has **Undo**, and **Recently deleted** in the foot of the list brings a note back for the whole team, or deletes it for good after a second press. The question before deleting says which of these is true at that moment.
 - **Clear versions** removes a note's versions for everyone, after asking. It is for something that should not have been written down.
 - **Your copy** of a team note has no History: the versions belong to the team's own note.
+
+## What people get in Shared costs
+
+- **Recently deleted…** in a shared group's More menu lists the costs and payments that anybody in the team deleted, with who deleted each one, its amount and its day. **Bring back** puts one into the group again for everyone, as it was: who paid, how it was split, its note and what was said about it. Somebody who was taken out of the group since is in it again, because the sums would not add up without them.
+- The **Undo** of a deletion stays as it was. It is for the person who pressed Delete, for a few seconds; the list is for the others, and for later.
+- Only what was deleted is kept, not every change of an amount. Taking back a cost that was just added is no loss and is not kept.
+- A deletion never waits here. Without a connection a cost can still be deleted, as before, and a copy that could not be kept is not in the list.
+- When the sharing stops, what was kept goes with it.
 
 ## How it is kept
 
