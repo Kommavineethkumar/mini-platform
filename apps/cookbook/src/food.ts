@@ -99,11 +99,21 @@ export function shopName(item: string): string {
   return (name || item).trim();
 }
 
-/** Two names with one key are one thing on the list: "Onions" and "onion". */
+/** Other names of one thing in the shop, so that two recipes from two countries do not put it on the list twice. Only names that mean
+ *  the same everywhere: "red pepper" can be a vegetable or a spice, so it is not here. */
+const ALIKE: Record<string, string> = Object.fromEntries(Object.entries({
+  coriander: "cilantro, coriander leaf, cilantro leaf", "spring onion": "scallion, green onion", aubergine: "eggplant, brinjal, baingan", courgette: "zucchini", "bell pepper": "capsicum",
+  chilli: "chili, chile", "red chilli": "red chili, red chile", "green chilli": "green chili, green chile", "chilli powder": "chili powder", "chilli flake": "chili flake", yogurt: "yoghurt", prawn: "shrimp",
+  chickpea: "garbanzo, garbanzo bean", cornflour: "cornstarch, corn starch", rocket: "arugula", "plain flour": "all purpose flour", "soy sauce": "soya sauce", garlic: "garlic clove", beetroot: "beet",
+  "ground cumin": "cumin powder", "ground coriander": "coriander powder", turmeric: "ground turmeric, turmeric powder",
+}).flatMap(([one, others]) => others.split(", ").map((o) => [o, one])));
+export const alike = (key: string): string => (Object.hasOwn(ALIKE, key) ? ALIKE[key] as string : key);
+
+/** Two names with one key are one thing on the list: "Onions" and "onion", "Cilantro" and "coriander". */
 export function foodKey(name: string): string {
   const words = wordsOf(shopName(name));
   const last = words.pop();
-  return last ? [...words, singular(last)].join(" ") : name.trim().toLowerCase();
+  return last ? alike([...words, singular(last)].join(" ")) : name.trim().toLowerCase();
 }
 
 /** The part of the shop: the longest known words win, then the ones nearest to the end of the name. */

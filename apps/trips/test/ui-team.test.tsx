@@ -157,6 +157,34 @@ describe("a teammate", () => {
     expect(names("[role=menuitem]")).toContain("I’m not going");
     expect(names("[role=menuitem]").join()).not.toMatch(/Stop sharing|Delete/);
   });
+  it("finds what somebody deleted, and brings it back for everyone", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    await press("More");
+    await press("Recently deleted…");
+    await says("Nothing was deleted in the last 30 days.");
+    await press("Close");
+    await press("More for Tram 28");
+    await press("Delete");
+    const holds = () => [...team.room(`trip.${lisbon}`).values()].some((e) => e.value.text === "Tram 28");
+    await until("Tram 28 gone", () => !holds());
+    await press("More");
+    await press("Recently deleted…");
+    await says("Everyone in Mini HQ sees these.");
+    await until("the row", () => document.querySelector(".past-deleted li")?.textContent?.includes("Deleted by you, just now · An idea"));
+    await press("Bring back Tram 28");
+    await says("Nothing was deleted in the last 30 days.");
+    expect(holds()).toBe(true);
+    // The Undo of the deletion has nothing left to undo.
+    expect(names()).not.toContain("Undo");
+    await press("Close");
+    await until("it on the page", () => root.textContent?.includes("Tram 28"));
+    expect(shell.did).toEqual(["took something off the plan", "brought something back to the plan"]);
+    await until("an empty past", () => team.room(`trip.${lisbon}-past`).size === 0);
+  });
   it("can leave what they do for the trip to the others when they do not go after all", async () => {
     await run(asha.host, "todo.add", { trip: lisbon, text: "Change money" });
     await ashaShares();
