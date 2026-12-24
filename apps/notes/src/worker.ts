@@ -17,6 +17,8 @@ import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { copiedText, copyAsk } from "./copyNote";
+import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
@@ -636,12 +638,28 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
       if (!cur) throw new Error(`No note with id ${id}`);
       try {
-        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, ask), expectedUpdatedAt: cur.updatedAt, ...guard }, ctx);
+        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, ask), expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
         return { id, created: false, note: saved.note, ...(saved.undo ? { undo: saved.undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
       }
     }
+  },
+  /** A new note from one that is there (copyNote.ts), saved by the create action itself, so its undo is that one's. */
+  async "notes.copy.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    const ask = copyAsk(input);
+    const cur = await kv.get(ctx, requireId(input?.id), input.expectedWorkspace);
+    if (!cur) throw new Error(`No note with id ${input.id}`);
+    if (isTrashed(cur)) throw new Error("That note is in Trash, so it can't be copied. Restore it first.");
+    return worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+  },
+  /** The notes nobody has changed for a while, the longest first (unchanged.ts). The whole library, a window at a time; read only. */
+  async "notes.unchanged.v1"(input, ctx) {
+    const now = Date.now(), ask = unchangedAsk(input, now);
+    const all: UnchangedNote[] = [];
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...unchangedIn(liveIn(rows), ask)); });
+    return unchangedAnswer(all, ask);
   },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
@@ -671,7 +689,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
       // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
       // else writes over is always kept in History, so an edit a pane held and never took is not lost.
       const agent = byAgent(ctx.actor);
-      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, cur.editedBy === "agent" && !agent) : null;
+      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, (cur.editedBy === "agent" && !agent) || input.keepVersion === true) : null;
       next.updatedAt = Date.now();
       next = stampWriter(cur, next, agent);
       await kv.set(ctx, next, input.expectedWorkspace);
@@ -822,7 +840,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   // Many notes as Markdown files, a bounded piece at a time (backup.ts), in the order of their ids, which never changes: a
   // note edited between two calls is neither missed nor given twice. Read only; notes in Trash are left out.
   async "notes.backup.v1"(input, ctx) {
-    const ask = backupAsk(input);
+    const ask = backupAsk(input, Date.now());
     const from = ask.cursor === undefined ? "" : KEY_PREFIX + ask.cursor;
     const keys = (await listKeys(ctx)).filter((key) => key > from).sort();
     const read = manyReader(ctx);
