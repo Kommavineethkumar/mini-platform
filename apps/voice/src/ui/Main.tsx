@@ -32,6 +32,7 @@ import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView, mayBeCut, wordsTo
 import type { AskResult } from "../core/ownCalls";
 import { isKeptRow, KEEP_COUNTS } from "../core/recent";
 import { appLabel, readArrival } from "../core/readAloud";
+import { readAloudPressed } from "@mini/sdk/readAloud";
 import { ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
@@ -165,13 +166,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return () => { offSettings(); offOpen(); };
   }, []);
 
-  // What other apps hand over: a text or a page to read aloud (it opens; the person presses Play), or the way back to a voice message.
+  // What other apps hand over: a text or a page to read aloud (it opens; the person presses Play here, or pressed "Read … aloud" there), or
+  // the way back to a voice message.
   const arrive = useRef<(i: unknown, restored: boolean) => void>(() => {});
   arrive.current = (raw, restored) => {
     const i = raw as { intent?: unknown; data?: unknown; from?: unknown };
     if (i.intent !== "share.text" && i.intent !== "share.url") return;
     const what = readArrival(i);
-    if (what) { void reader.arrive(what, restored).then((opened) => { if (opened) setSection("read"); }); return; }
+    if (what) { void reader.arrive(what, restored, readAloudPressed(i)).then((opened) => { if (opened) setSection("read"); }); return; }
     mini.ui.toastError(`${appLabel(typeof i.from === "string" ? i.from : "") || "That app"} sent only an address, so there is nothing to read aloud.`);
   };
   useEffect(() => {
