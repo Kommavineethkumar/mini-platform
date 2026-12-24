@@ -70,6 +70,8 @@ const atWord = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n).repl
 
 /** The source the host gives the skills this Agent app ships itself. */
 export const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
+/** A skill an app brought, this Agent app included: nobody here gave it its name. */
+export const isAppSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source.startsWith("app:");
 /** One of the skills this Agent ships, as opposed to one the person or their team added. */
 export const isStarterSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source === OWN_SKILLS_SOURCE;
 

@@ -2172,6 +2172,15 @@ describe("the hero card of a new chat", () => {
     expect(btn("/compact")).toBeUndefined();
   });
 
+  it("names a skill an app brought in plain words, after the starters", async () => {
+    const { c } = await setup({ actions: [action("notes.list.v1"), action("notes.create.v1", "local")] });
+    await act(() => c.set({ skills: [{ ...skill("build-full-app"), source: "app:dev.mini.platform" }, skill("standup")] }));
+    await show(c);
+    expect(chipTexts()).toEqual(["/standup", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?", "Build full app"]);
+    await act(() => btn("Build full app")!.click());
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/build-full-app ");
+  });
+
   it("shows starter chips in a workspace with no skills and no apps, and never more than six", async () => {
     const { c } = await setup();
     await show(c);
