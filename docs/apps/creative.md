@@ -115,6 +115,9 @@ One press hands a session's work to another app, with the same words and icons C
   session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
   hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
   list has now: a link never puts an old title back.
+- A session in a shared workspace or project is one of the team's shared items: Mini's own discussion of it, which stays after
+  the session is over, and `Hand to a teammate` open it by its place in the list, as an invite link does. A session on this
+  device only is never named, and one that is no longer in the list says so.
 - When Canvas, Builder, Notes or Board is not installed or is turned off, the session says so in its message line, with what to do. Where
   Creative may not read the list of installed apps, it opens the other app anyway and its own line says nothing: the shell
   says so if the open is refused.
