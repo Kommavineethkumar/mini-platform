@@ -39959,8 +39959,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.28.0",
-    "sha256": "590ba641dce142a199fc6d5d041d2a3725532807fc59be68b4c2b907d3c788bd",
-    "size": 617210,
+    "sha256": "c365b1f4e836608c6b4d2ca6f82fd816efa361b9c562129a662536bebb82c1c1",
+    "size": 617934,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -42376,14 +42376,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.2.0",
-    "sha256": "383318ca3e9350fadf75b774ba89fe808fe3184444766fa8fdef515576eccc83",
-    "size": 259303,
+    "version": "0.3.0",
+    "sha256": "35b3b53980edf6ade13108e767f850984eb2454286be80f34cc11e1612d3deed",
+    "size": 278152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42586,6 +42586,104 @@
           "preview": {
             "kind": "text",
             "template": "Makes one contact of two; Undo splits them again"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.links.v1",
+          "title": "List who is connected",
+          "description": "Which of your contacts belong together, and what they are to each other. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.connect.v1",
+          "title": "Connect two people",
+          "description": "Notes that two people belong together and what the one is to the other, such as a partner or a child. The other can be a contact or a name only. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "of": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "word": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "of"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Connects two people on this device; Undo takes it back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.disconnect.v1",
+          "title": "Take off a connection",
+          "description": "Takes off what connects two people. Both contacts stay. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes off the connection; both contacts stay, and Undo puts it back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.connect.card.v1",
+          "title": "Add a connected person",
+          "description": "Makes a contact of someone who was only a name on another contact's page, and keeps them connected. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the person as a contact on this device; Undo makes them a name again"
           },
           "handler": "worker"
         },
@@ -44757,8 +44855,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "00801046db492ad4e8cb0b92a98a5ace73f6fd04213a710ea9148a73427acf6a",
-    "size": 764240,
+    "sha256": "d1470beea1107232f96bcb6c2402c0b78f2eed7c453fcd4f1db9572d3e437855",
+    "size": 765081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",

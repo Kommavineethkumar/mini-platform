@@ -12,6 +12,8 @@ export const person = (name: string, more: Partial<Contact> = {}): Contact =>
 const state = {
   people: [] as Contact[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
   params: {} as Record<string, unknown>, slot: "full-page", fail: new Map<string, { code?: string; message: string }>(), clock: 1000,
+  /** People's real worker, in place of the short one below. */
+  worker: null as null | ((action: string, input: unknown) => Promise<unknown>),
   /** Another app that is here: runs its actions. */
   other: null as null | ((action: string, input: unknown) => Promise<unknown>),
 };
@@ -25,6 +27,7 @@ const mark = (label: string, count: number, before: Contact[]): Change => {
 const actions: Record<string, (input: never) => unknown> = {
   "people.list.v1": () => ({ people: state.people }),
   "people.notsame.list.v1": () => ({ pairs: state.apart }),
+  "people.links.v1": () => ({ links: [] }),
   "people.me.v1": () => ({ me: state.people.some((c) => c.id === state.me?.id) ? state.me : null }),
   "people.me.set.v1": ({ me }: { me: Mine | null }) => { state.me = me; return { me }; },
   "people.changes.v1": () => ({ changes: state.log.map(({ before: _b, ...c }) => c) }),
@@ -61,6 +64,7 @@ export const call = vi.fn(async (action: string, input: unknown): Promise<unknow
   const no = state.fail.get(action);
   if (no) throw no;
   if (!action.startsWith("people.")) return other(action, input);
+  if (state.worker) return copy(await state.worker(action, input));
   return copy(actions[action]?.(input as never));
 });
 export const mini: Record<string, unknown> & { on: (name: string, cb: (v: unknown) => void) => () => void } = {
@@ -88,7 +92,7 @@ export async function mount(App: () => preact.JSX.Element, people: Contact[], o:
 export async function reset(): Promise<void> {
   await act(async () => { render(null, root); });
   root.remove();
-  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null });
+  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null, worker: null });
   call.mockClear(); openView.mockClear();
 }
 export const tell = async (name: string, v: unknown) => { await act(async () => { for (const cb of [...(state.listeners.get(name) ?? [])]) cb(v); }); await flush(); };
