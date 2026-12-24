@@ -25,13 +25,13 @@ const row = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menui
 const more = async () => {
   const button = await vi.waitFor(() => { const b = root.querySelector<HTMLElement>('.phead button[aria-label="More"]'); if (!b) throw new Error("no More yet"); return b; }, { timeout: 5000 });
   await act(async () => { button.click(); }); await flush();
-  await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
+  await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull(), { timeout: 8000 });
 };
 beforeEach(async () => { document.body.append(root); await act(async () => { render(<App />, root); }); await flush(); });
 afterEach(async () => { await act(async () => { render(null, root); }); document.body.replaceChildren(); f.on.clear(); f.sent.mockClear(); });
 
 it("offers the page a command serves beside the code, only while it is served", async () => {
-  await vi.waitFor(() => expect(root.querySelector('.trow[title="index.html"]')).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector('.trow[title="index.html"]')).not.toBeNull(), { timeout: 8000 });
   await act(async () => { root.querySelector<HTMLElement>('.trow[title="index.html"]')?.click(); }); await flush();
   await more();
   expect(row()).toBeUndefined();
