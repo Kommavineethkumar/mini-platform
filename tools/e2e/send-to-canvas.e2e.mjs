@@ -71,8 +71,7 @@ try {
     await page.waitForTimeout(900);
     await snap(page, `send-canvas-note-${theme}`);
     await notice("From Notes").getByRole("button", { name: "Undo", exact: true }).click();
-    await canvas.locator('canvas[aria-label^="Empty"], canvas[aria-label*=" 0 shapes"], .first-run, .starter-card').first().waitFor({ timeout: 5000 }).catch(() => {});
-    assert.doesNotMatch(await canvas.locator("canvas").first().getAttribute("aria-label"), /with [1-9]/);
+    await canvas.locator('canvas[aria-label="Canvas with 0 shapes"]').waitFor();
   });
 
   await check("Canvas: a page lands as one card that opens the page", async () => {
@@ -101,7 +100,7 @@ try {
     assert.match(await sheet.textContent(), /All 3 cards will be added\./);
     assert.equal(await creative.locator("main.session").count(), 0);
     await snap(page, `send-creative-offer-${theme}`);
-    await sheet.getByRole("radio", { name: "Meeting" }).or(sheet.getByRole("button", { name: "Meeting" })).first().click();
+    await sheet.getByRole("radio", { name: "Meeting" }).click();
     await sheet.getByRole("button", { name: "Start session" }).click();
     await creative.locator("header.bar .origin", { hasText: "From Canvas: Offsite ideas" }).waitFor();
   });
@@ -121,7 +120,7 @@ try {
     await (await whatNext("Make tasks…")).click();
     const sheet = creative.locator(".creative-offer");
     await sheet.getByText("All 3 cards will become tasks.").waitFor();
-    await sheet.getByLabel("Ask three people for a price").uncheck();
+    await sheet.getByText("Ask three people for a price").click();
     await sheet.getByText("2 of 3 cards will become tasks.").waitFor();
     await snap(page, `send-make-tasks-${theme}`);
     await sheet.getByRole("button", { name: "Send to…" }).click();
