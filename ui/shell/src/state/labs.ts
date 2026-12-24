@@ -254,6 +254,7 @@ export type LabId =
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "elsewhere"
+  | "take"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -3525,6 +3526,15 @@ export const LABS: readonly Lab[] = [
     sentence: "One press under Creative's list of sessions looks at the sessions in your other projects and workspaces, and shows what is on now, what comes next and when the last one was. Opening one takes you to its project. They are read only when you press, and nothing is kept or changed.",
     where: "Creative, under the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
+  },
+  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx). The chooser's mark, which slides under the
+  // pointer, comes from vibrant.design's "Playful Language Switcher Menu" (ozkan).
+  {
+    id: "take",
+    name: "Take a session to another project",
+    sentence: "Take the cards you choose, or only a session's shape, to another of your projects. You see everything there before it is added.",
+    where: "Creative, in a session's More menu and on the bar over chosen cards",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCarry" },
   },
   {
     id: "togetherbuilder",

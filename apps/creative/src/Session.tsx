@@ -43,6 +43,8 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
+import { carryShape, carryWords, placeName, takeCarry, TAKE_SHAPE } from "./carry";
+import { useCarryLab } from "./CarrySheet";
 import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
@@ -166,6 +168,8 @@ const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "O
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
 const MENU_WIDTH = 220;
+/** The session menu with the longer words of Use this shape in another project (Labs) in it. */
+const TAKE_WIDTH = 288;
 type MenuAt = { x: number; y: number };
 const menuAt = (e: MouseEvent): MenuAt => {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -2145,6 +2149,9 @@ interface SessionProps {
    *  the board can take them (then `onBrought`). */
   bring?: { id: string; from: string; lane: string; cards: readonly string[] };
   onBrought?: () => void;
+  /** What a hand-off from another project has just put here (Labs, carry.ts), offered back once as one step (then `onCarried`). */
+  carried?: Carried;
+  onCarried?: () => void;
   /**
    * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
    * the origin's words, and carried on by Put on a board and Make an app from this.
@@ -2166,6 +2173,10 @@ interface SessionProps {
   land?: { card: string };
   onLanded?: () => void;
 }
+/** Written before the session opened. `forget`, for a session that was started for it: takes it off the list again and leaves it;
+ *  false when somebody changed it there since. */
+export interface Carried { id: string; at: number; made: readonly { id: string; card: Card }[]; forget?: () => Promise<boolean> }
+export const CARRIED_STAYS = "Something was added to this session since, so it stays on the list.";
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 
 /** The cards of one step (a pasted list, last time's actions) that nobody has changed or answered since, as writes that take them off. */
@@ -2185,7 +2196,7 @@ function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly Brough
   return { ops, ids, kept };
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, land, onLanded, bring, onBrought }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, land, onLanded, bring, onBrought, carried, onCarried }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -3161,6 +3172,28 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (text !== "" && text !== d.base.text) setDrafts((previous) => [...previous, { id: `edit-${id}`, text, reason: EDIT_GONE }]);
     }
   }, [cards, ready, rs.room, room]);
+  // Taken here from another project (Labs, carry.ts): the cards are in the room already, so this only offers them back.
+  const carriedIn = useRef<string>();
+  useEffect(() => {
+    if (!carried || carriedIn.current === carried.id || !ready || !room || rs.room !== room) return;
+    carriedIn.current = carried.id;
+    const r = room, { made, at, forget } = carried, words = cardsText(made.length);
+    offerUndo(r, {
+      text: made.length > 0 ? `${words} added` : "Session started", items: [], failed: made.length > 0 ? LIST_UNDO_FAILED : "The session was not taken off the list",
+      restore: async () => {
+        const { ops, kept } = untouched(r, made, ctxRef.current.me.id), going = new Set(ops.map((o) => o.id));
+        // The voting rules that came with it are part of what was added; rules someone set since are not.
+        const more = r.entries().some((e) => !going.has(e.id) && !(e.value.t === "rules" && e.value.at === at));
+        if (ops.length > 0) await r.batch(ops);
+        if (forget && !more && (await forget())) return true;
+        if (kept > 0) setNotice({ text: listKept(kept), tone: "ok" });
+        else if (forget) setNotice({ text: CARRIED_STAYS, tone: "ok" });
+        else setSaid(`${words} taken off`);
+        return ops.length > 0;
+      },
+    });
+    onCarried?.();
+  }, [carried, ready, room, rs.room, offerUndo, onCarried]);
   // Answers on a card (answers.ts): given down to the cards and lanes, and read by the recap.
   const answers = useAnswers({
     room, entries, all: rs.entries, ready, kind, me, readonly: rs.readOnly, unsent, keyOf: (card) => unsentKey(opening.session, `a:${card}`),
@@ -3319,6 +3352,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const sendTasks = (picked: readonly NextCard[]) => sendNext(tasksShare(sessionBack(), picked));
   // Not a "Send to…": an app the person always uses for events is used without asking.
   const planFollowUp = () => sendNext(followUpShare(sessionBack(), readBoard(), veiled, weekOn(opening.starts ?? Date.now(), Date.now())), false);
+  // Take to another project, Use this shape in another project (Labs, carry.ts): the cards selected on this person's screen, so never
+  // one that is face down for them, or the session's kind and voting rules. The place is chosen in Mini's own dialog.
+  const carryOn = useCarryLab();
+  const taking = useRef(false);
+  const takeAway = async (cards: readonly CardView[] | null) => {
+    const r = room;
+    if (!r || !canCopy() || taking.current || cards?.length === 0) return;
+    taking.current = true;
+    const from = { title: opening.title, kind, place: placeName(r.scope) };
+    try {
+      const told = await (cards ? takeCarry(carryWords(from, cards, byVotes)) : takeCarry(carryShape(kind, rules), opening.title));
+      if (told && ctxRef.current.room === r) setNotice({ text: told.text, tone: told.problem ? "error" : "ok" });
+    } finally { taking.current = false; }
+  };
   /** One card (its own menu): as it is on the board now, which a teammate may have changed since the menu opened. */
   const sendCard = (card: CardView) => {
     const lane = readBoard().lanes.find((l) => l.cards.some((c) => c.id === card.id)), now = lane?.cards.find((c) => c.id === card.id);
@@ -3998,13 +4045,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         </Popover>
       )}
       {menu && menuView === "main" && (
-        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+        <Popover x={menu.x - (carryOn ? TAKE_WIDTH - MENU_WIDTH : 0)} y={menu.y} width={carryOn ? TAKE_WIDTH : MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
               that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canCopy() && <MenuItem icon={TASK_ICON} onClick={() => { setMenu(null); void addToTask(); }}>{ADD_TO_TASK}</MenuItem>}
+          {carryOn && canCopy() && <MenuItem icon="external" onClick={() => { setMenu(null); void takeAway(null); }}>{TAKE_SHAPE}</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && playOn && peers.some((p) => p.id !== me.id) && (
@@ -4159,7 +4207,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
           {picking && (
-            <PickedBar count={picked.length} lanes={laneOptions} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onMove={act.moveMany} onLabel={act.labelMany} onTasks={copyable ? onPickedTasks : undefined} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
+            <PickedBar count={picked.length} lanes={laneOptions} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onTake={carryOn && canCopy() ? () => { void takeAway(pickedNow.current); } : undefined} onMove={act.moveMany} onLabel={act.labelMany} onTasks={copyable ? onPickedTasks : undefined} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
           )}
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}

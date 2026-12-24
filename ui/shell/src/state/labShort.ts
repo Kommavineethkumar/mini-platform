@@ -132,6 +132,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
   elsewhere: "Find and open sessions in your other projects and workspaces.",
+  take: "Take chosen cards, or a session's shape, to another project.",
   trailcreative: "A session shows the boards and apps it came from.",
   // Other apps
   stream: "See everything you wrote in Notes as one timeline.",

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { keepTrail, readSent, sentAppName, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
+import { FREE_VOTES, listSessions, newSessionId, parseParams, RULES_ID, sameSession, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back } from "./handoff";
 import { offeredBy, StartOffer, type Offered } from "./StartOffer";
 import { openSource, readSentOffer, sentProblem, type SentSource } from "./sentIn";
@@ -23,7 +23,10 @@ import { backArrived, sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
-import { Session } from "./Session";
+import { Session, type Carried } from "./Session";
+import { carriedCards, hasCarry, readCarry, type Carry } from "./carry";
+import { CarrySheet, type CarryPress } from "./CarrySheet";
+import { copyTargets, inSession } from "./copyCards";
 import { onDevice } from "./kept";
 import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unfinished";
 import { useSideSessions } from "./sideSessions";
@@ -82,6 +85,10 @@ export function App() {
   }, [offer?.id]);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
+  // Taken here from another project (Labs, carry.ts): a sheet over the list, in this place alone, until the person adds it or not.
+  // `session` is the id a new one gets, the same on a second try. `carried`: what was just added, for the session to offer back.
+  const [carry, setCarry] = useState<{ carry: Carry; scope: string; session: string; busy?: boolean; failed?: string } | null>(null);
+  const [carried, setCarried] = useState<(Carried & { session: string }) | null>(null);
   // Words typed in a lane's add field and not added yet, and card edits not saved: they are there again when the person comes back
   // to the session, also after Creative was closed. Kept on this device, for this person in this workspace (unfinished.ts).
   const [cards] = useState(() => new UnfinishedCards(unfinishedKv));
@@ -139,6 +146,7 @@ export function App() {
       setOpen(current => current?.scope === key ? current : null);
       setSent(current => current?.scope === key ? current : null);
       setLinked(current => current?.scope === key ? current : null);
+      setCarry(current => current?.scope === key ? current : null);
       setRefused(false);
     });
     openCards(scope);
@@ -151,6 +159,21 @@ export function App() {
     let delivery = 0;
     let accepted = 0;
     const offParams = mini.onViewParams(async (params, handoff) => {
+      // From another project (carry.ts): offered once on this device. One that is old, used or malformed leaves the list as it is.
+      if (hasCarry(params)) {
+        const came = readCarry(params, Date.now()), at = collab?.scope().key;
+        if (!came || at === undefined || handedIn.has(came.id)) return;
+        handedIn.add(came.id);
+        const order = ++delivery;
+        let seen: string[] = [];
+        try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* this view still remembers it */ }
+        if (!mounted || order < accepted || seen.includes(came.id) || collab?.scope().key !== at) return;
+        accepted = order;
+        void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, came.id))).catch(() => undefined);
+        setHandoffProblem(undefined); setOffer(null);
+        setCarry({ carry: came, scope: at, session: newSessionId(Date.now(), Math.random()) });
+        return;
+      }
       // Words and pages from any app (sentIn.ts): offered on the same sheet. An intent carries no id, so one that comes with the
       // view's first params, or again, is checked against those already offered here; any other is a fresh press.
       const words = readSent(params, parseIntentBack);
@@ -165,6 +188,7 @@ export function App() {
         const apps = from && !sentAppName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
         if (!mounted || order < accepted) return;
         accepted = order;
+        setCarry(null);
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
         if (!words.ok) { setOffer(null); setOpen(null); setHandoffProblem(sentProblem(words.reason, sentAppName(from, apps))); return; }
         setHandoffProblem(undefined); setOfferFailed(undefined);
@@ -183,6 +207,7 @@ export function App() {
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* this view still remembers it */ }
         if (!mounted || order < accepted || seen.includes(h.id)) return;
         accepted = order;
+        setCarry(null);
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id))).catch(() => undefined);
         const trail = trailOnNow.current ? sessionTrail(params) : null;
         // Keeping the session in step (Labs, sessionInStep.ts): what the Builder app was when it was sent.
@@ -204,12 +229,12 @@ export function App() {
       const invite = readInvite(params);
       if (invite && collab) {
         accepted = ++delivery;
-        setSent(null); setLinked({ session: invite.session, scope: collab.scope().key }); setRefused(false);
+        setCarry(null); setSent(null); setLinked({ session: invite.session, scope: collab.scope().key }); setRefused(false);
         return;
       }
       const opening = parseParams(params);
       if (opening && collab) {
-        setLinked(null);
+        setCarry(null); setLinked(null);
         accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
@@ -235,7 +260,7 @@ export function App() {
   // Words and pages from any app are the exception: they are most often about the open session, so they are offered over it (`into`).
   const [bring, setBring] = useState<{ id: string; session: string; from: string; lane: string; cards: string[] } | null>(null);
   const over = !!open && !!offer?.sent;
-  const home = !open || (!!offer && !over);
+  const home = !open || !!carry || (!!offer && !over);
 
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
@@ -384,6 +409,43 @@ export function App() {
     });
     return () => { live = false; };
   }, [offer, index.room, list.status]);
+  // What came from another project is written on the press alone: the cards first, then a new session's place in the list, so a try
+  // that fails half way leaves nothing to find.
+  const addCarried = async ({ title, into, cards }: CarryPress) => {
+    const room = index.room, came = carry;
+    if (!room || !came || came.busy || list.readOnly || list.status === "loading" || room.scope.key !== came.scope) return;
+    const collab = mini.collab, here = () => mini.collab.scope().key === came.scope;
+    if (!here()) return;
+    const of = (o: { busy?: boolean; failed?: string }) => setCarry((c) => (c?.carry.id === came.carry.id ? { carry: c.carry, scope: c.scope, session: c.session, ...o } : c));
+    of({ busy: true });
+    try {
+      const have = into === null ? undefined : room.get(into)?.value;
+      if (into !== null && !have) throw new Error("That session is not on the list any more.");
+      const session = into ?? came.session, by = room.scope.self ?? ME, at = Date.now(), { rules } = came.carry;
+      const info: SessionInfo = have ?? { title, kind: came.carry.kind, by, at };
+      // The same ids on a second try, so cards that did get there are not added twice.
+      const made = carriedCards(cards, info.kind, by, at, (c) => `${came.carry.id}-${came.carry.cards.indexOf(c)}`);
+      const ops = made.map((m) => ({ op: "set" as const, id: m.id, value: m.card as Item }));
+      if (!have && rules && (rules.votes !== FREE_VOTES.votes || rules.hidden !== FREE_VOTES.hidden)) ops.push({ op: "set", id: RULES_ID, value: { t: "rules", votes: rules.votes, hidden: rules.hidden, by, at } });
+      if (ops.length > 0) await inSession(collab, came.scope, session, (o) => o.batch(ops));
+      if (!have) await room.update(session, info);
+      if (!here()) return;
+      // Undo of a session that was started for this: off the list, unless somebody has renamed or planned it since.
+      const forget = have ? undefined : async () => {
+        const now = room.get(session)?.value;
+        if (!now || now.title !== title || now.starts !== undefined || room.readOnly || !here()) return false;
+        await room.remove(session);
+        setOpen((o) => (o?.opening.session === session ? null : o));
+        return true;
+      };
+      setCarried({ id: came.carry.id, session, at, made, ...(forget ? { forget } : {}) });
+      setCarry(null); setLand(null);
+      const { title: named, kind, starts, ends } = info;
+      setOpen({ opening: { session, title: named, kind, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}) }, scope: came.scope, from: "home", listVisit });
+    } catch (e) {
+      of({ failed: `${into === null ? "The session could not be started" : "The cards could not be added"}: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  };
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = []) => (
     <Trail stops={stops.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(people[i] ? { here: people[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openBack({ app: s.from, params: b }); } } : {}) }))}
@@ -413,6 +475,13 @@ export function App() {
       onBack={offer.back || offer.sent ? () => { const b = offer.back, s = offer.sent; if (s) void openSent(s); else if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
+  const carryHere = !!index.room && list.status !== "loading" && index.room.scope.key === carry?.scope;
+  const carrySheet = carry && (
+    <CarrySheet key={carry.carry.id} carry={carry.carry} scope={carryHere ? index.room?.scope ?? null : null} readOnly={carryHere && list.readOnly}
+      blocked={index.error ? "The sessions here could not be opened, so nothing can be added." : carryHere ? null : "Creative is still opening the sessions here."}
+      sessions={copyTargets(list.entries, "", now)} busy={carry.busy} failed={carry.failed} onAdd={(press) => { void addCarried(press); }} onCancel={() => setCarry(null)} />
+  );
+
   // Live sessions from the Schedule (Labs, LiveTickets.tsx): tickets on the list, and a "starting now" bar over any screen.
   // "Go in" opens the session the way Schedule's own Join in Mini does, so the session's waiting room is the same.
   const aheadOn = useLiveAheadLab();
@@ -422,20 +491,20 @@ export function App() {
     try { scope = mini.collab.scope().key; } catch { scope = undefined; }
     if (!scope) return;
     const next = { opening: a.opening, scope, from: "home" as const };
-    setOffer(null); setOpen(next); setSent(next); setRefused(false);
+    setCarry(null); setOffer(null); setOpen(next); setSent(next); setRefused(false);
   };
   const listedNow = useMemo(() => aheadOn ? new Set(listSessions(list.entries, now).now.map((r) => r.session)) : new Set<string>(), [aheadOn, list.entries, now]);
   const aheadSessions = useMemo(() => new Set(ahead.aheads.map((a) => a.opening.session)), [ahead.aheads]);
   // Once what was already said on this device is known, so a note someone put away does not come back for a moment.
-  const startingNow = mine.ready && <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
+  const startingNow = mine.ready && <StartingNow st={ahead} inSession={open && !offer && !carry ? open.opening.session : undefined} onGo={goLive} />;
 
   // The sessions as rows in Mini's sidebar (sideSessions.ts): a press opens one, the plus goes to the list with its title field ready.
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, open: open && !offer ? open.opening.session : null, elsewhere: offer ?? linked,
-    onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
-    onHome: () => { setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
+    list: sideList, open: open && !offer && !carry ? open.opening.session : null, elsewhere: carry ?? offer ?? linked,
+    onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setCarry(null); setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
+    onHome: () => { setCarry(null); setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
   });
 
   // Mini's own discussion, faces and hand-over for the session on this screen; a teammate's opens as an invite link does.
@@ -485,6 +554,7 @@ export function App() {
       }}
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
       bring={bring?.session === open.opening.session ? bring : undefined} onBrought={() => setBring(null)}
+      carried={carried?.session === open.opening.session ? carried : undefined} onCarried={() => setCarried(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
@@ -499,6 +569,7 @@ export function App() {
   </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
   return (
     <>
+    {carrySheet}
     {offerSheet}
     {startingNow}
     <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}

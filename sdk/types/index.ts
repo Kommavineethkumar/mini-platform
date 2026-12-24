@@ -25,7 +25,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
-import type { PlacesAnswer } from "./places";
+import type { PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -954,6 +954,9 @@ export type BridgeMessage =
   | { mini: 1; type: "places.count.result"; re: string; count: number }
   | { mini: 1; type: "places.read"; id: string; room: string }
   | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
+  // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
+  | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
+  | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }

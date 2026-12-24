@@ -209,6 +209,13 @@
       "title": "Labs: Sessions in your other projects",
       "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Take a session to another project",
+      "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
