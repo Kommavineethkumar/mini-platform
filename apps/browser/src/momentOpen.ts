@@ -97,7 +97,7 @@ export function createMomentOpener(deps: MomentDeps) {
 
 /** Take the page in `tabId` to a time, once it is up. Never rejects. */
 export const showMoment: (tabId: string, seconds: number) => Promise<MomentResult> = createMomentOpener({
-  look: tabPage,
+  look: (tabId) => tabPage(tabId),
   run: (tabId, script) => evalIn(tabId, script),
   leaveReader: (tabId) => { readerLeave.value = { tabId }; },
   toast: (text) => { quietToast(text); },
