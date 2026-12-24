@@ -1,6 +1,7 @@
-//! The system's own check that it is you (Touch ID on a Mac, the account password on Linux) as an extra confirmation.
+//! The system's own check that it is you (Touch ID on a Mac, Windows Hello, the account password on Linux) as an extra confirmation.
 //!
-//! The desktop installs a [`Gate`] at start (macOS: LocalAuthentication, `deviceOwnerAuthentication`; Linux: polkit);
+//! The desktop installs a [`Gate`] at start (macOS: LocalAuthentication, `deviceOwnerAuthentication`; Linux: polkit;
+//! Windows: `UserConsentVerifier`);
 //! `mini serve` and other platforms install none, and every function here then behaves as if the setting were off, so the existing
 //! flow is never replaced by something that cannot run. The decision stays in the host, not in the shell: a page cannot
 //! skip the prompt by calling the route without it.
@@ -23,7 +24,13 @@ pub const SETTING: &str = "privacy.touchId";
 
 /// What this system's check is called inside a sentence. The setting, the routes and the `touch_id_*` reasons keep one name on
 /// every system; only what the person reads follows it.
-pub const NAME: &str = if cfg!(target_os = "linux") { "your computer password" } else { "Touch ID" };
+pub const NAME: &str = if cfg!(target_os = "linux") {
+    "your computer password"
+} else if cfg!(windows) {
+    "Windows Hello"
+} else {
+    "Touch ID"
+};
 
 /// [`NAME`] at the start of a sentence.
 pub fn name_first() -> String {
