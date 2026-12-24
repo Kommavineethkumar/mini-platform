@@ -2562,7 +2562,7 @@ export const LABS: readonly Lab[] = [
     id: "afterwards",
     name: "After a meeting",
     sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
-    where: "Schedule, in an event that is over: \"After it\"",
+    where: "Schedule, in an event that is over: \"Plan a follow-up\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
   },
   {
