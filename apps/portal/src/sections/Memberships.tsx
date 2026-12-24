@@ -102,7 +102,7 @@ function Person({ m, lead }: { m: ScopeMember; lead: boolean }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
       <Avatar name={m.name} size={24} />
-      <span style={{ lineHeight: 1.25, minWidth: 0 }}>
+      <span style={{ lineHeight: "var(--lh-tight)", minWidth: 0 }}>
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>{m.name}{lead && <Pill kind="progress">Lead</Pill>}</span>
         <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{m.email}</span>
       </span>

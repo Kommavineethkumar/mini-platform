@@ -128,7 +128,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.title}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={() => { setMenu(null); edit(at); }}>Edit…</MenuItem>
       {at.open && !!trip.shared && (at.taker === me ? <MenuItem icon="x" onClick={() => { setMenu(null); void take(at, ""); }}>I can’t book it</MenuItem> : <>
-        <MenuItem icon="users" onClick={() => { setMenu(null); void take(at, me, true); }}>{at.taker ? "I’ll book it instead" : "I’ll book it"}</MenuItem>
+        <MenuItem icon="users" onClick={() => { setMenu(null); void take(at, me, !!at.taker); }}>{at.taker ? "I’ll book it instead" : "I’ll book it"}</MenuItem>
         <MenuItem icon="check" onClick={() => { setMenu(null); edit(at, true); }}>I booked it…</MenuItem>
       </>)}
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}

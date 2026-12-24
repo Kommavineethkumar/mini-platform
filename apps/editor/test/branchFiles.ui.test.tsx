@@ -31,7 +31,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     get: async (k: string) => structuredClone(mocks.kv.get(k)), set: async (k: string, v: unknown) => { mocks.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { mocks.kv.delete(k); },
     list: async (head: string) => [...mocks.kv.keys()].filter((k) => k.startsWith(head)),
   },
-  link: { provide: () => ({ publish: () => {}, close: () => {} }), consume: () => ({ on: (what: string, fn: (v: unknown) => void) => { if (what === "state") mocks.link = fn; return () => {}; }, call: async () => ({}), close: () => { mocks.link = null; } }) },
+  link: { provide: () => ({ publish: () => {}, close: () => {} }), consume: (id: string) => id === "coding.site" ? { on: () => () => {}, call: async () => ({}), close: () => {} } : ({ on: (what: string, fn: (v: unknown) => void) => { if (what === "state") mocks.link = fn; return () => {}; }, call: async () => ({}), close: () => { mocks.link = null; } }) },
   context: { workspace: "w" }, handle: () => () => {}, view: { params: undefined }, intents: { send: mocks.send },
   ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },

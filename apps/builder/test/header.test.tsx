@@ -75,9 +75,9 @@ describe("Working screen header", () => {
     const initial = await appDraft();
     await act(async () => { render(h(App, { initial, host: host({ onSettings: (f) => { settings = f; } }), forceOpen: "compose" }), root); });
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>(".bd-act button")];
-    expect(buttons().some((b) => b.textContent === "No-code")).toBe(false);
+    expect(buttons().some((b) => b.textContent === "Change it by chatting")).toBe(false);
     await act(async () => { settings({ labsNoCode: true }); });
-    expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["No-code", "Undo", "Redo"]);
+    expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["Change it by chatting", "Undo", "Redo"]);
     await act(async () => { buttons()[0]!.click(); });
     expect(appName()?.textContent?.trim()).toBe("Tally");
   });
@@ -202,6 +202,10 @@ describe("More menu", () => {
     expect(all.length).toBeLessThanOrEqual(10);
     expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Project reviews", "Edit the page", "Try the bot"]));
     expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
+    const app = moreRows({ visual: false, bot: false, org: true, send: true, app: true, team: "show", carry: true });
+    expect(app.length).toBeLessThanOrEqual(10);
+    expect(app.map((r) => r.label)).toContain("Copy to another workspace…");
+    expect(moreRows({ visual: false, bot: false, org: true, app: true }).map((r) => r.label)).not.toContain("Copy to another workspace…");
   });
 
   it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
@@ -210,12 +214,12 @@ describe("More menu", () => {
     await pickRow("Code");
     await settle();
     const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
-    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
+    for (const pane of ["Home widget", "Check before sharing", "What it can access", "Export the project"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
   });
 
   const paneRows: [string, string][] = [
     ["Code", "Code"],
-    ["Export the project", "Ship"],
+    ["Export the project", "Export the project"],
   ];
   it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
     await mount();
@@ -238,7 +242,7 @@ describe("More menu", () => {
     expect(menuRows()).toContain("Project reviews");
     await pickRow("Project reviews");
     await settle();
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Project reviews");
   });
 
   it("opens on Start with No-code enabled, and Apps comes back to it", async () => {

@@ -14,6 +14,7 @@ import { openActivity } from "../state/teamActivity";
 import { openShelf } from "../state/teamShelf";
 import { awayWithStatus, beforeGo, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
+import { openTeam } from "../state/aboutStore";
 import { openAsk } from "../state/whoToAskStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { canHand, openHand } from "../state/handWorkStore";
@@ -176,9 +177,10 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="chat" onClick={go(openDiscussionList)}>Discussions</Button>
           <Button size="sm" kind="ghost" icon="history" onClick={go(() => openActivity())}>What changed</Button>
           <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button>
+          {scope.self && <Button size="sm" kind="ghost" icon="user" title="What everybody does, and how to reach them" onClick={go(() => openTeam())}>Meet your team…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="users" title="Who in your team looks after what" onClick={go(() => openAsk())}>Who to ask…</Button>}
-          {canHand.value && <Button size="sm" kind="ghost" icon="right" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
-          {canGoAway.value && <Button size="sm" kind="ghost" icon="calendar" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
+          {canHand.value && <Button size="sm" kind="ghost" icon="send" title="Give what you do here to a teammate" onClick={go(() => openHand())}>Hand over your work…</Button>}
+          {canGoAway.value && <Button size="sm" kind="ghost" icon="cal" title="Say until when, and who covers for you" onClick={go(openAway)}>Going away…</Button>}
         </fieldset>
       )}
     </div>

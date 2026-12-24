@@ -97,7 +97,7 @@ async function submitAs(store: WorkshopStore, version = "1.0.0", widen = false) 
   await show(store);
   await type(versionInput(), version);
   if (widen) await check("Also read tickets from another site");
-  await click("Run on fixture data");
+  await click("Try it on sample data");
   await click("Submit for review");
 }
 async function approveFirst(kv: KvLike) {
@@ -116,7 +116,7 @@ describe("member: template → fixture → submit", () => {
     await show(await open(kv, ASHA));
     expect(present(button("Submit for review")).disabled).toBe(true);
     expect(byLabel("Fixture run")).toBeNull();
-    await click("Run on fixture data");
+    await click("Try it on sample data");
     const steps = present(byLabel("Fixture run"));
     expect(steps.textContent).toContain("triage.score.v1");
     expect(steps.textContent).toContain("passed");
@@ -133,7 +133,7 @@ describe("member: template → fixture → submit", () => {
 
   it("changing the version drops the old run, so only what ran can be submitted", async () => {
     await show(await open(memoryKv(), ASHA));
-    await click("Run on fixture data");
+    await click("Try it on sample data");
     await type(versionInput(), "1.0.1");
     expect(present(button("Submit for review")).disabled).toBe(true);
     expect(byLabel("Fixture run")).toBeNull();
@@ -158,7 +158,7 @@ describe("member: template → fixture → submit", () => {
   it("removes a stalled fixture immediately when leaving Workshop", async () => {
     stallFixture = true;
     await show(await open(memoryKv(), ASHA));
-    await click("Run on fixture data");
+    await click("Try it on sample data");
     expect(fixtureFrame()).not.toBeNull();
     await act(async () => { render(null, root); });
     expect(fixtureFrame()).toBeNull();
