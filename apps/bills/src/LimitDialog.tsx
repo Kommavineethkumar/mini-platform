@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { typedAmount } from "./amounts";
 import { CURRENCY_OPTIONS } from "./CurrencyDialog";
 import type { Limit } from "./limit";
-import { readMoney } from "./money";
+import { readMoney } from "@mini/sdk/money";
 import { moneyOf, sayYear, symbolOf } from "./Price";
 import { cashOf, type YearSum } from "./teamSubs";
 import { explain } from "./useBills";
