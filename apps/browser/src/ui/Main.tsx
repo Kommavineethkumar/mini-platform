@@ -977,7 +977,8 @@ export function Main() {
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).
     else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
-    else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
+    // Not with Shift: ⇧⌘D is no bookmark, and the shell may keep it here (Zoom out to the desk, a lab).
+    else if (k === "d" && !e.shiftKey) { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); stepHistory("back"); }
     else if (e.key === "]") { e.preventDefault(); stepHistory("forward"); }
     else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
