@@ -60,6 +60,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-title .b { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--muted); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; transition: opacity var(--dur-base) var(--ease); }
 .tb-center > * { pointer-events: auto; }
+/* Moved off the middle when an app's buttons stand there (--tb-pill-x, frame/TopBand.tsx): room on one side moves it half as far. */
+.tb-center { padding-left: max(0px, var(--tb-pill-x, 0px) * 2); padding-right: max(0px, var(--tb-pill-x, 0px) * -2); }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */

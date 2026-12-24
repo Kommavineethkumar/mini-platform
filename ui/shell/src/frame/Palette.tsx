@@ -183,6 +183,8 @@ import { nextEventOf } from "./palette/reminders";
 import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
+import { WidgetBeside } from "./palette/WidgetBeside";
+import { widgetOfCommand } from "./widgetGlanceCommands";
 import { settingMenu, uncovered, useSettingRows } from "./palette/settingUse";
 import { ASK_ID } from "./palette/mention";
 import { ANSWER_KEY, answerSays, askedOf, isAnswerRow } from "./palette/answerHere";
@@ -206,6 +208,8 @@ export { SETTINGS } from "./palette/settingRows";
 
 /** The most hints the foot shows beside Return, Actions and Esc. */
 const FOOT_TIPS = 2;
+/** Rows of each kind with nothing typed; typing looks through all of them. */
+const CALM_EACH = 3;
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 /** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
@@ -1047,7 +1051,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
 
     const extra: PaletteItem[] = [];
-    if ((scope === "all" || scope === "clipboard") && !locked) {
+    // Simple first: with nothing typed, All shows what was used last and a few of each kind of thing in Mini. What was copied, moving
+    // the window, the computer's own apps and commands, and snippets come with the first letter, or from their own tab.
+    const calm = scope === "all" && !query;
+    if (((scope === "all" && !calm) || scope === "clipboard") && !locked) {
       for (const entry of clipEntries) {
         const rel = formatRelativeTime(entry.copiedAt);
         extra.push({
@@ -1061,10 +1068,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         });
       }
     }
-    if (scope === "all" || scope === "windows") {
+    if ((scope === "all" && !calm) || scope === "windows") {
       extra.push(...tilingItems);
     }
-    if ((scope === "all" || scope === "apps") && !locked) {
+    if (((scope === "all" && !calm) || scope === "apps") && !locked) {
       for (const sys of osApps) {
         extra.push({
           id: `sysapp:${sys.path}`,
@@ -1077,7 +1084,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         });
       }
     }
-    if (scope === "all" || scope === "actions") {
+    if ((scope === "all" && !calm) || scope === "actions") {
       extra.push(...systemItems);
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
@@ -1087,7 +1094,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     // Labs by name: a row opens its switch in Settings › Labs (labsPalette.ts). The floating palette cannot name a row, so not there.
     if (scope === "all" && !locked && !standalone) extra.push(...labPaletteItems(query));
-    if (scope === "all" || scope === "snippets") {
+    if ((scope === "all" && !calm) || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippetLine(snippet.text), keywords: ["snippet", snippet.text], data: { snippet } });
       }
@@ -1099,7 +1106,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
     // Kin (labs.kin, round two hundred and eighty-eight): at most four rows that act on one related thing at once, the first as
     // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
-    const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, 6, usage);
+    const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, calm ? CALM_EACH : 6, usage);
     // Read together: a row by name anywhere silences mere mentions and guesses at a slip (state/calmRows.ts).
     const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || !!things.rows.length);
     // One row for each of the team's items: a pinned one and one called by its alias have theirs, and what an app or the shelf's
@@ -2468,6 +2475,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {quickCur && <QuickAddDetail row={quickCur} verb={mainLabel()} asking={ask?.itemId === cur.id} onRun={() => run(cur)} onChange={() => changeQuick(cur)} />}
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
+      {(() => { const w = standalone ? undefined : widgetOfCommand((cur.data as { command?: string } | undefined)?.command); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
       <ThingDetail it={cur} />
       {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
