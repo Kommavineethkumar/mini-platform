@@ -10,6 +10,8 @@ import { GROUP_RENAME_ACTION, canRenameGroup } from "./renameTab";
 export const CLOSE_GROUP_ACTION = "closeGroup";
 export const COPY_LINKS_GROUP_ACTION = "copyLinks:group";
 export const UNGROUP_ACTION = "ungroup";
+/** "Share group with the team…" or "Share 2 more with the team…": the Browser words it, and shows what would go before anything does. */
+export const SHARE_GROUP_ACTION = "shareGroup";
 /** Compare pages (the Browser's lab): on each tab it can compare, sent with the `ids` of all that are meant. */
 export const COMPARE_ACTION = "comparePages";
 
@@ -18,7 +20,7 @@ export const GROUP_MENU_HEADER_ONLY: readonly string[] = [UNGROUP_ACTION, COMPAR
 /** The ones of these tabs the Browser can set side by side; none unless there are two or more. */
 export const comparable = (rows: readonly SbEntry[]): SbEntry[] => { const some = rows.filter((e) => ownWebTab(e) && e.actions?.some((a) => a.id === COMPARE_ACTION)); return some.length >= 2 ? some : []; };
 
-export type GroupMenuKind = "rename" | "fold" | "copy" | "compare" | "ungroup" | "close";
+export type GroupMenuKind = "rename" | "fold" | "copy" | "compare" | "share" | "ungroup" | "close";
 
 export interface GroupMenuItem {
   kind: GroupMenuKind;
@@ -59,6 +61,8 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   const members = rows.filter((e) => e.group?.id === groupId);
   const rename = members.find((e) => canRenameGroup(e));
   const copy = offering(members, COPY_LINKS_GROUP_ACTION);
+  const share = offering(members, SHARE_GROUP_ACTION);
+  const shareLabel = share?.actions?.find((a) => a.id === SHARE_GROUP_ACTION)?.label;
   const ungroup = offering(members, UNGROUP_ACTION);
   const close = offering(members, CLOSE_GROUP_ACTION);
   const items: GroupMenuRows["items"] = [];
@@ -68,7 +72,8 @@ export function groupMenuOf(rows: readonly SbEntry[], opts: GroupMenuOpts = {}):
   add(copy ? { kind: "copy", label: "Copy links", entry: copy, action: COPY_LINKS_GROUP_ACTION } : null, true);
   const same = comparable(members), one = same[0];
   add(one ? { kind: "compare", label: "Compare these pages", entry: one, action: COMPARE_ACTION, rows: same } : null, !copy);
-  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy && !one);
+  add(share && shareLabel ? { kind: "share", label: shareLabel, entry: share, action: SHARE_GROUP_ACTION } : null, !copy && !one);
+  add(ungroup ? { kind: "ungroup", label: "Ungroup", entry: ungroup, action: UNGROUP_ACTION } : null, !copy && !one && !share);
   add(close ? { kind: "close", label: "Close group", entry: close, action: CLOSE_GROUP_ACTION, danger: true } : null, true);
   if (!items.length) return null;
   return { groupId, title: first.group?.title ?? "", items };
