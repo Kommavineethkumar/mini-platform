@@ -6,20 +6,20 @@
 // a group is a place people go on browsing in, and where they went is not the team's to know.
 import { computed, effect, signal } from "@preact/signals";
 import {
-  TEAM_GROUPS_MAX, TEAM_GROUP_PAGES_MAX, arrivals, arrivedWords, canShareGroup, cleanGroupName, follows, groupEntryId, groupPageEntryId, unshared,
+  TEAM_GROUPS_MAX, TEAM_GROUP_PAGES_MAX, arrivals, arrivedWords, canShareGroup, cleanGroupName, follows, groupEntryId, groupPageEntryId, groupsFor, unshared,
   type TeamGroup, type TeamGroupPage, type TeamGroupRow,
 } from "./core/teamGroups";
 import { addedPages, looked, seenGroupsFrom, untoldPages, type SeenGroups } from "./core/teamGroupNews";
 import { choiceEntryId } from "./core/teamPicks";
 import { uniqueGroupName } from "./core/groupName";
-import { teamOffer } from "./core/teamPages";
+import { teamOffer, type Offer } from "./core/teamPages";
 import type { ShownOffer } from "./core/walkthroughShown";
 import type { Group } from "./core/types";
 import { mini } from "./mini";
 import { dispatch, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
 import { goToPassage } from "./teamPassages";
-import { TEAM_CLOSED, askOfTeam, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, said, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
 
 /** The dialog is asked about this group. */
 /** What the dialog is asked to share: a tab group here, or the pages of a walkthrough (`shown`), which are in no group yet. */
@@ -82,6 +82,24 @@ export async function shareTeamGroup(groupId: string, name: string, offers: read
   if (g) await dispatch({ type: "teamPages", groupId, pages: [...(row?.pages ?? []), ...pages], now: Date.now(), ...(followed(groupId) ? {} : { follow: true as const }) });
   const words = row ? `Shared ${pages.length === 1 ? "1 more page" : `${pages.length} more pages`} with the team.` : `Shared “${cleanGroupName(name) || g?.name || "Tab group"}” with the team.`;
   mini.ui.toast(sent.some((key) => room.get(key)?.pending) ? `${words} The team sees it when you’re back online.` : words);
+  return null;
+}
+
+/** Put one page in a group the team shares already. Whoever has the group open gets it there, this person too. Answers why it did not happen, or null. */
+export async function addToTeamGroup(groupId: string, offer: Offer, title: string): Promise<string | null> {
+  const at = teamHere();
+  if (!at?.self) return TEAM_CLOSED;
+  // The dialog may have stood open a while: a group that is gone is not made again by adding to it.
+  const row = teamGroups.peek().find((r) => r.id === groupId);
+  if (!row) return "That tab group is no longer shared. Pick another.";
+  if (row.pages.length >= TEAM_GROUP_PAGES_MAX) return `“${row.name}” is full (${TEAM_GROUP_PAGES_MAX} pages). Pick another.`;
+  if (!groupsFor([row], offer.url).open.length) return `That page is in “${row.name}” already.`;
+  // Its title goes through the same cleaning as the page's own.
+  const named = teamOffer({ url: offer.url, title }), key = groupPageEntryId(groupId, uid("t"));
+  try {
+    await at.room.update(key, { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", at: Date.now(), by: { id: at.self.id, name: at.self.name } } satisfies TeamGroupPage);
+  } catch (e) { return teamWhy(e, "That page was not added.", "The team’s list is full. Remove some pages, then add this one."); }
+  said(at.room, key, `Added to “${row.name}”.`);
   return null;
 }
 

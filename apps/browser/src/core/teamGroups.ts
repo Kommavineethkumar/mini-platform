@@ -66,6 +66,12 @@ export function teamGroupRows(entries: readonly CollabEntry<unknown>[], me: stri
   }).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(0, TEAM_GROUPS_MAX);
 }
 
+/** The shared groups a page can still go to, and the names of those that have it. A full group is in neither. */
+export function groupsFor(rows: readonly TeamGroupRow[], url: string): { open: TeamGroupRow[]; has: string[] } {
+  const key = laterKey(url), holds = (g: TeamGroupRow) => g.pages.some((p) => laterKey(p.url) === key);
+  return { open: rows.filter((g) => !holds(g) && g.pages.length < TEAM_GROUP_PAGES_MAX), has: rows.filter(holds).map((g) => g.name) };
+}
+
 /** The pages as one short line of sites, "example.com, example.org and 2 more". */
 export function sitesWords(pages: readonly { url: string }[]): string {
   const sites = [...new Set(pages.map((p) => { try { return new URL(p.url).hostname.replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean))];
