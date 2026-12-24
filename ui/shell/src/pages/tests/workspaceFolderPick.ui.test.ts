@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.spyOn(api, "requests").mockResolvedValue([] as never);
   vi.spyOn(api, "sessions").mockResolvedValue([] as never);
   vi.spyOn(api, "updateLocalWorkspace").mockImplementation(async (id, patch) => {
-    local = local.map((w) => (w.id === id ? { ...w, ...patch } : w));
+    local = local.map((w) => (w.id === id ? { ...w, ...patch, folder: patch.folder ?? undefined } : w));
     return {} as never;
   });
 });
