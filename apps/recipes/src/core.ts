@@ -1164,12 +1164,17 @@ export function describeSchedule(f: ScheduleForm): string {
   }
 }
 
-/** Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it runs at). */
-export const runsFrom = (r: Pick<Routine, "skipUntil">, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1);
+/**
+ * Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it
+ * runs at) or of the pause of all routines (`held`, pauseAll.ts). Past everything that is planned while nobody knows when that ends.
+ */
+export const runsFrom = (r: Pick<Routine, "skipUntil"> & { held?: { until?: number } }, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1, r.held ? (r.held.until ?? NEVER) - 1 : 0);
+/** Later than any date a routine can have. */
+const NEVER = Date.UTC(9000, 0, 1);
 
 /** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
-  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event") return [];
+  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event" || from >= NEVER - 1) return [];
   const out: number[] = [];
   if (isCalendarKind(f.kind)) {
     const zone = effectiveZone(f);
@@ -1354,6 +1359,11 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   };
 }
 
+/** All routines paused: since when, and until when if a day was chosen (unix ms). */
+export interface PausedNow { since: number; until?: number }
+/** `held`: it is on, and waits while all routines are paused. */
+export interface RoutineListOutput { routines: (Routine & { history: RunRecord[]; held?: { until?: number } })[]; paused?: PausedNow }
+
 /** `recipes.routine.create.v1`: a recipe routine (`recipeId` + `inputs`) or a heartbeat (`conversationId` + `prompt`), and when. */
 export interface RoutineCreateInput {
   label?: string;
@@ -1411,8 +1421,11 @@ export type RecipesActions = {
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
-  "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
+  "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo } };
+  "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
