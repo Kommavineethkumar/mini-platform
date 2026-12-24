@@ -203,7 +203,7 @@ describe("the two routines", () => {
     expect(coveringWith([{ ...r, cover }], "c_1", end.until - 1)).toBeDefined();
     expect(coveringWith([{ ...r, cover }], "c_1", end.until)).toBeUndefined();
     // The widget names no run that will not come.
-    const widget = (at: number) => nextRoutinesWidget([{ ...r, cover, history: [] }], () => undefined, {}, at).items?.[0];
+    const widget = (at: number) => nextRoutinesWidget([{ ...routine(), ...r, cover, history: [] }], () => undefined, {}, at).items?.[0];
     expect(widget(NOW)).toHaveProperty("time");
     expect(widget(end.until - 1)).not.toHaveProperty("time");
     const week = planWeek([{ ...r, id: "a", label: "A" }, { ...r, id: "b", label: "B", schedule: { kind: "hours", every: 1 }, host: { nextAt: NOW } }], { zone: "Asia/Kolkata", tz: 330 }, NOW);

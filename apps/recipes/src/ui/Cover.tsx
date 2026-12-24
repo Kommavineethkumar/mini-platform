@@ -46,7 +46,7 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
   const title = (item: TeamRecipe) => `“${item.opened.recipe.title}”`;
 
   /** Skip this person's own runs, or take them up again, and tell the team; back as it was when the team can't be told. */
-  const own = (item: TeamRecipe, c: Cover, until: number | undefined, tell: () => Promise<void>, said: string) => trying(async () => {
+  const own = (item: TeamRecipe, until: number | undefined, tell: () => Promise<void>, said: string) => trying(async () => {
     const r = coverable(item, recipes, team.links, rows)?.routine;
     if (r) await api.skipRuns(r.id, until);
     try { await tell(); } catch (e) { if (r) await api.skipRuns(r.id, r.skipUntil).catch(() => undefined); throw e; } finally { void onChanged(); }
@@ -58,11 +58,11 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
     const c = team.covers.find((x) => x.mine && x.item === item.key);
     if (!c || !routines) return null;
     const r = coverable(item, recipes, team.links, rows)?.routine, skipped = r ? (r.skipUntil ?? 0) >= c.until : c.skips, by = c.who && <bdi>{c.who.by}</bdi>;
-    const back = () => void own(item, c, undefined, () => team.stopCover(c), c.who ? `You run ${title(item)} again. ${c.who.by} sees that, and turns theirs off` : `You run ${title(item)} again`);
+    const back = () => void own(item, undefined, () => team.stopCover(c), c.who ? `You run ${title(item)} again. ${c.who.by} sees that, and turns theirs off` : `You run ${title(item)} again`);
     const again = can && press("Run mine again", back, { quiet: !!c.who, of });
     if (by && skipped) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. Yours goes on by itself that day.</>, acts: r ? again : null };
     if (by) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. Yours still runs too, so it runs twice until you skip it{r ? "" : " on the computer it is on"}.</>,
-      acts: can && r && press(`Skip mine ${untilDay(c)}`, () => void own(item, c, Math.max(c.until, r.skipUntil ?? 0), () => team.skipsOwn(c), `Skipping your runs of ${title(item)} ${untilDay(c)}`), { of }) };
+      acts: can && r && press(`Skip mine ${untilDay(c)}`, () => void own(item, Math.max(c.until, r.skipUntil ?? 0), () => team.skipsOwn(c), `Skipping your runs of ${title(item)} ${untilDay(c)}`), { of }) };
     if (skipped) return { key: c.id, say: <>Nobody covers for you now, and your own runs of {what} are skipped {untilDay(c)}.</>, acts: r ? again : null };
     return { key: c.id, say: <>You asked for cover {untilDay(c)}. Yours goes on until somebody says yes and you skip it.</>, acts: can && press("Stop asking", () => void trying(() => team.stopCover(c)), { quiet: true, of }) };
   };
