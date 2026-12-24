@@ -459,7 +459,7 @@ describe("a line given to a bot (Labs)", () => {
     expect(made[0]?.[2]).toBe("workspaces/ws1/tasks");
     expect(made[0]?.[3]).toMatchObject({ title: "Draft a reply: Can we move the tasting to 28 December?", assignee: SCOUT });
     expect(made[0]?.[3]).not.toHaveProperty("via");
-    expect((made[0]?.[3] as { notes: string }).notes).toMatch(/^From message c1\/[\w-]+:\d+$/m);
+    expect(made[0]?.[3]).toMatchObject({ notes: expect.stringMatching(/^From message c1\/[\w-]+:\d+$/m) });
     expect(host.querySelector(".brief-given")?.textContent).toBe("Scout is on it");
     expect(host.querySelector(".brief-bot")?.textContent).toContain("Working on it");
     expect(fake.sent).toEqual([]);
