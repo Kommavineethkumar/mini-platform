@@ -364,6 +364,25 @@ describe("trying the app", () => {
   });
 });
 
+describe("an edit form that saves every field", () => {
+  it("keeps what someone else changed while it was open, and what the person changed", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const { leads, flush } = await app(mini);
+    const opened = leads.get("A") as Rec;
+    await worker(mini)("leads.update", { id: "A", stage: "Won" });
+    await settle();
+    // A form gives text, also for a number.
+    const form = { company: "Acme", stage: "New", value: "2", hot: false, tags: [] };
+    const edit = leads.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    expect(edit("A", form, opened)).toMatchObject({ stage: "Won", value: 2, company: "Acme" });
+    await flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ stage: "Won", value: 2 });
+    // Without it, everything given is what the person means; and going back on purpose works.
+    expect(edit("A", { stage: "New" })).toMatchObject({ stage: "New" });
+    expect(edit("A", { stage: "Talking", value: 2 }, leads.get("A") as Rec)).toMatchObject({ stage: "Talking" });
+  });
+});
+
 describe("the actions while the records are shared (docs/design/builder-team-data.md)", () => {
   const shared = (over: Record<string, unknown> = {}) => fakeMini({
     "tb:leads:A": { id: "A", company: "Private", createdAt: 1, updatedAt: 1 },

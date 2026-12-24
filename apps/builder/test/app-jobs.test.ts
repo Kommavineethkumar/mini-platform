@@ -435,7 +435,11 @@ describe("a job over the app's own tables", () => {
     const look = seed(), sum = 'return mini.table("leads").all().map((l) => l.company + " " + l.value).join();';
     expect((await jobOf(draft(page(TABLES + block(sum), 'mini.table("leads").all();')))({ why: "time" }, look)).text).toBe("Acme 40");
     const m = seed(), before = [...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort();
-    await expect(jobOf(draft(page(TABLES + block(REPORT), 'mini.table("leads").all();')))({ why: "time" }, m)).rejects.toThrow(/shared with the workspace.*Run now/);
+    const report = jobOf(draft(page(TABLES + block(REPORT), 'mini.table("leads").all();')));
+    // By time it is not a failure for Mini, which pauses all of an app's work after five in a row; the app's panel says it.
+    expect(await report({ why: "time" }, m)).toEqual({ ok: false, text: expect.stringMatching(/shared with the workspace.*Run now/) });
+    expect((m.kv.get(`${JOB_PREFIX}daily-summary`) as Json).runs[0].ok).toBe(false);
+    await expect(report({}, m)).rejects.toThrow(/shared with the workspace.*Run now/);
     expect([...m.kv.keys()].filter((k) => !k.startsWith("mb:")).sort()).toEqual(before);
   });
 
