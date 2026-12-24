@@ -146,6 +146,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-set-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(76px, 26%, 128px) auto; align-items: center; gap: var(--sp-15); width: 100%; }
 .pp-set-row > .ib { align-self: start; margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
 .pp-set-row > .pp-set-kind { align-self: start; }
+.pp-set-row > .ib:is(:disabled, [aria-disabled="true"]) { visibility: hidden; }
 /* An address is as tall as its lines, wrapped ones too: the words again, unseen, give the box its height. */
 .pp-set-main[data-text] { display: grid; grid-template-columns: minmax(0, 1fr); }
 .pp-set-main[data-text]::after { content: attr(data-text) " "; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); visibility: hidden; font-size: var(--field-fs, var(--fs-body)); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
