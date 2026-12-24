@@ -355,7 +355,8 @@ describe("5,000 people with 5,000 links", () => {
     const { change } = await h.run("people.remove.v1", { ids: all.map((c) => c.id) });
     expect([...h.store.keys()].some((k) => k.startsWith("link/") || k.startsWith("p/"))).toBe(false);
     expect(await h.run("people.undo.v1", { change: change.id })).toEqual({ undone: 5000, kept: 0 });
-    expect(h.store.size).toBe(10_000);
+    // Every card and link, and the one key that says whom the widget reads (glance.ts).
+    expect([...h.store.keys()].filter((k) => k !== "glance")).toHaveLength(10_000);
   }, 30_000);
 
   it("imports them from a file in one go", async () => {
