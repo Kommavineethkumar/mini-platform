@@ -21,7 +21,7 @@ import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIs
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
-import { PresentMode } from "./PresentMode";
+import { PresentMode, type PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import type { Tool, Viewport } from "./tools";
 import type { EaseHow } from "./useViewport";
@@ -104,6 +104,8 @@ export interface NavigationHost {
   present?: ((state: PresentState | null) => void) | undefined;
   /** A frame's speaker notes (Labs, speakerNotes.ts), shown to the person presenting. Absent while the switch is off. */
   speakerNotes?: ((id: ShapeId) => string) | undefined;
+  /** The paired phone (`mini.phone`), which steers the show while this person presents. */
+  phone?: PresentModeProps["phone"];
 }
 
 export interface Navigation {
@@ -557,7 +559,7 @@ export function useNavigation(host: NavigationHost): Navigation {
         }}>Cancel opening link</Button>
       </div>}
       {show && (
-        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes}
+        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes} phone={host.phone}
           skipPending={presenterPending} onSkip={host.readOnly ? undefined : setSlideSkipped}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}

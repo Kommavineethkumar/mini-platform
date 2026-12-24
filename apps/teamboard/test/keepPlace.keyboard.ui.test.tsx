@@ -85,11 +85,11 @@ describe("the keyboard keeps its place on the board", () => {
     const lists = (role: string) => [...root.querySelectorAll(`[role="${role}"]`)].map((g) => g.getAttribute("aria-label"));
     expect(lists("radiogroup")).toEqual(["Show tasks for", "Show tasks or decisions"]);
     expect(lists("tablist")).toEqual(["View"]);
-    await press(button("Decisions"));
+    await press(button("Agents"));
     expect(button("Decisions")?.getAttribute("aria-checked")).toBe("true");
     await press(button("Clear filters"));
     expect(at()).toBe("Filters");
-    await press(button("Decisions"));
+    await press(button("Agents"));
     await press(button("Show all tasks"));
     expect(at()).toBe("Search tasks");
   });

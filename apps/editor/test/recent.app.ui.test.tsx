@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // The Editor view remembers the files the person opens, per workspace, for the Recent files widget (recent.ts).
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
+import { loadEditorCore } from "../src/editorCoreLazy";
 import { recentKey } from "../src/recent";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
@@ -41,6 +42,8 @@ const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { 
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); if (!el) throw new Error(`nothing matches ${selector}`); await act(async () => { el.click(); }); await flush(); };
 const tabNames = () => [...root.querySelectorAll<HTMLElement>(".tab")].map((t) => t.getAttribute("title") ?? t.textContent ?? "");
 
+// The first load of the editor chunk takes longer than `flush` waits on a busy machine.
+beforeAll(async () => { await loadEditorCore(); });
 beforeEach(async () => {
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); kvHost.data.clear(); kvHost.failRecent = false;
   disk = { "a.txt": "secret text a\n", "b.txt": "b\n" };

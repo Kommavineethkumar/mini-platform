@@ -14,6 +14,8 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import type { PageSaving } from "./runtime";
+import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 
 /** The attribute that marks the declaration block. */
@@ -286,8 +288,13 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? `${m[1]}-${m[2]}-${m[3]}` : null;
   };
 
-  const value = (tables: TableSpec[], f: TableField, v: unknown, rowsOf: Rows): unknown => {
+  /** `whole`: words that do not fit are refused rather than cut. */
+  const value = (tables: TableSpec[], f: TableField, v: unknown, rowsOf: Rows, whole = false): unknown => {
     const name = say(f.name);
+    const fits = (words: string, max: number, what = `The ${name}`) => {
+      if (whole && words.length > max) throw new Error(`${what} can have up to ${max.toLocaleString("en-US")} characters. This has ${words.length.toLocaleString("en-US")}.`);
+      return words.slice(0, max);
+    };
     if (f.type === "number") {
       const n = typeof v === "number" ? v : Number(String(v).replace(/[\s,$€£₹]/g, ""));
       if (!Number.isFinite(n)) throw new Error(`The ${name} must be a number.`);
@@ -329,7 +336,8 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
       return { id: k.id, name: text(k.name ?? "File", 120, false), type: text(k.type ?? "", 100, false), size: typeof k.size === "number" ? k.size : 0 };
     }
     if (f.type === "list") {
-      const items = (Array.isArray(v) ? v : String(v).split(/[,\n]/)).map((i) => text(i, limits.text, false)).filter(Boolean);
+      const items = (Array.isArray(v) ? v : String(v).split(/[,\n]/)).map((i) => fits(text(i, Number.POSITIVE_INFINITY, false), limits.text, `Each of the ${name}`)).filter(Boolean);
+      if (whole && items.length > limits.list) throw new Error(`The ${name} can hold up to ${limits.list}. This has ${items.length}.`);
       return items.slice(0, limits.list);
     }
     if (f.type === "email") {
@@ -338,11 +346,14 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
       return s;
     }
     if (typeof v === "object") throw new Error(`The ${name} must be text.`);
-    return text(v, f.type === "long" ? limits.long : limits.text, f.type === "long");
+    return fits(text(v, Number.POSITIVE_INFINITY, f.type === "long"), f.type === "long" ? limits.long : limits.text);
   };
 
-  /** The fields of `input`, checked: over an empty record when `from` is null, over that record otherwise. */
-  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows): Record<string, unknown> => {
+  /**
+   * The fields of `input`, checked: over an empty record when `from` is null, over that record otherwise. `whole` is for a page,
+   * where a person is there to read that their text is too long; a job or a tool, with nobody there, keeps what fits.
+   */
+  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows, whole = false): Record<string, unknown> => {
     const given = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const f of t.fields) {
@@ -356,7 +367,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
         out[f.name] = empty(f);
         continue;
       }
-      out[f.name] = value(tables, f, given[f.name], rowsOf);
+      out[f.name] = value(tables, f, given[f.name], rowsOf, whole);
     }
     if (JSON.stringify(out).length > limits.record) throw new Error(`This ${t.one} is too long to keep.`);
     return out;
@@ -397,8 +408,12 @@ export interface RecordStore {
   load(table: string): Promise<unknown[]>;
   put(table: string, record: AppRecord): void;
   drop(table: string, id: string): void;
-  /** Saves what is waiting. Called when the page goes away. */
+  /** Saves what is waiting: one try, which never rejects. */
   flush(): Promise<void>;
+  /** The same, for a caller that has to know: it rejects while something is not stored. */
+  stored?(): Promise<void>;
+  /** A change that will not be kept, and why: Mini tells the person, with what they typed. */
+  lost?(table: string, record: AppRecord, why: string): void;
   /** A store the workspace shares: one change, settled only when the workspace has it. Null removes. */
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
@@ -417,44 +432,12 @@ type CapHost = {
   share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
 } | null;
 
-/** Records in the app's own storage, one key each. Serialised into the page. */
-export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
-  const puts = new Map<string, unknown>();
-  const drops = new Set<string>();
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let failed = 0;
+/**
+ * Records in the app's own storage, one key each. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
+ * the worker has none, and writes with calls of its own.
+ */
+export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue): RecordStore & { shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
   const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
-  const later = (ms: number) => {
-    if (!timer) timer = setTimeout(() => void flush(), ms);
-  };
-  const flush = async (): Promise<void> => {
-    if (timer) clearTimeout(timer);
-    timer = null;
-    const entries = Array.from(puts);
-    const keys = Array.from(drops);
-    puts.clear();
-    drops.clear();
-    try {
-      while (entries.length > 0) {
-        const part = entries.slice(0, 200);
-        await call("setMany", { entries: Object.fromEntries(part) });
-        entries.splice(0, part.length);
-      }
-      while (keys.length > 0) {
-        const part = keys.slice(0, 500);
-        await call("deleteMany", { keys: part });
-        keys.splice(0, part.length);
-      }
-      failed = 0;
-    } catch (err) {
-      // What was not saved waits for the next try, unless it was changed again meanwhile.
-      for (const [k, v] of entries) if (!puts.has(k) && !drops.has(k)) puts.set(k, v);
-      for (const k of keys) if (!puts.has(k)) drops.add(k);
-      failed += 1;
-      if (failed === 1) trouble(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
-      if (failed < 6) later(1000 * 2 ** failed);
-    }
-  };
   /** Everything under a key prefix, with its key. */
   const rows = async (start: string): Promise<[string, unknown][]> => {
     const res = (await call("getPrefix", { prefix: start, limit: 2000 })) as { entries?: Array<{ key: string; value: unknown }> } | null;
@@ -486,19 +469,13 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
         });
       };
     },
-    put: (table, record) => {
-      const key = `${prefix}${table}:${record.id}`;
-      drops.delete(key);
-      puts.set(key, record);
-      later(40);
+    put: (table, record) => queue?.put(`${prefix}${table}:${record.id}`, record),
+    drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),
+    flush: async () => queue?.flush(),
+    stored: async () => {
+      await queue?.flush();
+      if (queue && queue.state().unsaved > 0) throw new Error("Your own records could not all be saved. Try again in a moment.");
     },
-    drop: (table, id) => {
-      const key = `${prefix}${table}:${id}`;
-      puts.delete(key);
-      drops.add(key);
-      later(40);
-    },
-    flush,
     watch: (fn) => {
       if (!host || typeof host.watch !== "function") return;
       const waiting = new Set<string>();
@@ -512,7 +489,7 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
           const res = (await call("getMany", { keys })) as { values?: Record<string, unknown> } | null;
           for (const key of keys) {
             // A change of our own that is still on its way is newer than what is stored.
-            if (puts.has(key) || drops.has(key)) continue;
+            if (queue?.has(key)) continue;
             const cut = key.indexOf(":", prefix.length);
             fn(key.slice(prefix.length, cut), key.slice(cut + 1), res?.values?.[key] ?? null);
           }
@@ -543,7 +520,7 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
 /** The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it). */
 export function recordBootSource(tables: readonly TableSpec[]): string {
   if (tables.length === 0) return "";
-  const files = hasFiles(tables) ? `(host,trouble)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,trouble)` : "null";
+  const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
   return `\n((tools)=>(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files}))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
@@ -554,9 +531,18 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, trouble: (message: string) => void) => ReturnType<typeof fileKeeper>) | null) {
-  const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>, save?: () => Promise<void> | undefined) => void } | undefined;
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null) {
+  const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
+  const { queue, read, no, say } = mb.saving;
+  /** What a person asked for, whose refusal is a sentence for them (runtime.ts `no`). */
+  const asked = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
+    try {
+      return fn(...args);
+    } catch (err) {
+      throw no(err);
+    }
+  };
   const rows = new Map<string, Map<string, AppRecord>>();
   const examples = new Map<string, Map<string, AppRecord>>();
   const listeners = new Map<string, Set<(records: AppRecord[]) => void>>();
@@ -565,13 +551,6 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     examples.set(t.name, new Map());
     listeners.set(t.name, new Set());
   }
-  const trouble = (message: string) => {
-    try {
-      win.parent.postMessage({ type: "app-storage-error", message }, "*");
-    } catch {
-      // A detached frame has nowhere to report to.
-    }
-  };
   let store: RecordStore | null = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
   let loaded = false;
@@ -659,8 +638,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const r = live(t.name).get(String(id));
             return r ? copy(r) : null;
           },
-          add: (input: unknown) => {
-            const fields = tools.make(cfg.tables, t, input, null, rowsOf);
+          add: asked((input: unknown) => {
+            const fields = tools.make(cfg.tables, t, input, null, rowsOf, true);
             if (!real) {
               keepLinked(t, fields);
               settle();
@@ -672,17 +651,17 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const r = { ...fields, id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
             save(t, r);
             return copy(r);
-          },
+          }),
           // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
           // what a teammate, the Agent or a job wrote since.
-          update: (id: unknown, patch: unknown, opened?: unknown) => {
+          update: asked((id: unknown, patch: unknown, opened?: unknown) => {
             const from = live(t.name).get(String(id));
             if (!from) throw new Error(`This ${t.one} is not there any more.`);
             const given = { ...(patch && typeof patch === "object" ? patch : {}) } as Record<string, unknown>;
             const had = (opened && typeof opened === "object" ? opened : {}) as Record<string, unknown>;
             // Left alone, so not looked at either: what it points to may be gone by now. A form gives text, also for a number.
             for (const f of t.fields) if (had[f.name] !== undefined && (JSON.stringify(given[f.name]) === JSON.stringify(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
-            const made = tools.make(cfg.tables, t, given, from, rowsOf);
+            const made = tools.make(cfg.tables, t, given, from, rowsOf, true);
             for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(made[f.name]) === JSON.stringify(had[f.name])) made[f.name] = from[f.name];
             const r = { ...from, ...made, updatedAt: Date.now() } as AppRecord;
             // An example is tried out in place and stays an example: nothing about it is saved.
@@ -692,7 +671,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               tell(t.name);
             }
             return copy(r);
-          },
+          }),
           remove: (id: unknown) => {
             const r = live(t.name).get(String(id));
             if (!r) return null;
@@ -702,7 +681,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             return copy(r);
           },
           /** Puts back what `remove` returned: the Undo of a removal. */
-          restore: (record: unknown) => {
+          restore: asked((record: unknown) => {
             const r = tools.read(t, record);
             if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
             // One of the person's own (a scheduled job made it, jobs.ts) ends the examples, as add() does.
@@ -716,7 +695,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
               tell(t.name);
             }
             return copy(r);
-          },
+          }),
           onChange: (fn: unknown) => {
             if (typeof fn !== "function") return () => undefined;
             const set = listeners.get(t.name);
@@ -769,28 +748,19 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           if (!apis.has(t.name)) apis.set(t.name, api(t));
           return apis.get(t.name);
         },
-        ...(files ? { keepFile: files.keep, fileUrl: files.url } : {}),
+        ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl: files.url } : {}),
         people: () => store?.people?.() ?? [],
       };
     },
     async (host) => {
-      const own = makeStore(host, cfg.prefix, trouble);
-      files = makeFiles ? makeFiles(host, trouble) : null;
+      const own = makeStore(host, cfg.prefix, queue);
+      own.lost = (_table, record, why) => say(why, record);
+      files = makeFiles ? makeFiles(host, queue) : null;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name)).catch(() => own);
-      const leave = () => void store?.flush();
-      win.addEventListener("pagehide", leave);
-      win.document.addEventListener("visibilitychange", () => {
-        if (win.document.visibilityState === "hidden") leave();
-      });
-      try {
-        await load();
-        // Not waited for: the app starts without it.
-        void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
-      } catch (err) {
-        trouble(`Could not load saved data: ${err instanceof Error ? err.message : String(err)}`);
-      }
+      // Not waited for: the app starts without it.
+      if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and
       // they go out as that person's own: what the person's role does not allow is refused.
       host?.onCommand?.(async (name, args) => {
@@ -813,7 +783,6 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         return { item };
       });
     },
-    async () => store?.flush(),
   );
 }
 
@@ -1024,7 +993,7 @@ type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 /** The worker's side of the tables: list, add, update and remove over the same keys the page uses. Serialised into worker.js. */
 export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore): Record<string, Handler> {
   const table: Record<string, Handler> = {};
-  const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
+  const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix);
   const mayChange = async (ctx: WorkerCtx, t: TableSpec, verb: "change" | "remove") => {
     if (await storeOf(ctx).shared()) throw new Error(`These ${t.many} are shared with the workspace. Change them in ${cfg.app}, or with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
   };

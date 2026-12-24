@@ -194,6 +194,27 @@ describe("useDelayed", () => {
   });
 });
 
+describe("BusyButton and the keyboard", () => {
+  const field = document.createElement("input");
+  const draw = (busy: boolean, gone = false) => act(() => { render(gone ? null : <BusyButton busy={busy}>Install</BusyButton>, root); });
+  // An engine drops the focus of a button that turns itself off; the test page keeps it there, so it is taken off by hand.
+  const dropped = () => { expect(button().disabled).toBe(true); field.focus(); field.blur(); expect(document.activeElement).toBe(document.body); };
+  beforeEach(() => { document.body.append(field); draw(false); button().focus(); draw(true); wait(100); });
+  afterEach(() => field.remove());
+  it("gets the keyboard back once the work is over", () => {
+    dropped(); draw(false);
+    expect(document.activeElement).toBe(button());
+  });
+  it("leaves the keyboard where the person went meanwhile, a press on the page included", () => {
+    dropped(); field.focus(); draw(false);
+    expect(document.activeElement).toBe(field);
+    button().focus(); draw(true); wait(100); dropped();
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    draw(false);
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe("BusyButton", () => {
   let clicks = 0;
   type Extra = { busyLabel?: string; disabled?: boolean; icon?: string; type?: "button" | "submit" };

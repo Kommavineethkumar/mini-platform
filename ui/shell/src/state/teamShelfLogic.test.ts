@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import type { CoreDoc } from "./coreRooms";
 import { patchEntries } from "./itemDiscussionsLogic";
-import { SHELF_NOTE_MAX, cleanNote, firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
+import { SHELF_NOTE_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
 const APP = "dev.mini.canvas";
 const raw = (key: string, over: Record<string, unknown> = {}, id = discussionEntryId((over.app as string) ?? APP, key)) =>
@@ -17,6 +17,12 @@ describe("an entry a teammate wrote", () => {
     const e = parseShelfEntry(raw("a", { note: "For Friday" }));
     expect(e).toEqual({ id: discussionEntryId(APP, "a"), app: APP, view: "main", key: "a", title: "Plan", by: { id: "u_priya", name: "Priya" }, at: 5, pos: 0, note: "For Friday", seq: 1 });
     expect(shelfValue(e as ShelfEntry)).toEqual(raw("a", { note: "For Friday" }).value);
+  });
+
+  it("keeps the agent that put it there, and drops a name that is none", () => {
+    const e = parseShelfEntry(raw("a", { via: "Cl\u202eaude" })) as ShelfEntry;
+    expect([e.via, shelfValue(e).via]).toEqual(["Claude", "Claude"]);
+    for (const via of [4, " ", null]) expect(parseShelfEntry(raw("a", { via }))).not.toHaveProperty("via");
   });
 
   it("counts for nothing when a part that matters is wrong", () => {
@@ -46,6 +52,16 @@ describe("an entry a teammate wrote", () => {
     expect(patchEntries(cur, doc({ entries: [{ ...e, by: "", at: 0 }] }), parseShelfEntry).get(e.id)?.seq).toBe(9);
     expect(patchEntries(cur, doc({ whole: true }), parseShelfEntry).size).toBe(0);
     expect(patchEntries(cur, doc({ gone: [e.id] }), parseShelfEntry).size).toBe(0);
+  });
+});
+
+describe("a renamed item", () => {
+  it("changes the title alone, and only while the shelf still says the old one", () => {
+    const e = { ...entry("a", 2), note: "For Friday", seq: 7 };
+    expect(retitled(e, "Plan", "Launch")).toEqual([{ ...e, title: "Launch" }]);
+    expect(retitled(e, "Budget", "Launch")).toEqual([]);
+    expect(retitled(e, "Plan", "Plan")).toEqual([]);
+    expect(retitled(undefined, "Plan", "Launch")).toEqual([]);
   });
 });
 

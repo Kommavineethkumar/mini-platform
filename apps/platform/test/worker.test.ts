@@ -201,9 +201,9 @@ describe("platform worker", () => {
 
   it("a reminder keeps its text and schedules this app's own fire action with its id", async () => {
     const { c, calls } = ctx({ "schedule/set": () => ({ schedule: { id: "reminder-water", describe: "every 30 minutes", nextAt: 5 } }) });
-    expect(await run("platform.reminder.set.v1", { id: "water", text: "Drink water", every: "30m" }, c)).toEqual({ id: "water", text: "Drink water", when: "every 30 minutes", nextAt: 5 });
+    expect(await run("platform.reminder.set.v1", { id: "water", text: "Drink water", every: "30m" }, c)).toEqual({ id: "water", text: "Drink water", when: "every 30 minutes", nextAt: 5, every: "30m" });
     expect(calls).toEqual([
-      { capability: "storage.kv", op: "set", args: { key: "reminder:water", value: { text: "Drink water" } } },
+      { capability: "storage.kv", op: "set", args: { key: "reminder:water", value: { text: "Drink water", every: "30m" } } },
       { capability: "schedule", op: "set", args: { id: "reminder-water", action: "platform.reminder.fire.v1", input: { id: "water" }, label: "Drink water", every: "30m" } },
     ]);
     const d = ctx();
@@ -214,6 +214,13 @@ describe("platform worker", () => {
     await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { id: "a b", text: "x", every: "1h" }, d.c));
+  });
+  it("a repeating reminder is listed with how it was asked for, so it can be changed; one from before is listed without", async () => {
+    const { c } = ctx({
+      "schedule/list": () => ({ schedules: ["water", "old"].map((id) => ({ id: `reminder-${id}`, action: "platform.reminder.fire.v1", describe: "Daily at 09:00", nextAt: 9, input: { id } })) }),
+      "storage.kv/get": (a) => ({ value: a.key === "reminder:water" ? { text: "Drink water", daily: "09:00" } : { text: "Old" } }),
+    });
+    expect(await run("platform.reminder.list.v1", {}, c)).toEqual({ reminders: [{ id: "water", text: "Drink water", when: "Daily at 09:00", nextAt: 9, daily: "09:00" }, { id: "old", text: "Old", when: "Daily at 09:00", nextAt: 9 }] });
   });
   describe("a reminder for one moment", () => {
     const NOW = Date.parse("2026-12-24T11:20:30Z"), AT = Date.parse("2026-12-24T17:00:00Z");
@@ -235,10 +242,31 @@ describe("platform worker", () => {
       const { c, calls } = timer(kept(AT));
       expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: true });
       expect(calls.slice(1)).toEqual([
-        { capability: "notify", op: "toast", args: { text: "Reminder: Call mum" } },
         { capability: "schedule", op: "remove", args: { id: "reminder-mum" } },
+        { capability: "notify", op: "toast", args: { text: "Reminder: Call mum", deliver: true } },
         { capability: "storage.kv", op: "delete", args: { key: "reminder:mum" } },
       ]);
+    });
+    it("a window that counted it down shows it at its moment, and whoever takes it off is the only one to show it", async () => {
+      vi.setSystemTime(AT);
+      const first = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: true }) }), second = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: false }) });
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, first.c)).toEqual({ shown: true });
+      expect(first.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove", "notify/toast", "storage.kv/delete"]);
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, second.c)).toEqual({ shown: false });
+      expect(second.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove"]);
+    });
+    it("a window that asks too early, or for one that repeats, changes nothing", async () => {
+      const early = ctx(kept(AT)), repeats = ctx({ "storage.kv/get": () => ({ value: { text: "Drink water" } }) });
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, early.c)).toEqual({ shown: false });
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, repeats.c)).toEqual({ shown: false });
+      expect([...early.calls, ...repeats.calls].map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "storage.kv/get"]);
+    });
+    it("is kept for another try when the message could not be shown", async () => {
+      vi.setSystemTime(AT + 2_000);
+      const { c, calls } = timer({ ...kept(AT), "schedule/remove": () => ({ removed: true }), "notify/toast": () => { throw new Error("no"); } });
+      await expect(run("platform.reminder.fire.v1", { id: "mum" }, c)).rejects.toThrow("no");
+      expect(calls.at(-1)).toMatchObject({ capability: "schedule", op: "set", args: { every: 1 } });
+      expect(calls.some((x) => x.op === "delete")).toBe(false);
     });
     it("reaches a day further than the timer goes in steps, showing nothing on the way", async () => {
       const far = NOW + 10 * 86_400_000;
@@ -273,7 +301,7 @@ describe("platform worker", () => {
     });
     expect(await run("platform.reminder.list.v1", {}, c)).toEqual({ reminders: [{ id: "water", text: "Drink water", when: "every 30 minutes", nextAt: 9 }] });
     expect(await run("platform.reminder.fire.v1", { id: "water" }, c)).toEqual({ shown: true });
-    expect(calls.at(-1)).toEqual({ capability: "notify", op: "toast", args: { text: "Reminder: Drink water" } });
+    expect(calls.at(-1)).toEqual({ capability: "notify", op: "toast", args: { text: "Reminder: Drink water", deliver: true } });
     expect(await run("platform.reminder.fire.v1", { id: "gone" }, c)).toEqual({ shown: false });
     expect(await run("platform.reminder.remove.v1", { id: "water" }, c)).toEqual({ removed: true });
     expect(calls.slice(-2)).toEqual([

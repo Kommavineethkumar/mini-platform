@@ -36,3 +36,12 @@ export function foundIn(text: string, query: string): Found {
   }
   return { matches: matches.map(only), at };
 }
+
+/** The place one line stands at, for a note opened at it from an answer: the one nearest to where it was. */
+export function foundLine(text: string, line: string, near: number): Found {
+  const matches = findAll(text, line, true);
+  let at = -1;
+  matches.forEach((m, i) => { if (at < 0 || Math.abs(m.from - near) < Math.abs((matches[at]?.from ?? 0) - near)) at = i; });
+  const here = matches[at];
+  return here ? { matches: [here], at: 0 } : { matches: [], at: -1 };
+}

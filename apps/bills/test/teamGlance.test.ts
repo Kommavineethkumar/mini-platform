@@ -1,0 +1,65 @@
+// The team's subscriptions in the launcher, the widget and an agent's answer, from the copy on this device.
+import { checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import type { WidgetData } from "@mini/types";
+import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { misfit, type Schema } from "./schema";
+
+const SCOPE = "w:acc/org/ws", AT = `collab/v1/t/${SCOPE}/subscriptions`, HERE = { context: { account: "acc", org: "org", workspace: "ws" } }, HOME = { context: { workspace: "ws" } };
+const asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
+let host: ReturnType<typeof createTestHost>, restore: () => void, kv: Map<string, unknown>;
+const kept = (id: string, value: unknown, by = "u1") => kv.set(`${AT}/e/${id}`, { value, seq: 1, by, at: Date.parse("2026-12-23T09:00:00") });
+const sub = (id: string, x: object) => kept(`s:${id}`, { kind: "sub", name: "Figma", amount: 9900, currency: "EUR", every: 1, unit: "year", start: "2025-12-28", cancelDays: 2, owner: ben, ...x });
+const run = <T,>(action: string, caller: object = HERE, input = {}) => host.run<T>(worker, action, input, caller);
+const screen = async (caller?: object) => { const s = await run<{ sections: { title: string; items: LauncherItem[] }[] }>("bills.launcher.upcoming.v1", caller); expect(checkLauncherScreen(s)).toBeNull(); return s.sections; };
+const ask = async (caller?: object) => { const s = await run<object>("bills.team.v1", caller); expect(misfit(s, (manifest.actions.find((a) => a.id === "bills.team.v1")?.output ?? {}) as Schema)).toBeNull(); return s; };
+
+beforeEach(async () => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); kv = host.kvFor("ws");
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/meta`, { head: 1 });
+  sub("1", {}); sub("2", { name: "Hosting", amount: 120000, currency: "USD", varies: true, unit: "month", start: "2026-01-15", owner: asha, about: "The website" }); sub("3", { name: "Old tool", over: "2026-12-01" });
+  kept("u:1~u2", { kind: "use", name: "Ben", uses: true }, "u2"); kept("u:1~u1", { kind: "use", name: "Asha", uses: false });
+  await run("bills.currency.set.v1", HERE, { currency: "EUR" });
+});
+afterEach(() => restore());
+
+it("stand beside my own bills in the launcher, the running ones only", async () => {
+  await run("bills.add.v1", HERE, { name: "Music", amount: 5, howOften: "1 month", next: "2026-12-27" });
+  const all = await screen(), team = all.at(-1);
+  expect(all.map((s) => s.title)).toEqual(["Next 7 days", "Shared in Studio, as of 23 Dec"]);
+  expect(team?.items).toMatchObject([
+    { title: "Figma", subtitle: "Renews 28 Dec. Keep or cancel it by 26 Dec", icon: "bell", tags: [{ text: "€99" }], actions: [{ do: "open", params: { shared: "s:1" } }] },
+    { title: "Hosting", tags: [{ text: "about $1,200" }], detail: { text: "The website", facts: expect.arrayContaining([{ label: "Looked after by", value: "Asha" }, { label: "Cost", value: "about $1,200 every month" }]) } },
+  ]);
+  expect(team?.items[0]?.detail?.facts).toContainEqual({ label: "Used by", value: "You" });
+  for (const a of all.flatMap((s) => s.items).flatMap((i): LauncherAction[] => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+});
+it("are told to an agent as words of teammates, with the day they were read", async () => {
+  expect(await ask()).toMatchObject({
+    summary: "2 subscriptions, €99 and about $14,400 a year. 1 waits for the person to keep or cancel. This is the list as it was read here on 23 December 2026.",
+    place: "Studio", readOn: "2026-12-23", count: 3, untrusted: { source: "teammates" },
+    subscriptions: expect.arrayContaining([
+      { key: "s:1", name: "Figma", now: "Renews 28 Dec. Keep or cancel it by 26 Dec", cost: 99, currency: "EUR", howOften: "every year", costChanges: false, lookedAfterBy: "You", state: "to decide", renewsOn: "2026-12-28", cancelBy: "2026-12-26", usedBy: ["You"], notNeededBy: ["Asha"] },
+      expect.objectContaining({ name: "Old tool", state: "cancelled" }),
+    ]),
+  });
+});
+it("are in the widget while they wait for me, and one that is my own bill too only once", async () => {
+  const widget = async () => { const w = await run<WidgetData>("bills.widget.upcoming.v1"); expect(checkWidgetData(w)).toBeNull(); return w; };
+  expect(await widget()).toMatchObject({ kind: "list", glance: { text: "No bills this week" }, items: [{ title: "Figma", subtitle: "Keep or cancel it by 26 Dec", open: { params: { shared: "s:1" } } }] });
+  sub("1", { plan: { say: "cancel", for: "2026-12-28", name: "Asha" } });
+  expect(await widget()).toMatchObject({ items: [{ subtitle: "Cancel it by 26 Dec" }] });
+  const { bill } = await run<{ bill: { id: string } }>("bills.add.v1", HERE, { name: "Figma", amount: 99, howOften: "1 year", next: "2026-12-28" });
+  kv.delete(`${AT}/e/s:1`); sub(bill.id, {});
+  expect((await widget()).items).toHaveLength(1);
+});
+it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
+  expect(await screen(HOME)).toEqual([]);
+  expect(await ask(HOME)).toMatchObject({ summary: expect.stringContaining("no team in a personal workspace"), count: 0 });
+  expect(await ask({ context: { account: "acc", org: "org", workspace: "ws2" } })).toMatchObject({ summary: expect.stringContaining("Open Bills here once"), count: 0 });
+  kv.set(`${AT}/access-removed`, true);
+  expect(await screen()).toEqual([]);
+});

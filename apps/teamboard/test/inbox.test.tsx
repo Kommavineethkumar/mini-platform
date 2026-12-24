@@ -2371,11 +2371,10 @@ describe("calm inbox", () => {
     await mount(TEAM);
     expect(document.body.textContent).toContain("No conversations yet");
     expect(primaries()).toEqual(["New conversation"]);
-    const header = need(btn("New"));
-    expect(header.classList.contains("primary")).toBe(false);
-    expect(header.getAttribute("title")).toBe("New conversation");
+    // One button for one thing: the header's New comes back with the first conversation.
+    expect([...host.querySelectorAll("button")].filter((b) => /^New/.test(b.textContent ?? "")).map((b) => b.textContent)).toEqual(["New conversation"]);
     expect(tab("Channels")).toBeUndefined();
-    await click(header);
+    await click(need(btn("New conversation")));
     expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).not.toBeNull();
   });
 

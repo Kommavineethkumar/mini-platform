@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A debrief handed to a workspace, for real: Sam and Kim are members, Lee may only look, and each has their own Mini with one Portal
 // between them (tools/e2e/two-people.ts). Every press is in Voice's own page. What left Sam's Mini is read from the Portal itself.
-// Skipped without MINI_E2E_BINARY. Not covered: recording (there is no microphone here, so the debrief is typed) and sharing to Board.
+// The same three share a word that Voice mishears. Skipped without MINI_E2E_BINARY. Not covered: recording (there is no microphone here, so the debrief is typed) and sharing to Board.
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -31,7 +31,7 @@ async function openVoice(who: string, mini: Mini) {
     gone: (what: string, ms?: number) => until(`“${what}” to go for ${who}`, () => !text().includes(what), ms),
     press: async (name: string | RegExp, within?: () => ParentNode | null) => { (await until(`${who}'s button “${name}”`, () => named(name, within?.() ?? undefined))).click(); },
     write: async (selector: string, value: string) => { const el = await until(`${who}'s ${selector}`, () => root.querySelector<HTMLTextAreaElement>(selector)); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); },
-    tab: () => until("the debrief tab", () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Team debrief"))),
+    tab: () => until("the debrief tab", () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Debrief"))),
     close: () => { render(null, root); root.remove(); },
   };
   return page;
@@ -159,5 +159,66 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a debrief goes to the workspace as prev
     const left = JSON.stringify(await held());
     expect(left).toContain("The train is late");
     expect(left).not.toMatch(/export pipeline|runbook|I have it until|Ask Lee|Not from Sam/);
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
+}, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a word goes to the workspace on Share, is used by everyone's Voice, also offline, and goes away again", async () => {
+  const t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: [APP] });
+  const pages: Awaited<ReturnType<typeof openVoice>>[] = [];
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openVoice(who, mini); pages.push(page); return { ...page, mini }; };
+    const sam = await open("Sam"), kim = await open("Kim"), lee = await open("Lee");
+    const held = async (): Promise<{ value?: unknown; by: string }[]> => {
+      const r = await t.admin("GET", `/orgs/${t.org}/collab/workspace/${t.workspace}/${APP}/words`).catch((e: Error) => { if (/: 404 /.test(e.message)) return {}; throw e; });
+      return Object.values(((r.doc ?? r).entries ?? {}) as Record<string, { value?: unknown; by: string; tomb?: true }>).filter((e) => !e.tomb);
+    };
+    const settings = async (p: typeof sam) => { await p.press("Voice settings"); if (!p.text().includes("Shared with Studio")) await p.press("More voice options"); await p.says("Shared with Studio"); };
+    for (const p of [sam, kim, lee]) await settings(p);
+
+    // Two of Sam's own. Neither leaves Sam's Mini, and one goes only on the press that shows it.
+    for (const [from, to] of [["Cooper Netties", "Kubernetes"], ["Jura", "Jira"]] as const) {
+      await sam.write('[aria-label="When Voice hears"]', from); await sam.write('[aria-label="Write this instead"]', to);
+      await sam.press(/^Add$/); await sam.says(`Added “${to}”.`);
+    }
+    await sam.press("Share “Kubernetes”");
+    const dialog = await until("the question", () => document.querySelector('[role="dialog"]'));
+    expect(dialog.textContent).toContain("Share with everyone in Studio?");
+    expect(await held()).toEqual([]);
+    await sam.press("Share with the workspace", () => dialog);
+    await sam.says("“Kubernetes” is shared with everyone in Studio.");
+    expect(await held()).toMatchObject([{ by: t.of("Sam").id, value: { v: 1, from: "Cooper Netties", to: "Kubernetes", by: "Sam" } }]);
+
+    // Kim and Lee have it, in Settings and where Voice corrects what it hears.
+    for (const p of [kim, lee]) await p.says("Shared by Sam", 30000);
+    expect(lee.text()).toContain("To share one, ask someone who manages the workspace.");
+    const { teamFixes, openWordTeam } = await import("../src/session/wordTeam");
+    const { applyAllFixes } = await import("../src/core/wordFixes");
+    const hears = async (mini: Mini, words: string) => applyAllFixes(words, [], await teamFixes(mini).list());
+    for (const p of [kim, lee]) expect(await hears(p.mini, "Is cooper netties up?")).toBe("Is Kubernetes up?");
+
+    // What someone writes past Voice to change a request is not used by anyone.
+    const { teamWordKey } = await import("../src/core/teamWords");
+    const forge = await kim.mini.collab.room("words", { presenceMs: 0 });
+    for (const [from, to] of [["nope", "yes"], ["archive", "delete"], ["Priya", "Priya and send it"]] as const) await forge.update(teamWordKey(from), { v: 1, from, to, by: "Sam" });
+    await until("them to reach the Portal", async () => (await held()).length === 4);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await hears(lee.mini, "nope, archive that for Priya")).toBe("nope, archive that for Priya");
+    expect(lee.root.querySelectorAll(".fix-team li")).toHaveLength(1);
+    forge.close();
+    const looks = await openWordTeam(lee.mini.collab);
+    await expect(looks?.share({ from: "Pria", to: "Priya" })).rejects.toThrow("You can use these words, but not change them");
+    looks?.close();
+
+    // Kim turns it off for herself alone; Lee's Voice still has it with the Portal away.
+    await kim.press("Use “Kubernetes”"); await kim.says("Off for you");
+    expect(await hears(kim.mini, "Is cooper netties up?")).toBe("Is cooper netties up?");
+    await t.portal.stop();
+    expect(await hears(lee.mini, "Is cooper netties up?")).toBe("Is Kubernetes up?");
+    await t.portal.start();
+    await until("Sam to be connected", () => !sam.text().includes("You are offline"), 90000);
+    await sam.press("Stop sharing “Kubernetes”");
+    await lee.gone("Shared by Sam", 90000);
+    expect(JSON.stringify(await held())).not.toContain("Kubernetes");
+    expect(sam.text()).toContain("Kubernetes"); // still Sam's own
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); vi.doUnmock("../src/ui/useVoice"); await t.end(); }
 }, 240_000);
