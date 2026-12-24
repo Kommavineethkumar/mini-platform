@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, SearchBox, confirmDialog, run, copyText, toast, useBusy, useResource, PageHead } from "../kitx";
+import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
@@ -267,8 +268,9 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   const [sending, setSending] = useState(false);
   const item = snap ? { kind: "shared" as const, id: snap.id, title: snap.title, workspaceId: snap.workspaceId, projectId: snap.projectId } : undefined;
   const maySendIt = !!item && maySend(s, item);
+  const bodyText = typeof snap?.body === "string" ? snap.body : JSON.stringify(snap?.body, null, 2);
   const copyContents = async () => {
-    const ok = await copyText(JSON.stringify(snap?.body, null, 2));
+    const ok = await copyText(bodyText);
     toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
   };
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
@@ -286,7 +288,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button> : <>
           {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
-          <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
+          <CopyButton text={bodyText} label="Copy contents" />
         </>}
         {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       </> : undefined}>
@@ -309,7 +311,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
                   account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
               : <>
                   {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
-                  <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
+                  {snap.kind === "page" && typeof snap.body === "string" ? <PageText text={snap.body} title={snap.title} /> : <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />}
                 </>}
             {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
               <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}

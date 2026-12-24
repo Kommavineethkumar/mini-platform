@@ -100,6 +100,7 @@ import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
 import type { ModelCheckActions } from "./controllerModelCheck";
+import type { TeamBotActions } from "./controllerTeamBots";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
 import { BOT_NAME_MAX } from "../core/bot-limits";
@@ -165,7 +166,7 @@ import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMoved
 import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
-import { askProjectNames, projectNamesOn } from "./projectNames";
+import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -484,6 +485,7 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  private teamBotsLoaded: TeamBotActions | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -627,7 +629,7 @@ export class Controller {
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
-    platform.projectNames = { offered: projectNamesOn, look: askProjectNames };
+    platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -1445,7 +1447,28 @@ export class Controller {
     if ((!can && !bot) || !open()) return;
     this.skillOfferSeq++;
     this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer", ...(bot ? { bot } : {}), ...(can ? {} : { canSkill: false }) } });
+    if (bot?.kind === "new") void this.lookForTeamBot().catch(() => undefined); // the card is up: this can only add to it
   }
+
+  /** A team's published bot that does this already (controllerTeamBots.ts), loaded and asked for only when a new bot is on offer. */
+  private async lookForTeamBot(): Promise<void> {
+    const { TeamBotActions } = await import("./controllerTeamBots");
+    this.teamBotsLoaded ??= new TeamBotActions({
+      mini: this.mini,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      ownBots: async () => (await Promise.all(this.state.convs.filter((b) => b.bot).map((b) => this.store.getConversation(b.id)))).filter((b): b is Conversation => !!b),
+      taken: (hintId) => this.markHint(hintId, "saved"),
+      show: async (id, suggest) => {
+        await this.chatsChanged();
+        if (id && suggest) this.set({ botSuggestion: { convId: id, ...suggest } });
+        if (id) await this.open(id);
+      },
+    });
+    await this.teamBotsLoaded.look();
+  }
+  /** A press on the card that introduces a team's bot. */
+  teamBotAct(act: (a: TeamBotActions) => void | Promise<void>): void { if (this.teamBotsLoaded) void act(this.teamBotsLoaded); }
 
   /** The bot this repeated task could be, worked out from its runs with no model call (core/bot-offer.ts). */
   private async botFor(offer: SkillOffer): Promise<BotProposal | BotMatch | undefined> {
@@ -2331,6 +2354,7 @@ export class Controller {
 
   /** Add a skill from a file: shown in the Skills sheet to read first, saved on the person's press (see `SkillAddActions`). */
   addSkillFile(found: Parameters<SkillAddActions["open"]>[0]): Promise<void> { return this.skillAdd.open(found); }
+  pickSkillAdd(index: number): void { this.skillAdd.pick(index); }
   cancelSkillAdd(): void { this.skillAdd.cancel(); }
   saveSkillAdd(name: string, steps: string, replace?: boolean): Promise<void> { return this.skillAdd.save(name, steps, replace); }
 
@@ -2481,12 +2505,13 @@ export class Controller {
         } else if (parseReplayRunLaunch(args.params)) {
           // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
           void this.openReplayRun(args.params);
-        } else if (launch.source === "customs") {
+        } else if (launch.source === "customs" || launch.source === "project") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
           // (No message kept aside is restored into it: the question is the draft.)
           // Round fifty-nine: a crossing is used once; a fresh start (no question) opens an empty new chat the same way.
           // A hand-off with no crossing (an older shell) is taken at once, as before.
+          // Projects (labs): "New chat" inside a project is a new chat too, whatever chat this view shows.
           const take = (l: Launch) => {
             if (!hasLaunch(l)) return;
             this.enterNewChat(false);

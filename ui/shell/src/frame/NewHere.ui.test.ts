@@ -10,6 +10,7 @@ import { newHere, resetNewHereForTests } from "../state/newHereStore";
 import { resetShelfForTests } from "../state/teamShelf";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
+import { storySheet } from "../state/starters";
 import { NewHereCard } from "./NewHereCard";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", DAY = 864e5;
@@ -85,14 +86,17 @@ describe("who sees it", () => {
     expect(card()).toBeNull();
     expect(portal.calls).toEqual(["GET orgs/org/members?q=Sara"]);
     contexts.value = tree(["p1"], "p1");
-    portal.answers["projects/p1"] = { project: { createdBy: "u_asha", description: "The spring release", leadUserId: null } };
+    portal.answers["projects/p1"] = { project: { createdBy: "u_asha", description: "The spring release", leadUserId: null, createdAt: Date.now() - 30 * DAY } };
     portal.answers["projects/p1/board"] = board([]);
     await again();
     expect(must(card()).querySelector("h2")?.textContent).toBe("Welcome to Atlas");
     expect(texts(".new-here-sub")).toEqual(["The spring release"]);
     // Nobody is named in the project itself: it is open to the workspace, whose people are named.
     expect(texts(".new-here-who").length).toBe(2);
-    expect(texts(".new-here-acts button")).toEqual(["Got it"]);
+    // It has been going for a while, so there is a past to read, for them alone.
+    expect(texts(".new-here-acts button")).toEqual(["Read the story so far", "Got it"]);
+    await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
+    expect(storySheet.value?.label.project).toBe("Atlas");
     expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
   });
   it("is not whoever made the place, nor someone alone in it, and neither is asked about again", async () => {

@@ -16,6 +16,7 @@ import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { BotMatch, BotProposal } from "../core/bot-offer";
+import type { TeamBotOffer } from "../core/team-bot-offer";
 import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { UsageAdvice } from "../core/usage-advice";
@@ -118,6 +119,8 @@ export interface SkillOfferUi {
   error?: string;
   /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
   bot?: BotProposal | BotMatch;
+  /** A bot their team published that does this work: introduced in place of `bot`, which stays the way to have their own. Another person's text. */
+  team?: TeamBotOffer;
   /** False: skills cannot be saved here, so only the bot is offered. */
   canSkill?: boolean;
 }
@@ -348,12 +351,16 @@ export interface SkillsSheetState {
 
 /** A skill read from a file and not saved yet. `clash` is a name of the person's own skill that Save would write over. */
 export interface SkillAddState {
-  phase: "reading" | "preview" | "saving";
+  /** `choose`: a package held several skills, and the person picks the one to read. */
+  phase: "reading" | "choose" | "preview" | "saving";
+  /** Every skill of that package, kept while one is read, so Back can show them again. */
+  choices?: import("../core/skillPackage").PackedSkill[];
   draft?: SkillDraft;
   /** Header lines the file had that Mini does not use. */
   ignored?: string[];
-  /** Its folder held other files: only the instructions are taken. */
+  /** Its folder, or its package (`packed`), held other files: only the instructions are taken. */
   others?: boolean;
+  packed?: boolean;
   clash?: string | undefined;
   error?: string | undefined;
 }

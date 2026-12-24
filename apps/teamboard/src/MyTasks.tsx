@@ -7,6 +7,7 @@ import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
+import { dueGroups } from "./dueGroups";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
 import { NewMark, useNewCommentsMine } from "./NewComments";
@@ -99,18 +100,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
-  const groups = useMemo(() => {
-    const g: { key: string; label: string; items: MyTask[] }[] = [
-      { key: "overdue", label: "Overdue", items: [] }, { key: "today", label: "Today", items: [] },
-      { key: "soon", label: "Upcoming", items: [] }, { key: "none", label: "No date", items: [] },
-    ];
-    for (const t of open) {
-      const d = dueInfo(t.due, today);
-      g[d ? (d.tone === "overdue" ? 0 : d.tone === "today" ? 1 : 2) : 3]!.items.push(t);
-    }
-    for (const x of g) if (x.key !== "none") x.items.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
-    return g.filter((x) => x.items.length);
-  }, [tasks, today]);
+  const groups = useMemo(() => dueGroups(open, today), [tasks, today]);
 
   // Whoever can only look at this board may still have tasks on a board they work on: the dialog says which can go.
   const canHand = open.filter((t) => isAssignedTo(t, meId) && (quickAddUser || bare(t.workspaceId) !== bare(ctx.workspace) || bare(t.projectId) !== bare(ctx.project))).length > 1;

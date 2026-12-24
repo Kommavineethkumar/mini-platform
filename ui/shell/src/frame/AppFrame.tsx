@@ -43,7 +43,7 @@ import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
-import { mountedFrames, rememberTitle } from "../state/frames";
+import { markUnsaved, mountedFrames, rememberTitle, unsavedViews } from "../state/frames";
 import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
@@ -222,9 +222,11 @@ export function AppFrame(props: AppFrameProps) {
     const go = () => { savedFor.current = next; letGo((n) => n + 1); };
     const ctx = frameById(item.id);
     if (!ctx?.ready) { go(); return; } // nothing is running that could save
-    let t: ReturnType<typeof setTimeout> | undefined, gone = false;
-    void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(go, SAVE_MS); });
-    return () => { gone = true; clearTimeout(t); };
+    let t: ReturnType<typeof setTimeout> | undefined, gone = false, stop: (() => void) | undefined;
+    // What its page could not save even now is only there: the new version waits until it is saved, or the page is reloaded or closed.
+    const ready = () => { stop = effect(() => { if (!unsavedViews.value.has(item.id)) queueMicrotask(() => { if (!gone) go(); }); }); };
+    void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(ready, SAVE_MS); });
+    return () => { gone = true; clearTimeout(t); stop?.(); };
   }, [saving, next, item.id]);
   if (!binding.current || (!isParked && !held && !saving)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
@@ -249,6 +251,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
   const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);
   const faultQuiet = useRef(false);
+  // An app made in Builder before 1.8.0 whose page could not save, or read what it had saved: only Mini can say so.
+  const [oldUnsaved, setOldUnsaved] = useState<"saving" | "reading" | null>(null);
   // Pre-mended (STA-11 after start): when this frame's page was last left blank by an error, so a stop after a reload says "again".
   const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
@@ -322,7 +326,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let rectOn = false;
     let raf = 0;
     let gone = false;
-    faultQuiet.current = false; setFault(null);
+    faultQuiet.current = false; setFault(null); setOldUnsaved(null);
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     // False while the iframe still waits for its address (`viaGrant` without a cached grant): the empty document's `load` is not the app's.
     let opened = !viaGrant || initialGrantedSrc !== undefined;
@@ -583,7 +587,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
           // Until this document has its init, the old document's `ready` no longer holds.
-          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); }
+          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); setOldUnsaved(null); markUnsaved(it.id, false); }
           try {
             const prefetchedSettings = initialSettingsP;
             initialSettingsP = null;
@@ -918,6 +922,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             setFault((cur) => (cur?.blank ? cur : { blank: msg.blank, message: msg.message, again }));
           }
           break;
+        case "unsaved":
+          markUnsaved(it.id, msg.on);
+          break;
+        case "old.unsaved":
+          setOldUnsaved((cur) => (cur === "reading" ? cur : msg.reading ? "reading" : "saving"));
+          break;
         case "announce": // a hidden view does not speak; a visible one at most once per 500 ms
           if (!hid) announceFromFrame(it.id, msg.text, msg.priority);
           break;
@@ -1067,6 +1077,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
+      markUnsaved(item.id, false);
       stop(); stopScope(); stopShared(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
@@ -1097,7 +1108,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
-      {phase === "ready" && fault && !fault.blank && !faultQuiet.current && (
+      {phase === "ready" && oldUnsaved && !fault?.blank && (
+        <div class="mini-toast frame-fault" role="alert">
+          <span class="ti"><Icon name="warn" size={15} /></span>
+          {oldUnsaved === "saving"
+            ? <span class="tt">Your latest change in {app.manifest.name} may not be saved<span class="ts">Keep it open, copy what you need, then make the change again.</span></span>
+            : <span class="tt">{app.manifest.name} couldn't open what you saved<span class="ts">Reload it before you add anything. What you add now isn't kept.</span></span>}
+          {oldUnsaved === "reading" && <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>}
+          <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => setOldUnsaved(null)}><Icon name="x" size={13} /></button>
+        </div>
+      )}
+      {phase === "ready" && fault && !fault.blank && !faultQuiet.current && !oldUnsaved && (
         <div class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {labPremended.value
