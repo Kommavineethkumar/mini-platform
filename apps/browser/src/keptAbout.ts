@@ -10,7 +10,7 @@ import { tabs } from "./state";
 import { quietToast } from "./live";
 import { shareData, urlLooksSecret } from "./core/share";
 
-export const KEPT_ABOUT_LABEL = "Notes about this page";
+export const KEPT_ABOUT_LABEL = "Where you used this page";
 export const KEPT_ABOUT_NOTES_APP = "dev.mini.notes";
 export const KEPT_ABOUT_VIEW = "about";
 

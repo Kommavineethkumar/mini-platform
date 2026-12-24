@@ -73,6 +73,10 @@ impl HostEnv for HostEnvImpl {
             && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
     }
 
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        known_downloads_dir()
+    }
+
     fn emit(&self, event: Event) {
         // A terminal ended: the sessions list changed (CR F4).
         let ended = event.kind == "pty.exit";
@@ -291,6 +295,19 @@ impl HostEnv for HostEnvImpl {
             dispatch::wait_request(&state, &r.id, wait_ms).await
         })
     }
+}
+
+/// The person's Downloads folder: where the engines save, and the one folder `web.pdf/keep` takes a PDF from.
+pub(crate) fn known_downloads_dir() -> Option<PathBuf> {
+    let os = crate::os::Os::current();
+    if os.is_linux() {
+        // The desktop's own folder: its name may be in the person's language, or somewhere else.
+        return crate::linux_desktop::downloads_dir();
+    }
+    std::env::var_os("XDG_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os(if os.is_windows() { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join("Downloads")))
 }
 
 /// Like [`list_actions`], plus the "connect" action of every MCP server that is set up but not started. Only the

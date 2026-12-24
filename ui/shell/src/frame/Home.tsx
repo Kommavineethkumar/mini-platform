@@ -44,6 +44,7 @@ import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
 import { ComingCard } from "./ComingCard";
+import { CoverCard } from "./CoverCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
 import { FinishedCard, ReadyCard } from "./FinishedCard";
@@ -336,6 +337,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {(!p || team) && (
           <>
             <NewHereCard quiet={quiet === true} />
+            <CoverCard quiet={quiet === true} />
             <HandedWorkCard quiet={quiet === true} />
             <FinishedCard quiet={quiet === true} />
             <FirstStepsCard quiet={quiet === true} />

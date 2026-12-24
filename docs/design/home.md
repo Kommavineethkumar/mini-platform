@@ -24,7 +24,8 @@ team's workspace or project where nobody has made anything yet, the suggestion i
 (`project-starters.md`); it waits while another is shown. Someone who has just been added there gets a welcome instead, and every
 suggestion waits for it; in a place that has been going for a while it offers the story so far. Under it are the team's own first steps, if the team wrote any, which stay
 until they are done or put away. The others are told that somebody joined, with a way to give them a first task and a hello; that one goes before
-the other suggestions.
+the other suggestions. After them comes "You invited …", for a person who has not joined yet. While a teammate is away, whoever covers
+for them has a card for it above all of these, and no suggestion waits for that one, as it is up for days.
 
 ## Inside a project
 
