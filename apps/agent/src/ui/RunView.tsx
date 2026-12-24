@@ -618,8 +618,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
-    <div class="run"><RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} /><div class="run-body">
+    <div class="run"><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
+        <RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} />
         <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div class="run-head-text">

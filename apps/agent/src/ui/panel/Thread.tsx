@@ -87,7 +87,7 @@ export const looseNotes = (conv: Pick<Conversation, "items"> | undefined): strin
  */
 function Notes({ notes }: { notes: readonly string[] | undefined }) {
   if (!notes?.length) return null;
-  return <>{notes.map((t, i) => <div key={i} class="note-line"><span>{t}</span></div>)}</>;
+  return <>{notes.map((t, i) => <div key={i} class="note-line" role="note"><span>{t}</span></div>)}</>;
 }
 
 /** What a turn was about, in the person's words or else the run's. */
@@ -356,8 +356,9 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   const omit = runEnded(run) && agentSteps.size ? agentSteps : undefined;
   const used = <AgentsUsed c={c} s={s} run={run} />;
   return (
+    <>
+    <h2 class="visually-hidden">{conv?.bot ? botName(conv) : "The agent"} answered</h2>
     <div class="pn-run" data-run={run.id} data-status={run.status}>
-      <h2 class="visually-hidden">{conv?.bot ? botName(conv) : "The agent"} answered</h2>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
@@ -372,6 +373,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {needs}
       {run.status === "error" && run.error && <div class="pn-error">{run.error}</div>}
     </div>
+    </>
   );
 }
 
