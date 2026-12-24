@@ -10,8 +10,8 @@ import { collapse, type DiffRow, diffLines } from "../diff";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx, isNotText } from "../files";
 import { maySecret } from "../gitchanges/secrets";
-import { basename, dirname, looksBinary, MAX_OPEN_BYTES, toHostPath } from "../paths";
-import { noteSaved } from "../saved";
+import { basename, dirname, looksBinary, MAX_OPEN_BYTES } from "../paths";
+import { copyNew } from "./copyNew";
 import { partWords, troubleTitle, type Twin, type TwinPart, type TwinTrouble, twinEdits, twinName, twinParts, twinPlaces } from "./twins";
 
 /** What the file in front can be compared with: the other project, by its id. */
@@ -204,24 +204,25 @@ export function useTwins(parts: TwinsParts) {
     p.takeIn();
     const from = p.front, doc = from ? p.docOf(from) : undefined, mine = known.current, there = twinName(to.project), name = basename(to.path);
     if (!from || !doc || p.taken || copying.current) return;
-    const taken = () => { mine.files.get(from)?.set(to.path, "file"); if (mine === known.current) { redraw(undefined); mini.ui.toast(`${name} is already in ${there}, so nothing was copied`); } };
-    // Deleted on disk, but its text is still in a tab: that one is not taken over.
-    if (p.docOf(to.path)) { mini.ui.toast(`${name} is still open in the Editor for ${there}, so nothing was copied`); return; }
     copying.current = true;
     try {
-      // The host's `create` makes the folders that are missing and refuses a name that is there, whenever it came to be there.
-      await mini.cap("host.fs", "create", { path: toHostPath(to.path), content: p.crlf(from) ? doc.toString().replace(/\n/g, "\r\n") : doc.toString(), createDirs: true });
-      noteSaved(to.path);
+      const did = await copyNew(to.path, p.crlf(from) ? doc.toString().replace(/\n/g, "\r\n") : doc.toString(), !!p.docOf(to.path));
+      // Deleted on disk, but its text is still in a tab: that one is not taken over.
+      if (did === "open") { mini.ui.toast(`${name} is still open in the Editor for ${there}, so nothing was copied`); return; }
       if (mine !== known.current) return;
       mine.files.get(from)?.set(to.path, "file");
+      redraw(undefined);
+      if (did === "there") { mini.ui.toast(`${name} is already in ${there}, so nothing was copied`); return; }
       now.current.made(to.path);
       copied.current = to;
-      redraw(undefined);
       mini.ui.toast(`Copied to ${there}`, OPEN);
     } catch (e) {
-      if ((e as { code?: unknown } | null)?.code === "conflict") taken(); else mini.ui.toastError(`Could not copy to ${there}. ${explain(e)}`);
+      mini.ui.toastError(`Could not copy to ${there}. ${explain(e)}`);
     } finally { copying.current = false; }
   };
+
+  /** A file is at `path` now, for the answers kept: it was made or seen there since they were asked for (./useSetup). */
+  const seen = useCallback((path: string) => { for (const places of known.current.files.values()) if (places.has(path)) places.set(path, "file"); redraw(undefined); }, []);
 
   // The one compared with is always among the choices drawn.
   const first = list.slice(0, CHOICES), choices = twin && !first.includes(twin) ? [...first.slice(0, CHOICES - 1), twin] : first;
@@ -229,7 +230,7 @@ export function useTwins(parts: TwinsParts) {
   return {
     /** The projects that have the file, and, when none has, the ones it can be copied to. */
     list, lacking, choices,
-    diff, menu, setMenu, check, copy,
+    diff, menu, setMenu, check, seen, copy,
     /** The folder to follow while its file is compared with. */
     folder,
     compare: (t: Twin) => { setMenu(null); now.current.compare(twinBase(t.project.id)); },

@@ -43,7 +43,8 @@ import { DeskRow, nothingOpenIn, TabTile, TabWords, withProject } from "./desk/D
 import { useDesks } from "./desk/useDesks";
 import { useFinding } from "./desk/useFinding";
 import { TwinActs, twinChoices, TwinMenuView, TwinPlace, TwinRow, TwinSides } from "./desk/TwinViews";
-import { type TwinBase, useTwins } from "./desk/useTwins";
+import { type TwinBase, twinBase, useTwins } from "./desk/useTwins";
+import { useSetup } from "./desk/useSetup";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
 import { folderFiles } from "./folderFiles";
 import { useTogether } from "./together/useTogether";
@@ -120,6 +121,8 @@ import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 /** The same file in another project (Labs, ./desk): loads the first time the two are compared. */
 const LazyTwinDiff = lazyModule(() => import("./desk/TwinDiff").then((m) => m.TwinDiff));
+/** How the projects are set up, side by side (Labs, ./desk). */
+const LazySetupGrid = lazyModule(() => import("./desk/SetupGrid").then((m) => m.SetupGrid));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
 const LazyPlacesPanel = lazyModule(() => import("./pasted/PlacesPanel").then((m) => m.PlacesPanel));
@@ -1253,6 +1256,13 @@ export function App() {
     compare: (base) => { gridLink.commit(); setDiffBase(base); setMode("diff"); }, openThere: (project, p) => { setMode("edit"); finding?.openThere(project, p); },
     made: (p) => { void forgetMakers(new Set([p])); refreshTree(); },
   });
+  /** How the workspace's projects are set up, side by side (Labs, ./desk). */
+  const setup = useSetup({
+    word: desks.word, here: desks.here, taken: folderGone, empty: !tabs.length && !desks.coming,
+    docOf: (p) => stateOf(p)?.doc, takeIn: () => gridLink.commit(), edited: isEdited, crlf: (p) => crlf.current.has(p),
+    compare: (p, project, there) => { void openFile(p).then(() => { twins.seen(there); setDiffBase(twinBase(project.id)); setMode("diff"); }, () => {}); },
+    made: (list) => { void forgetMakers(new Set(list)); list.forEach(twins.seen); refreshTree(); },
+  });
 
   /** Replace the buffer with the file on disk (also how a restored draft is discarded). `unlessEdited`: an automatic reload gives way to a keystroke that landed while the file was being read. */
   const reload = useCallback(async (path: string, unlessEdited = false) => {
@@ -1287,7 +1297,7 @@ export function App() {
   const checkExternal = useCallback((fresh = false): Promise<void> => {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
     const seq = contextSeq.current;
-    two.check(); twins.check();
+    two.check(); twins.check(); setup.check();
     indents.now()?.check();
     return flights.run("external", async () => {
       const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
@@ -2454,7 +2464,7 @@ export function App() {
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
   // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
-  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...twins.folder, ...(git.look.file ? [dirname(git.look.file.path)] : [])], expanded), ...commits.folders])]), [tabs, expanded, two.folder, twins.folder, commits.folders, git.look.file?.path]);
+  const followedFolders = useMemo(() => JSON.stringify([...new Set([...followSet([...tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), ...two.folder, ...twins.folder, ...setup.folder, ...(git.look.file ? [dirname(git.look.file.path)] : [])], expanded), ...commits.folders])]), [tabs, expanded, two.folder, twins.folder, setup.folder, commits.folders, git.look.file?.path]);
   const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
@@ -2804,6 +2814,7 @@ export function App() {
       <MenuItem shortcut={formatShortcut("Shift+Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(-1); }}>Previous change</MenuItem>
     </>,
     create: <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>,
+    setup: setup.offered && <MenuItem icon="columns" onClick={() => { setMoreMenu(null); setup.show(); }}>Compare how projects are set up</MenuItem>,
     keys: showEditor && <MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>,
   } : {};
   // A file on disk fills the menu by itself, with the rows about git or "Send to…" in it.
@@ -2911,6 +2922,7 @@ export function App() {
                   <Button kind={!tabs.length && leftOff.about?.edit ? undefined : "primary"} icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
                 <Button kind="ghost" size="sm" onClick={places.ask}>Paste an error</Button>
+                {setup.bare && <Button kind="ghost" size="sm" icon="columns" onClick={setup.show}>Set up like another project…</Button>}
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} desk={finding} folder={folderFiles(rootEntries)} onOpen={(path) => void openFile(path).catch(() => {})}
                     onFolder={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })} />
@@ -3054,8 +3066,9 @@ export function App() {
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
+          {!foldRare && rare.setup}
           {!foldRare && rare.keys}
-          {foldRare && <MoreRows>{git.ready && testHere && rare.run}{rare.steps}{rare.create}{rare.keys}</MoreRows>}
+          {foldRare && <MoreRows>{git.ready && testHere && rare.run}{rare.steps}{rare.create}{rare.setup}{rare.keys}</MoreRows>}
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
             ? <MenuItem icon="plus" sub={String(runnable.length)} onClick={() => { setAddOnMenu(moreMenu); setMoreMenu(null); }}>Commands from add-ons…</MenuItem>
@@ -3063,6 +3076,7 @@ export function App() {
         </Popover>
       )}
       <TwinMenuView twins={twins} />
+      {setup.showing && <LazySetupGrid setup={setup} />}
       {addOnMenu && (
         <Popover x={addOnMenu.x} y={addOnMenu.y} width={288} label="Commands from add-ons" onClose={() => setAddOnMenu(null)}>
           {runnable.map((r) => <MenuItem key={r.id} sub={r.from} onClick={() => { setAddOnMenu(null); void runAddOn(r); }}>{r.title}</MenuItem>)}

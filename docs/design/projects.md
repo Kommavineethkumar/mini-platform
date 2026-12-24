@@ -76,6 +76,12 @@ Trip among the Diff view's choices compares the two, and "Bring over" puts the o
 the other file is only read, and only then. A file that is in no other project can be copied to one, never over a file that is there, and
 not when its name says that it may hold passwords or keys (`desk/twins.ts`, `useTwins.ts`).
 
+"Compare how projects are set up" in More shows the well-known setup files (`package.json`, `tsconfig.json`, lint, formatting, CI; the list is
+in `desk/setupNames.ts`, and `.env` and `.npmrc` are never in it) with a column a project: Same, Differs, Missing or Only here, held against the
+project the person is in or the one whose name is pressed. A row of JSON settings opens to what differs, by key; "Differs" goes to the comparison
+above, and what a project lacks can be copied there, one file or several after they are listed, never over one that is there. A project without
+any setup offers it on its empty screen (`desk/setup.ts`, `useSetup.ts`, `setupFiles.ts`, `SetupGrid.tsx`).
+
 ### In Terminal
 
 * **What shows.** The project's tabs with their splits, and the one that was in front there. A tab is in a project because it was opened
