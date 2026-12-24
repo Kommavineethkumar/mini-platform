@@ -92,7 +92,7 @@ it("the days are second headings, said in full, and what stands on them are list
   expect(root.querySelector("ul")?.getAttribute("role")).toBe("list");
   expect(nameOf(root.querySelector("li button"))).toBe("Hotel GiottoBooking, Code HX7K2P");
   await press("Bookings");
-  expect(headings()).toEqual(["1 Tuscany", "2 Hotel Giotto"]);
+  expect(headings()).toEqual(["1 Tuscany", "2 Still to book", "2 Hotel Giotto"]);
   expect(root.querySelector("ul")?.getAttribute("role")).toBe("list");
 });
 

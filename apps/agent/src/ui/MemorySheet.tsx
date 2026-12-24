@@ -195,7 +195,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
             {!ask && it.type !== "episode" && !used && <Button size="sm" label={`Use again: ${it.text}`} onClick={() => void (it.struck ? c.strikeMemory(it.id, false) : c.useMemoryAgain(it.id))}>Use again</Button>}
             {it.type === "episode" && !it.digest && (
               <button type="button" class="pick" aria-pressed={it.kept} title={it.kept ? "Kept longer" : "Keep longer than the usual 30 days"} onClick={() => void c.keepTask(it.id, !it.kept)}>
-                <Icon name="pin" size={11} />{it.kept ? "Kept" : "Keep"}
+                <Icon name="pin" size={12} />{it.kept ? "Kept" : "Keep"}
               </button>
             )}
             {editable && <Button size="sm" kind="ghost" icon="edit" label={`Edit: ${it.text}`} disabled={edit !== undefined}
@@ -342,7 +342,7 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
         {files.map((x) => (
           <li key={x.path}>
             <button type="button" class="mem-filerow" onClick={(e) => go(e, x.path, "preview")}>
-              <Icon name="file" size={13} />
+              <Icon name="file" size={14} />
               <span class="mem-path">{x.path}</span>
               {x.ids.length > 0 && <span class="muted">{plural(x.ids.length, "note")}</span>}
             </button>
@@ -726,7 +726,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <span class="muted">
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
-        <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
+        <Button size="sm" kind="ghost" icon="note" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         {canImport && <Button size="sm" kind="ghost" icon="upload" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")} title="A file another tool can read">Export as JSON</Button>

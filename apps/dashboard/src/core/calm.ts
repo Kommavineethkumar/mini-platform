@@ -40,7 +40,7 @@ function widgetSays(d: WidgetData): unknown {
 /** What a built-in shows, or null for one with nothing to compare (the greeting, links, the clock). */
 function builtinSays(id: string, data: unknown): unknown {
   switch (id) {
-    case "activity": return Array.isArray(data) ? data.map((r) => (isObj(r) ? r.id : null)) : null;
+    case "activity": return isObj(data) && Array.isArray(data.rows) ? data.rows.map((r) => (isObj(r) ? [r.id, r.title, r.what] : null)) : null;
     case "needs-you": {
       if (!isObj(data) || data.ok !== true) return null;
       return [arr(data.requests).map((r) => (isObj(r) ? [r.id, r.summary, r.risk] : null)), arr(data.runs).map((r) => (isObj(r) ? [r.id, r.title, r.status] : null))];
