@@ -162,12 +162,16 @@ describe("Copy link, from the chat's menu", () => {
     await seed(c, trip(), [tripRun()], false);
     await show(c);
     const writeText = vi.fn(async (_t: string) => {});
-    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
       await click(row("Copy link"));
       await settle();
-    } finally { vi.unstubAllGlobals(); }
+    } finally {
+      if (before) Object.defineProperty(navigator, "clipboard", before);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
     expect(writeText).toHaveBeenCalledOnce();
     expect(writeText.mock.calls[0]?.[0]).toMatch(/^ai:\/\/chat\/conv_trip(?:\?ws=[A-Za-z0-9_.:/-]+)?$/);
     expect(toasts).toEqual(["Link copied. It opens this chat for you in Mini."]);
