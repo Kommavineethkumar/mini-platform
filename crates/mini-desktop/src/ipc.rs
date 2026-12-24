@@ -1449,6 +1449,17 @@ pub fn open_external(url: &str) -> MiniResult<()> {
     open_with_command(&url)
 }
 
+/// Open a link pressed in this computer's own shell or in an app Mini came with: a web link in the system browser, a mail,
+/// phone or message link ([`crate::ops::validate_contact_url`]) in the app the system keeps for it. Another computer's
+/// shell gets web links only ([`remote_link_allowed`]), and so does the `openExternal` message.
+pub fn open_pressed_link(url: &str) -> MiniResult<()> {
+    let Ok(url) = crate::ops::validate_contact_url(url) else { return open_external(url) };
+    #[cfg(windows)]
+    return crate::win::open_external(&url).map_err(|e| MiniError::internal(format!("Could not open the link: {e}")));
+    #[cfg(not(windows))]
+    open_with_command(&url)
+}
+
 #[cfg(not(windows))]
 fn open_with_command(url: &str) -> MiniResult<()> {
     let (program, args) = external_command(url);
