@@ -99,8 +99,8 @@ describe("one meeting, one suggestion", () => {
 
 describe("Schedule's private mark", () => {
   const own = { ...review, private: true };
-  const personal = { accounts: [], active: { workspace: "local:home" } } as never;
-  const team = { accounts: [], active: { account: "acc_1", org: "org_1", workspace: "ws_1" } } as never;
+  const personal = { local: [], accounts: [], active: { workspace: "local:home" } } as never;
+  const team = { local: [], accounts: [], active: { account: "acc_1", org: "org_1", workspace: "ws_1" } } as never;
 
   it("in a personal workspace marks everything, so a meeting is still offered by name", () => {
     contexts.value = personal;

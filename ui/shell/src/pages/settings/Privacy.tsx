@@ -22,6 +22,7 @@ import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
+import { TeamSection } from "./PrivacyTeam";
 import { TouchSection } from "./PrivacyTouch";
 import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, noKeychain, unlockText } from "./privacyModel";
 
@@ -73,6 +74,7 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecoverySection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
       <GlanceSection />
+      <TeamSection />
       <TouchSection navigate={navigate} />
       <SettingGroup id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>
       <RetentionSection />
@@ -274,7 +276,7 @@ function SealedSection() {
   return (
     <SettingGroup id="sealed" title="What is encrypted" sub="Encrypted on disk and opened only inside Mini. Mini calls this sealed.">
       {d.data ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           <div><b style={{ fontSize: textPx(12.5) }}>Encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
           <div><b style={{ fontSize: textPx(12.5) }}>Not encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
         </div>
