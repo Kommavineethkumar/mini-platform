@@ -9,6 +9,7 @@ import { fileIcon } from "../fileIcon";
 import { useGiveBack } from "../keyboard";
 import { basename, dirname } from "../paths";
 import { CommitDiff } from "./CommitDiff";
+import { sameWords } from "./gitFeed";
 import { type ChangedFile, filesLabel, kindWords, reviewable, totals } from "./model";
 import type { GitChanges } from "./useGitChanges";
 
@@ -78,7 +79,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
           {filter && <div class="qo-in"><Icon name="search" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={id} aria-activedescendant={active} aria-label="Find a changed file" placeholder="Type part of a file's name" value={q} spellcheck={false} autocomplete="off" onInput={(e) => { setQ(e.currentTarget.value); setAt(null); }} /></div>}
           <div class="fif-status" role="status">
             {files.length > 0 && <>{filesLabel(files.length)}{sum && <> <span class="num"><span class="add">+{sum.added.toLocaleString("en-US")}</span> <span class="del">−{sum.removed.toLocaleString("en-US")}</span></span></>}{checked && <span class="gitc-done">{look.left ? `${done} of ${look.queue.length} looked at` : "All looked at"}</span>}{unsaved && ". Edits you have not saved are not in here."}</>}
-            {same > 0 && files.length > 0 && <div>{first.length ? `${same === 1 ? "1 file" : `${same} files`} you came to see ${same === 1 ? "is" : "are"} the same as in your last commit.` : `${same === 1 ? "The file you came to see is" : "The files you came to see are"} the same as in your last commit.`}</div>}
+            {same > 0 && files.length > 0 && <div>{sameWords(same, first.length > 0)}</div>}
           </div>
           {loading && <div class="gitc-wait"><Spinner size={14} color="var(--muted)" label="Reading what changed" /></div>}
           {why && <EmptyPanel size="compact" icon={why.kind === "access" ? "lock" : why.kind === "failed" ? "warn" : "info"} title={why.words}
