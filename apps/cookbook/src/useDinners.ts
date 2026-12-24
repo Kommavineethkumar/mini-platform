@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  cookKey, dayFull, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  cookKey, dayFull, dinnerOf, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -61,13 +61,23 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   const now = (id: string): Dinner => { const d = readDinners(all()).find((x) => x.id === id); if (!d) throw problem(GONE, "not_found"); return d; };
   const valueAt = (id: string): DinnersValue | undefined => room?.get(id)?.value;
   /** Several new dinners in one go. Dinners from long ago make room for them. */
-  const add = async (fresh: NewDinner[]): Promise<{ ids: string[]; back: () => Promise<void> }> => {
+  const add = async (fresh: NewDinner[], idOf: (d: NewDinner) => string | undefined = () => undefined): Promise<{ ids: string[]; back: () => Promise<void> }> => {
     const have = readDinners(all()), old = roomFor(have, fresh.length, today);
     if (!old) throw problem(`The shared week holds up to ${DINNERS_MAX} dinners. Take some off first.`, "conflict");
     for (const date of new Set(fresh.map((d) => d.date))) if (dayFull(have, date, fresh.filter((d) => d.date === date).length)) throw problem(`A day holds up to ${DAY_MAX} entries.`, "conflict");
-    const made = fresh.map((d) => ({ id: newId(), d }));
-    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d }) => planOps(id, d))]);
-    return { ids: made.map((m) => m.id), back: () => send(removeOps(all(), new Set(made.map((m) => m.id)))) };
+    const made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
+    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only && o.op === "set" && o.id === dinnerKey(id) ? { ...o, ifSeq: 0 } : o)))]);
+    const put = new Map(made.map((m) => [m.id, valueAt(dinnerKey(m.id))]));
+    return {
+      ids: made.map((m) => m.id),
+      // What a teammate moved, changed or will cook since is theirs too by now.
+      async back() {
+        const here = readDinners(all()).filter((d) => put.has(d.id)), ours = here.filter((d) => same(valueAt(dinnerKey(d.id)), put.get(d.id)) && !d.cooks.some((c) => c.id !== meId));
+        await send(removeOps(all(), new Set(ours.map((d) => d.id))).map((o) => { const e = room?.get(o.id); return o.op === "del" && e && !e.pending ? { ...o, ifSeq: e.seq } : o; }));
+        const kept = here.length - ours.length;
+        if (kept) throw problem(put.size === 1 ? CHANGED : `${kept} of them ${kept === 1 ? "was" : "were"} changed since, so ${kept === 1 ? "it stays" : "they stay"}.`, "conflict");
+      },
+    };
   };
 
   return {
@@ -90,7 +100,9 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         if (!dish) throw problem("One of these is not among the shared dishes any more. Look at them again.", "not_found");
         return { date, at: Date.now() + i, name: dish.name, serves: servings, dish, from: id };
       });
-      const { back } = await add(fresh), [one] = fresh;
+      // Two people who fill the same day at once, or one who is offline: the day has one name, so the second one hears of the first.
+      const used = new Set(all().map((e) => dinnerOf(e.id)?.dinner));
+      const { back } = await add(fresh, (d) => { const id = `fill-${d.date}`; return used.has(id) ? undefined : id; }), [one] = fresh;
       told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
       return { message: one && fresh.length === 1 ? `Planned ${one.name} for ${one.serves}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
     },

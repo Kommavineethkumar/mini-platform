@@ -286,6 +286,21 @@ describe("a teammate", () => {
     await until("Ben on it", () => JSON.stringify(team.room(`trip.${lisbon}`).get(`b.${booking.id}`)?.value.booked).includes('"Ben"'));
     await says("You will book it");
   });
+  it("lets the first of two who say it at once book it, also from the menu", async () => {
+    const { booking } = await run(asha.host, "booking.add", { trip: lisbon, title: "Train to Porto", type: "train", bookedBy: "" });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("Bookings");
+    await press("More for Train to Porto");
+    // Asha's word gets to the Portal first, and Ben has not heard of it yet.
+    const room = team.room(`trip.${lisbon}`), id = `b.${booking.id}`;
+    team.before = () => { team.before = null; const e = room.get(id); if (e) room.set(id, { ...e, by: "u1", seq: e.seq + 0.5, value: { ...e.value, booked: ["open", { id: "u1", name: "Asha" }] } }); };
+    await press("I’ll book it");
+    await says("Asha will book it already.");
+    expect(JSON.stringify(room.get(id)?.value.booked)).not.toContain("Ben");
+  });
   it("says whom a booking is for, leaves out what is not theirs, and joins in with one press", async () => {
     await ashaShares();
     shell.apps = [{ id: "dev.mini.sharedcosts" }];
