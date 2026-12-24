@@ -148,7 +148,7 @@ body {
   padding: 0 11px;
   border-radius: var(--c-field-r, var(--r-md));
   background: var(--raised);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   cursor: text;
 }
 .intention:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
@@ -314,7 +314,7 @@ body {
   border: 0;
   border-radius: var(--c-field-r, 7px);
   background: var(--raised);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 /* A field that stopped the preset from being saved has the kit's red edge, as well as the words under it. */
 .custom-row input[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-strong) var(--danger); }

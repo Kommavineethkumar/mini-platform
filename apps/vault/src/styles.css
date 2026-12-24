@@ -138,7 +138,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--r-pill);
   color: var(--faint);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .search:focus-within {
   color: var(--ink2);
@@ -413,7 +413,7 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink);
   padding: 7px var(--sp-25);
   font-size: calc(12.5px * var(--text-scale));
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 /* The secret box's own input drops its outline, so the box shows the ring. */
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
@@ -476,7 +476,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 5px 0 var(--sp-3);
   border-radius: min(var(--c-field-r, var(--r-md)), 16px);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .secret-box input {
   flex: 1;

@@ -325,7 +325,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   border-radius: var(--c-field-r, var(--r-md));
   color: var(--faint);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .path-field:focus-within {
   color: var(--ink2);

@@ -60,3 +60,28 @@ describe("the light on a button", () => {
     for (const body of [light, dark]) for (const ink of ["--ink", "--muted"]) expect(worst(token(body, "--pill"), token(body, "--btn-sheen"), token(body, ink)), ink).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("a box you type in", () => {
+  const SURFACES = ["--ground", "--raised", "--side", "--wash", "--field", "--pop"];
+  /** The share of the ink in `--field-line`. */
+  const share = (body: string) => Number(/var\(--ink\) (\d+)%/.exec(token(body, "--field-line"))?.[1]) / 100;
+  const laid = (ink: string, a: number, bg: string): string => {
+    const top = parseColor(ink), under = parseColor(bg);
+    if (!top || !under) throw new Error(`${ink} on ${bg}`);
+    return `rgb(${blendOver(top.rgb, a, under.rgb).map((n) => Math.round(n * 255)).join(",")})`;
+  };
+  it("has an edge of 3:1 or more on every surface, in light and dark", () => {
+    for (const body of [light, dark]) for (const s of SURFACES) expect(contrastRatio(laid(token(body, "--ink"), share(body), token(body, s)), token(body, s)), s).toBeGreaterThanOrEqual(3);
+  });
+  it("is one device pixel at 2x and one whole pixel below", () => {
+    expect(token(light, "--field-ring")).toMatch(/^0 0 0 \.5px var\(--field-line\)/);
+    expect(token(light1x, "--field-ring")).toMatch(/^0 0 0 1px var\(--field-line\)/);
+    expect(token(dark, "--field-ring")).toMatch(/^0 0 0 1px var\(--field-line\)/);
+    expect(token(dark2x, "--field-ring")).toMatch(/^0 0 0 \.5px var\(--field-line\)/);
+  });
+  it("keeps the words of a switched-off segmented control at 4.5:1 while it is dimmed", () => {
+    expect(css).toContain(".mini-seg > button:disabled { color: var(--ink); }");
+    const dim = Number(/--op-disabled: ([\d.]+)/.exec(css)?.[1]);
+    for (const body of [light, dark]) for (const s of ["--ground", "--raised"]) expect(contrastRatio(laid(token(body, "--ink"), dim, token(body, s)), token(body, s)), s).toBeGreaterThanOrEqual(4.5);
+  });
+});

@@ -112,7 +112,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: text;
   border-radius: var(--r-pill);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   color: var(--faint);
 }
 .search-row:focus-within {

@@ -284,7 +284,7 @@
 .portal-shell :where(select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"], input[type="email"], input[type="datetime-local"]):where(:not(.inp)) {
   box-sizing: border-box; font: inherit; font-size: var(--field-fs); color: var(--ink);
   border: 0; border-radius: min(var(--c-field-r, var(--r-md)), 16px); background-color: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 var(--bw) var(--hair3));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   padding: 0 var(--sp-25); min-height: var(--field-h);
 }
 .portal-shell :where(textarea):where(:not(.inp)) { padding: var(--sp-15) var(--sp-25); }

@@ -818,7 +818,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-choice:hover:not(:disabled) { background: var(--agent-wash); color: var(--agent-ink); }
 .ask-choice:disabled { opacity: .6; }
 .ask-text { display: flex; gap: var(--sp-15); align-items: center; }
-.ask-text .inp { flex: 1; min-width: 0; height: 28px; border: 0; border-radius: var(--c-field-r, var(--r-md)); background: var(--raised); padding: 0 var(--sp-25); font: inherit; font-size: calc(12.5px * var(--text-scale)); color: var(--ink); outline: none; box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); }
+.ask-text .inp { flex: 1; min-width: 0; height: 28px; border: 0; border-radius: var(--c-field-r, var(--r-md)); background: var(--raised); padding: 0 var(--sp-25); font: inherit; font-size: calc(12.5px * var(--text-scale)); color: var(--ink); outline: none; box-shadow: var(--c-field-sh, var(--field-ring)); }
 .ask-text .inp:focus { box-shadow: 0 0 0 2px var(--progress); }
 .ask-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .ask-note { font-size: calc(11.5px * var(--text-scale)); display: flex; align-items: center; gap: 5px; }

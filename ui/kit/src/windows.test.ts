@@ -110,8 +110,8 @@ describe("lines on Windows", () => {
     const light = tokens.slice(tokens.indexOf(":root, .mini {"), tokens.indexOf("@media (max-resolution"));
     // Up to the 2x block, whose half pixels are a whole device pixel there.
     const dark = tokens.slice(tokens.indexOf(".dark, .mini.dark {"), tokens.indexOf("@media (min-resolution: 2dppx)"));
-    // --pill-shadow, --hover-shadow and --ns-pill-shadow are whole there already (tokens.css).
-    for (const n of half(light).filter((x) => !/pill-shadow|hover-shadow/.test(x))) expect(() => value(n, (r) => rings.includes(r) && r.selector.startsWith(":root")), n).not.toThrow();
+    // --field-ring, --pill-shadow, --hover-shadow and --ns-pill-shadow are whole there already (tokens.css).
+    for (const n of half(light).filter((x) => !/pill-shadow|hover-shadow|field-ring/.test(x))) expect(() => value(n, (r) => rings.includes(r) && r.selector.startsWith(":root")), n).not.toThrow();
     for (const n of half(dark)) expect(() => value(n, (r) => rings.includes(r) && r.selector.startsWith(".dark")), n).not.toThrow();
     expect(half(light).length).toBeGreaterThan(5);
     expect(half(dark).length).toBeGreaterThan(0);

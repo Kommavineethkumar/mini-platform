@@ -27,6 +27,9 @@
      glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
   --vibrant-floor: 88%;
   --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24); --ctl-line:rgba(0,0,0,.46);
+  /* The edge of a box you type in: 3:1 against every surface, so it can be found before it has words in it (elevation.test.ts). In the ink,
+     so a theme pack's own carries it. --field-ring draws it: one device pixel, and a breath of shade inside the top. */
+  --field-line: color-mix(in srgb, var(--ink) 48%, transparent); --field-ring:0 0 0 .5px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);
   /* --hair-0: the faintest line, half of --hair, for list rows, the sidebar's edges and its pills. Derived, so a theme pack's own --hair carries it;
      More contrast sets it equal to --hair so it never vanishes. */
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
@@ -96,7 +99,7 @@
 }
 /* Below a 2x screen a half-pixel ring can lose whole edges when a button sits on a half pixel (WebKit, so the Linux app): there the
    button rings are a whole pixel about a third lighter, which reads the same weight. Placed before the dark rule, which keeps its own. */
-@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.13),0 1px 1px rgba(0,0,0,.05),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);--fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 1px rgba(0,0,0,.16),0 2px 5px -1px rgba(0,0,0,.22);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
+@media (max-resolution: 1.99dppx){:root, .mini{--field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);--pill-shadow:0 0 0 1px rgba(0,0,0,.13),0 1px 1px rgba(0,0,0,.05),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);--fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 1px rgba(0,0,0,.16),0 2px 5px -1px rgba(0,0,0,.22);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
 /* The same for everything with a card, menu, dialog or window edge: at half a pixel a card on an ordinary screen kept only its right and
    bottom edges. The ring is one step lighter still, because a card's edge is longer than a button's and the drop shadow adds to it. */
 @media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 1px rgba(0,0,0,.03),0 3px 6px -2px rgba(0,0,0,.06),0 10px 20px -10px rgba(0,0,0,.1);--card-lift:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.05),0 4px 10px -2px rgba(0,0,0,.08),0 16px 30px -14px rgba(0,0,0,.16);--pop-shadow:0 0 0 1px rgba(0,0,0,.11),0 1px 2px rgba(0,0,0,.05),0 8px 18px -6px rgba(0,0,0,.12),0 26px 60px -16px rgba(0,0,0,.3);--win-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 4px rgba(0,0,0,.04),0 12px 28px -8px rgba(0,0,0,.12),0 34px 76px -20px rgba(0,0,0,.32);--canvas-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 2px rgba(0,0,0,.04),0 6px 18px -8px rgba(0,0,0,.09);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}
@@ -112,6 +115,7 @@
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
   --vibrant-floor: 90%;
   --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21); --ctl-line:rgba(255,255,255,.4);
+  --field-line: color-mix(in srgb, var(--ink) 37%, transparent); --field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.35);
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
@@ -157,6 +161,7 @@
 /* On a 2x screen a dark edge is half a pixel at about twice the strength: one device pixel, so it reads as a cut line. A whole pixel there
    is two device pixels of a fainter grey, which looks soft. Below 2x the whole pixel above stays, for the reason the light rules give. */
 @media (min-resolution: 2dppx){.dark, .mini.dark{
+  --field-ring:0 0 0 .5px var(--field-line),inset 0 1px 2px rgba(0,0,0,.35);
   --pill-shadow:0 0 0 .5px rgba(255,255,255,.2),0 1px 2px rgba(0,0,0,.5),0 2px 5px -1px rgba(0,0,0,.4),inset 0 .5px 0 rgba(255,255,255,.12);
   --hover-shadow:0 0 0 .5px rgba(255,255,255,.3),0 1px 2px rgba(0,0,0,.5),0 4px 10px -2px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.16);
   --card-lift:0 0 0 .5px rgba(255,255,255,.2),inset 0 .5px 0 rgba(255,255,255,.12),0 4px 10px -2px rgba(0,0,0,.45),0 16px 30px -14px rgba(0,0,0,.8);
@@ -441,12 +446,7 @@ button, input, textarea, select {
 :where(button.chip){border:0}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2),inset 0 -2px 0 var(--hair-0);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
-.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 2px rgba(0,0,0,.05));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
-.dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
-@media (min-resolution: 2dppx){.dark .inp{box-shadow:var(--c-field-sh, 0 0 0 .5px rgba(255,255,255,.26),inset 0 1px 2px rgba(0,0,0,.35))}}
-/* Below a 2x screen a half-pixel ring can lose an edge when the box sits on a half pixel (WebKit, so the Linux app):
-   there it is a whole pixel one step lighter, which reads the same weight. Dark mode already uses a whole pixel. */
-@media (max-resolution: 1.99dppx){.inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 2px rgba(0,0,0,.05))}}
+.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, var(--field-ring));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
@@ -796,6 +796,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
   background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
+/* A switch that is off is dimmed as a whole; its words are ink first, so they still read (4.5:1, elevation.test.ts). */
+.mini-seg > button:disabled { color: var(--ink); }
 /* Press is a colour on the segment under the pointer, never on the selected one: the thumb slides under it and the segment it lands on
    drops the pressed colour at once (colour only in its transition), so no fade is left over the arriving thumb. */
 .mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
