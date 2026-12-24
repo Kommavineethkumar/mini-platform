@@ -103,6 +103,41 @@ describe("Your sources", () => {
     await press(byWords("staging server"));
     expect(box().value).toContain("> The staging server is called Orion.\n\n> — Source: Memory · via Agent\n\nAfter");
   });
+  it("several ticked under their page go in together, whole, over its one source line, and the ticks are gone", async () => {
+    const LONG = "First words and many more of them";
+    use([browser({ item: (raw: unknown) => { const { id } = raw as { id: string }, i = Number(id.at(-1)); return { item: { id, source: "highlights", title: i ? "Second words" : "First words", open: { view: "main" } }, text: i ? "Second words" : LONG }; },
+      about: () => ({ sections: [{ id: "highlights", label: "Highlights", total: 2, items: ["First words…", "Second words"].map((w, i) => ({ id: `hl-1-${i}`, source: "highlights", title: w, snippet: "Quay", updatedAt: 5 - i, open: { view: "main", params: { url: QUAY, quote: w.replace("…", "") } } })) }] }) })]);
+    await start(); await caret(MIDDLE); await shortcut(); await wait(30);
+    expect(document.querySelector(".gather-name")?.textContent).toBe("Quayen.wikipedia.org");
+    const boxes = () => [...document.querySelectorAll<HTMLElement>('.gather [role="checkbox"]')];
+    expect(boxes().map((b) => b.getAttribute("aria-label"))).toEqual(["Choose all from Quay", "Choose: First words…", "Choose: Second words"]);
+    await press(must(boxes()[1])); expect(must(boxes()[0]).getAttribute("aria-checked")).toBe("mixed");
+    await press(must(boxes()[0])); expect(document.querySelector(".gather-chosen")?.textContent).toContain("2 chosen");
+    await press(must([...document.querySelectorAll<HTMLElement>(".gather-chosen button")].find((b) => b.textContent === "Add to note")));
+    expect(box().value).toBe(`Raising the wall\n\nBefore\n\n> ${LONG}\n\n> Second words\n\n> — Source: [Quay](${QUAY}) · via Browser\n\nAfter`);
+    expect(document.querySelector(".gather-chosen")).toBeNull();
+    expect(panel()?.textContent).toContain("Added 2 to the note.");
+    await wait(300); await wait();
+    expect(boxes().every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  });
+  it("a search asks the apps, and marks where the words stand", async () => {
+    const found = { id: "hl-1-1", source: "highlights", title: "Second words", snippet: "Quay", match: "Your note: ask Mira", open: { view: "main", params: { url: QUAY, quote: "Second words" } } };
+    use([browser({ list: (raw: unknown) => ({ sources: [{ id: "highlights", label: "Highlights" }], items: (raw as { query?: string }).query === "mira" ? [found] : [] }) })]);
+    await start(); await shortcut(); await wait(30);
+    const input = must(panel()?.querySelector("input"));
+    await act(async () => { input.value = "mira"; input.dispatchEvent(new Event("input", { bubbles: true })); }); await wait(500); await wait();
+    expect(rows()).toHaveLength(1);
+    expect(document.querySelector(".gather-line")?.textContent).toBe("Your note: ask Mira");
+    expect(document.querySelector(".gather-line mark")?.textContent).toBe("Mira");
+  });
+  it("a saved article opens in Articles, not at its address in the Browser", async () => {
+    use([{ appId: "dev.mini.articles", appName: "Articles", ns: "articles", list: () => ({ sources: [{ id: "highlights", label: "Article highlights", private: true }], items: [{ id: "a", source: "highlights", title: "The tide", snippet: "Limpets", open: { view: "main", params: { article: "p1", highlight: "h1", url: QUAY, quote: "The tide" } } }] }) }]);
+    await start(); await shortcut(); await wait(30);
+    await key(byWords("The tide"), "Enter", { shiftKey: true });
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.articles", view: "main", params: { article: "p1", highlight: "h1", url: QUAY, quote: "The tide" } });
+    await press(byWords("The tide"));
+    expect(box().value).toContain(`> The tide\n\n> — Source: [Limpets](${QUAY}) · via Articles`);
+  });
   it("arrows and Enter work from the search, and Shift+Enter opens the place instead", async () => {
     await start(); await shortcut(); await wait(30);
     const input = must(panel()?.querySelector("input"));

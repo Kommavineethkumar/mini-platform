@@ -8,11 +8,11 @@ import { basename, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
-import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
-import { excerptsOn } from "./keptExcerpts";
+import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary } from "./kept";
+import { EXCERPT_SOURCE, excerptsOn } from "./keptExcerpts";
 import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
 import { studyKey } from "./study/model";
-import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
@@ -24,6 +24,7 @@ export type ReaderActions = {
   "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
+  "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
 };
 
 const kv = {
@@ -217,6 +218,14 @@ export default defineWorker<ReaderActions>({
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
     return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
+  },
+
+  /** `kept.items` 1.1, one row in full: an excerpt's whole words. The same caller as the list, and nobody else. */
+  async "reader.kept.item.v1"(input, ctx) {
+    const asked = parseKeptItemInput(input);
+    if (!asked || !readsLibrary(ctx.actor as never, ctx.task)) return { item: null };
+    const excerpt = asked.source === EXCERPT_SOURCE.id;
+    return keptItem(asked, excerpt ? [] : await library(ctx, MAX_RECENT), docKey, excerpt && excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : []);
   },
 
   async "reader.widget.continue.v1"(input, ctx) {

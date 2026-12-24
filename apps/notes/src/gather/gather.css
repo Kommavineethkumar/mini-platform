@@ -15,6 +15,26 @@
 .gather-row .mini-lr-main .mini-lr-title { font-weight: var(--fw-regular); }
 .gather-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.45; }
 .gather-words.plain { -webkit-line-clamp: 1; font-weight: var(--fw-medium); }
+.gather-words[data-found] { -webkit-line-clamp: 3; }
+.gather-line { display: block; margin-top: var(--sp-05); padding-left: var(--sp-2); border-left: 2px solid var(--hair2); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
+.gather-row mark, .gather-name mark { background: var(--sel); color: var(--ink); border-radius: 3px; font-weight: var(--fw-semibold); } /* style-ok: the mark of a search, as in the note list */
+/* One page or PDF: its name once, and under it what was kept from it, each with a box to choose several. */
+.gather-in { display: flex; align-items: flex-start; }
+.gather-in > .gather-row { flex: 1; min-width: 0; }
+.gather-in > .gather-row .mini-lr-main { padding-inline-start: var(--sp-05); }
+.gather-group + li, li + .gather-group { margin-top: var(--sp-2); }
+.gather-head-row { padding-right: var(--sp-2); }
+.gather-name { display: flex; flex-wrap: wrap; column-gap: var(--sp-15); min-width: 0; padding: var(--sp-15) 0 var(--sp-05) var(--sp-05); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.gather-name strong { font-weight: var(--fw-semibold); color: var(--ink); }
+.gather-box { flex: none; display: grid; place-items: start center; width: 28px; min-height: 28px; padding: var(--sp-2) 0 0; border: 0; border-radius: var(--r-sm); background: none; } /* style-ok: the kit check box with room about it */
+button.gather-box { cursor: pointer; }
+button.gather-box:hover > .pick-tick:not([data-on]) { box-shadow: inset 0 0 0 1.5px var(--muted); } /* style-ok: the ring of the kit check box */
+button.gather-box:disabled { opacity: .4; cursor: default; }
+.gather-head-row > .gather-box { padding-top: var(--sp-15); }
+@media (pointer: coarse) { .gather-box { width: 40px; min-height: 40px; } }
+.gather-chosen { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.gather-chosen > span { flex: 1; min-width: 0; }
+.mini-sheet .gather-chosen { position: sticky; bottom: 0; background: var(--sheet); }
 .gather-where { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; margin-top: var(--sp-05); }
 .gather-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gather-here { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ok-ink); white-space: nowrap; }

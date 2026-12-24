@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async () => (await import("./ui.setup")).sdk);
 import { withHighlights } from "../lab/marked";
 import { chipPlace } from "../src/ui/ArticleHighlights";
+import { articleId } from "../src/core/highlights";
 import { forgetWhole } from "../src/ui/whole";
 import { all, button, calls, host, key, must, press, root, row, settle, start, stop } from "./ui.setup";
 
@@ -198,4 +199,16 @@ it("draws boxes behind the words where the engine cannot paint", async () => {
   vi.stubGlobal("CSS", { escape: CSS.escape.bind(CSS) });
   await start({ change: withHighlights }); await limpet();
   expect(all(".mark-box").map((b) => b.dataset.color)).toEqual(["yellow", "green", "blue"]);
+});
+
+it("opened from Notes at one highlight, it goes to its article and passage; one that is gone says so", async () => {
+  const id = must(articleId("https://tidepoolnotes.example/limpet"));
+  await start({ params: { article: id, highlight: "h1", url: "https://tidepoolnotes.example/limpet", quote: "A tight fit" }, change: withHighlights }); for (let i = 0; i < 6; i++) await settle(40);
+  expect(must(document.querySelector(".art")).textContent).toContain("A tight fit keeps water in");
+  expect((document.activeElement as HTMLElement).dataset.mark).toBe("h1");
+  expect(painted.get("article-mark-lit")?.map(String)).toEqual([expect.stringMatching(/^A tight fit/)]);
+  stop();
+  await start({ params: { article: id, highlight: "h99" }, change: withHighlights }); await settle(40);
+  expect(document.body.textContent).toContain("This highlight is not here any more.");
+  expect(document.querySelector(".art")).toBeNull();
 });

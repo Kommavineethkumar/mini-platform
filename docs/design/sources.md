@@ -45,9 +45,18 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
 * **Your sources** (`apps/notes/src/gather/`), "Add from your sources…" in More, "Quote from a source" in the `/` menu, or
   Ctrl- or Cmd-Shift-9, lists beside the text what the person kept: the rows of every `kept.items` app, a page's highlights one
   by one, and the quotes already in other notes. A press writes the quote and its source line at the caret, as a block of its
-  own; Shift+Enter opens the place instead. What goes with the note comes first: the pages and PDFs it cites, then rows that
-  share unusual words with it. Notes asks the apps only while the list is open and stores nothing of what they answer but the
-  row that was pressed. Words an app cut short are asked for in full with `<ns>.kept.item.v1`; without it the quote ends in "…".
+  own; Shift+Enter opens the place instead, in the app that keeps it (a saved article opens in Articles, at the highlight). What
+  goes with the note comes first: the pages and PDFs it cites, then rows that share unusual words with it. Then the rest, newest
+  first. What came from one page or PDF stands together under its name (`gather/groups.ts`), a PDF by its pages, and a bookmark or
+  saved copy of a page is not drawn again beside its highlights. The boxes there tick several, or all of one page, and "Add to note"
+  writes them in one edit over the one source line (a PDF has one line for each page). The kinds to choose between show only when
+  there is more than one. Notes asks the apps only while the list is open and stores nothing of what they answer but the rows
+  that were added. Words an app cut short are asked for in full with `<ns>.kept.item.v1`, which the Browser, the Reader,
+  Articles and the Agent answer; without it, or past its 4000 characters, the quote ends in "…".
+  **A search looks inside** what is kept: whole highlights and excerpts, the person's own notes on them, and the saved copies of
+  Read later and Articles. The apps look, and answer the line where the words stand (`match`); the row shows that line with the
+  words marked, and "Your note:" before the person's own. The Browser reads saved copies for about a second for each search, the
+  newest first, so with hundreds of long ones an old one can be missed.
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
@@ -78,6 +87,9 @@ beside the page (bookmarks, highlights, memory, notes from the same site) follow
 
 ## Where each app keeps one
 
+* **Articles** (`apps/articles/src/core/keptHighlights.ts`): the address of the article a highlight is in, kept as long as the
+  highlight. Its view opens at one with `{ article, highlight }`, the ids Articles gave them: in the saved copy, else in the post
+  while its site keeps it, else the page in the Browser, and it says so.
 * **Reader** (`apps/reader/src/home/`): the page of the web a PDF was downloaded from, as `open.file` names it, by workspace and
   path (`mini.reader.home.v1:<workspace>`, at most 400 PDFs). With it, a fingerprint of the file and the paths it had before: a
   source that names the old path of a renamed PDF opens it where it is now, and says so. Notes and Canvas keep the path they have.

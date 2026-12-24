@@ -1,23 +1,29 @@
 // `kept.items` v1, the provider side: what the Browser keeps (bookmarks, and with Labs' Gathered highlights on, the pages
 // a person marked passages on, and the pages waiting on Read later) as rows another app (Notes) can list and open in the Browser. The actions are
-// `browser.kept.list.v1` and `browser.kept.about.v1` in ../worker.ts; this file is the pure part they share.
+// `browser.kept.list.v1`, `browser.kept.about.v1` and `browser.kept.item.v1` in ../worker.ts; this file is the pure part they share.
 //
 // Pure: no SDK, no DOM and no `URL` (the worker runs in QuickJS, which has none). Address rules follow Notes'
 // `about/match.ts` `parseAddress`, so a page is "the same page" here exactly when Notes would say so.
 //
 // What may leave: a bookmark's title, the host it is on (as the Bookmarks page shows it), its folder name, when it was
 // added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text (also in
-// `open.params.quote`, so the row opens at the passage) and how many there are; a page waiting on Read later: its title, host, address and when it was saved (never the saved words). Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
+// `open.params.quote`, so the row opens at the passage) and how many there are; a page waiting on Read later: its title, host, address and when it was saved. Only when asked for by its words (`query`): the line of a
+// highlight, of the person's own note beside it or of a page's saved copy where those words stand (`match`). Only when one
+// highlight is asked for (`item`): its whole text and that note. Never: history, open tabs, where a page came from, a
 // bookmark made in a private tab (`Bookmark.private`), any address that is not a plain http(s) address.
 import {
   keptHashId as hashId,
+  keptHasAll,
+  keptMatchIn,
   keptPlain as plain,
+  keptQueryWords,
   keptUtf8Length as utf8Length,
   MAX_KEPT_ADDRESS as MAX_ADDRESS,
   parseKeptAddress as parseAddress,
   sameKeptPage as samePage,
   sameKeptSite as sameSite,
   type KeptAddress as Address,
+  type KeptDetail,
   type KeptItem,
   type KeptList,
   type KeptSection,
@@ -75,6 +81,9 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A row with the address it is about (kept here for matching; never sent except as `open.params.url`). */
 interface Row { item: KeptItem; address: Address; at: number }
+
+/** The address as a search looks in it. */
+const placeWords = (a: Address): string => `${a.origin}${a.path}${a.query ? `?${a.query}` : ""}`;
 
 /** A highlighted page as stored, read leniently: the store's own reader needs `URL`, which the worker does not have. */
 interface PageRow { url: string; title: string; highlights: Highlight[]; updatedAt: number }
@@ -149,7 +158,7 @@ export function highlightRows(raw: unknown): Row[] {
 }
 
 /** The stored Read later list, read leniently (its own reader needs `URL`): the pages still waiting to be read. */
-export interface WaitingPage { id: string; url: string; title: string; addedAt: number; profile?: string }
+export interface WaitingPage { id: string; url: string; title: string; addedAt: number; profile?: string; /** Its words are kept too (core/laterCopy.ts). */ copied?: true }
 export function waitingPages(raw: unknown): WaitingPage[] {
   const list = raw && typeof raw === "object" && (raw as { v?: unknown }).v === 1 ? (raw as { items?: unknown }).items : undefined;
   return (Array.isArray(list) ? list : []).flatMap((x: unknown) => {
@@ -157,7 +166,7 @@ export function waitingPages(raw: unknown): WaitingPage[] {
     if (typeof r.id !== "string" || !r.id || r.id.length > KEPT_LIMITS.id || typeof r.url !== "string" || r.readAt !== undefined) return [];
     return [{
       id: r.id, url: r.url, title: typeof r.title === "string" ? r.title : "", addedAt: typeof r.addedAt === "number" && Number.isFinite(r.addedAt) ? r.addedAt : 0,
-      ...(typeof r.profile === "string" ? { profile: r.profile } : {}),
+      ...(typeof r.profile === "string" ? { profile: r.profile } : {}), ...(typeof r.copyAt === "number" ? { copied: true as const } : {}),
     }];
   });
 }
@@ -172,26 +181,34 @@ export function laterRows(raw: unknown): Row[] {
   });
 }
 
+/** One highlight as a row of its own: its words, and the page's title beside them. */
+interface Passage { item: KeptItem; quote: string; note: string; address: Address; page: string }
+function passagesOf(p: PageRow, address: Address): Passage[] {
+  const page = plain(p.title, KEPT_LIMITS.snippet);
+  return inReadingOrder(p.highlights).flatMap((h) => {
+    const quote = quoteOf(h), title = plain(quote, KEPT_LIMITS.title), open = openAt(p.url, quote);
+    if (!title || !open) return [];
+    const item: KeptItem = { id: `${pageId(address)}-${hashId(h.id)}`, source: "highlights", title, ...(page ? { snippet: page } : {}), ...(h.at ? { updatedAt: h.at } : {}), open };
+    return [{ item, quote, note: typeof h.note === "string" ? h.note : "", address, page }];
+  });
+}
+const allPassages = (raw: unknown): Passage[] => readPages(raw).flatMap((p) => { const address = parseAddress(p.url); return address ? passagesOf(p, address) : []; });
+
 /** Each highlight on the pages that are `subject`, as its own row (for "Highlights on this page"), in reading order. */
-function highlightsOn(raw: unknown, subject: Address): KeptItem[] {
-  const out: KeptItem[] = [];
-  const pages = readPages(raw).sort((a, b) => b.updatedAt - a.updatedAt);
-  for (const p of pages) {
-    const address = parseAddress(p.url);
-    if (!address || !samePage(address, subject)) continue;
-    const pageTitle = plain(p.title, KEPT_LIMITS.snippet);
-    for (const h of inReadingOrder(p.highlights)) {
-      const title = plain(quoteOf(h), KEPT_LIMITS.title);
-      const id = `${pageId(address)}-${hashId(h.id)}`;
-      const open = openAt(p.url, quoteOf(h));
-      if (!title || !open) continue;
-      out.push({ id, source: "highlights", title, ...(pageTitle ? { snippet: pageTitle } : {}), ...(h.at ? { updatedAt: h.at } : {}), open });
-    }
-  }
-  return out;
+const highlightsOn = (raw: unknown, subject: Address): KeptItem[] =>
+  readPages(raw).sort((a, b) => b.updatedAt - a.updatedAt).flatMap((p) => { const address = parseAddress(p.url); return address && samePage(address, subject) ? passagesOf(p, address).map((x) => x.item) : []; });
+
+/** The highlights a search finds by their own words or the person's note on them, with the line where the words stand. */
+function passagesWith(raw: unknown, words: readonly string[]): Row[] {
+  return allPassages(raw).flatMap(({ item, quote, note, address, page }) => {
+    const own = `${quote} ${note}`.toLowerCase();
+    if (!words.some((w) => own.includes(w)) || !keptHasAll(`${own} ${page} ${placeWords(address)}`, words)) return [];
+    const match = keptMatchIn(`${item.title} ${item.snippet ?? ""}`, words, [{ text: quote }, { text: note, label: "Your note" }]);
+    return [{ item: { ...item, ...(match ? { match } : {}) }, address, at: item.updatedAt ?? 0 }];
+  });
 }
 
-// ---------------------------------------------------------------- the two answers
+// ---------------------------------------------------------------- the answers
 
 export interface KeptInputs {
   bookmarks: BookmarksState | null | undefined;
@@ -199,6 +216,8 @@ export interface KeptInputs {
   highlights?: unknown;
   /** The stored Read later list, or undefined for a caller that may not see it. */
   later?: unknown;
+  /** By the id of a page on Read later: the line of its saved copy where the words searched for stand (../keptCopies.ts). */
+  copies?: ReadonlyMap<string, string>;
 }
 
 const newestFirst = (a: Row, b: Row) => b.at - a.at || (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0);
@@ -211,8 +230,12 @@ export function keptSources(bookmarks: Row[], highlights: Row[] | null, later: R
   return out;
 }
 
-/** The words of a query, lower case; a row matches when every word is in its title or its address. */
-const wordsOf = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
+/** Pages waiting on Read later that have a saved copy and are not found by their title or address: their words are worth reading. */
+export const copiesToSearch = (later: unknown, query: string): string[] => {
+  const words = keptQueryWords(query), copied = new Set(waitingPages(later).flatMap((p) => (p.copied ? [p.id] : [])));
+  return words.length ? laterRows(later).filter((r) => copied.has(r.item.id) && !byName(r, words)).sort(newestFirst).map((r) => r.item.id) : [];
+};
+const byName = (r: Row, words: readonly string[]): boolean => keptHasAll(`${r.item.title} ${placeWords(r.address)}`, words);
 
 export interface ListInput { source?: string; query?: string; limit: number; offset: number }
 
@@ -224,12 +247,12 @@ export function keptList(inputs: KeptInputs, input: ListInput): KeptList {
   const sources = keptSources(bm, hl, later);
   const of: Record<string, Row[]> = { bookmarks: bm, highlights: hl ?? [], later };
   let rows = input.source ? (sources.some((s) => s.id === input.source) ? of[input.source] ?? [] : []) : [...bm, ...(hl ?? []), ...later];
-  const words = wordsOf(input.query ?? "");
+  const words = keptQueryWords(input.query);
   if (words.length) {
-    rows = rows.filter((r) => {
-      const hay = `${r.item.title} ${r.address.origin}${r.address.path}${r.address.query ? `?${r.address.query}` : ""}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
+    // By title or address; and by what is in it: each highlight as a row of its own, and a page by its saved copy.
+    const inside = (r: Row): Row[] => { const match = r.item.source === "later" ? inputs.copies?.get(r.item.id) : undefined; return match ? [{ ...r, item: { ...r.item, match } }] : []; };
+    rows = rows.flatMap((r) => (byName(r, words) ? [r] : inside(r)));
+    if (hl && (!input.source || input.source === "highlights")) rows.push(...passagesWith(inputs.highlights, words));
   }
   rows.sort(newestFirst);
   const page = rows.slice(input.offset, input.offset + input.limit);
@@ -253,6 +276,22 @@ export function keptAboutPage(inputs: KeptInputs, url: unknown, limit: number): 
   }
   return { sections };
 }
+
+/** `browser.kept.item.v1`: the row again; for a highlight its whole words, and the person's note on it as a fact. */
+export function keptItem(inputs: KeptInputs, asked: { source: string; id: string } | null): KeptDetail {
+  const row = (rows: Row[]): KeptDetail => ({ item: rows.find((r) => r.item.id === asked?.id)?.item ?? null });
+  if (asked?.source === "bookmarks") return row(bookmarkRows(inputs.bookmarks));
+  if (asked?.source === "later" && inputs.later !== undefined) return row(laterRows(inputs.later));
+  if (asked?.source !== "highlights" || inputs.highlights === undefined) return { item: null };
+  const passages = allPassages(inputs.highlights), page = highlightRows(inputs.highlights).find((r) => r.item.id === asked.id);
+  // A page is listed by its first highlight, so that one is what its row had to cut.
+  const it = passages.find((p) => (page ? p.item.id.startsWith(`${asked.id}-`) : p.item.id === asked.id));
+  if (!it) return { item: null };
+  const note = plain(it.note, FACT_MAX);
+  const facts = [...(it.page ? [{ label: "Page", value: plain(it.page, FACT_MAX) }] : []), ...(note ? [{ label: "Your note", value: note }] : [])];
+  return { item: page?.item ?? it.item, text: it.quote, ...(facts.length ? { facts } : {}) };
+}
+const FACT_MAX = 200;
 
 // ---------------------------------------------------------------- paging
 

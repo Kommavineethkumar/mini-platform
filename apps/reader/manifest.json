@@ -286,6 +286,29 @@
       "handler": "ui"
     },
     {
+      "id": "reader.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of reader.kept.list.v1 again, and with Labs: Study on, an excerpt's whole words, its PDF and page, and your note on it. Answers only the Notes app acting for you; any other caller gets item null. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "reader.info.v1",
       "title": "About the open PDF",
       "description": "Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none).",
@@ -664,7 +687,7 @@
       "view": "main"
     }
   ],
-  "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }],
   "settings": [
     {
       "key": "copyParagraphs",

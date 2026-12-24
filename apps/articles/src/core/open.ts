@@ -9,6 +9,9 @@ export interface ArticlesParams {
   saved?: string;
   /** The words it was found by: it opens where they stand, with them marked. */
   find?: string;
+  /** Open this highlight of this article, by the ids Articles gave them. */
+  article?: string;
+  highlight?: string;
   tab?: "new" | "saved" | "sites";
   /** Open Add, with `url` in it when there is one. */
   add?: boolean;

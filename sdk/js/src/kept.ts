@@ -16,13 +16,18 @@
 // trusted, cut what can be cut, and cap every count. See `KEPT_LIMITS` for the numbers and each parser for the rules.
 //
 // 1.1 adds one OPTIONAL read-only action, `<ns>.kept.item.v1` (feature `item`): one row's fuller plain text and a few
-// labelled facts, asked for only when a person opens that row in Notes. A 1.0 provider simply has none.
+// labelled facts, asked for when a person opens that row in Notes or quotes it in a note. A 1.0 provider simply has none.
 //
-// 1.2 lets an about call name the place itself (`source`, a `sourceKey`: source.ts, docs/design/sources.md), so a provider can
-// answer "what was made from this": boards with a card from the page, chats whose answer rests on the PDF. Those sections say
-// `uses`. A provider that does not know the field answers as it always did.
+// 1.2 adds two OPTIONAL things; a side that does not know them answers and reads as it always did.
+// - A row a search found may carry `match`: the words around what was looked for, when the row's own title and snippet do not
+//   show them (keptMatch.ts has the helpers).
+// - An about call may name the place itself (`source`, a `sourceKey`: source.ts, docs/design/sources.md), so a provider can
+//   answer "what was made from this": boards with a card from the page, chats whose answer rests on the PDF. Those sections
+//   say `uses`.
 import { isRecord } from "./protocol";
 import { sourceKey, sourceUrl } from "./source";
+
+export { keptAround, keptHasAll, keptMatchIn, keptQueryWords } from "./keptMatch";
 
 export const KEPT_INTERFACE = "kept.items";
 export const KEPT_VERSION = "1.2.0";
@@ -37,7 +42,7 @@ export const KEPT_LIMITS = {
   // a source
   sourceId: 32, sourceLabel: 40, iconName: 40, sources: 16,
   // an item
-  itemId: 128, title: 200, snippet: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
+  itemId: 128, title: 200, snippet: 300, match: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
   // a list answer
   listItems: 100, listDefault: 50, cursor: 512,
   // an about answer
@@ -80,6 +85,8 @@ export interface KeptItem {
   /** Plain text, one line, at most 200 characters. */
   title: string;
   snippet?: string;
+  /** 1.2, only in the answer to a `query`: the line where its words stand, when title and snippet do not show it. At most 300 characters. */
+  match?: string;
   badge?: string;
   scope?: string;
   /** Milliseconds since the epoch. */
@@ -130,7 +137,11 @@ export interface KeptFact {
 /** A `<ns>.kept.item.v1` answer: the row again, its fuller text and a few facts; `item: null` when there is no such row for this caller. */
 export interface KeptDetail {
   item: KeptItem | null;
-  /** Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. */
+  /**
+   * Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. For a passage (a row whose
+   * `open.params` has a `quote`) it is the passage's own words and nothing else, because Notes puts them in a note as a quote; the
+   * person's remark on it is a fact.
+   */
   text?: string;
   /** At most 8. */
   facts?: KeptFact[];
@@ -339,7 +350,7 @@ export function parseKeptSource(raw: unknown): KeptSource | null {
  * or surrounding spaces (an id cut short would name another thing), a `source` that is not a source id (or, when
  * `sources` is given, not one of them), a `title` that is not text, an `open` that `parseKeptOpen` refuses (no view,
  * params that are not plain JSON or over 1 KB: cutting them would open the wrong thing). Cut to one line: `title`
- * (200), `snippet` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
+ * (200), `snippet` (300), `match` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
  * is not a time, a `pinned` that is not `true`. Unknown fields are not copied.
  */
 export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): KeptItem | null {
@@ -356,6 +367,8 @@ export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): Kept
     const out: KeptItem = { id, source, title, open };
     const snippet = keptLine(own(raw, "snippet"), KEPT_LIMITS.snippet);
     if (snippet) out.snippet = snippet;
+    const match = keptLine(own(raw, "match"), KEPT_LIMITS.match);
+    if (match) out.match = match;
     const badge = keptLine(own(raw, "badge"), KEPT_LIMITS.badge);
     if (badge) out.badge = badge;
     const scope = keptLine(own(raw, "scope"), KEPT_LIMITS.scope);
