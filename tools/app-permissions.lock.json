@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.3.1",
+    "version": "0.4.0",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.53.0",
+    "version": "1.54.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -184,7 +184,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -338,7 +338,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -526,7 +526,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.24.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -567,7 +567,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.15.1",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -631,7 +631,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.29.0",
+    "version": "1.30.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -679,7 +679,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.15.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -703,7 +703,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.18.0",
+    "version": "2.19.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
