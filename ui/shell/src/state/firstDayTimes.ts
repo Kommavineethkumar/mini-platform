@@ -14,8 +14,10 @@ export interface Slot extends Span { label: string; /** What time that is for th
 export interface Times { slots: Slot[]; /** What they go by, so an open time is not read as more than it is. */ goes: string }
 type Meets = Person & { /** What they wrote as their usual hours ("Meet your team"). */ hours?: Hours };
 
-const hour12 = (): boolean => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 !== false;
+export const hour12 = (): boolean => new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 !== false;
 const weekdays = (from: number, to: number): WorkHours => ({ days: [0, 1, 2, 3, 4, 5, 6].map((d) => (d % 6 ? { from: from * 60, to: to * 60 } : null)), lunch: null });
+/** When a person wrote their own hours, the hours of Schedule do not count. */
+export const allHours: WorkHours = weekdays(0, 24);
 
 /** The next times when neither is busy, in the usual hours of both where they wrote them, and otherwise in ordinary working hours. */
 export function helloTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; me: Meets; them: Meets; now: number; minutes?: number }): Times {
@@ -24,7 +26,7 @@ export function helloTimes(o: { events: readonly { id: string; value: unknown }[
   const shared = readBusy(o.busy.filter((b) => busyProblem(b.value) === null), { own: null, me, names: new Map(people.map((p) => [p.id, p.name])), now: o.now });
   const occurrences = expandEvents(stored, { start: from, end: until }), away = (h?: Hours) => (h ? awayTimes(h, from, until) : []);
   const find = (hours?: WorkHours, also: Span[] = []) => timesThatSuit({ occurrences, shared, also, people, me, length: (o.minutes ?? HELLO_MINUTES) * MINUTE, fromDay: o.now, now: o.now, ...(hours && { hours }) });
-  const mine = o.me.hours, theirs = o.them.hours, all = weekdays(0, 24);
+  const mine = o.me.hours, theirs = o.them.hours, all = allHours;
   let spans = find(mine ? all : undefined, [...away(mine), ...away(theirs)]), said = mine && theirs ? `In your usual hours and ${them.name}’s.` : theirs ? `In ${them.name}’s usual hours.` : mine ? "In your usual hours." : "";
   // The two days hardly meet: earlier or later in the reader's day, then at any time that is not night for them, saying so.
   if (!spans.length && theirs) { spans = find(weekdays(7, 22), away(theirs)); said = `In ${them.name}’s usual hours, but early or late for you.`; }

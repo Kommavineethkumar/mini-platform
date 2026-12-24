@@ -115,6 +115,20 @@ with three things, all optional: a first task, a time to say hello, and a few wo
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
 
+## A week later
+
+A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
+started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
+
+* **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
+  ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
+  the person. Ben is not told that somebody looks, and nothing is counted or kept.
+* **"Choose what comes next…"** opens the dialog from "Someone joined" with the words for a second time: another task, 30 minutes
+  together, a few words. What is left there is news on Ben's Home as the first one was.
+* A day that was got ready before the person came does not start the week, because nobody knows when they came. The hello after it does.
+
+The rules are in `state/weekIn.ts` (pure), what is read in `state/weekInStore.ts`.
+
 ## Someone is coming
 
 The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task and a few words
@@ -287,7 +301,7 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
 An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,
-and read what was kept for them ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
+add a line to what they keep for them, and read what was kept for the person ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
 
 What an entry may say is `sdk/types/teamStatus.ts`, the rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
 
@@ -312,6 +326,27 @@ the place, viewers too ("Read the story so far…").
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
 in a project and another read it.
+
+## Kick off a project
+
+The first day of a project, in one place (`frame/KickOffDialog.tsx`). It opens from the command bar ("Kick off this project…"), and Home
+suggests it for a new project that others are in already while nothing says what it is for. It waits behind "Start with a set". Only
+somebody who looks after the project sees either, because only they may change what the Portal says of it.
+
+* **What is asked.** What it is for, by when it should be done, and a first meeting. Each can be left out, and nothing is chosen
+  beforehand.
+* **Nothing is kept twice.** What it is for is the project's description and the day is its target date, so Portal, the welcome for
+  someone new and agents have them without asking here. The meeting is an ordinary event in Schedule.
+* **A time for everybody.** The next open times when nobody in the project is busy, within the usual hours that people wrote about
+  themselves. When no time suits all of them, each one says for whom it is early or late. The time is checked again before it is taken.
+  With more than 24 others, the meeting is left to Schedule, where whoever sets it chooses who comes.
+* **Everybody else in it is told** on their Home, with what it is for, the day and the meeting as Schedule has it now, until "Got it" or
+  for two weeks (`frame/KickOffCard.tsx`). Kicking it off again takes the place of what was said, and is news again.
+* **All of it or none.** What a teammate changed while the dialog was open is never written over. When one part fails, the parts before
+  it are taken back. Undo in the notice does the same, except for what somebody has changed since.
+
+The rules are in `state/kickOff.ts` and `state/kickOffTimes.ts` (pure), and `kickOffStore.ts` reads and writes: one entry, `kick-off`, in the
+core room `starters` says that it happened. `kickOff.e2e.test.ts` has one person kick a project off and two others find it.
 
 ## Wrap up a project
 
