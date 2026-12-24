@@ -7,6 +7,7 @@ import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import type { RunFail } from "./whyStopped";
 import { HOME } from "./ready/home";
 import { READING } from "./ready/reading";
 import { PLAN } from "./ready/plan";
@@ -275,6 +276,8 @@ export interface RunRecord {
   prompt?: string;
   text?: string;
   error?: string;
+  /** Why it stopped, when that is known for sure: `summary` then says it in a sentence, and the one step that puts it right follows from this (whyStopped.ts, whyFailed.ts). */
+  fail?: RunFail;
   /** Why a scheduled run did not happen on purpose (`DEFERRED_NOTE`). */
   note?: string;
   /** When a deferred run will be tried again (unix ms). */
@@ -695,25 +698,28 @@ export function folderPath(raw: string): string | null {
 }
 
 /** Fill defaults and check required inputs and types. Returns the values to render with. */
+/** An answer a recipe can't run with. It names its input, so a routine that stops there can say which one to change (whyStopped.ts). */
+const badAnswer = (i: Pick<RecipeInput, "name">, message: string): Error => Object.assign(new Error(message), { code: "invalid_input", detail: { input: i.name } });
+
 export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {}): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of recipe.inputs) {
     const raw = given[i.name];
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
-    if (!v && i.required) throw Object.assign(new Error(`${i.label} is required.`), { code: "invalid_input" });
+    if (!v && i.required) throw badAnswer(i, `${i.label} is required.`);
     if (v && i.multiline && i.type === "path") checkLength(i.label, v);
     if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
-    if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw Object.assign(new Error(`${i.label} must be a web address (https://…).`), { code: "invalid_input" });
-    if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw Object.assign(new Error(`${i.label} must be one of: ${i.options.join(", ")}.`), { code: "invalid_input" });
-    if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw Object.assign(new Error(`${i.label} must be a path inside the workspace.`), { code: "invalid_input" });
-    if (v && i.type === "note" && !NOTE_ID.test(v)) throw Object.assign(new Error(`${i.label} must be one of your notes. Choose it from the list.`), { code: "invalid_input" });
-    if (v && i.type === "task" && !TASK_ID.test(v)) throw Object.assign(new Error(`${i.label} must be a task on your Board. Choose it from the list.`), { code: "invalid_input" });
-    if (v && i.type === "event" && !EVENT_ID.test(v)) throw Object.assign(new Error(`${i.label} must be an event on your Schedule. Choose it from the list.`), { code: "invalid_input" });
-    if (v && i.type === "day" && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) throw Object.assign(new Error(`${i.label} must be a day, like 2027-01-31.`), { code: "invalid_input" });
+    if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw badAnswer(i, `${i.label} must be a web address (https://…).`);
+    if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw badAnswer(i, `${i.label} must be one of: ${i.options.join(", ")}.`);
+    if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw badAnswer(i, `${i.label} must be a path inside the workspace.`);
+    if (v && i.type === "note" && !NOTE_ID.test(v)) throw badAnswer(i, `${i.label} must be one of your notes. Choose it from the list.`);
+    if (v && i.type === "task" && !TASK_ID.test(v)) throw badAnswer(i, `${i.label} must be a task on your Board. Choose it from the list.`);
+    if (v && i.type === "event" && !EVENT_ID.test(v)) throw badAnswer(i, `${i.label} must be an event on your Schedule. Choose it from the list.`);
+    if (v && i.type === "day" && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) throw badAnswer(i, `${i.label} must be a day, like 2027-01-31.`);
     if (v && i.type === "folder") {
       const folder = folderPath(v);
-      if (folder === null) throw Object.assign(new Error(`${i.label} must be a folder inside the workspace, like docs/plans.`), { code: "invalid_input" });
+      if (folder === null) throw badAnswer(i, `${i.label} must be a folder inside the workspace, like docs/plans.`);
       v = folder;
     }
     out[i.name] = v.slice(0, i.multiline ? 20_000 : 4000);
@@ -1348,7 +1354,8 @@ export interface RoutinesWidget {
 }
 
 /** What went wrong in a run, in one line: the step that failed and why, else the run's own words. */
-export function whyFailed(rec: Pick<RunRecord, "steps" | "error" | "summary">): string {
+export function whyFailed(rec: Pick<RunRecord, "steps" | "error" | "summary" | "fail">): string {
+  if (rec.fail) return cutText(rec.summary, 200);
   const bad = rec.steps?.find((s) => s.status === "error" || s.status === "denied");
   const why = (bad?.error || rec.error || rec.summary || "it did not say why").replace(/\s+/g, " ").trim();
   const text = bad?.label ? `${bad.label}: ${why}` : why;
@@ -1749,18 +1756,22 @@ export interface RunFailure {
   reason: string;
   /** The step was refused (not allowed, or nobody answered), rather than erroring. */
   denied?: boolean;
+  /** Why, when it is known for sure, and the sentence that says it. */
+  fail?: RunFail;
+  say?: string;
 }
 
 /** The failure in a run record, or null for a run that finished (done, handed off, skipped on purpose, or only partly done by a mode's skips or a step it was told to go on without). */
 export function runFailure(rec?: RunRecord | null): RunFailure | null {
   if (!rec) return null;
+  const known = rec.fail ? { fail: rec.fail, say: rec.summary } : {};
   const i = rec.steps.findIndex((s) => (s.status === "error" || s.status === "denied") && (!s.passedOver || rec.status === "error"));
   const s = rec.steps[i];
   if (s) {
     const denied = s.status === "denied";
-    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}), ...known };
   }
-  if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
+  if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error.", ...known };
   return null;
 }
 
