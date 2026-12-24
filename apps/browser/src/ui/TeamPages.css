@@ -33,4 +33,22 @@
 .tg-ti, .tg-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-warn { display: block; color: var(--warn-ink); }
 .tg-note { margin: 0; font-size: var(--fs-sm); }
+/* In a narrow pane the line's buttons are a row of their own (styles.css), and wrap rather than run out of it. */
+@media (max-width: 520px) { .tp-note .tp-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .tg-fold { transition: none; } }
+/* What teammates point out on a page: under its row on the list, and in the line over the page. The rule at its side marks a quote. */
+.tp-quote { margin: 0; max-height: 9.5em; overflow-y: auto; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
+.tp-small { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tp-small p, p.tp-small { margin: var(--sp-1) 0 0; }
+.tp-at { margin-inline: var(--sp-1); white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tp-q { color: var(--ink2); }
+.tq-list { list-style-type: ""; margin: 0; padding: 0 0 var(--sp-2) calc(16px + var(--sp-25) + var(--sp-1)); display: flex; flex-direction: column; gap: var(--sp-05); } /* style-ok: lines up with the page's name, past its 16px icon */
+.tq-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.tq-lnk { flex: 1; min-width: 0; min-height: var(--hit); display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; position: relative; }
+.tq-lnk::before { content: ""; position: absolute; inset-block: var(--sp-15); inset-inline-start: var(--sp-05); width: 2px; background: var(--hair3); }
+.tq-lnk:hover { background: var(--hover); }
+.tq-lnk:hover::before { background: var(--accent); }
+.tq-lnk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tq-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tq-say { color: var(--muted); overflow-wrap: anywhere; }
+.tq-say b { font-weight: var(--fw-semibold); }

@@ -9,6 +9,7 @@ import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
+import { messageOfKey } from "./fromMessage";
 import { boardOf, launcherPlace } from "./launcherOpen";
 import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
@@ -25,6 +26,7 @@ import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type
 import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
 import { Count } from "./moves";
+import { WaitingProvider, useWaiting } from "./waiting";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -122,8 +124,10 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     setPending("knowledge");
   }), []);
 
-  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  // A project a teammate has open, wrote about or handed over, or the message a task was made from. `at` opens it again after the person closed it.
   useEffect(() => mini.shared?.onOpen((key) => {
+    const said = messageOfKey(key);
+    if (said) { setPendingParams({ ...said, at: String(Date.now()) }); setPending("messages"); return; }
     const project = projectOfKey(key);
     if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
     setPendingParams({ project, at: String(Date.now()) });
@@ -141,7 +145,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></WaitingProvider></SessionProvider>;
 }
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
@@ -176,8 +180,10 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
+  const { unread, offers } = useWaiting();
   // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
-  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices
+    : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];

@@ -12,7 +12,7 @@
 // While a block is paused, "What pulled you away?" (PulledAway.tsx) is asked first: the field to park a thought waits until "A thought" is
 // pressed or a line in it is half written, and the row of sites until the question is answered or the block goes on (`underPause`).
 //
-// Not counted: the ways to set up a block (Plan a few blocks, Custom preset, and the row of sites that wait, SitesWait.tsx, last of all);
+// Not counted: the ways to set up a block (Plan a few blocks, the suggestions for a first block, Custom preset, and the row of sites that wait, SitesWait.tsx, last of all);
 // they are part of the form, as the lengths are. Nor is an answer to the person's own press ("Put aside for today. Undo"),
 // or what they opened themselves: they asked for it.
 
