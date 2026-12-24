@@ -703,6 +703,28 @@ describe("Long chats", () => {
     expect(shown()).toBe(16);
   });
 
+  it("finds words in the turns that are not mounted, and mounts them on the way there", async () => {
+    await open(75);
+    const { openFindInChat } = await import("../src/ui/FindInChat");
+    await act(() => { openFindInChat(); });
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Find in this chat"]');
+    if (!box) throw new Error("no find box");
+    expect(box.placeholder).toBe("Find in 75 messages");
+    const type = (v: string) => act(() => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    // Note 7 and Note 70 to 74: the ones on screen come first, and Previous goes back to the earlier one.
+    await type("note 7");
+    expect(root.querySelector(".ag-find-count")?.textContent).toBe("2 of 6");
+    expect(shown()).toBe(16);
+    await act(() => byLabel<HTMLButtonElement>("Previous match")?.click());
+    expect(root.querySelector(".ag-find-count")?.textContent).toBe("1 of 6");
+    expect(root.querySelector('[data-item="n7"]')?.getAttribute("data-find-hit")).toBe("current");
+    // The part around it alone, with the way to the rest above and below.
+    expect(shown()).toBe(22);
+    expect(btn("Show earlier messages (7)")).toBeDefined();
+    await act(() => btn("Show the 46 messages in between")?.click());
+    expect(shown()).toBe(28);
+  });
+
   it("mounts back to an earlier item a timeline jump asks for", async () => {
     await open(75);
     const { scrollToItem } = await import("../src/ui/scrollItem");
