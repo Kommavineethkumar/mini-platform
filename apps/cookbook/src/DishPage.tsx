@@ -1,10 +1,10 @@
 // One dish: what it needs, for as many people as asked, and how it is made.
 import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDelayed } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
 import { dishText, LIMITS, minutesText } from "./dish";
-import { More, Top, useEscape, Words } from "./parts";
+import { Dots, More, Top, useEscape, Words } from "./parts";
 
 /** A web address without what every one begins with. */
 const shortLink = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -23,6 +23,13 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
+  /** For how many the amounts are now, once the person changed it: the list is read again without the focus moving. */
+  const [said, setSaid] = useState(""), shown = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dish) return;
+    if (shown.current !== null && shown.current !== dish.servings) setSaid(`Ingredients are for ${dish.servings} now`);
+    shown.current = dish.servings;
+  }, [dish]);
   useEscape(onBack);
 
   useEffect(() => {
@@ -58,7 +65,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
       </Top>
       {(dish.minutes || dish.tags.length > 0 || dish.source) && (
         <div class="about muted">
-          {(dish.minutes || dish.tags.length > 0) && <p>{[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")}</p>}
+          {(dish.minutes || dish.tags.length > 0) && <p><Dots text={[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")} /></p>}
           {dish.source && (
             <p class="from"><span>From</span> <a href={dish.source} target="_blank" rel="noopener noreferrer" title={dish.source}>{shortLink(dish.source)}</a>
               <IconButton icon="copy" size={14} label="Copy the link" onClick={() => void copy(dish.source ?? "", "Copied the link.")} /></p>
@@ -72,6 +79,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
             <NumberField label="Serves" value={asked ?? dish.serves} min={1} max={LIMITS.serves} steppers onInput={setAsked} />
             {other && <LinkButton onClick={() => setAsked(null)}>{`Back to ${dish.serves}`}</LinkButton>}
           </div>
+          <p class="sr-only" role="status">{said}</p>
           {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
           {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
         </section>

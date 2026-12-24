@@ -1,6 +1,6 @@
 // The shopping list: a line to type on, then the things in their groups. A thing is ticked with one press on its name; the arrow
 // beside it opens what it is for, and the ways to change it.
-import { BusyButton, Button, Checkbox, Chip, Dialog, EmptyPanel, ErrorNote, Field, Icon, LinkButton, Select, useListMotion } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, Dialog, EmptyPanel, ErrorNote, Field, Icon, LinkButton, Select, useFieldId, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toBuyText } from "./answers";
 import { call, copyText, type Desk, words } from "./api";
@@ -70,7 +70,7 @@ export function ShoppingPage({ list, desk, onList, hasPlan, onPlan }: { list: Li
     <>
       <header class="head">
         <div class="head-text">
-          <h1 aria-live="polite">{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
+          <h1>{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
           {list.ticked > 0 && <p class="muted">{`${list.ticked} ticked`}<LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton></p>}
         </div>
         {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
@@ -96,7 +96,8 @@ export function ShoppingPage({ list, desk, onList, hasPlan, onPlan }: { list: Li
                   </div>
                   {open === i.id && (
                     <div class="item-more">
-                      <ul>{i.for.map((f, n) => <li key={`${n}`}><Words>{f}</Words></li>)}</ul>
+                      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+                      <ul role="list">{i.for.map((f, n) => <li key={`${n}`}><Words>{f}</Words></li>)}</ul>
                       <div class="do"><Button size="sm" onClick={() => setDialog(i)}>Change</Button><Button size="sm" onClick={() => void remove(i)}>Remove</Button></div>
                     </div>
                   )}
@@ -113,7 +114,7 @@ export function ShoppingPage({ list, desk, onList, hasPlan, onPlan }: { list: Li
 }
 
 function ItemDialog({ item, desk, onClose }: { item: ItemOut; desk: Desk; onClose: () => void }) {
-  const [name, setName] = useState(item.name), [amount, setAmount] = useState(item.amount), [group, setGroup] = useState<GroupId>(item.group), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [name, setName] = useState(item.name), [amount, setAmount] = useState(item.amount), [group, setGroup] = useState<GroupId>(item.group), [error, setError] = useState(""), [busy, setBusy] = useState(false), errorId = useFieldId("item");
   async function save(): Promise<void> {
     setBusy(true);
     try {
@@ -126,10 +127,10 @@ function ItemDialog({ item, desk, onClose }: { item: ItemOut; desk: Desk; onClos
   return (
     <Dialog title={`Change ${item.name}`} width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, THING_MAX)); setError(""); }} />
+        <Field label="Name" invalid={!!error && !name.trim()} describedBy={errorId} value={name} onInput={(v) => { setName(v.slice(0, THING_MAX)); setError(""); }} />
         <Field label="Amount" value={amount} placeholder="500 g" onInput={(v) => { setAmount(v.slice(0, 60)); setError(""); }} />
         <Select label="Group" value={group} options={GROUPS.map((g) => ({ value: g.id, label: g.name }))} onChange={setGroup} hint={group === item.group ? undefined : "Remembered for next time."} />
-        <ErrorNote error={error} />
+        <ErrorNote id={errorId} error={error} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>
@@ -139,20 +140,23 @@ function ItemDialog({ item, desk, onClose }: { item: ItemOut; desk: Desk; onClos
 /** What the person always has: each change is saved as it is made. */
 function BasicsDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   const [items, setItems] = useState<string[] | null>(null), [text, setText] = useState(""), [error, setError] = useState("");
+  /** For a screen reader only: the names below show it. */
+  const [said, setSaid] = useState("");
   const form = useRef<HTMLFormElement>(null), chips = useRef<HTMLDivElement>(null);
   useListMotion(chips, items ?? [], { selector: ":scope > *", ready: !!items });
   useLayoutEffect(() => { call("cookbook.basics.get.v1", {}).then((r) => setItems(r.items), (e: unknown) => setError(words(e))); }, []);
   const focusField = (): void => focusSoon(() => form.current?.querySelector("input"));
-  async function save(next: string[]): Promise<void> {
-    try { setItems((await call("cookbook.basics.set.v1", { items: next })).items); setError(""); await desk.refresh(); } catch (e) { setError(words(e)); }
+  async function save(next: string[], done: string): Promise<void> {
+    try { setItems((await call("cookbook.basics.set.v1", { items: next })).items); setError(""); setSaid(done); await desk.refresh(); } catch (e) { setError(words(e)); }
     focusField();
   }
   const typed = text.split(",").map((t) => capital(t.trim())).filter(Boolean);
   return (
     <Dialog title="Always at home" sub="These are left out when dishes are added to shopping. You can still type one onto the list." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
-      <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); if (items && typed.length) void save([...items, ...typed]).then(() => setText("")); }}>
+      <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); if (items && typed.length) void save([...items, ...typed], `Added: ${typed.join(", ")}`).then(() => setText("")); }}>
         <div class="add-line"><Field ariaLabel="Add something you always have" placeholder="Black pepper" value={text} onInput={setText} /><Button type="submit">Add</Button></div>
-        {items && (items.length ? <div ref={chips} class="chips">{items.map((i) => <Chip key={i} onRemove={() => void save(items.filter((x) => x !== i))} removeLabel={`Remove ${i}`}>{i}</Chip>)}</div> : <p class="muted">Nothing here, so everything a dish needs goes on the list.</p>)}
+        {items && (items.length ? <div ref={chips} class="chips">{items.map((i) => <Chip key={i} onRemove={() => void save(items.filter((x) => x !== i), `Removed: ${i}`)} removeLabel={`Remove ${i}`}>{i}</Chip>)}</div> : <p class="muted">Nothing here, so everything a dish needs goes on the list.</p>)}
+        <p class="sr-only" role="status">{said}</p>
         <ErrorNote error={error} />
       </form>
     </Dialog>
