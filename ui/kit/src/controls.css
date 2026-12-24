@@ -80,6 +80,11 @@ textarea.inp::-webkit-resizer {
 .mini-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
 .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+/* Below a 2x screen the focus ring is two whole pixels: at 2.5 it was thicker on one side. */
+@media (max-resolution: 1.99dppx) {
+  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--focus-ring); } /* style-ok: a focus ring, not an elevation shadow */
+  .mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--focus-ring); } /* style-ok: a focus ring, not an elevation shadow */
+}
 .mini-range:disabled { opacity: var(--op-disabled); }
 .mini-range[aria-invalid="true"]::-webkit-slider-thumb { background: var(--danger); }
 .mini-range[aria-invalid="true"]::-moz-range-thumb { background: var(--danger); }
