@@ -53,7 +53,7 @@ async function change(e: HTMLInputElement): Promise<boolean> {
   return true;
 }
 
-const done = async () => {}, desk = { tell() {}, fail() {}, reload: async () => null, fixed: false } as Desk;
+const done = async () => {}, desk = { tell() {}, fail() {}, reload: async () => null, fixed: false } as unknown as Desk;
 const trip = { id: "t", name: "Tuscany", from: "2027-05-14", to: "2027-05-21", dates: "14 to 21 May", days: 8, places: "Pisa", when: "", note: "Warm" } as unknown as TripRow;
 const shared = { ...trip, shared: { with: "Home", by: "Ana", mine: true, going: [], iGo: true } } as unknown as TripRow, people = [{ id: "me", name: "Me", you: true }, { id: "ana", name: "Ana" }] as never;
 const booking = { id: "b", type: "stay", title: "Hotel Giotto", from: "2027-05-14", to: "2027-05-16", code: "HX7", phone: "1", onlyYou: true, who: "me" } as unknown as BookingOut;
