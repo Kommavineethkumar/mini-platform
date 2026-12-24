@@ -98,7 +98,7 @@ import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { restOf } from "../core/plan-check";
 import { editedSteps, planFirstFor } from "../core/plan-first";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type RunOptions, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelFor, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -267,7 +267,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string; /** The person sends a message of their own again (`RunOptions.asked`); `fromDraft` says it for the message box. */ asked?: boolean };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -3375,7 +3375,7 @@ export class Controller {
       platform: this.platform,
       set: (patch) => this.set(patch),
       runOptions: (id) => this.runOptions(id),
-      sendReviewed: async (text, attachments, contextReview) => (await this.send(text, { literal: true, attachments, contextReview })) === true,
+      sendReviewed: async (text, attachments, contextReview) => (await this.send(text, { literal: true, attachments, contextReview, asked: true })) === true,
     };
   }
 
@@ -4613,7 +4613,7 @@ export class Controller {
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
     if (!convId) this.sentPlanFirst.set(sess, this.state.newChatPlan);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...((opts.asked || (opts.fromDraft && (!opts.literal || recovery))) && !conv?.bot ? { asked: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -4792,7 +4792,7 @@ export class Controller {
     if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
     const why = this.turnBlocked(run.conversationId);
     if (why) { this.set({ error: why }); return false; }
-    return (await this.send("Continue from where you left off.", { literal: true, attachments: [] })) === true;
+    return (await this.send("Continue from where you left off.", { literal: true, attachments: [], ...(run.asked ? { asked: true } : {}) })) === true;
   }
 
   /**
@@ -4823,7 +4823,7 @@ export class Controller {
     // An earlier turn is asked again at the end, with what it carried.
     const back = conv && user?.kind === "user" ? rewindTo(conv, user.id, this.state.runs) : undefined;
     const carried = back?.ok ? back.rewind : { attachments: [], literal: false };
-    return (await this.send(run.prompt, { literal: carried.literal, attachments: carried.attachments })) === true;
+    return (await this.send(run.prompt, { literal: carried.literal, attachments: carried.attachments, ...(run.asked ? { asked: true } : {}) })) === true;
   }
 
   /**
@@ -4925,7 +4925,10 @@ export class Controller {
     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
     const reviewed = editTranscript(conv);
     const target = this.session;
-    const options = this.runOptions(conv.id);
+    const options: RunOptions = this.runOptions(conv.id);
+    // New words are the person's own; the same ones again are what the first time was (`RunOptions.asked`).
+    const next = conv.items[conv.items.findIndex((i) => i.id === itemId) + 1];
+    if (same ? next?.kind === "run" && this.state.runs[next.runId]?.asked : !template) options.asked = true;
     const turnText = (template?.text ?? text).trim();
     if (!turnText) {
       this.set({ error: "This prompt template did not produce a message." });

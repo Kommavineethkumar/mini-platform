@@ -10,6 +10,7 @@ import { Ask } from "./dialogs";
 import { dayWords } from "./KnowBy";
 import { SideField, Words } from "./parts";
 import type { TeamDecks } from "./useTeamDecks";
+import { PageLink } from "./PageView";
 import type { SharedCard, Ways } from "./useWays";
 import { tidyWay, WAY_MAX } from "./ways";
 
@@ -64,7 +65,7 @@ export function SeeCheck({ card, ways, tell, onEdit, onClose }: { card: SharedCa
   // Somebody else answered it while it was on screen.
   useEffect(() => { if (!isAsked(check)) onClose(); }, [isAsked(check)]);
   if (!isAsked(check)) return null;
-  const own = check.from === ways.me;
+  const own = check.from === ways.me, page = ways.pageOf(card.id);
   async function settle() {
     if (busy.current) return;
     busy.current = true;
@@ -75,7 +76,7 @@ export function SeeCheck({ card, ways, tell, onEdit, onClose }: { card: SharedCa
     <Dialog title="Is this still right?" width={420} onClose={onClose} footer={<><Button onClick={onEdit}>Edit card</Button><Button kind={own ? undefined : "primary"} onClick={() => void settle()}>{own ? "Take it back" : "It is right"}</Button></>}>
       <div class="form">
         <Says check={check} me={ways.me} />
-        <div class="asked-card"><Words lines>{card.front}</Words><Words lines class="muted">{card.back}</Words></div>
+        <div class="asked-card"><Words lines>{card.front}</Words><Words lines class="muted">{card.back}</Words>{page && <PageLink page={page} tell={tell} />}</div>
         <ErrorNote error={error} />
       </div>
     </Dialog>
