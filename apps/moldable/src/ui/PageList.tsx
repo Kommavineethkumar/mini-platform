@@ -1,5 +1,5 @@
-import { useMemo } from "preact/hooks";
-import { Button, Field } from "@mini/kit";
+import { useMemo, useRef } from "preact/hooks";
+import { Button, Field, useListMotion } from "@mini/kit";
 import { searchPages, type Page } from "../core/notebook";
 import { useDebounced } from "./hooks";
 import { press, useLimit, useRoving } from "./lists";
@@ -13,14 +13,16 @@ export function PageList({ pages, selectedId, query, onQuery, onSelect, onNew }:
     ? hits.map((h) => ({ key: `${h.page.id}/${h.snippetId ?? ""}`, page: h.page, excerpt: h.snippetId ? h.excerpt : undefined }))
     : pages.map((page) => ({ key: page.id, page, excerpt: undefined }));
   const { limit, more } = useLimit();
+  const list = useRef<HTMLDivElement>(null);
+  useListMotion(list, rows.slice(0, limit).map((r) => r.key), { view: q.trim() });
   const roving = useRoving(rows.length, '[role="option"]');
   return (
     <nav class="sf-pages" aria-label="Pages">
       <Button kind="primary" icon="plus" onClick={onNew}>New page</Button>
       {(pages.length > 1 || query) && <Field placeholder="Search pages" icon="search" value={query} onInput={onQuery} />}
-      <div role="listbox" aria-label="Page list" onKeyDown={roving.onKeyDown}>
+      <div ref={list} role="listbox" aria-label="Page list" onKeyDown={roving.onKeyDown}>
         {rows.slice(0, limit).map((r, i) => (
-          <div key={r.key} role="option" class="sf-opt" aria-selected={r.page.id === selectedId} {...roving.item(i)} {...press(() => onSelect(r.page.id))}>
+          <div key={r.key} data-flip-key={r.key} role="option" class="sf-opt" aria-selected={r.page.id === selectedId} {...roving.item(i)} {...press(() => onSelect(r.page.id))}>
             <span class="sf-opt-title">{r.page.title || "Untitled"}</span>
             {r.excerpt && <span class="sf-opt-sub">{r.excerpt}</span>}
           </div>

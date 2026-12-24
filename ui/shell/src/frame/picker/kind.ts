@@ -1,0 +1,19 @@
+// The quiet word at the right end of a launcher row: what kind of thing it is. Pure.
+import { KIND_TITLE, type PaletteItem, type PaletteKind } from "../../state/rank";
+
+const WORD: Record<PaletteKind, string> = {
+  calc: "Calculator", quicklink: "Link", launch: "Command", action: "Action", app: "App", view: "View", setting: "Setting",
+  clipboard: "Copied text", tiling: "Window", sysapp: "App", system: "Command",
+  tab: "Tab", bookmark: "Bookmark", history: "Visited page", recent: "File", chat: "Chat", note: "Note", file: "File",
+  task: "Task", recipe: "Recipe", bot: "Bot", verb: "Action", agent: "Agent", web: "Web",
+};
+/** Rows of the wide "view" kind that are something plainer, by how their id starts. */
+const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"]];
+
+/** The word for `it`, or null where it would say nothing new: a row that is not one of a kind (an answer, an undo), one whose
+ *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */
+export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
+  const word = it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
+  if (!word || it.sub === word) return null;
+  return !typed && heading !== undefined && (heading === KIND_TITLE[it.kind] || heading === `${word}s`) ? null : word;
+}

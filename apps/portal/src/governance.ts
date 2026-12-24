@@ -171,6 +171,6 @@ export function parseSnapshot(text: string): { groups: Record<string, string[]> 
 /** One line a person can read before applying: what changes and who leaves the organization. */
 export function planSummary(p: IdpPlan): string {
   const parts = [`${p.gain.length} gain`, `${p.change.length} change role`, `${p.lose.length} lose access`];
-  if (p.removeFromOrganization.length) parts.push(`${p.removeFromOrganization.length} leave the organization`);
+  if (p.removeFromOrganization.length) parts.push(`${p.removeFromOrganization.length} leave the organisation`);
   return parts.join(", ");
 }

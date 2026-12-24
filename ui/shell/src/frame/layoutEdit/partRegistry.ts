@@ -36,7 +36,7 @@ const LAYOUT_NAMES = ((names: string[]) => `${names.slice(0, -1).join(", ")} or 
 const S = {
   look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
   theme: { section: "appearance", row: "theme", title: "Theme", sub: "Light, dark, or follow your Mac." },
-  accent: { section: "appearance", row: "accent", title: "Accent color", sub: "Buttons, selection and focus rings." },
+  accent: { section: "appearance", row: "accent", title: "Accent colour", sub: "Buttons, selection and focus rings." },
   density: { section: "appearance", row: "density", title: "Density", sub: "Compact tightens rows and controls." },
   textSize: { section: "appearance", row: "text-size", title: "Text size", sub: "Scales Mini's text on this device." },
   contrast: { section: "appearance", row: "contrast", title: "Increase contrast", sub: "Stronger borders and secondary text." },
@@ -45,7 +45,7 @@ const S = {
   sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
   sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
-  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },
+  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar colour", sub: "Tint the sidebar's glass." },
   sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
   island: { section: "appearance", row: "island", title: "Live activity in the top bar", sub: "What the island in the top bar shows." },
   islandNotch: { section: "general", row: "island-notch", title: "Show the island at the notch", sub: "Live activity at the notch." },

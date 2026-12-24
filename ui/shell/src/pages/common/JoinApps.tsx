@@ -14,7 +14,7 @@ import { useLoad } from "./hooks";
 import { findActive } from "./scopes";
 import { activeWorkspaceId, appById, catalogVersion, contexts, isRuntimeWindow, onboarded, refreshApps, toast } from "../../state/store";
 import {
-  choiceOf, joinedLine, resultFor, sameWorkspace, sidebarSummary, suggestedApps, templateLine,
+  appIdName, choiceOf, joinedLine, resultFor, sameWorkspace, sidebarSummary, suggestedApps, templateLine,
   type SuggestChoice, type SuggestableEntry,
 } from "../../state/orgJoin";
 import { joinAppsFor, markOffered, templateResults, wasOffered } from "../../state/orgJoinStore";
@@ -60,7 +60,7 @@ function ScopedJoinResult({ workspace, scope }: { workspace: string; scope: stri
     if (!current()) throw new Error("The joined workspace is no longer active.");
     return rows;
   }, [catalogVersion.value, workspace]);
-  const nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? catalog.data?.find((e) => e.packageId === id)?.name ?? id;
+  const nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? catalog.data?.find((e) => e.packageId === id)?.name ?? appIdName(id);
   return (
     <div class="join-result" data-join-result style={{ display: "grid", gap: "var(--sp-2)" }}>
       {joined && <p style={{ margin: 0 }}>{joined}</p>}
@@ -124,7 +124,7 @@ export function SuggestedApps(p: {
           </ul>
         )}
       {withoutOffer.length > 0 && <ul aria-label="Suggested apps without a catalog offer" class="muted">
-        {withoutOffer.map(id => <li key={id}><strong>{p.nameOf(id)}</strong> · Not offered in this workspace’s catalog. Ask your admin about availability.</li>)}
+        {withoutOffer.map(id => <li key={id}><strong>{p.nameOf(id)}</strong> <span class="muted">({id})</span> · Not offered in this workspace’s catalog. Ask your admin about availability.</li>)}
       </ul>}
       {p.templateInstalled && <div role="status" data-sidebar-summary style={{ fontSize: "var(--fs-sm)" }}>{sidebarSummary(p.templateInstalled, added, p.nameOf)}</div>}
       {adding && p.current() && (
@@ -171,7 +171,8 @@ export function JoinAppsMount() {
     const missing = result.suggested.filter((id) => !appById.peek().has(id));
     if (!result.installed.length && !missing.length) return;
     markOffered(ws);
-    const name = (id: string) => appById.peek().get(id)?.manifest.name ?? id;
+    // The event can arrive before the app list does: a name made from the id reads better than the id itself.
+    const name = (id: string) => appById.peek().get(id)?.manifest.name ?? appIdName(id);
     const line = result.installed.length ? templateLine(result, name, false) : "Your organisation suggests apps for this workspace.";
     toast(line, missing.length ? { icon: "grid", action: "Review", onAction: () => {
       if (offer.current !== activeOffer || joinContext(contexts.peek(), ws) !== scope) return;

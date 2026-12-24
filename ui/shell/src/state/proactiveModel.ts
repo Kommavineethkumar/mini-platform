@@ -159,7 +159,7 @@ export function describeTrigger(t: Pick<TriggerRow, "on" | "when" | "minInterval
 
 /** The counts of what the host held back, in a sentence, or "". Reasons the person chose (mute, Do Not Disturb) are named as such. */
 export function droppedLine(d: Record<string, number>): string {
-  const label: Record<string, string> = { muted: "muted", dnd: "held by Do Not Disturb", trigger_off: "switched off", interval: "too soon after the last", coalesce: "folded into one", app_hour: "over the hourly limit", app_day: "over the daily limit", all_apps_hour: "over the all-apps limit", no_consent: "not allowed", policy: "turned off by your organization" };
+  const label: Record<string, string> = { muted: "muted", dnd: "held by Do Not Disturb", trigger_off: "switched off", interval: "too soon after the last", coalesce: "folded into one", app_hour: "over the hourly limit", app_day: "over the daily limit", all_apps_hour: "over the all-apps limit", no_consent: "not allowed", policy: "turned off by your organisation" };
   const parts = Object.entries(d).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${label[k] ?? k}`);
   return parts.join(", ");
 }

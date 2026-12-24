@@ -14,7 +14,7 @@ import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { DenialCard } from "../common/DenialCard";
 import { denialTarget, readDenial } from "../common/denial";
-import { orgName } from "../common/scopes";
+import { orgName, workspaceName } from "../common/scopes";
 import { labCopyCall, labPremended } from "../../state/labSignals";
 import { isWindowCall } from "../../state/windowCalls";
 import { copyCallLine, toggleCalls, useCallsShown } from "../../frame/callView";
@@ -24,10 +24,11 @@ import { activityCall, callOrigin, type KnownAction } from "./calls";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
-import { Body, ErrorState, Loading, Page } from "../common/ui";
+import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import "../common/techDetails.css";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isNewer, kindLabel, mergeEvents, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isNewer, kindLabel, mergeEvents, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 
@@ -152,6 +153,7 @@ export function ActivityPage(props: PageProps) {
 
   const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
+  const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
@@ -180,7 +182,7 @@ export function ActivityPage(props: PageProps) {
   const premended = labPremended.value;
   const timeDeps = [new Date().toDateString()];
   const whoDeps = [names, callOn];
-  const whatDeps = [callsShown, callOn, actionMap];
+  const whatDeps = [names, tree.data, callsShown, callOn, actionMap];
   const resultDeps = [premended];
   // Round two hundred and ninety-two: a new search or filter shows its first rows at once and the rest ahead of scroll, as the first
   // open does, instead of drawing at once every row the table had grown to (clearing a search with 1,000 loaded drew about 900).
@@ -204,16 +206,17 @@ export function ActivityPage(props: PageProps) {
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
-            <div style={{ marginTop: "var(--sp-3)" }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
+            {/* Newest weeks last: where the card is narrower than the grid, the oldest weeks are the ones cut, never this week. */}
+            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Grants decided</div>
-            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Your decisions</div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} not allowed`} /></div>
             <div style={{ marginTop: "var(--sp-35)" }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
           </div>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Runs</div>
-            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="agent runs in this list" /></div>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Agent runs</div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="In the list below" /></div>
           </div>
         </div>}
 
@@ -240,14 +243,15 @@ export function ActivityPage(props: PageProps) {
                 { key: "who", title: "Who", width: 170, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
                   const origin = originOf(e);
                   const tag = origin?.tag;
-                  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
+                  const name = actorLabel(e.actor, names);
+                  return <span title={name} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}><span style={{ flex: "none", color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}>{e.actor.kind === "app" ? <AppIcon appId={e.actor.appId} name={actorLabel(e.actor, names)} size={16} /> : <span style={{ display: "inline-flex", justifyContent: "center", width: 16 }}><Icon name={actorIcon(e.actor)} size={14} /></span>}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
                 }} /> },
                 { key: "what", title: "What", render: (e) => <Kept e={e} deps={whatDeps} draw={(e) => {
                   const call = callsShown ? callOf(e) : null;
-                  if (!call) return <span title={eventWhatShown(e)}>{eventWhatShown(e)}</span>;
+                  if (!call) return <span title={lineOf(e)}>{lineOf(e)}</span>;
                   return (
                     <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                      <span title={eventWhatShown(e)}>{eventWhatShown(e)}</span>
+                      <span title={lineOf(e)}>{lineOf(e)}</span>
                       <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{callLineShown(call.line)}</code>
                     </span>
                   );
@@ -262,7 +266,7 @@ export function ActivityPage(props: PageProps) {
       </Body>
 
       {selected && (
-        <Sheet title={eventWhatShown(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
+        <Sheet title={lineOf(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
           footer={<>
             <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule…</Button>
             {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}
@@ -270,11 +274,9 @@ export function ActivityPage(props: PageProps) {
           <KV keyWidth={110} rows={[
             ["When", fullTime(selected.at)],
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
-            ...(selected.action ? [["Action", <span class="mono">{selected.action}</span>] as [string, any]] : []),
             ...(selected.appId ? [["App", names[selected.appId] ?? selected.appId] as [string, any]] : []),
             ["Result", why?.pill ?? resultView(selected).text],
-            ...(selected.task ? [["Run", <span class="mono">{selected.task}</span>] as [string, any]] : []),
-            ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
+            ...(workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
             ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),
           ]} />
           {selCall && (
@@ -297,10 +299,18 @@ export function ActivityPage(props: PageProps) {
               details={why.details}
               attrs={{ "data-why": why.kind }} />
           )}
-          <div>
-            <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
+          {/* The exact record: ids and the event's own fields, one press away (SIMPLE_FIRST rule 4). */}
+          <details class="act-tech tech-disc">
+            <summary style={{ marginBottom: "var(--sp-2)" }}>Technical details</summary>
+            <KV keyWidth={110} rows={[
+              ...(selected.action ? [["Action", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.action}</span>] as [string, any]] : []),
+              ...(selected.actor.kind === "app" ? [["App id", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.actor.appId}</span>] as [string, any]] : []),
+              ...(selected.task ? [["Run", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.task}</span>] as [string, any]] : []),
+              ...(selected.context?.workspace ? [["Workspace", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.context.workspace}</span>] as [string, any]] : []),
+            ]} />
+            <div class="cap" style={{ margin: "var(--sp-3) 0 var(--sp-15)" }}>Detail</div>
             <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
-          </div>
+          </details>
         </Sheet>
       )}
     </Page>

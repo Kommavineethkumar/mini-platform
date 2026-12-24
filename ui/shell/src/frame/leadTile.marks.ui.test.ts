@@ -40,9 +40,9 @@ describe("the accent tile in palette rows", () => {
   });
   for (const kind of KINDS) {
     it(`${kind}: row ${LEADS[kind] ? "carries" : "does not carry"} the lead tile; the 34px preview never does`, () => {
-      expect(mark(kind, { size: 28, lead: true }).querySelector(".lead-tile") !== null).toBe(LEADS[kind]);
+      expect(mark(kind, { size: 24, lead: true }).querySelector(".lead-tile") !== null).toBe(LEADS[kind]);
       expect(mark(kind, { size: 34 }).querySelector(".lead-tile")).toBeNull();
-      expect(mark(kind, { size: 28 }).querySelector(".lead-tile")).toBeNull();
+      expect(mark(kind, { size: 24 }).querySelector(".lead-tile")).toBeNull();
     });
   }
 });

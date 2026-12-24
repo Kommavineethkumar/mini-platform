@@ -28,7 +28,7 @@ export function MenubarCustomizeBody() {
                 {/* An icon-wide gap, so the widget checkboxes line up with the quick actions' below. */}
                 <span class="mbc-ico-gap" aria-hidden="true" />
                 <span class="tb-cust-t">
-                  <Checkbox checked={w.on} disabled={!w.on && wFull} label={w.title} sub={w.appName}
+                  <Checkbox checked={w.on} disabled={!w.on && wFull} label={<>{w.title}<span class="mbc-from"> {w.appName}</span></>}
                     onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w, appById.peek()))} />
                 </span>
               </li>
@@ -45,7 +45,7 @@ export function MenubarCustomizeBody() {
               <li key={`${a.appId}/${a.id}`} class="tb-cust-row">
                 <Icon name={a.icon ?? "zap"} size={15} />
                 <span class="tb-cust-t">
-                  <Checkbox checked={a.on} disabled={!a.on && aFull} label={a.title} sub={a.appName}
+                  <Checkbox checked={a.on} disabled={!a.on && aFull} label={<>{a.title}<span class="mbc-from"> {a.appName}</span></>}
                     onChange={(on) => void saveMenubar(on ? pinMenubarAction(menubarPrefs.peek(), a) : unpinMenubarAction(menubarPrefs.peek(), a))} />
                 </span>
               </li>

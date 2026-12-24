@@ -7,7 +7,7 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../cor
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
@@ -175,6 +175,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const [procQ, setProcQ] = useState("");
   // The Processes order: none (as Mini reports it) until a chip is pressed; pressing it again goes back.
   const [procSort, setProcSort] = useState<ProcSort>(null);
+  // Another order settles as a whole. New readings move rows by themselves, so rows are never followed one by one here.
+  const procRows = useRef<HTMLTableSectionElement>(null);
+  useSettle(procRows, procSort, SETTLE_SM);
   const filterBox = useRef<HTMLDivElement>(null);
   const [wantFilter, setWantFilter] = useState(false);
   useEffect(() => {
@@ -361,7 +364,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         ) : <div class="tbl-wrap">
           <table class="tbl">
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
-            <tbody>
+            <tbody ref={procRows}>
               {procGroups.flatMap((g) => [
                 <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),

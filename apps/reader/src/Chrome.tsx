@@ -2,8 +2,8 @@
 // Glass = three stacked layers behind the controls, like the original viewer: `.lg-filter` frosts the live page behind the
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
 import type { ComponentChildren, Ref } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Toggle } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { EmptyPanel, Icon, SETTLE_SM, Toggle, personActed, settle } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
@@ -312,6 +312,13 @@ export interface SidebarProps<H extends ResultHit> {
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
+  // Another tab settles in the panel's place when the person picks it, not when a search they are typing opens Results.
+  const body = useRef<HTMLDivElement>(null), shownTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    if (body.current && personActed()) settle(body.current, SETTLE_SM);
+  }, [tab]);
   const contentsMessage = !p.textReady ? p.progress
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
@@ -347,7 +354,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
-      <div class="side-body" role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
+      <div class="side-body" ref={body} role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
         {tab === "pages" ? p.pagesPanel : tab === "outline" ? (
           p.outline.length ? (
             <ul class="outline">

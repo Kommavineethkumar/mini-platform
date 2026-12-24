@@ -25,6 +25,8 @@ export function searchNames(s: SearchableSection): string[] {
  * new ones, read from `LAYOUTS` so a later rename needs nothing here. "Classic" alone already means the Look row, so the new
  * name is found as "Classic layout".
  */
+/** A layout's old name finds it, but the result shows the name it has now ("Tab Zero" → "To do layout"). */
+const NAME_NOW: ReadonlyMap<string, string> = new Map(LAYOUTS.flatMap((l) => (l.aka ?? []).map((old) => [old, `${l.label} layout`] as const)));
 const LAYOUT_WORDS: readonly string[] = LAYOUTS.flatMap((l) => (l.aka?.length ? [`${l.label} layout`, ...l.aka] : []));
 
 /**
@@ -114,9 +116,19 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
       const sc = Math.round(score(k) * 0.9);
       if (sc > best.score) best = { score: sc, match: k };
     }
-    if (best.score > 0) out.push({ value: s.value, label: s.label, icon: s.icon, match: best.match, ...(best.match && ROW_IDS[s.value]?.[best.match.toLowerCase()] ? { row: ROW_IDS[s.value]![best.match.toLowerCase()] } : {}), score: best.score });
+    if (best.score > 0) out.push({ value: s.value, label: s.label, icon: s.icon, match: best.match && (NAME_NOW.get(best.match) ?? best.match), ...(best.match && ROW_IDS[s.value]?.[best.match.toLowerCase()] ? { row: ROW_IDS[s.value]![best.match.toLowerCase()] } : {}), score: best.score });
   }
   return out.sort((a, b) => b.score - a.score);
+}
+
+/** Where the typed words sit in `text`, as [start, end), at the start of a word when there is one there. Null when the match was a looser one. */
+export function markRange(text: string, q: string): [number, number] | null {
+  const query = q.trim().toLowerCase();
+  if (!query) return null;
+  const low = text.toLowerCase();
+  if (low.length !== text.length) return null;
+  const at = low.startsWith(query) ? 0 : low.indexOf(` ${query}`) + 1 || low.indexOf(query);
+  return at < 0 ? null : [at, at + query.length];
 }
 
 /** Arrow-key movement through the results: wraps, and starts at the top. */

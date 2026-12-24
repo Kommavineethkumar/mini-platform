@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NO_LAUNCHER_SETTINGS, type LauncherOwnCommand } from "@mini/types/launcherSettings";
 import { schemaToFields } from "../../state/schema";
-import { aliasMatch, appCommandRows, argumentFields, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows } from "./rows";
+import { aliasMatch, appCommandRows, argumentFields, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows, withScreenUse } from "./rows";
 import { moveBy } from "./keys";
 import { commandPlace, ownId } from "./customize";
 
@@ -31,6 +31,11 @@ describe("command rows", () => {
 
   it("a screen's action is not also listed as a bare action", () => {
     expect([...screenActions([app()])]).toEqual(["action:books.find.v1"]);
+  });
+
+  it("counts a screen's use as its command's, and leaves a run command's to the action", () => {
+    const usage = withScreenUse(new Map([["action:books.find.v1", 7], ["action:books.add.v1", 3]]), appCommandRows([app()]));
+    expect([usage.get("launch:dev.t.books/find"), usage.get("launch:dev.t.books/add"), usage.get("action:books.add.v1")]).toEqual([7, undefined, 3]);
   });
 
   it("hides what the person hid and what starts hidden, and shows the latter once asked", () => {
