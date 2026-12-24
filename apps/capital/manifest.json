@@ -283,8 +283,8 @@
     },
     {
       "id": "capital.backlog.add.v1",
-      "title": "Add an opportunity",
-      "description": "Save an opportunity with its category, energy, and estimated time.",
+      "title": "Add a backlog item",
+      "description": "Save something to do later on the backlog, with its category, energy, and estimated time.",
       "input": {
         "type": "object",
         "properties": {
@@ -326,15 +326,15 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Adds {title} to the backlog as a {minutes}-minute opportunity"
+        "template": "Adds {title} to the backlog as a {minutes}-minute item"
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.list.v1",
-      "title": "List opportunities",
-      "description": "List opportunities in the backlog.",
+      "title": "List backlog items",
+      "description": "List the items on the backlog.",
       "input": {
         "type": "object",
         "properties": {
@@ -353,8 +353,8 @@
     },
     {
       "id": "capital.backlog.complete.v1",
-      "title": "Complete an opportunity",
-      "description": "Mark a backlog opportunity as completed.",
+      "title": "Complete a backlog item",
+      "description": "Mark a backlog item as completed.",
       "input": {
         "type": "object",
         "properties": {
@@ -377,7 +377,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Marks the opportunity {id} completed and takes it off the open backlog"
+        "template": "Marks the backlog item {id} completed and takes it off the open backlog"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -727,7 +727,7 @@
     },
     {
       "id": "capital.backlog.delete.v1",
-      "title": "Delete an opportunity",
+      "title": "Delete a backlog item",
       "description": "Delete the selected record.",
       "input": {
         "type": "object",
@@ -755,21 +755,21 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Deletes the opportunity {id} from the backlog; for 10 minutes Undo in the bar can put it back"
+        "template": "Deletes the item {id} from the backlog; for 10 minutes Undo in the bar can put it back"
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.restore.v1",
-      "title": "Put an opportunity back",
-      "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+      "title": "Put a backlog item back",
+      "description": "Put back a backlog item as an earlier change or delete left it. Refused when it changed since.",
       "input": {
         "type": "object",
         "properties": {
           "item": {
             "type": "object",
-            "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+            "description": "The backlog item as it was, with its id, from an earlier answer's way back."
           },
           "expectedUpdatedAt": {
             "type": "string",
@@ -793,8 +793,8 @@
     },
     {
       "id": "capital.backlog.update.v1",
-      "title": "Update an opportunity",
-      "description": "Update selected fields on a backlog opportunity.",
+      "title": "Update a backlog item",
+      "description": "Update selected fields on a backlog item.",
       "input": {
         "type": "object",
         "properties": {
@@ -841,7 +841,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Changes only the fields you give on the opportunity {id}"
+        "template": "Changes only the fields you give on the backlog item {id}"
       },
       "sideEffect": "local",
       "handler": "worker"

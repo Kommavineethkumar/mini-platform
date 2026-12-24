@@ -41,8 +41,8 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
     ...(live && liveStart !== null ? [{ id: live.hour.id, title: line(live.hour.intention, "This hour"), subtitle: `Now, until ${clock(liveStart + HOUR_MS)}`, tint: "accent" as const, action: done(live.hour.id), open: open(live.hour.id) }] : []),
     ...ahead.slice(0, 3).map(({ h, at }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · in ${span(Math.max(1, Math.round((at - now) / 60_000)))}`, icon: "clock", open: open() })),
     ...over.slice(-3).reverse().map(({ h }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · Over, not closed yet`, tint: "warn" as const, action: done(h.id), open: open(h.id) })),
-    ...fits.map((b) => ({ id: b.id, title: line(b.title, "Opportunity"), subtitle: `From your backlog · ${span(Number(b.minutes) || 60)}`, icon: "flag",
-      action: { id: "capital.hour.plan.v1", label: "Plan it", input: { ...plan, intention: line(b.title, "Opportunity"), category: (categories as readonly unknown[]).includes(b.category) ? b.category : plan?.category }, done: "On the plan, starting now" }, open: open() })),
+    ...fits.map((b) => ({ id: b.id, title: line(b.title, "Backlog item"), subtitle: `From your backlog · ${span(Number(b.minutes) || 60)}`, icon: "flag",
+      action: { id: "capital.hour.plan.v1", label: "Plan it", input: { ...plan, intention: line(b.title, "Backlog item"), category: (categories as readonly unknown[]).includes(b.category) ? b.category : plan?.category }, done: "On the plan, starting now" }, open: open() })),
   ];
   const next = ahead[0], wait = next ? Math.max(1, Math.round((next.at - now) / 60_000)) : 0;
   const base = {

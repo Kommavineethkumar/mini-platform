@@ -1,6 +1,6 @@
 // "The bar knows the pane", a dry run in the Capital pane (CONTRACT § 5, "A dry run in the pane"): while the command bar is
 // open over Capital and the person arrows onto planning, closing or deleting an hour, changing the backlog or the Agent queue,
-// what it would do is drawn in the pane before anything runs: the hour, opportunity or task it touches is outlined where the
+// what it would do is drawn in the pane before anything runs: the hour, backlog item or task it touches is outlined where the
 // page shows it, a new one shows as a dashed ghost row, and a strip along the bottom of the pane (the bar covers the top)
 // says what would happen and whether Undo in the bar could take it back. Only drawn: nothing here can be pressed, nothing is
 // read, written or stored, the page shown stays the page shown, and the drawing goes when the shell says so (the row moved,
@@ -68,7 +68,7 @@ export function dryMarkFor(drawn: DrawnDryRun | null, tab: string): DryMark | nu
   }
 }
 
-/** The dashed ghost row a new hour, opportunity or task would be. Hidden from screen readers: the strip says the same. */
+/** The dashed ghost row a new hour, backlog item or task would be. Hidden from screen readers: the strip says the same. */
 export function DryGhost({ ghost }: { ghost: NonNullable<DryMark["ghost"]> }) {
   return (
     <article class="dry-ghost" aria-hidden="true">

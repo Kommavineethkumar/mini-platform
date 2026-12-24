@@ -108,3 +108,10 @@ it("the manifest's samples are sound", () => {
   expect(manifest.widgets.map((w) => w.title)).toEqual(["Next hour", "This week"]);
   for (const w of manifest.widgets) sound(w.preview);
 });
+
+it("nothing a person reads says \"opportunity\": it is a backlog item, as on the page", () => {
+  const read = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(read) : []);
+  expect(read(manifest).filter((s) => /opportunit/i.test(s) && !s.includes("Opportunity Development"))).toEqual([]);
+  const w = nextHourWidget([], [item("x", 30, { title: "" })], NOW);
+  expect(w.items?.[0]?.title).toBe("Backlog item");
+});
