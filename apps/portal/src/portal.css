@@ -477,6 +477,10 @@
 
 /* The remove button on an email chip in the invite dialog. */
 .portal-chip-x { all: unset; box-sizing: border-box; cursor: pointer; margin-left: var(--sp-05); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+.portal-chip-x:hover:not(:disabled) { color: var(--ink); }
+/* The invite field is a box round its chips and its input, so the box wears the focus ring, and a long address wraps inside it. */
+div:has(> #invite-emails:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; height: auto; min-height: 22px; padding-block: var(--sp-05); white-space: normal; overflow-wrap: anywhere; }
 .portal-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 
 /* Role help under the member filters, and the two-up role cards in the invite dialog. */
@@ -502,7 +506,7 @@
   .mini-toast .ib.tx { width: 44px; height: 44px; }
   .mini-dialog #invite-emails { min-height: 44px; }
   /* The chip's remove button is 44 x 44 to the finger and still 6 px of glyph on screen: the negative margins give the extra box back to the chip's line. */
-  .portal-chip-x { width: 44px; height: 44px; margin: 0 -19px 0 -17px; }
+  .portal-chip-x { width: 44px; height: 44px; margin: calc((22px - 44px) / 2) -19px calc((22px - 44px) / 2) -17px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -831,7 +835,7 @@
 .pt-bundle-mark { display: flex; }
 .pt-bundle-mark[data-state="passed"] { color: var(--ok); }
 .pt-bundle-mark[data-state="failed"] { color: var(--danger); }
-.pt-bundle-cmd { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--wash); border-radius: var(--r-in); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.pt-bundle-cmd { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--wash); border-radius: var(--r-md); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 
 /* Policies: the areas are a grouped list beside the editor; in a narrow pane the list gives way to one labelled select. */
 .portal-policy { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
@@ -906,7 +910,7 @@
 .cap { font-size: var(--pt-fs-sm); line-height: 1.35; letter-spacing: 0; text-transform: none; }
 
 /* Browser folds ("Technical details", "Paste SVG code instead") wear Mini's chevron, not the platform's black triangle. */
-details > summary { display: flex; align-items: center; gap: var(--sp-15); width: fit-content; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
+details > summary { display: flex; align-items: center; gap: var(--sp-15); width: fit-content; min-height: var(--hit-sm); list-style: none; font-size: var(--fs-sm); color: var(--muted); }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::before {
   content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border: solid currentColor; border-width: 1.5px 1.5px 0 0;
@@ -945,6 +949,43 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-can > ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .pt-can li { display: flex; align-items: flex-start; gap: var(--sp-15); }
 .pt-can li > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
+
+/* Plain markup. The work order, evidence, handoff and rehearsal readers write bare sections, headings, paragraphs and lists, which
+   wore the browser's own margins and indents, with neighbouring buttons touching. They take Mini's sizes and spacing here. Everything
+   sits in :where(), so any class or inline style wins; only the two dialog rules carry weight, to follow `.mini-dialog p` above. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(p) { margin: var(--sp-2) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(h3, h4, h5) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(h3) { font-size: var(--fs-title); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(h5) { font-size: var(--fs-sm); }
+:where(.portal-page) > :where(h2:not([class], [style])) { margin: 0; font-size: var(--pt-fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(ul, ol):where(:not([class], [style])) { margin: var(--sp-2) 0; padding-inline-start: var(--sp-5); overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(dl):where(:not([class], [style*="margin"])) { margin: var(--sp-2) 0; overflow-wrap: anywhere; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(dt) { font-size: var(--fs-sm); color: var(--muted); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(dd) { margin: 0 0 var(--sp-2); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(blockquote) { margin: var(--sp-1) 0; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); color: var(--ink2); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article):where(:not([class], [style])) { margin: var(--sp-3) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(p, h3, h4, h5, section):where(:first-child) { margin-top: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(p, ul, dl, section):where(:last-child) { margin-bottom: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(fieldset):where(:not([class])) { min-width: 0; margin: 0; padding: 0; border: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(legend) { padding: 0; margin-bottom: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.mini-dialog :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > p:not(:first-child) { margin-top: var(--sp-2); }
+.mini-dialog :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > p:not(:last-child) { margin-bottom: var(--sp-2); }
+/* A field written as a bare label takes its own line; its text box fills it. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, .portal-fieldset) > :where(label):where(:not([class], [style])) { display: block; margin: var(--sp-2) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label) > :where(textarea):where(:not([style])) { display: block; width: 100%; margin-top: var(--sp-1); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article):where(:not([class], [style*="flex"], [style*="grid"])) > :where(div):where(:has(> .lbl)) { margin: var(--sp-2) 0; }
+/* So does one inside a plain div, and its input or list sits under its words like every other field. A list is never wider than its box. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { display: block; margin: var(--sp-2) 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type]), select):where(:not([style])) { display: block; margin-top: var(--sp-1); }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type])):where(:not([style])) { width: 100%; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(select) { max-width: 100%; }
+/* A row, a column or a grid spaces its own children: a margin there doubles the gap, or lifts a line off its button's middle. */
+:where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-policy-nav, .portal-policy-main, .portal-fold-stack, .pt-touch-areas, .adm-list-detail, .pt-bundle, .pt-bundle-last, .pt-queue-detail, .msg-note, .msg-more, .msg-list-head) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label) { margin-block: 0; }
+:where(.portal-page, .mini-sheet, .mini-dialog) :where([style*="display: flex"], [style*="display: grid"]) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label, input, select, textarea) { margin-block: 0; }
+/* A lone button in a column is as wide as its words, not a bar across the page or the dialog. */
+:where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, .msg-members-add, :is(.portal-page, .adm-queue-main, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.btn) { align-self: flex-start; }
+/* Buttons in running markup keep a gap between them, and between their lines when they wrap. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
 
 /* Work you gave out (sections/GaveOut.tsx): a row's words and its question sit under the task, in line with its title. */
 .pt-gave { display: flex; flex-direction: column; gap: var(--sp-3); }

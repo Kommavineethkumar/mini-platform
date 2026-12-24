@@ -2,8 +2,9 @@
 // Shared files (Labs), as Amy meets it: the view runs against the real worker on a fake disk, and shares one set of rooms with Ben.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { type Answer, type Ask, ASKS_ROOM, dayOf } from "../src/shelf/asks";
 import { copyRoom, MAX_SHARED_BYTES, newToken, piecesFor, sha256, type SharedFile, SHELF_ROOM, splitPieces, pieceId, talkRoom } from "../src/shelf/shelf";
 import { fakeCtx } from "./fake-ctx";
 import { type FakeClient, FakeRooms, type FakeScope } from "./fake-rooms";
@@ -62,12 +63,14 @@ const root = document.body.appendChild(document.createElement("div"));
 let server: FakeRooms, amy: FakeClient;
 const AMY = { id: "u-amy", name: "Amy" }, BEN = { id: "u-ben", name: "Ben" };
 afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
+// The dialogs are fetched when first opened. Once they are here, opening one takes no longer than a turn.
+beforeAll(async () => { await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile")]); });
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
 const FILES = { "Budget.csv": "Item,Cost\nPaper,40\n", "Plan.md": "# Plan\n\nMeet <b>Ben</b>\n", "docs/Notes.txt": "one\ntwo\n", ".env": "SECRET=1", "server.txt": "hello" };
 
-async function mount({ on = true, files = FILES as Record<string, string>, scope = {} as Partial<FakeScope>, rooms = new FakeRooms(), params = {} as Record<string, unknown>, folder = true } = {}) {
+async function mount({ on = true, files = FILES as Record<string, string>, scope = {} as Partial<FakeScope>, rooms = new FakeRooms(), params = {} as Record<string, unknown>, folder = true, picking = false } = {}) {
   place.folder = folder;
-  sdk.settings = on ? { labsShelf: true } : {};
+  sdk.settings = on ? { labsShelf: true, ...(picking ? { labsPick: true } : {}) } : {};
   sdk.params = params;
   server = rooms;
   amy = server.client(AMY, scope);
@@ -426,4 +429,279 @@ it("tries a copy again by itself once the person is back online", async () => {
   for (const [id, e] of held) server.room("ws1", copyRoom(file.copy)).set(id, e);
   await act(() => amy.setOnline(true)); await settle(12);
   expect(pane()?.querySelector(".pv-page h1")?.textContent).toBe("Agenda");
+});
+
+// ------------------------------------------------------------------ Ask for a file
+
+const CARA = { id: "u-cara", name: "Cara" };
+/** A teammate asks, as their own Mini would. */
+function asks(what: string, over: Partial<Ask> = {}, by = (over.by ?? BEN).id): Ask {
+  const ask: Ask = { v: 1, kind: "ask", id: newToken(), what, by: BEN, at: server.clock, ...over };
+  server.put("ws1", ASKS_ROOM, ask.id, ask, by);
+  return ask;
+}
+const answers = (ask: Ask, file: SharedFile, by = file.by.id) => { const value: Answer = { v: 1, kind: "answer", id: file.id, ask: ask.id, by: file.by, at: server.clock }; server.put("ws1", ASKS_ROOM, file.id, value, by); };
+const needed = () => sheet()?.querySelector<HTMLElement>(".shelf-needed") ?? null;
+const wanted = () => [...(needed()?.querySelectorAll(".shelf-ask > strong") ?? [])].map((el) => el.textContent);
+const dialog = (words: string) => [...document.body.querySelectorAll<HTMLElement>(".mini-dialog")].find((d) => d.querySelector(".dh")?.textContent?.includes(words)) ?? null;
+const listed = () => [...server.room("ws1", SHELF_ROOM).values()].map((e) => e.value as SharedFile);
+const requests = () => [...server.room("ws1", ASKS_ROOM).values()].map((e) => e.value as Ask | Answer);
+
+it("asks for a file only once Ask is pressed, says who will see it, and takes it back with Undo", async () => {
+  await mount();
+  await openShelf();
+  await press(button(sheet(), "Ask for a file…")); await settle();
+  const form = dialog("Ask for a file");
+  // Inside the sheet the kit would give the keyboard to the close button, and a typed space would press it.
+  expect(form?.closest(".mini-sheet") ?? null).toBeNull();
+  expect(document.activeElement).toBe(form?.querySelector("input"));
+  expect(form?.textContent).toContain("Everyone who can open Acme will see this in Shared files, with your name. No message is sent.");
+  // Nobody has shared or asked here, so there is no list of people to pick from.
+  expect(form?.querySelector("select")).toBeNull();
+  expect(button(form, "Ask")?.disabled).toBe(true);
+  await type(form?.querySelector<HTMLInputElement>("input:not([type=date])") ?? null, "  The March budget ");
+  await type(form?.querySelector<HTMLInputElement>("input[type=date]") ?? null, "2020-01-01");
+  expect(form?.textContent).toContain("Pick today or a later day.");
+  expect(button(form, "Ask")?.disabled).toBe(true);
+  await type(form?.querySelector<HTMLInputElement>("input[type=date]") ?? null, dayOf(Date.now()));
+  await settle();
+  expect(requests()).toEqual([]);
+  await press(button(form, "Ask")); await settle();
+  expect(dialog("Ask for a file")).toBeNull();
+  expect(requests()).toMatchObject([{ kind: "ask", what: "The March budget", by: AMY, due: dayOf(Date.now()) }]);
+  expect(needed()?.textContent).toContain("You asked · Today");
+  // One's own request is not something to answer.
+  expect(needed()?.textContent).not.toContain("Share a file for this");
+
+  await press(button(needed(), "Take back")); await settle();
+  expect(requests()).toEqual([]);
+  expect(needed()?.textContent).toContain("Request taken back.");
+  await press(button(needed(), "Undo")); await settle();
+  expect(requests()).toMatchObject([{ what: "The March budget" }]);
+  expect(wanted()).toEqual(["The March budget"]);
+});
+
+it("shows a teammate's request as it arrives, and shares the file picked for it only after Share file", async () => {
+  await mount();
+  await openShelf();
+  let ask = {} as Ask;
+  await act(() => { ask = asks("The <b>March</b> budget", { due: "2026-01-05", to: AMY }); }); await settle();
+  expect(needed()?.querySelector("strong")?.innerHTML).toBe("The &lt;b&gt;March&lt;/b&gt; budget");
+  expect(needed()?.textContent).toContain("Ben asks you");
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("Ben asks you for a file: The <b>March</b> budget");
+
+  await press(button(needed(), "Share a file for this: The <b>March</b> budget")); await settle();
+  const chooser = dialog("Choose a file for Ben");
+  expect(document.activeElement).toBe(chooser?.querySelector(".picker-list button"));
+  const row = (name: string) => [...(chooser?.querySelectorAll<HTMLButtonElement>(".shelf-choice") ?? [])].find((b) => b.querySelector(".file-name")?.textContent === name);
+  // A folder opens in place; nothing hidden is offered.
+  expect(row(".env")).toBeUndefined();
+  await press(row("docs")); await settle();
+  await press(row("Notes.txt")); await settle();
+  expect(share()?.textContent).toContain("This answers Ben's request: “The <b>March</b> budget”");
+  expect(share()?.querySelector("input")?.value).toBe("For Ben: The <b>March</b> budget");
+  expect(everything()).not.toContain("Notes");
+
+  await press(button(share(), "Share file")); await settle(20);
+  expect(listed()).toMatchObject([{ name: "Notes.txt", by: AMY, why: "For Ben: The <b>March</b> budget" }]);
+  expect(requests()).toContainEqual(expect.objectContaining({ kind: "answer", ask: ask.id, id: listed()[0]?.id, by: AMY }));
+  expect(everything()).not.toContain("docs");
+  expect(sdk.toast).toHaveBeenCalledWith("Shared Notes.txt for Ben");
+  // Back at the list, where the request shows its file.
+  expect(needed()?.textContent).toContain("You shared Notes.txt for Ben");
+  expect(button(needed(), "Share a file for this: The <b>March</b> budget")).toBeNull();
+  // The file is taken off again, so the request is needed again.
+  await pick("Notes.txt"); await press(button(pane(), "Stop sharing…")); await settle();
+  await press(button(dialog("Stop sharing this file?"), "Stop sharing")); await settle(12);
+  expect(requests()).toHaveLength(1);
+  expect(needed()?.textContent).toContain("Ben asks you");
+});
+
+it("tells the person who asked, with both files one press away, until they are done with it", async () => {
+  await mount();
+  const ask = asks("The March budget", { by: AMY });
+  await openShelf();
+  await act(async () => { answers(ask, await bens("budget.xlsx", "x")); }); await settle();
+  await act(async () => { answers(ask, await bens("old budget.csv", "a,b", { by: CARA }, CARA.id)); }); await settle();
+  expect(button(needed(), "Ben shared budget.xlsx for you")).not.toBeNull();
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toContain("Cara shared old budget.csv for you");
+  await press(button(needed(), "Cara shared old budget.csv for you")); await settle();
+  expect(pane()?.querySelector("h3")?.textContent).toBe("old budget.csv");
+  await press(button(needed(), "Done")); await settle();
+  expect(needed()?.textContent).toContain("Request closed. The files stay shared.");
+  expect(wanted()).toEqual([]);
+  expect(names()).toHaveLength(2);
+  await press(button(needed(), "Undo")); await settle();
+  expect(button(needed(), "Ben shared budget.xlsx for you")).not.toBeNull();
+});
+
+it("shows three requests and the rest on demand, and counts them in the folder's menu", async () => {
+  await mount();
+  for (let i = 1; i <= 6; i++) { server.clock += 1; asks(`Thing ${i}`); }
+  await settle();
+  await openMore(root);
+  expect(menuItem("Shared files")?.textContent).toContain("6 needed");
+  await press(menuItem("Shared files")); await settle();
+  expect(wanted()).toEqual(["Thing 6", "Thing 5", "Thing 4"]);
+  await press(button(needed(), "Show all 6"));
+  expect(wanted()).toHaveLength(6);
+  await press(button(needed(), "Show fewer"));
+  expect(wanted()).toHaveLength(3);
+});
+
+it("offers the people it knows, and says that the others see the request too", async () => {
+  await mount();
+  await bens("Agenda.md", "# Agenda");
+  await openShelf();
+  await press(button(sheet(), "Ask for a file…")); await settle();
+  const form = dialog("Ask for a file"), who = form?.querySelector("select") ?? null;
+  expect([...(who?.options ?? [])].map((o) => o.textContent)).toEqual(["Anyone", "Ben"]);
+  await act(() => { if (who) { who.value = BEN.id; who.dispatchEvent(new Event("change", { bubbles: true })); } });
+  expect(form?.textContent).toContain("with your name, not only Ben.");
+  await type(form?.querySelector<HTMLInputElement>("input:not([type=date])") ?? null, "The logo");
+  await press(button(form, "Ask")); await settle();
+  expect(requests()).toMatchObject([{ what: "The logo", to: BEN }]);
+  expect(needed()?.textContent).toContain("You asked Ben");
+});
+
+it("lets someone who can only look see what is needed, and nothing to press", async () => {
+  await mount({ scope: { role: "viewer", capabilities: { canRead: true, canWrite: false, canArrange: false } } });
+  asks("The March budget");
+  await openShelf();
+  expect(wanted()).toEqual(["The March budget"]);
+  expect(needed()?.querySelectorAll("button")).toHaveLength(0);
+  expect(button(sheet(), "Ask for a file…")).toBeNull();
+});
+
+it("lets an owner remove someone else's request after asking, and a member not", async () => {
+  await mount();
+  asks("Something old");
+  await openShelf();
+  expect(button(needed(), "Remove Ben's request: Something old")).toBeNull();
+  await act(() => amy.setScope({ role: "owner" })); await settle();
+  await press(button(needed(), "Remove Ben's request: Something old")); await settle();
+  expect(requests()).toHaveLength(1);
+  await press(button(dialog("Remove this request?"), "Remove")); await settle();
+  expect(requests()).toEqual([]);
+});
+
+it("keeps requests to read offline, and changes none", async () => {
+  await mount();
+  asks("The March budget"); asks("My own", { by: AMY });
+  await openShelf();
+  await act(() => amy.setOnline(false)); await settle();
+  expect(wanted()).toHaveLength(2);
+  expect(button(needed(), "Share a file for this: The March budget")?.disabled).toBe(true);
+  expect(button(needed(), "Take back: My own")?.disabled).toBe(true);
+  await press(button(sheet(), "Ask for a file…")); await settle();
+  const form = dialog("Ask for a file");
+  await type(form?.querySelector<HTMLInputElement>("input:not([type=date])") ?? null, "The logo");
+  expect(form?.textContent).toContain("You're offline. You can ask when you're connected.");
+  expect(button(form, "Ask")?.disabled).toBe(true);
+});
+
+it("leaves out requests and answers that lie, and drops a request with the workspace it was picked in", async () => {
+  await mount();
+  const real = asks("The March budget");
+  asks("Forged", {}, "u-mallory");
+  asks("Folder", { folder: "docs" } as Partial<Ask>);
+  asks("x".repeat(5000));
+  server.put("ws1", ASKS_ROOM, newToken(), { v: 1, kind: "ask", what: { toString: "x" } }, BEN.id);
+  answers(real, await bens("Agenda.md", "# Agenda"), "u-mallory");
+  await openShelf();
+  expect(wanted()).toEqual(["The March budget"]);
+  expect(needed()?.textContent).not.toContain("Agenda.md");
+  await press(button(needed(), "Share a file for this: The March budget")); await settle();
+  expect(dialog("Choose a file for Ben")).not.toBeNull();
+  await act(() => { sdk.context = { workspace: "other" }; amy.setScope({ key: "ws2", label: { workspace: "Birch" } }); for (const fn of sdk.listeners.get("context") ?? []) fn(sdk.context); }); await settle(12);
+  expect(dialog("Choose a file for Ben")).toBeNull();
+  await openShelf();
+  expect(sheet()?.textContent).not.toContain("March");
+  expect([...amy.open].every((r) => r.scope.key === "ws2")).toBe(true);
+});
+
+it("shares the file all the same when the request was closed meanwhile", async () => {
+  await mount();
+  const ask = asks("The March budget");
+  await openShelf();
+  await press(button(needed(), "Share a file for this: The March budget")); await settle();
+  await press([...(dialog("Choose a file")?.querySelectorAll<HTMLButtonElement>(".shelf-choice") ?? [])].find((b) => b.textContent?.startsWith("Plan.md"))); await settle();
+  await act(() => { server.drop("ws1", ASKS_ROOM, ask.id); }); await settle();
+  expect(share()?.textContent).toContain("This request is closed. You can still share the file.");
+  await press(button(share(), "Share file")); await settle(20);
+  expect(listed()).toHaveLength(1);
+  expect(requests()).toEqual([]);
+  expect(sdk.toast).toHaveBeenCalledWith("Shared Plan.md with Acme");
+});
+
+// ------------------------------------------------------------------ Several files at once
+
+const pickRows = async (...names: string[]) => { for (const name of names) await act(() => { row(name)?.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true, cancelable: true })); }); await settle(); };
+const many = () => dialog("with Acme");
+
+it("offers to share picked files in a team only, and never folders alone", async () => {
+  await mount({ picking: true });
+  await pickRows("docs");
+  expect(button(root, "Move to…")).not.toBeNull();
+  expect(button(root, "Share with Acme…")).toBeNull();
+  await pickRows("Plan.md");
+  expect(button(root, "Share with Acme…")).not.toBeNull();
+  await act(() => amy.setScope({ capabilities: { canRead: true, canWrite: false, canArrange: false } })); await settle();
+  expect(button(root, "Share with Acme…")).toBeNull();
+});
+
+it("lists every picked file, leaves out those that can't go with the reason, and shares the rest with one press", async () => {
+  await mount({ picking: true, files: { ...FILES, "id_rsa": "KEY", "Big.txt": "x".repeat(MAX_SHARED_BYTES + 200_000), "Empty.txt": "" } });
+  await pickRows("Plan.md", "Budget.csv", "id_rsa", "Big.txt", "Empty.txt", "docs");
+  await press(button(root, "Share with Acme…")); await settle();
+  expect(many()?.textContent).toContain("Share 2 files with Acme");
+  expect([...(many()?.querySelectorAll('[aria-label="Files to share"] strong') ?? [])].map((el) => el.textContent).sort()).toEqual(["Budget.csv", "Plan.md"]);
+  const out = many()?.querySelector('[aria-label="Left out"]')?.textContent;
+  for (const why of ["may hold passwords or keys", "This file is 2.2 MB", "This file is empty", "Only a file can be shared, not a folder."]) expect(out).toContain(why);
+  await type(many()?.querySelector("input") ?? null, "For Monday"); await settle();
+  expect(server.names()).toEqual([]);
+  await press(button(many(), "Share 2 files")); await settle(40);
+  expect(many()).toBeNull();
+  expect(listed().map((f) => [f.name, f.why])).toEqual(expect.arrayContaining([["Plan.md", "For Monday"], ["Budget.csv", "For Monday"]]));
+  expect(listed()).toHaveLength(2);
+  expect(sdk.toast).toHaveBeenCalledWith("Shared 2 files with Acme");
+  expect(everything()).not.toContain("KEY");
+  // Nothing is picked any more.
+  expect(button(root, "Move to…")).toBeNull();
+});
+
+it("keeps what arrived when a later file fails, says which did not go, and shares it on a second press", async () => {
+  await mount({ picking: true });
+  await pickRows("Budget.csv", "Plan.md", "server.txt");
+  await press(button(root, "Share with Acme…")); await settle();
+  const plan = disk.fake.files.get("Plan.md");
+  disk.fake.files.delete("Plan.md");
+  await press(button(many(), "Share 3 files")); await settle(50);
+  expect(listed().map((f) => f.name).sort()).toEqual(["Budget.csv", "server.txt"]);
+  expect(many()?.textContent).toContain("Shared 2 of 3 files with Acme. Not shared: Plan.md.");
+  expect(many()?.textContent).toContain("This file is no longer in this place.");
+  if (plan) disk.fake.files.set("Plan.md", plan);
+  await press(button(many(), "Share the other file")); await settle(30);
+  expect(many()).toBeNull();
+  expect(listed()).toHaveLength(3);
+  expect(sdk.toast).toHaveBeenCalledWith("Shared 3 files with Acme");
+});
+
+it("stops when the person cancels or the connection drops, and nothing goes out later by itself", async () => {
+  await mount({ picking: true });
+  await pickRows("Budget.csv", "Plan.md", "server.txt");
+  await press(button(root, "Share with Acme…")); await settle();
+  // The first file arrives, then the connection is gone.
+  const off = server.put.bind(server);
+  server.put = (key, name, id, value, by) => { const seq = off(key, name, id, value, by); if (name === SHELF_ROOM) queueMicrotask(() => amy.setOnline(false)); return seq; };
+  await press(button(many(), "Share 3 files")); await settle(40);
+  expect(many()?.textContent).toContain("Shared 1 of 3 files with Acme.");
+  expect(many()?.textContent).toContain("You're offline, so nothing changed.");
+  server.put = off;
+  await act(() => amy.setOnline(true)); await settle(12);
+  expect(listed()).toHaveLength(1);
+  await press(button(many(), "Share the other 2"));
+  await press(button(many(), "Cancel")); await settle(40);
+  expect(many()?.textContent).toContain("You stopped before this one.");
+  expect(listed().length).toBeLessThan(3);
 });
