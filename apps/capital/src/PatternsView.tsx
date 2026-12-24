@@ -139,7 +139,7 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
   </>;
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
-      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
+      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> kind="choice" label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
       : <div class="cw-top"><h2>7-day patterns</h2>{copyButton}</div>}
     {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
       selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}

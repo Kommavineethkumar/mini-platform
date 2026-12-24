@@ -171,6 +171,15 @@ Added 2026-12-24. "Reply" beside a message in Portal's Messages answers that one
 - The portal tells the author of the answered message, in a channel too, as it already did for `replyTo`.
 - A notice, a message still being sent and a conversation someone may only read have no "Reply".
 
+### Answering with one press
+
+Added 2026-12-24. "React" beside a message in Portal's Messages puts one of five marks on it: Agree, Love it, Celebrate, Looking or Done, the same five as on a task's comments (`apps/portal/src/sections/MessageMarks.tsx` and `apps/portal/src/useMarks.ts`; the portal's side is in `crates/mini-portal/src/service/message_marks.rs`).
+
+- The marks stand under the message with how many put each, and who did in the tooltip. Pressing one adds yours or takes it back.
+- A mark tells nobody, moves no read mark and does not bring the conversation up. It is for what would otherwise be a message to everyone that says "ok".
+- A mark is seen as it is made. The event names the message only; the marks are read with the messages' own permission, so an app without it learns nothing of them.
+- There are none where someone in the conversation is on another portal or in another organisation, since they would not see them, and none to put where someone may only read. A portal from before them shows no "React".
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
@@ -188,7 +197,7 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 
 **What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
 
-**What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done.
+**What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done, and the second also once the reader says that they still have it.
 
 **What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
 
@@ -211,6 +220,8 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **Reply** (or R on the row) opens a box under the row. The line under the box says who is told and who can read the answer, from the conversation or the task as it is now. A reply alone tells nobody on the Portal, so the answer mentions whoever wrote; a direct message needs no mention, and a bot gets none.
 - **What was said around it** is above the box while a reply is written: up to three lines before the words answered and two after, or a task's last three comments. It is what was read to say who hears the answer, so nothing more is asked of the Portal. Lines from the Portal itself are left out.
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
+- **Give back** and **I still have this** show when a teammate wants a task back. Giving back assigns the task to them and leaves "Giving this back." on it, so Team Board says the same; the Portal refuses when the task went to somebody else in the meantime. "I still have this" is the same answer as on the board, and settles the row.
+- **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment without writing: it leaves a thumbs up on the comment and notifies nobody. It is not offered where the row asks for something else (a look, the task back), nor in a conversation, which has no reactions.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
@@ -312,6 +323,21 @@ Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with th
 - **All of them.** The list "Discussions" has a third choice, "Decisions", once there is one: by item, the newest decision first, resolved items too. A row opens the item with its discussion. Its lines are the ones in the index: no conversation is read for a list.
 - **A task** is made by a small form in the composer's place: the comment as its title, and "No one yet" or somebody the board can give work to. Nothing is written before "Make task". It goes on the Portal's board of the item's workspace or project by the route Team Board uses (`POST /workspaces|projects/{id}/tasks`), as the person who pressed. Its description says which item it came from, has the whole comment when the title is not all of it, and ends with the link to the item. It is offered only where Team Board is on.
 - **Known limits.** "Task made" under a comment, with "Open", is remembered by the window that made the task and no longer; nobody else sees it. Team Board shows the link in a description as text, to be pasted in Mini's search. An answer that is lost on the way back is said as that, because the Portal cannot tell a second try from a second task. A Mini from before this drops `decided` when it writes the entry. `by` proves nothing, as in the rest of the entry.
+
+### A question with answers
+
+Added 2026-12-24. "Ask with answers" in the discussion's composer turns the box into a question (200 characters), two to five answers (60 each) and one choice, one answer or several. Teammates pick with one press, and nobody has to count comments (`ui/shell/src/frame/ItemQuestion.tsx`, `state/itemQuestions.ts`, rules in `itemQuestionLogic.ts`).
+
+- **The question is a message** in the item's channel, `subject: "question"`, so notifications, unread and the counts are those of any comment. Its body is plain text, "Blue or green?", then a line for each answer, "1. Blue", and "Pick one or several." at the end where that is so. An older Mini and Portal's Messages show that text. Who asks, the words and the answers are read from the message and from nowhere else; one that is not whole is drawn as text.
+- **Picking.** A press picks, a press on another answer changes it, a press on one's own takes it back. Each answer has a quiet bar, a count and a tick on one's own; who picked it shows on hover and focus and is in the button's name ("Blue, 2: Priya and Leo"). Before the first pick a line says that everyone in the workspace or project sees who picked what. The press shows at once and goes back, with words, when the Portal did not take it.
+- **The room.** `picks` under app id `core`. One entry per person and question, `pick:<message>:<their Portal user id>`: `{ v: 1, conversation, place, picks: [0] }`, where `place` is the message's seq. One per question by whoever asked, `ask:<message>`: `{ v: 1, conversation, place, closed? }`, where `closed` is how many people had picked.
+- **Whose it is.** As with a status, an entry counts only when the Portal's stamp (`by`) is the person its id names, and a closing only when the stamp is whoever sent the message. No name and no result is taken from what an entry says of others: every Mini counts the picks itself. What a changed Mini of a teammate who may write can do is delete a pick or write over it, never change it into another.
+- **It waits first.** An open question by somebody else that the person has not answered stands above the decisions: "Priya asks: Blue or green?", the newest one, with how many more there are. A press goes to it. One further back than the messages on screen is found by the `place` in its `ask` entry, one read each, ten at most. It is no count and no badge.
+- **Closing.** Whoever asked has "Close the question", with Undo. The room's own order ends the count: a pick with a later seq is not in it. A question nobody closes closes by itself after 30 days. A closed one shows the result with the names in view and, to whoever asked, "Mark as decided" when one answer has the most.
+- **As a decision** it reads "Decided: Blue or green? Green". The question's words come from the message; which of its answers it was comes from the line in the index, and counts only when it is one of them.
+- **Tidied.** Whoever asks or closes takes out entries that say nothing, and closing takes out what was taken back. Over 400 entries, whole closed questions go, the longest untouched first, down to 320; an open one never does. `closed` then tells that picks are missing, and the question says that they are no longer kept instead of showing a wrong result. Entries of a question whose message is not in the discussion are taken out by the next person who looks for it.
+- **Viewers and guests** see the question, the counts and the names, and have nothing to press.
+- **Known limits.** Anyone in the workspace or project can read the room, also of a discussion they are not in; it holds no words. A question cannot be changed after it was sent, and its form has no list of people for @; a mention picked in the comment before stays. In Portal's Messages it is text and cannot be answered. An `ask` entry that a teammate's changed Mini writes over makes a closed question open again until it is closed once more. Whoever changes their pick in the moment it is closed loses the earlier one.
 
 ### What changed
 
