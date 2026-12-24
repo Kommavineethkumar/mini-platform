@@ -157,7 +157,7 @@ try {
     await frame.getByRole("button", { name: /^More for Your order/ }).click(); await frame.getByRole("menuitem", { name: /^Stop watching/ }).click();
     await until("the row is gone", async () => (await frame.getByRole("region", { name: "With your sign-in" }).count()) === 0);
   });
-} catch (e) { console.log(`       ${e.message}`); } finally {
+} catch (e) { await check("the whole of it ran", () => { throw e; }); } finally {
   const mine = t.errors.filter((e) => !/Failed to load resource|Permissions policy violation/.test(e));
   socket.close(); await t.close();
   srv.close(); srv.closeAllConnections?.();
