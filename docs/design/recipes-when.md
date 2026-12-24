@@ -17,6 +17,8 @@ schedule", "When something happens"), the same way to take an answer from what h
 | A download finishes | the Browser (`recipes.trigger.event.v1`), never for a private tab | file name, site |
 | Something in an app | the app, as in cross-app-flow.md | what that app sends |
 
+A page that is watched is one of those: it needs no lab, and has rules of its own ([recipes-page-change.md](recipes-page-change.md)).
+
 With the lab on, "When something happens" shows these four and the sheet reads as one sentence: "When a PDF arrives in Invoices, do
 Review a file". The fourth is the picker everybody has, and keeps what it always kept. With the lab off the sheet has only that
 picker; a routine made with the lab on keeps working and its own sheet still shows the four.
@@ -53,7 +55,8 @@ or `{on: "download", match?}`. Its `schedule` is then `{ kind: "event" }`, as fo
   `event_context` block (`core.ts` `eventContextBlock`), marked as data. What one of Mini's apps sent stands in the prompt, and a
   line after the block says that it is data (`whenFire.ts` `eventAnswers`). A `{{event.…}}` in a prompt always points at the block.
 * An agent part started by an event never runs looser than Ask. Steps keep the recipe's mode, the routine's list of allowed
-  actions, and "asks you first" (skipped, and said so), exactly as a scheduled run.
+  actions. A step that asks first waits up to a day for the person's yes instead of being left out
+  ([recipes-app-events.md](recipes-app-events.md), "Nobody is there").
 
 ## An event on Schedule
 
@@ -132,7 +135,7 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
   and when nothing fits, with a few of the names that are there.
 * A press on one shows what the recipe would do with it. That is the Preview (`practice.ts`) told what a routine's run is told
   (`PracticeDeps.routine`): the event, the answers from the same `eventAnswers`, the routine's own list of allowed actions, steps
-  that ask first skipped, and the agent's prompt as a run sends it.
+  that ask first named as the ones a real run waits at, and the agent's prompt as a run sends it.
 * All of it runs in the view, as this app, on the person's press, and only reads. There is no action for it, and nothing is kept.
 
 ## Run again, and why it did not start
@@ -153,5 +156,5 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
 
 ## Later
 
-Page changes, and one note per meeting shared with "Take notes" in
+One note per meeting shared with "Take notes" in
 Schedule (`notes.meeting.start.v1` needs exact times and a list of people, which a step can't pass on yet).

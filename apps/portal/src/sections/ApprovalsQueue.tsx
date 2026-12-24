@@ -108,7 +108,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   usePageKeys(panel, { a: !busy && ready ? () => void decide("approve", true) : undefined, d: busy ? undefined : decline.start });
   return (
     <div ref={panel} class="pt-queue-detail">
-      <ListRow lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
+      <ListRow class="adm-queue-title" wrap lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />
         <CapabilitiesCard listing={listing} />

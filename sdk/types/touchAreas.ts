@@ -22,6 +22,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "system.read", name: "Resource use", icon: "chart" },
     { id: "host.metrics", name: "Mini's resource use", icon: "cpu" },
     { id: "host.desktop", name: "Other programs", icon: "window" },
+    { id: "net.listen", name: "Answer other programs", icon: "send" },
   ] },
   { id: "network", name: "Out there", tiles: [
     { id: "net.fetch", name: "Network", icon: "globe" },
@@ -39,7 +40,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "vault", name: "Vault", icon: "key" },
     { id: "browser.data", name: "Browser data", icon: "bookmark" },
     { id: "activity.read", name: "Activity log", icon: "history" },
-    { id: "actions.invoke", name: "Other apps' actions", icon: "puzzle" },
+    { id: "actions.invoke", name: "Other apps", icon: "puzzle" },
     { id: "skills.write", name: "Saved skills", icon: "puzzle" },
     { id: "shell.views", name: "Open other apps", icon: "layers" },
     { id: "shell.launcher", name: "Launcher", icon: "search" },

@@ -46,6 +46,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
       const host = new URL(url).hostname, feeds = data.feeds[host] ?? [];
       const mine = data.sites.find((s) => new URL(s.home).hostname === host);
       if (mine) return { feeds: [{ feed: mine.feed, home: mine.home, title: mine.title, perWeek: mine.perWeek, following: mine.id, latest: data.posts.filter((p) => p.siteId === mine.id).slice(0, 3).map((p) => ({ title: p.title, at: p.at, url: p.url })) }] };
+      if (host === "192.168.1.1") return { feeds: [], note: "This address is not on the public web.", closed: true };
       return feeds.length ? { feeds } : { feeds, note: "This page does not offer its posts to other apps, so it cannot be followed. You can still save it." };
     },
     "articles.site.follow.v1": ({ feed, home, title, quiet }) => {
@@ -86,7 +87,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.picture.fetch.v1": ({ url }) => ({ src: need(data.pictures[url]) }),
     "articles.saved.put.v1": ({ url, title, site: from, byline, blocks, picturesFound = 0, fromPost, auto }) => {
       const id = `page${++made}`, words = JSON.stringify(blocks).split(/\s+/).length;
-      const p: SavedPage = { id, url, title, site: from ?? new URL(url).hostname, ...(byline ? { byline } : {}), excerpt: "", savedAt: Date.now(), words, bytes: 9000 + JSON.stringify(blocks).length, pictures: 0, picturesFound, pending: true, ...(auto ? { auto: true } : {}) };
+      const p: SavedPage = { id, url, title, site: from ?? new URL(url).hostname, ...(byline ? { byline } : {}), excerpt: "", savedAt: Date.now(), words, bytes: 9000 + JSON.stringify(blocks).length, pictures: 0, picturesFound, pending: true, ...(auto ? { auto: true } : {}), ...(data.posts.find((x) => x.id === fromPost?.id)?.plays ? { plays: data.posts.find((x) => x.id === fromPost?.id)?.plays } : {}) };
       data.saved = [p, ...data.saved]; data.savedBlocks[id] = blocks as Block[];
       if (fromPost) link(fromPost.id, id);
       return { page: p, replaced: false };

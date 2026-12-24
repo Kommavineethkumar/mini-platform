@@ -1,7 +1,7 @@
 // "Focus together at a time" (focusTogether.ts), inside "Focus together" under the timer: the plans that are coming, "I'm in", the
 // small form that proposes one or changes one that repeats, and the one line for a plan whose time has come. None of it shows while
 // the person's block runs.
-import { Button, Chip, ChipGroup, LinkButton } from "@mini/kit";
+import { Button, Chip, ChipGroup, LinkButton, useListMotion, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
@@ -12,7 +12,7 @@ import { eventTitle, type FreeEvent } from "./keepFree";
 import { KeepFreeLine, StillFree } from "./KeepFreeLine";
 import { clashWords } from "./nextEvent";
 import { timeInLine, useClash } from "./NextEventView";
-import { fitWords } from "./planTimes";
+import { fitWords, keptWords } from "./planTimes";
 import { newsText, RepeatActs, RepeatNotes } from "./RepeatingPlanView";
 import type { Say } from "./repeatPlans";
 import { dayName, daysWords, EVERY_DAY, repeatFrom, WEEKDAYS, weekdayOf, wallAt, zoneHere, type Repeat } from "./repeating";
@@ -85,7 +85,10 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
   const people = change?.row.series?.people ?? [], moving = change && !change.row.series ? change.row : undefined, to = people.find((p) => p.id === draft.to);
   const clash = useClash(start, (start ?? 0) + draft.minutes * 60_000, moving && { title: eventTitle(moving.words), start: moving.start });
   // For one time only: of a plan that repeats, a free day says nothing of the others.
-  const fit = usePlanTimes(!change && !days, draft.minutes, coming.filter((r) => r.me));
+  const known = usePlanTimes(!days, draft.minutes, coming.filter((r) => r.me)), fit = change ? undefined : known?.fit, away = start === undefined ? null : known?.away(start);
+  const inKept = fit?.times.filter((t) => fit.kept?.includes(t)) ?? [];
+  const timeChip = (t: number) => { const at = new Date(t), tomorrow = dayInLine(t, now) !== "today"; return <Chip key={t} size="sm" pressed={t === start} describedBy={inKept.includes(t) ? `${id}-f ${id}-k` : `${id}-f`} label={`Choose ${whenInLine(t, now, timeOfDay)}`}
+    onClick={() => onChange({ time: [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":"), tomorrow })}>{whenWords(t, now, timeOfDay).replace("Tomorrow at", "Tomorrow")}</Chip>; };
   const send = () => {
     if (composing.current) return;
     const { problem: _said, ...rest } = draft, d: Writing = { ...rest, time: time.current?.value ?? draft.time, words: words.current?.value ?? draft.words }, at: ReturnType<typeof firstOf> = change ? change.look(d) : firstOf(d, Date.now());
@@ -128,10 +131,11 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
     </ChipGroup></div>}
     {fit && <div class="propose-fit">
       <p id={`${id}-f`} class="note-line">{fitWords(fit.clear)}</p>
-      <ChipGroup label="Times that suit">
-        {fit.times.map((t) => { const at = new Date(t), tomorrow = dayInLine(t, now) !== "today"; return <Chip key={t} size="sm" pressed={t === start} describedBy={`${id}-f`} label={`Choose ${whenInLine(t, now, timeOfDay)}`}
-          onClick={() => onChange({ time: [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":"), tomorrow })}>{whenWords(t, now, timeOfDay).replace("Tomorrow at", "Tomorrow")}</Chip>; })}
-      </ChipGroup>
+      {inKept.length > 0 && <div class="propose-kept">
+        <ChipGroup label="Times your team keeps free of meetings">{inKept.map(timeChip)}</ChipGroup>
+        <span id={`${id}-k`} class="note-line">{keptWords(inKept.length)}</span>
+      </div>}
+      {inKept.length < fit.times.length && <ChipGroup label={inKept.length ? "Other times that suit" : "Times that suit"}>{fit.times.filter((t) => !inKept.includes(t)).map(timeChip)}</ChipGroup>}
     </div>}
     <div class="intention note-field">
       <input ref={words} aria-label="What for (optional)" placeholder="What for (optional)" dir="auto" autocomplete="off" enterkeyhint="send" maxLength={WORDS_MAX} value={draft.words}
@@ -140,7 +144,7 @@ function ProposeForm({ draft, opened, change, lengths, coming, place, onChange, 
         onCompositionEnd={(e) => { composing.current = false; onChange({ words: e.currentTarget.value }); }} onKeyDown={enter} />
       {spare <= 15 && <span class="note-spare">{spare} left</span>}
     </div>
-    <p id={`${id}-c`} class="note-line propose-clash" role="status">{same ? <><Names me={same.me} names={same.names} /> {same.me || same.names.length > 1 ? "are" : "is"} in for {timeInLine(same.start)} already.</> : clash ? clashWords(clash, timeInLine) : ""}</p>
+    <p id={`${id}-c`} class="note-line propose-clash" role="status">{same ? <><Names me={same.me} names={same.names} /> {same.me || same.names.length > 1 ? "are" : "is"} in for {timeInLine(same.start)} already.</> : clash ? clashWords(clash, timeInLine) : ""}{away && start !== undefined && <>{same || clash ? " " : ""}<Names me={away.me} names={away.names} /> {away.me || away.names.length > 1 ? "are" : "is"} away {dayInLine(start, now)}.</>}</p>
     {moving ? <p id={`${id}-d`} class="note-line">{moving.names.length ? <>You are in for what you save here. <Names me={false} names={moving.names} /> {moving.names.length > 1 ? "stay" : "stays"} in for {whenInLine(moving.start, now, timeInLine)}, {moving.names.length > 1 ? "read" : "reads"} what you changed, and can change theirs with one press.</> : <>Everyone in <bdi>{place}</bdi> sees it as you save it.</>}</p>
       : change ? <p id={`${id}-d`} class="note-line">{start === undefined || when?.same ? "" : `From ${whenInLine(start, now, timeInLine)} on. `}Whoever is in every time stays in, and reads what you changed.{to && <> <bdi>{to.name}</bdi> can change it and stop it from now on, and you cannot.</>}</p>
       : <p id={`${id}-d`} class="note-line">Everyone in <bdi>{place}</bdi> sees this with your name, and you are in. Nothing starts by itself.{days && start !== undefined && ` The first time is ${whenInLine(start, now, timeInLine)}. People in another time zone see it in theirs.`}</p>}
@@ -373,14 +377,18 @@ export function ComingUp({ together, show, place, usual, lengths }: {
     setLost(now ? `${now.series.planner} has this plan now, so nothing was changed.` : "The plan you were changing has stopped.");
   }, [lostEdit]);
 
+  // A plan proposed or taken back goes to its place, and the form and the button that opens it take each other's.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, shown.map((r) => r.series?.id ?? r.key));
+  useMakesRoom(box, draft ? "form" : "button", ":scope > .note-box, :scope > .propose-open");
   if (!show) return null;
   return <div ref={box} class="coming">
     <p class="sr-only" role="status">{said}</p>
     {coming.length > 0 && <>
       <h2 id={`${id}-h`}>Coming up</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-      <ul role="list" aria-labelledby={`${id}-h`}>
-        {shown.map((r, i) => <li key={r.series?.id ?? r.key} data-plan={planId(r)} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
+      <ul ref={list} role="list" aria-labelledby={`${id}-h`}>
+        {shown.map((r, i) => <li key={r.series?.id ?? r.key} data-flip-key={r.series?.id ?? r.key} data-plan={planId(r)} title={r.names.length > 2 ? r.names.join(", ") : undefined}>
           <span class="in-focus-line coming-line">
             <span><span class="in-focus-who">{whenWords(r.start, now, timeInLine)}{r.series && `, ${daysWords(r.series.days)}`}</span>, <span class="in-focus-until">{r.minutes} min</span></span>
             {r.words && <bdi class="coming-words">{r.words}</bdi>}

@@ -1,25 +1,26 @@
 // One bill: where it stands, what can be done about it, its facts, the prices it has had and its past payments. Beside the list
 // where there is room (App.tsx), else in a sheet over it.
-import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion, RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { dateText, fullDate, spokenDates } from "./days";
-import { Figures, useChanged } from "./motion";
-import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord } from "./outlook";
+import { useChanged } from "./motion";
+import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord, type PriceChange } from "./outlook";
+import { NewPrice, type PriceActs, PricePagePart } from "./PricePagePart";
 import { bills, explain } from "./useBills";
 import { payId } from "./forSchedule";
 import type { Spending } from "./useSpending";
 
 const SHOWN = 6;
 export interface MenuAt { x: number; y: number; bill: BillOut }
-export interface PageActs {
+export interface PageActs extends PriceActs {
   onPaid: (b: BillOut) => void; onEdit: (b: BillOut) => void; onResume: (b: BillOut) => void; onMenu: (at: MenuAt) => void; onPayment: (b: BillOut, p: PastPayment) => void;
 }
 
 const headline = (b: BillOut): string => (b.group === "over" ? capital(b.when) : nextText(b));
 
-export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment }: PageActs & { bill: BillOut; today: string; version: number; spending: Spending }) {
+export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, change, watches, ...on }: PageActs & { bill: BillOut; /** A new price that waits for an answer. */ change?: PriceChange; watches: boolean; today: string; version: number; spending: Spending }) {
   const m = useMoney();
   const [page, setPage] = useState<Page | null>(null);
   const [all, setAll] = useState(false);
@@ -58,16 +59,17 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   const payments = page?.payments ?? [], shown = all ? payments : payments.slice(0, SHOWN);
   // A payment, a price or a fact that a press adds here settles in, and what is under it makes room. The rest of the list, asked for, is simply there.
   useListMotion(box, [...facts.map(([k]) => `fact ${k}`), ...[...(page?.prices ?? [])].reverse().map((p) => `price ${p.from}`), ...shown.map((p) => `paid ${p.date}`)],
-    { ready: !!page, still: useChanged(all), layout: [!!bill.was, !!bill.becomes, bill.note, bill.waiting].join(" ") });
+    { ready: !!page, still: useChanged(all), layout: [!!bill.was, !!bill.becomes, bill.note, bill.waiting, change?.amount, bill.pricePage?.state, bill.pricePage?.trouble?.why].join(" ") });
 
   return (
     <div ref={box} class="bi-page">
       <div class="bi-top">
-        <p class="bi-price-now"><b class="num"><Figures text={capital(say(bill.amount, bill.changesEachTime))} /></b> <span class="muted">{bill.howOften}</span></p>
+        <p class="bi-price-now"><b class="num"><RollingFigures text={capital(say(bill.amount, bill.changesEachTime))} /></b> <span class="muted">{bill.howOften}</span></p>
         <p>{headline(bill)}{bill.waiting > 1 && `, ${say(bill.waitingAmount, bill.estimated)} together`}</p>
         {bill.was && <p class="muted">{`It was ${say(bill.was.amount)} until ${bill.was.until}.`}</p>}
         {bill.becomes && <p class="muted">{`It will be ${say(bill.becomes.amount)} from ${bill.becomes.from}.`}</p>}
       </div>
+      {change && <NewPrice bill={bill} change={change} yourPrice={say(bill.amount)} today={today} onEdit={onEdit} {...on} />}
       <div class="bi-acts">
         {bill.cancelled ? <Button onClick={() => onResume(bill)}>Use it again</Button> : <>
           {bill.payMyself && bill.group !== "over" && <Button haspopup={bill.changesEachTime ? "dialog" : undefined} onClick={() => onPaid(bill)}>{bill.waiting ? "Paid" : "Paid already"}</Button>}
@@ -77,8 +79,9 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
         <IconButton icon="more" label={`More for ${bill.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ x: r.right - 210, y: r.bottom + 4, bill }); }} />
       </div>
       {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
-      <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <Figures text={String(v)} /> : v}</dd></div>)}</dl>
+      <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <RollingFigures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
+      {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} watches={watches} today={today} {...on} />}
       {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>
         {page.prices.length > 0 && (
           <section>

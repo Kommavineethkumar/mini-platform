@@ -13,7 +13,7 @@ async function fetchPicture(block: Img, pageId?: string): Promise<Got | null> {
   return kept ? { src: kept, ...(block.w && block.h ? { w: block.w, h: block.h } : {}) } : loadPicture(block.src);
 }
 
-export function Picture({ block, pageId }: { block: Img; pageId?: string }) {
+export function Picture({ block, pageId, shape }: { block: Img; pageId?: string; /** Drawn in this shape, cut at its edges, as wide as the text. */ shape?: string }) {
   const ref = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   const [got, setGot] = useState<Got | null | undefined>(undefined);
@@ -38,7 +38,7 @@ export function Picture({ block, pageId }: { block: Img; pageId?: string }) {
       {got === null
         ? <p class="pic-none">{block.alt ? `Picture not shown: ${block.alt}` : "Picture not shown"}</p>
         : (
-          <span class="pic-frame" style={{ aspectRatio: w && h ? `${w} / ${h}` : "3 / 2", ...(w ? { maxWidth: `${w}px` } : {}) }}>
+          <span class="pic-frame" style={{ aspectRatio: shape ?? (w && h ? `${w} / ${h}` : "3 / 2"), ...(w && !shape ? { maxWidth: `${w}px` } : {}) }}>
             {got && <img src={got.src} alt={block.alt} width={w} height={h} decoding="async" />}
           </span>
         )}

@@ -26,6 +26,7 @@ import { palettePins } from "./palette/pins";
 import { isRisky } from "./palette/barRows";
 import { confirmWhy, fullAction, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
 import { FieldInput } from "./PaneField";
+import { useFanLift } from "./toastLift";
 import "./phoneShell.css";
 
 // ---------------------------------------------------------------- the strip
@@ -130,6 +131,7 @@ function PaneFan() {
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
   // Native pages are drawn above the shell: while the fan is open they step aside, as for the palette.
   useOverlayHold("phone-fan", open);
+  useFanLift();
 
   useEffect(() => {
     if (!open) return;

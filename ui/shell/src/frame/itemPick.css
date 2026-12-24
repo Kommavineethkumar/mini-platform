@@ -1,0 +1,5 @@
+/* "Choose a team item" over an app (ItemPick.tsx). Its rows are those of "Choose from People" (contactPick.css). */
+.item-pick .cp-find { margin: 0 calc(-1 * var(--sp-1)); }
+/* The list keeps its height while words narrow it, so that nothing moves under the pointer. */
+.item-pick .cp-rows { height: 264px; max-height: 45vh; }
+.item-pick .cp-under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

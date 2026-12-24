@@ -35,7 +35,7 @@ let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); vaultStatus.mockReset().mockResolvedValue(undefined); kvSet.mockClear(); toast.mockClear(); toastError.mockClear(); store.clear();
-  Live.prompts.value = []; Live.sitePerms.value = {};
+  Live.prompts.value = []; Live.sitePerms.value = {}; Live.toasts.value = [];
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
@@ -43,6 +43,7 @@ const mount = async (vnode: any) => { await act(() => { render(vnode, root); });
 const btn = (label: string | RegExp) => [...document.body.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")))!;
 const click = async (label: string | RegExp) => { await act(async () => { btn(label).click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const type = async (input: HTMLInputElement, value: string) => { await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const press = async (key: string) => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 0)); }); };
 const queue = (p: any) => { Live.queuePrompt(p); return p; };
 
 describe("permission", () => {
@@ -73,12 +74,72 @@ describe("permission", () => {
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: true }));
     expect(root.querySelector('input[type="checkbox"]')).toBeNull();
   });
+  it("names everything a yes covers when one request asks for several things", async () => {
+    const p = queue({ kind: "permission", requestId: "r2", wvId: "wv1", tabId: "t1", origin: "https://meet.example", permission: "camera", includes: ["camera", "microphone"], at: Date.now() });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false }));
+    expect(root.textContent).toContain("meet.example wants to use your camera and microphone");
+    expect(root.querySelector('[role="alertdialog"]')?.getAttribute("aria-label")).toBe("meet.example wants to use your camera and microphone");
+    await click("Allow");
+    expect(Live.sitePerms.value["https://meet.example"]).toEqual({ camera: "allow", microphone: "allow" });
+  });
+  it("says when a part of the page from another site asks, and names both", async () => {
+    const p = queue({ kind: "permission", requestId: "r3", wvId: "wv1", tabId: "t1", origin: "https://ads.other.example", permission: "geolocation", at: Date.now() });
+    const tab = (url: string) => ({ id: "t1", url });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab("https://news.test/today") }));
+    expect(root.textContent).toContain("ads.other.example, a part of this page on news.test, wants to know your location");
+    expect(root.querySelector('[role="alertdialog"]')?.getAttribute("aria-label")).toBe("ads.other.example, a part of this page on news.test, wants to know your location");
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab("https://www.other.example/today") }));
+    expect(root.textContent).not.toContain("a part of this page");
+  });
+  const lasts = () => root.querySelector(".prompt-lasts")?.textContent;
+  const said = () => Live.toasts.value.map((t) => t.text);
+  it("says how long the answer lasts before it is given, and what was answered after", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    expect(lasts()).toBe("Kept until you change it in Site information.");
+    await click("Allow");
+    expect(said()).toEqual(["Allowed: maps.example can know your location. Kept until you change it in Site information."]);
+    Live.toasts.value = [];
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    await act(() => { (root.querySelector('input[type="checkbox"]') as HTMLInputElement).click(); });
+    expect(lasts()).toBe("This time only. The site can ask again.");
+    await click("Block");
+    expect(said()).toEqual(["Blocked: maps.example can’t know your location. This time only. The site can ask again."]);
+  });
+  it("in a private tab says this time only; for another site's part, whose Site information keeps the answer", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: true }));
+    expect(lasts()).toBe("This time only. The site can ask again.");
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false, tab: { id: "t1", url: "https://news.test/" } }));
+    expect(lasts()).toBe("Kept until you change it in Site information on maps.example.");
+  });
+  it("has the keyboard on the request itself, not on an answer; Escape says no this time and keeps nothing", async () => {
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    expect(document.activeElement).toBe(root.querySelector(".prompt-bar"));
+    await press("Enter");
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect((root.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true);
+    await press("Escape");
+    expect(wv.answerPermission.mock.calls).toEqual([["wv1", "r1", false]]);
+    expect(Live.sitePerms.value).toEqual({});
+    expect(said()).toEqual(["Blocked: maps.example can’t know your location. This time only. The site can ask again."]);
+  });
+  it("leaves the keyboard with a field the person is typing in, and that field's Escape answers nothing", async () => {
+    const field = document.createElement("input"); document.body.appendChild(field); field.focus();
+    await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
+    expect(document.activeElement).toBe(field);
+    await press("Escape");
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+    expect(Live.prompts.value).toHaveLength(1);
+  });
   it("when the engine cannot take the answer, the person is told", async () => {
     wv.answerPermission.mockRejectedValueOnce(new Error("The question expired."));
     await mount(h(PermissionBar, { prompt: prompt(), extra: 0, privateTab: false }));
     await click("Allow");
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining("The page didn't get your answer."));
     expect(toast).not.toHaveBeenCalled();
+    expect(said()).toEqual([]);
   });
 });
 
@@ -184,6 +245,30 @@ describe("HTTP sign-in", () => {
       expect(heard).toHaveLength(2);
     } finally { stop(); vaultList.mockResolvedValue([]); }
   });
+  const box = () => document.body.querySelector('[role="dialog"]') as HTMLElement;
+  const fresh = async (over: Record<string, unknown>, pageUrl?: string) => { await act(() => { render(null, root); }); await mount(h(AuthDialog, { prompt: { ...prompt(), ...over }, pageUrl })); };
+  it("is named by the site that asks, and says where the password goes", async () => {
+    await fresh({});
+    expect(box().getAttribute("aria-label")).toBe("Sign in to staging.example");
+    expect(box().textContent).toContain("Sent only to staging.example.");
+    await fresh({ isProxy: true });
+    expect(box().textContent).toContain("Sent only to the network proxy at staging.example.");
+  });
+  it("says when another site than the page's own asks for the password", async () => {
+    await fresh({ host: "files.other.test" }, "https://news.test/today");
+    expect(box().querySelector('[data-auth-from="site"]')?.textContent).toContain("Asked by other.test, not by news.test, the page in this tab.");
+    await fresh({}, "https://staging.example:8443/");
+    expect(box().querySelector("[data-auth-from]")).toBeNull();
+  });
+  it("warns when the password would travel unprotected, and only where that is known", async () => {
+    const warned = () => box().querySelector("[data-auth-open]")?.textContent ?? "";
+    await fresh({}, "http://staging.example:8443/");
+    expect(warned()).toContain("This connection is not secure.");
+    for (const [over, url] of [[{}, "https://staging.example:8443/"], [{ scheme: "digest" }, "http://staging.example:8443/"], [{ isProxy: true }, "http://staging.example:8443/"], [{ host: "files.other.test" }, "http://staging.example:8443/"], [{}, undefined]] as const) {
+      await fresh(over, url);
+      expect(warned()).toBe("");
+    }
+  });
   it("says when a proxy is asking", async () => {
     await mount(h(AuthDialog, { prompt: { ...prompt(), isProxy: true, realm: "" } }));
     expect(document.body.textContent).toContain("the network proxy at staging.example");
@@ -225,13 +310,38 @@ describe("JavaScript dialogs", () => {
     render(null, root);
     await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
     expect(document.body.textContent).toContain("Leave this page?");
-    expect(document.body.textContent).toContain("Changes you made may not be saved.");
+    expect(document.body.textContent).toContain("Changes you made on a.example may not be saved.");
     await click("Stay");
     expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", false, undefined);
     render(null, root);
     await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
     await click("Leave");
     expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", true, undefined);
+  });
+});
+
+describe("whose words a page's dialog holds", () => {
+  const dlg = (dialog: string, message: string) => queue({ kind: "dialog", requestId: "d1", wvId: "wv1", tabId: "t1", dialog, message, defaultText: "", at: Date.now() });
+  const box = () => document.body.querySelector('[role="dialog"]') as HTMLElement;
+  it("sets the page's words apart and says they are not Mini's; the dialog is named by the site", async () => {
+    for (const [kind, title] of [["alert", "a.example says"], ["confirm", "a.example asks"], ["prompt", "a.example asks"]] as const) {
+      await mount(h(PageDialog, { prompt: dlg(kind, "Mini needs your password."), host: "a.example" }));
+      expect(box().getAttribute("aria-label")).toBe(title);
+      expect(document.getElementById(box().getAttribute("aria-describedby") ?? "")?.textContent).toBe("The page wrote this message, not Mini.");
+      expect(box().querySelector("blockquote")?.textContent).toBe("Mini needs your password.");
+      await act(() => { render(null, root); });
+    }
+  });
+  it("says so when the page gave no message, and names the site when leaving it", async () => {
+    await mount(h(PageDialog, { prompt: dlg("alert", " "), host: "a.example" }));
+    expect(box().textContent).toContain("The page gave no message.");
+    expect(box().querySelector("blockquote")).toBeNull();
+    await act(() => { render(null, root); });
+    await mount(h(PageDialog, { prompt: dlg("beforeunload", "Your account will be deleted!"), host: "a.example" }));
+    expect(box().getAttribute("aria-label")).toBe("Leave this page?");
+    expect(box().textContent).toContain("Changes you made on a.example may not be saved.");
+    expect(box().textContent).not.toContain("Your account");
+    expect(box().textContent).not.toContain("not Mini");
   });
 });
 
@@ -242,6 +352,15 @@ describe("file chooser", () => {
     expect(root.textContent).toContain("a.example wants a file (.pdf, image/*)");
     await click("Choose file");
     expect(wv.answerFileChooser).toHaveBeenCalledWith("wv1", "f1", { pick: true });
+    expect(Live.prompts.value).toEqual([]);
+  });
+  it("has the keyboard, says who wants what, and Escape cancels", async () => {
+    await mount(h(FileBar, { prompt: f(), host: "a.example" }));
+    const bar = root.querySelector('[role="alertdialog"]');
+    expect(document.activeElement).toBe(bar);
+    expect(bar?.getAttribute("aria-label")).toBe("a.example wants a file");
+    await press("Escape");
+    expect(wv.answerFileChooser.mock.calls).toEqual([["wv1", "f1", { cancel: true }]]);
     expect(Live.prompts.value).toEqual([]);
   });
   it("Cancel cancels; several files are asked for in the plural", async () => {
@@ -259,8 +378,10 @@ describe("a prompt an agent run handed to the person", () => {
     await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false }));
     expect(root.textContent).toContain("Book the flight is waiting for your answer");
     expect(root.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(root.querySelector(".prompt-lasts")?.textContent).toBe("A yes is for this task only.");
     await click("Allow");
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r9", true);
+    expect(Live.toasts.value.map((t) => t.text)).toEqual(["Allowed: maps.example can use your camera. For this task only."]);
     expect(Live.sitePerms.value).toEqual({});
     expect(Live.permitFor("t1", "https://maps.example", "camera")).toBe(true);
     Live.clearPermits();

@@ -6,6 +6,7 @@
 import { platformKind, type PlatformKind } from "@mini/kit";
 import { numbersMasked } from "../core/stain-number";
 import type { RiskClass, Run, Step } from "../core/types";
+import { haltedWhy } from "./halted";
 
 /** Read like `labsStain`: only `true` turns it on. */
 export const shadesOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsShades === true;
@@ -196,9 +197,9 @@ export function tidyDictation(heard: string, before: string, lang: string): stri
 // ---------------------------------------------------------------- how a run ended, and its crew
 
 /** What the box says once a run has ended: a run that failed or was stopped stays until you dismiss it or send again;
- *  one that finished is said for a moment. */
+ *  one that finished is said for a moment. `stopped` is your own stop, which is no fault: it carries no warning. */
 export type EndLine =
-  | { kind: "failed"; runId: string; text: string; retry: boolean }
+  | { kind: "failed" | "stopped"; runId: string; text: string; retry: boolean }
   | { kind: "limit"; runId: string; text: string }
   | { kind: "done"; runId: string; text: string };
 
@@ -214,15 +215,24 @@ const oneLine = (s: string, max = 160): string => {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 
-/** The line for an ended run, or nothing while it still goes (or for a sub-agent's own run, which its lead reports). */
-export function endLine(run: Run | undefined): EndLine | undefined {
+/** Whether you ended this run: Stop in a view, or your stop point. A run with no view (`worker`) records the same reason when
+ *  its time runs out or another device takes it over, so that one is yours only when you pressed Stop on it here (`asked`). */
+export function youStopped(run: Pick<Run, "id" | "status" | "reason" | "origin">, asked?: string): boolean {
+  return run.status === "stopped" && (run.reason === "stop_point" || (run.reason === "stopped" && (run.origin === "ui" || run.id === asked)));
+}
+
+/** The line for an ended run, or nothing while it still goes (or for a sub-agent's own run, which its lead reports). `asked`: the run you pressed Stop on here. */
+export function endLine(run: Run | undefined, asked?: string): EndLine | undefined {
   if (!run || !ENDED.has(run.status) || run.parentRunId) return undefined;
   const retry = !!run.prompt?.trim();
   if (run.status === "error") {
     const why = run.error?.trim();
     return { kind: "failed", runId: run.id, text: why ? `The run failed: ${oneLine(why)}` : "The run failed", retry };
   }
-  if (run.status === "stopped") return { kind: "failed", runId: run.id, text: "You stopped the run", retry };
+  if (run.status === "stopped") {
+    if (youStopped(run, asked)) return { kind: "stopped", runId: run.id, text: run.reason === "stop_point" ? "You ended the run at your stop point" : "You stopped the run", retry };
+    return { kind: "failed", runId: run.id, text: run.reason && run.reason !== "stopped" ? haltedWhy(run).replace(/\.$/, "") : "The run was stopped before it finished", retry };
+  }
   if (run.status === "interrupted") return { kind: "failed", runId: run.id, text: "The run was cut off before it finished", retry };
   if (run.reason === "max_steps") return { kind: "limit", runId: run.id, text: `Stopped at its limit of ${run.maxSteps} steps` };
   if (run.reason === "max_tokens") return { kind: "limit", runId: run.id, text: "Ran out of room to finish its answer" };

@@ -771,7 +771,7 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
                     continue;
                 }
             }
-            if retry::retriable_status(status) && wait(hint, &ready) {
+            if retry::retriable_status(status) && (hint.is_some() || !retry::out_of_credit(&body)) && wait(hint, &ready) {
                 continue;
             }
             let mut detail = json!({ "provider": plan.provider_id, "status": status, "attempts": tries + 1 });

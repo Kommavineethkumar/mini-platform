@@ -1,12 +1,13 @@
 // One recipe after another: a routine that waits for `recipes.recipe.finished`, Recipes' own event (events.ts), which only a run
 // here can make (chainStart.ts). What it waits for, in words; why a chain can't be saved; and what the first one hands on. Pure.
 //
-// No circles, three times over: a save that would close one is refused in words; a run carries the routines that ran before it
+// No circles, three times over: a save that would close one is refused in words, also one by way of what a recipe may make happen
+// in an app; a run carries the routines that ran before it
 // and none of them starts again; and at most `MAX_IN_A_ROW` run one after another. Only a run the person began (or a time they
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
-import { type Recipe, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
+import { type Recipe, type RecipeInput, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
-import { type KnownEvent, knownEvent } from "./events";
+import { FINISHED, type KnownEvent, isOutside, knownEvent } from "./events";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -71,16 +72,38 @@ export function chainProblem(r: Row, others: readonly Row[], may: (r: Row, actio
     at = at.flatMap(before).filter((x) => !seen.has(x.id) && !!seen.add(x.id));
     up.push(...at);
   }
-  // Something further on that makes happen what the chain began with, later and on its own time (events.ts `causes`).
-  for (const first of [r, ...up]) {
-    const e: KnownEvent | undefined = knownEvent(first.triggerOnEvent);
-    const back = e?.causes && [r, ...down].find((x) => x.id !== first.id && e.causes?.some((c) => may(x, c)));
-    if (e && back) return `“${back.label}” can make that ${e.when}, which starts “${first.label}”, so they would keep starting each other. Pick something else to wait for.`;
-  }
+  const circle = causedCircle(r, others, may);
+  if (circle) return circle;
   const most = (x: Row, step: (y: Row) => Row[], left = MAX_IN_A_ROW + 1): number => (left <= 0 ? 0 : 1 + Math.max(0, ...step(x).map((y) => most(y, step, left - 1))));
   // The first recipe of all counts too, though it may have no routine of its own.
   const upTo = (x: Row, left = MAX_IN_A_ROW + 1): number => (left <= 0 || !waitsFor(x) ? 1 : 1 + Math.max(1, ...before(x).map((y) => upTo(y, left - 1))));
   if ((a || down.length) && upTo(r) + most(r, next) - 1 > MAX_IN_A_ROW) return `That makes more than ${MAX_IN_A_ROW} in a row, which is the most. Put some of the steps in one recipe instead.`;
+  return null;
+}
+
+/**
+ * Why what this routine does could make it start again by way of others, or null: it, or one that it starts, may do what makes a
+ * thing happen that yet another waits for (events.ts `causes`), and so on back to it. A trip that ended adds a bill, a bill that
+ * is due adds a trip. The app that such a thing happens in can't tell who made it, so what a recipe may do is what counts.
+ */
+export function causedCircle(r: Row, others: readonly Row[], may: (r: Row, action: string) => boolean): string | null {
+  const all = [...others.filter((o) => o.id !== r.id && canBeFirst(o)), r];
+  const makes = (x: Row, y: Row): KnownEvent | undefined => { const e = knownEvent(y.triggerOnEvent); return e?.causes?.some((c) => may(x, c)) ? e : undefined; };
+  /** Each routine this one could start, with the first step on the way there that is made this way, in words. */
+  const seen = new Map<string, string>();
+  for (let at: { x: Row; how: string }[] = [{ x: r, how: "" }]; at.length;) {
+    const next: typeof at = [];
+    for (const { x, how } of at) for (const y of all) {
+      const e = makes(x, y);
+      if ((!e && !follows(y, { recipeId: x.recipeId, routineId: x.id })) || (x.id === y.id && y.id === r.id)) continue; // by itself: events.ts `startsItself`
+      const said = how || (e ? `“${x.label}” can make that ${e.when}, which starts “${y.label}”` : "");
+      if (y.id === r.id) { if (said) return `${said}, so they would keep starting each other. Pick something else to wait for.`; continue; }
+      if (seen.get(y.id) || (seen.has(y.id) && !said)) continue; // reached this way already
+      seen.set(y.id, said);
+      next.push({ x: y, how: said });
+    }
+    at = next;
+  }
   return null;
 }
 
@@ -104,23 +127,36 @@ export function givesOf(r: Pick<Recipe, "inputs" | "steps">): string[] {
   return [...out];
 }
 
-const COMMAND = /^(platform\.command\.run|terminal\.(run|start|input|task\.run))\b/;
-/**
- * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name, and
- * in a command, straight or by way of a step before it, those would be run. The person can still write that answer themselves.
- */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+const COMMAND = /^(platform\.(command\.\w+|project\.run)|moldable\.eval|terminal\.(run|start|input|task\.run))\b/;
+/** The first of these inputs that goes into a command, straight or by way of a step before it: somebody else's words would be run there. */
+export function runAsCommand(r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined {
   for (const i of r.inputs) {
-    if (fill[i.name] === undefined) continue;
+    if (!names.includes(i.name)) continue;
     const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
     for (const [n, s] of r.steps.entries()) {
       const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
       if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.`;
+      if (COMMAND.test(s.action)) return i;
       from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
     }
   }
-  return null;
+  return undefined;
+}
+/**
+ * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name.
+ * The person can still write that answer themselves.
+ */
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, from = "another recipe"): string | null {
+  const i = runAsCommand(r, Object.keys(fill).filter((name) => fill[name] !== undefined));
+  return i ? `“${i.label}” goes into a command, so it can’t come from ${from}. Write it here instead.` : null;
+}
+
+/** The same for whatever starts it: another recipe, or something somebody outside Mini wrote (events.ts `outside`), also straight from the event. */
+export function commandProblem(event: string | undefined, r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+  if (event === FINISHED) return intoCommand(r, fill);
+  if (!isOutside(event)) return null;
+  const straight = r.steps.some((s) => COMMAND.test(s.action) && /\{\{\s*event\b/.test(JSON.stringify([s.input ?? {}, s.each ?? ""])));
+  return straight ? "This recipe puts what a web page says into a command, so a page can’t start it. Take that out of the command, or pick something else to wait for." : intoCommand(r, fill, "a web page");
 }
 
 export const RESULT_MAX = 4000;

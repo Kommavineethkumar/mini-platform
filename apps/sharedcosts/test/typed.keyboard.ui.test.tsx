@@ -8,7 +8,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: { call, typed: () => ({ call }), cap: async () => ({}), settings: {}, on: () => () => {} } };
 });
 import { CostForm } from "../src/CostForm";
-import { DayDialog, EditGroupDialog, NewGroupDialog } from "../src/GroupDialogs";
+import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog } from "../src/GroupDialogs";
 import { PaymentForm } from "../src/PaymentForm";
 import { AskDialog } from "../src/Questions";
 import type { Desk, EntryOut, GroupFull } from "../src/shared";
@@ -66,6 +66,7 @@ const FORMS: [name: string, sets: number, form: Form][] = [
   ["Add group", 3, (onClose) => <NewGroupDialog currency="INR" onSave={done} onClose={onClose} />],
   ["Split what this trip costs", 4, (onClose) => <NewGroupDialog name="Tuscany" currency="EUR" trip={{ people: ["Ana"], groups: [{ id: "g", name: "Goa" }], onUse: done }} onSave={done} onClose={onClose} />],
   ["Name and currency", 2, (onClose) => <EditGroupDialog group={group} onSave={done} onClose={onClose} />],
+  ["Budget", 1, (onClose) => <BudgetDialog desk={desk} group={group} onSave={done} onClose={onClose} />],
   ["Settle up by", 1, (onClose) => <DayDialog desk={desk} group={group} onSave={done} onClose={onClose} />],
   ["Ask about this cost", 4, (onClose) => <AskDialog desk={desk} group={group} entry={cost} onAsk={done} onClose={onClose} />],
 ];

@@ -1,5 +1,5 @@
 // Linked work through the Board's actions. The way back: which tasks a thing is on (`teamboard.work.tasks.v1`), so the app that has
-// it open can say so. A note, a canvas, a session, one of its cards or an event is asked about by name (`from`); without a name, an app asks
+// it open can say so; and every shape of one canvas board that is on a task, in one read (`teamboard.work.linked.v1`). A note, a canvas, a session, one of its cards or an event is asked about by name (`from`); without a name, an app asks
 // about a thing of its own, and which app that is comes from Mini alone. The way in: the item a new task is made from
 // (`teamboard.task.create.v1` `work`), kept as its link in the same step. Pure: the worker reads and writes the links and the
 // board, each as the person asking.
@@ -101,9 +101,43 @@ export async function tasksOfWork(asked: Asked, links: AnyLinksByTask, board: ()
   if (!data) return { tasks: [], total: 0, done: 0 };
   const on = data.tasks.filter((t) => at.has(t.id)).map((t) => ({ t, done: isDone(t, data) }))
     .sort((a, b) => Number(a.done) - Number(b.done) || (at.get(a.t.id) ?? 0) - (at.get(b.t.id) ?? 0));
-  const tasks = on.slice(0, Math.max(WORK_TASKS_MAX, also.length)).map(({ t, done }) => {
-    const who = assigneeKind(t) ? t.assigneeLabel : null;
-    return { id: t.id, title: t.title, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done, ...(who ? { assignee: who } : {}), ...(t.due ? { due: t.due } : {}) };
-  });
+  const tasks = on.slice(0, Math.max(WORK_TASKS_MAX, also.length)).map(({ t }) => said(t, data));
   return { tasks, total: on.length, done: on.filter((x) => x.done).length };
+}
+
+/** One task as an answer says it. */
+function said(t: BoardData["tasks"][number], data: BoardData): WorkTask {
+  const who = assigneeKind(t) ? t.assigneeLabel : null;
+  return { id: t.id, title: t.title, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done: isDone(t, data), ...(who ? { assignee: who } : {}), ...(t.due ? { due: t.due } : {}) };
+}
+
+// ---- every link of one canvas board at once (`teamboard.work.linked.v1`), so Canvas can mark what is on a task in one read
+
+/** The most links one answer lists; `total` says how many there are. */
+export const LINKED_MAX = 500;
+export interface LinkedTask { back: Work["back"]; task: WorkTask }
+export interface LinkedWork { links: LinkedTask[]; total: number }
+
+/** The canvas board asked about: another of the team's by its name, or null for the shared one. */
+export function linkedAsked(input: unknown): string | null {
+  const { from, board } = (input ?? {}) as { from?: unknown; board?: unknown };
+  if (from !== "canvas") throw refuse('"from" must be canvas.');
+  if (board === undefined) return null;
+  if (typeof board !== "string" || !readBack("canvas", { board })) throw refuse('"board" must be the name of a canvas board, as its links have it.');
+  return board;
+}
+
+/**
+ * What is linked from that board, each with its task: only what everyone on this Board shares, for a link that only one person has is
+ * never in the room these come from. Tasks that are open first, else as they were linked. A task that is gone is left out; the
+ * Board is read only when there is a link.
+ */
+export async function linkedWork(asked: string | null, links: AnyLinksByTask, board: () => Promise<BoardData | null>): Promise<LinkedWork> {
+  const of = [...links].flatMap(([task, list]) => list.flatMap((l) => (!("app" in l) && l.from === "canvas" && ((l.back as { board?: string }).board ?? null) === asked ? [{ task, back: l.back, at: l.at }] : [])));
+  const data = of.length ? await board() : null;
+  if (!data) return { links: [], total: 0 };
+  const tasks = new Map(data.tasks.map((t) => [t.id, t]));
+  const on = of.flatMap(({ task, back, at }) => { const t = tasks.get(task); return t ? [{ back, at, task: said(t, data) }] : []; })
+    .sort((a, b) => Number(a.task.done) - Number(b.task.done) || a.at - b.at || (a.task.id < b.task.id ? -1 : 1));
+  return { links: on.slice(0, LINKED_MAX).map(({ back, task }) => ({ back, task })), total: on.length };
 }

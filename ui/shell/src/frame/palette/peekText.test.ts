@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockWords, excerpt, fewBlocks, markParts, readable, typedWords, wordsOf, type PeekBlock } from "./peekText";
+import { blockWords, excerpt, fewBlocks, markParts, markWords, readable, typedWords, wordsOf, type PeekBlock } from "./peekText";
 import { must } from "../../testSupport";
 
 const kinds = (b: PeekBlock[]) => b.map((x) => x.is);
@@ -55,6 +55,16 @@ describe("the typed words", () => {
   it("leave single letters out when something longer was typed", () => {
     expect(typedWords("a plan a")).toEqual(["plan"]);
     expect(typedWords("x")).toEqual(["x"]);
+  });
+  const marked = (text: string, query: string) => markParts(text, markWords(query)).filter((p) => p.hit).map((p) => p.t);
+  it("are not the little words of a longer query", () => {
+    expect(marked("To do: the other budget to do", "do the budget")).toEqual(["budget"]);
+    expect(marked("plans/2027", "/")).toEqual([]);
+    expect(marked("Chapter 12 of the plan", "plan 12")).toEqual(["12", "plan"]);
+  });
+  it("mark a little word that is all there is only where a word starts", () => {
+    expect(marked("Undo, do, Done", "do")).toEqual(["do", "Do"]);
+    expect(marked("今年の予算案", "予算")).toEqual(["予算"]);
   });
 });
 

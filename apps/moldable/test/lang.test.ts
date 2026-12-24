@@ -145,7 +145,32 @@ describe("limits", () => {
     const r = await i.run("const f = (n) => { let s = 0; for (let k = 0; k < n; k++) s += k; return s; }; f");
     if (!r.ok) throw new Error("run failed");
     const f = r.value as (n: number) => number;
-    for (let n = 0; n < 5; n++) expect(f(200)).toBe(19900);
+    for (let n = 0; n < 5; n++) expect(i.within(3000, 1000, () => f(200))).toBe(19900);
+  });
+  it("gives what promises call again and again one budget for each turn, so the window has its own", async () => {
+    // Each of these went on for ever, and no timer ever ran again.
+    for (const loop of ["const spin = () => { calls++; const p = Promise.resolve(); return p.then.call(p, spin).catch(String); }; spin()",
+      "const spin = async () => { calls++; await 1; spin(); spin(); }; spin()"]) {
+      const i = make({}, { maxSteps: 20_000 }), r = await i.run(`let calls = 0; ${loop}`);
+      expect(r.ok).toBe(true);
+      await new Promise((done) => setTimeout(done, 50));
+      const { calls } = i.bindings();
+      expect(calls).toBeGreaterThan(50);
+      expect(calls).toBeLessThan(20_000);
+    }
+  });
+  it("stays stopped, also where something of the app's caught the stop", async () => {
+    const r = await make({ quiet: (f: () => void) => { try { f(); } catch { /* as a preview does */ } } }, { maxSteps: 20_000 }).run("quiet(() => { while (true) {} }); 'through'");
+    expect(r.ok).toBe(false);
+  });
+  it("runs nothing more once it is ended, nor what still waits", async () => {
+    const i = make(), r = await i.run("let n = 0; const f = () => ++n; (async () => { for (let k = 0; k < 50; k++) { await 1; n++; } })(); f");
+    if (!r.ok) throw new Error("run failed");
+    i.end();
+    const { n } = i.bindings();
+    expect(r.value as () => number).toThrow("Stopped");
+    await new Promise((done) => setTimeout(done, 5));
+    expect(i.bindings().n).toBe(n);
   });
 });
 

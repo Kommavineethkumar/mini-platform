@@ -75,7 +75,7 @@ describe("agents on the map, the data", () => {
     expect(merged.map((l) => l.id)).toEqual(["net.fetch", "actions.invoke", "host.process", "vault"]);
     const lit = touchAreas(merged).flatMap((a) => a.tiles).filter((t) => t.state === "lit").map((t) => t.id);
     expect(lit).toContain("vault");
-    expect(agentSummary(holds)).toEqual(["Agents may use Run programs, Network, Vault and Other apps' actions without asking you first, because you allowed it. Press a lit area to see them."]);
+    expect(agentSummary(holds)).toEqual(["Agents may use Run programs, Network, Vault and Other apps without asking you first, because you allowed it. Press a lit area to see them."]);
     expect(agentSummary({ vault: holds.vault ?? [] })).toEqual(["Agent may use Vault without asking you first, because you allowed it. Press a lit area to see them."]);
     expect(agentSummary({})).toEqual([]);
     const vault = holds.vault?.[0];
@@ -153,7 +153,7 @@ describe("What your apps can touch, with the agents", () => {
     expect(tile("host.git").getAttribute("data-state")).toBe("dim");
     const summary = must(q('[data-testid="touch-across-summary"]')).textContent ?? "";
     expect(summary).toMatch(/^Your app can reach 2 areas/);
-    expect(summary).toContain("Agents may use Run programs, Network, Vault and Other apps' actions without asking you first");
+    expect(summary).toContain("Agents may use Run programs, Network, Vault and Other apps without asking you first");
     expect(calls).toEqual([]);
   });
 

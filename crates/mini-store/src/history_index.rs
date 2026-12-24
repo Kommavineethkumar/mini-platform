@@ -362,22 +362,23 @@ impl Store {
     /// Every history row, unsealed (the build's snapshot).
     fn history_read_all(&self) -> MiniResult<Vec<HistoryEntry>> {
         #[allow(clippy::type_complexity)]
-        let raw: Vec<(String, i64, String, Option<String>, Option<String>, String, String, Option<String>)> = {
+        let raw: Vec<(String, i64, String, Option<String>, Option<String>, String, String, Option<String>, Option<String>)> = {
+            let sql = format!("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile, {} FROM history", self.history_place_sql());
             let conn = self.reader();
             let mut st = conn
-                .prepare_cached("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile FROM history")
+                .prepare_cached(&sql)
                 .map_err(db_err)?;
             let rows = st
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)))
                 .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
         let opener = self.protection.batch_opener("history");
         let mut out = Vec::with_capacity(raw.len());
-        for (id, at, kind, run, app, url, title, profile) in raw {
+        for (id, at, kind, run, app, url, title, profile, workspace) in raw {
             let url = opener.open(&hist_aad(&id, "url"), &url)?;
             let title = opener.open(&hist_aad(&id, "title"), &title)?;
-            out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app, profile } });
+            out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app, profile }, workspace });
         }
         Ok(out)
     }
@@ -414,6 +415,7 @@ mod tests {
             // Repeated times on purpose: the order must fall back to the id like the scan's.
             visited_at: 1_000 + i / 3,
             actor: HistoryActor { kind: kind.into(), run: run.map(String::from), app: None, profile: profile.map(String::from) },
+            workspace: None,
         }
     }
 

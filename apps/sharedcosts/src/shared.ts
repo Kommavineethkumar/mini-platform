@@ -5,7 +5,7 @@ import { type Group, ME } from "./group";
 import { digitsOf } from "./money";
 import type { Made, TeamGroups } from "./teamRooms";
 import type { Spending } from "./useSpending";
-import { otherWords, type Say } from "./words";
+import { budgetWords, otherWords, type Say } from "./words";
 import worker, { type Actions, type Undo } from "./worker";
 
 let team: TeamGroups | null = null;
@@ -41,7 +41,7 @@ const own = mini.typed<Actions>();
 export const costs = {
   call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
     const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamGroups["ctx"]>) => Promise<Actions[K]["output"]>;
-    return team && sharedIn(action, input) ? run(input, team.ctx(made)) : own.call(action, input);
+    return team && sharedIn(action, input) ? team.run((ctx) => run(input, ctx), made, input as object) : own.call(action, input);
   },
 };
 export type { EntryOut, GroupFull, GroupRow, Undo };
@@ -99,3 +99,5 @@ export function saveFile(name: string, text: string): boolean {
     return false;
   }
 }
+/** The budget of a group in words, with the amounts as the view writes them. */
+export const budgetIn = (g: Pick<GroupRow, "currency" | "total" | "budget">, say: Say): string => (g.budget ? budgetWords(minorOf(g.total, g.currency), minorOf(g.budget.amount, g.currency), g.currency, say) : "");

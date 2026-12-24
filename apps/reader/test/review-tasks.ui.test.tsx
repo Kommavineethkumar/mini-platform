@@ -84,6 +84,23 @@ describe("a comment becomes a task", () => {
     expect(portal.tasks.map((t) => t.title)).toEqual(["Later"]);
   });
 
+  it("still says that no task was made when the panel was closed on the way", async () => {
+    const a = reviewMini(space, portal, "Asha"), toastError = vi.fn(), ask = a.request;
+    Object.assign(a.ui, { toastError });
+    const asha = await open(a);
+    await asha.press(MAKE);
+    await asha.says("No one yet");
+    let fail = () => {};
+    a.request = (method, path, body) => (path.includes("/board?q=") ? new Promise((_, no) => { fail = () => no(new Error("away")); }) : ask(method, path, body));
+    await asha.press("Make task");
+    await settle();
+    await asha.press("Close review");
+    expect(asha.root.querySelector(".note-task")).toBeNull();
+    await act(async () => { fail(); }); await settle();
+    expect(toastError.mock.calls).toEqual([["Reader could not look at the board, so no task was made. Try again."]]);
+    expect(portal.tasks).toEqual([]);
+  });
+
   it("can be made without a person when the board does not say who there is, but not when the board cannot be asked", async () => {
     const asha = await open(reviewMini(space, portal, "Asha"));
     await asha.says("figures says");

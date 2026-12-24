@@ -4,7 +4,7 @@ import { readShared, readSharedSnippet, stored } from "../src/commandShare";
 import { newStep, readMark, readRunbook, tickKey } from "../src/runbook";
 import type { TeamRunbook } from "../src/runbookRoom";
 import { RUNS_KEPT, STEP_NOTE_MAX, coverNote, dayWord, noteKey, readNote, readRecord, recordAt, recordKey, recordOf, secretsInNote, spanWords, tidyNote, type RunRecord } from "../src/runThrough";
-import { openShareRoom, type ShareRoom } from "../src/shareRoom";
+import { UNDO_MS, openShareRoom, type ShareRoom } from "../src/shareRoom";
 import { readSuggestion, readWorked } from "../src/suggest";
 import { device, portal, teamScope } from "./teamNet";
 
@@ -171,14 +171,43 @@ describe("in the room", () => {
     await vi.waitFor(() => expect(held()).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 80));
     expect(held()).toHaveLength(1);
-    const undo = (await Promise.all([sam.startOver(key), kim.startOver(key)]))[0];
+    await Promise.all([sam.startOver(key), kim.startOver(key)]);
     for (const r of [sam, kim]) expect(one(r)).toMatchObject({ done: 0, earlier: [{ run: "", done: 3 }] });
-    // One of the two takes theirs back: the other's stands, and so does the record.
-    await undo();
-    expect(one(kim).earlier).toHaveLength(1);
     // The spare one goes with the next tick, whoever kept it.
     await tick(sam, 0);
     expect(held()).toHaveLength(1);
+  });
+
+  it.each([0, 1])("comes back whole when two restarted at the same moment and either presses Undo", async (first) => {
+    const sam = await join(SAM), kim = await join(KIM);
+    const { key } = await sam.shareRunbook(QUEUE);
+    // Once from the first run-through, which has no start, and once from a later one that Sam started.
+    for (const round of [1, 2]) {
+      await tick(sam, 0); await tick(kim, 1);
+      const { run } = one(sam);
+      const had = held();
+      net.delay(20);
+      const undo = await Promise.all([sam.startOver(key), kim.startOver(key)]);
+      net.delay(0);
+      for (const r of [sam, kim]) expect(one(r).done).toBe(0);
+      await undo[first]?.();
+      for (const r of [sam, kim]) expect(one(r)).toMatchObject({ run, done: 2 });
+      expect(held()).toEqual(had);
+      // The other's Undo has nothing left to do, and undoes nothing.
+      await undo[1 - first]?.();
+      for (const r of [sam, kim]) expect(one(r)).toMatchObject({ run, done: 2 });
+      if (round === 1) await sam.startOver(key);
+    }
+  });
+
+  it("is not taken from under a teammate who has gone on with the new one", async () => {
+    const sam = await join(SAM), kim = await join(KIM);
+    const { key } = await sam.shareRunbook(QUEUE);
+    await tick(sam, 0, 1);
+    const undo = await sam.startOver(key);
+    await tick(kim, 0);
+    await expect(undo()).rejects.toThrow("A teammate has gone on with the new run-through, so it stays.");
+    expect(one(sam)).toMatchObject({ done: 1, steps: [{ ticks: [{ by: "Kim" }] }, {}, {}], earlier: [{ done: 2 }] });
   });
 
   it("keeps the newest few, whoever kept them", async () => {
@@ -216,6 +245,40 @@ describe("in the room", () => {
     await again();
     expect(one(vic)).toMatchObject({ earlier: [{ done: 1 }], steps: [{}, { notes: [{ text: "mine" }] }, {}] });
     await expect(vic.note(key, id(vic, 0), "x")).rejects.toThrow("not add to it");
+  });
+
+  it("leaves nothing that teammates wrote on a runbook once it is taken back and Undo is over", async () => {
+    const sam = await join(SAM), kim = await join(KIM);
+    const { key } = await sam.shareRunbook(QUEUE);
+    const { key: other } = await kim.shareRunbook({ ...QUEUE, title: "Kim's" });
+    const about = (k: string) => [...net.entries].filter(([id, e]) => id.includes(`~${k.split("~")[1]}~`) && "value" in e).map(([id]) => id[0]).sort();
+    await kim.tick(key, sam.runbooks().find((b) => b.key === key)?.steps[0]?.id ?? "", true);
+    await kim.note(key, sam.runbooks().find((b) => b.key === key)?.steps[0]?.id ?? "", "used port 8081");
+    await sam.tick(other, kim.runbooks().find((b) => b.key === other)?.steps[0]?.id ?? "", true);
+    vi.useFakeTimers();
+    const undo = await sam.stop(key);
+    // Undo still has it whole, with the words of whoever wrote them.
+    await vi.advanceTimersByTimeAsync(UNDO_MS - 1);
+    expect(about(key)).toEqual(["n", "t"]);
+    await undo();
+    expect(kim.runbooks().find((b) => b.key === key)?.steps[0]).toMatchObject({ ticks: [{ by: "You" }], notes: [{ by: "You", text: "used port 8081" }] });
+    await vi.advanceTimersByTimeAsync(UNDO_MS + 1);
+    expect(about(key)).toEqual(["b", "n", "t"]);
+    await sam.stop(key);
+    await vi.advanceTimersByTimeAsync(UNDO_MS + 1);
+    expect(about(key)).toEqual([]);
+    expect(about(other)).toEqual(["b", "t"]);
+  });
+
+  it("clears a teammate's suggestion with the command it was for, also when Terminal closes before the minute is over", async () => {
+    const sam = await join(SAM), kim = await join(KIM);
+    await sam.share({ command: "make", output: "", left: 0, run: null, note: "" });
+    const at = sam.list()[0]?.key ?? "";
+    await kim.suggest(at, { command: "make all", note: "" });
+    await sam.stop(at);
+    expect([...net.entries].filter(([, e]) => "value" in e)).toHaveLength(1);
+    sam.close();
+    await vi.waitFor(() => expect([...net.entries].filter(([, e]) => "value" in e)).toEqual([]));
   });
 
   it("goes by who wrote it, and starting over stays whole when the room is full", async () => {

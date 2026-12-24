@@ -8,7 +8,7 @@ import { isWebUrl } from "./url";
 import { historyUrlKey } from "./history";
 
 /** A row of `GET /api/v1/history`. */
-export interface HostHistoryRow { id: string; url: string; title: string; visitedAt: number; actor?: { kind?: string; run?: string | null; app?: string | null; runName?: string | null; profile?: string | null } }
+export interface HostHistoryRow { id: string; url: string; title: string; visitedAt: number; actor?: { kind?: string; run?: string | null; app?: string | null; runName?: string | null; profile?: string | null }; workspace?: unknown }
 
 export const hostHistoryReadScope = (context?: Context): string =>
   JSON.stringify([context?.account, context?.org, context?.workspace, context?.project]);
@@ -38,15 +38,18 @@ export function fromHost(r: HostHistoryRow): HistoryEntry {
     ...(agent && r.actor?.run ? { run: r.actor.run } : {}),
     ...(agent && r.actor?.runName ? { runName: r.actor.runName } : {}),
     ...(!agent && r.actor?.profile ? { profile: r.actor.profile } : {}),
+    // One that does not read is as good as none: the visit is still listed.
+    ...(typeof r.workspace === "string" && r.workspace ? { workspace: r.workspace } : {}),
   };
 }
 
-/** `POST /api/v1/history` body for one visit. The Browser app may state the actor; the host never trusts anyone else's. */
-export function toHostBody(v: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string }) {
+/** `POST /api/v1/history` body for one visit. The Browser app may state the actor and, with History by workspace on (Labs), the workspace; the host never trusts anyone else's. */
+export function toHostBody(v: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string }, workspace?: string) {
   return {
     url: v.url, title: v.title ?? "", visitedAt: v.at,
     ...(v.by === "you" && v.profile ? { profile: v.profile } : {}),
     ...(v.by === "agent" ? { actor: { kind: "agent", ...(v.run ? { run: v.run } : {}), ...(v.runName ? { runName: v.runName } : {}) } } : {}),
+    ...(workspace ? { workspace } : {}),
   };
 }
 
@@ -62,6 +65,22 @@ function keyOf(e: HistoryEntry): string {
 
 /** Same page, close in time: the Browser's own list folds revisits into one entry, the host keeps every visit. */
 const SAME_VISIT_MS = 30 * 60_000;
+// Older local agent rows can lack the run id that the host recorded.
+const sameVisit = (l: HistoryEntry, r: HistoryEntry) =>
+  l.by === r.by && l.profile === r.profile && (!l.run || l.run === r.run) && Math.abs(r.visitedAt - l.visitedAt) < SAME_VISIT_MS;
+function byPage(list: readonly HistoryEntry[]): Map<string, HistoryEntry[]> {
+  const byKey = new Map<string, HistoryEntry[]>();
+  for (const r of list) {
+    const k = keyOf(r);
+    (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
+  }
+  return byKey;
+}
+/** Whether the Browser's own list has one of the host's visits, by the same rule as `mergeHistory`. */
+export function sameVisitNear(local: readonly HistoryEntry[]): (r: HistoryEntry) => boolean {
+  const mine = byPage(local);
+  return (r) => (mine.get(keyOf(r)) ?? []).some((l) => sameVisit(l, r));
+}
 
 /**
  * The list the History page shows, oldest first. The host's rows are the truth where there are any; an entry from the
@@ -70,14 +89,8 @@ const SAME_VISIT_MS = 30 * 60_000;
  */
 export function mergeHistory(local: HistoryEntry[], remote: HistoryEntry[]): HistoryEntry[] {
   if (!remote.length) return local;
-  const byKey = new Map<string, HistoryEntry[]>();
-  for (const r of remote) {
-    const k = keyOf(r);
-    (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
-  }
-  // Older local agent rows can lack the run id that the host recorded.
-  const keep = local.filter((l) => !(byKey.get(keyOf(l)) ?? []).some((r) =>
-    l.by === r.by && l.profile === r.profile && (!l.run || l.run === r.run) && Math.abs(r.visitedAt - l.visitedAt) < SAME_VISIT_MS));
+  const byKey = byPage(remote);
+  const keep = local.filter((l) => !(byKey.get(keyOf(l)) ?? []).some((r) => sameVisit(l, r)));
   return mergeByTime(keep, remote);
 }
 

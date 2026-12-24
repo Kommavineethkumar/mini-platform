@@ -13,7 +13,7 @@ import { leftOut, leftOutNote, taskFor, type Line, type Project } from "../core/
 import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
 import { Group, GrowField } from "./DebriefParts";
 import { HandoffList, HandoffPage, hasOpen, StillOpen } from "./Handoffs";
-import { Listening } from "./Listening";
+import { Listening, notesWithNews } from "./Listening";
 import { MessagePage, MessagesHere } from "./Said";
 import { sendTo } from "./sendTo";
 import { tell } from "./tell";
@@ -144,6 +144,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
   const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
 
+  const newsFirst = useRef(true);
   const canRecord = platform.canRecord();
   // Without speech-to-text on this device a recording ends in typing it out, so the text box is the main way and says why.
   const textFirst = !st.canTranscribeHere;
@@ -178,6 +179,9 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   };
   // Someone who may only read comes for what is in the list, so it stands first.
   const listFirst = listed && v?.phase === "open" && !v.canWrite;
+  // What is new stands before the box to write in. Where it goes is settled before it shows, so it neither pushes away a box somebody writes in nor jumps later.
+  if (!said || !(notesWithNews(said) || said.listen.asked)) newsFirst.current = !pasted.trim() && document.activeElement?.tagName !== "TEXTAREA";
+  const playerFirst = listFirst || (listed && newsFirst.current);
   const cameFrom = left && isMessageKey(left.key) ? left : null;
   const openOne = (key: string, point?: string) => { setLeft(null); setOpen({ key, point }); };
   const messages = listed && said && said.phase !== "none" && <MessagesHere key="messages" v={said} said={cameFrom?.said ?? ""} back={cameFrom?.key ?? ""} onOpen={(key, hand) => { setLeft(null); setOpen({ key, hand }); }} />;
@@ -217,7 +221,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
         </Banner>
       )}
 
-      {listFirst && player(true)}
+      {playerFirst && player(true)}
       {listFirst && messages}
       {listFirst && list}
       {resting && (
@@ -239,7 +243,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
           </section>
         </>
       )}
-      {!listFirst && player(!!listed)}
+      {!playerFirst && player(!!listed)}
       {todo}
       {!listFirst && messages}
       {!listFirst && list}

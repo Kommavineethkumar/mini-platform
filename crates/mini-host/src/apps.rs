@@ -836,6 +836,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "device.microphone" => "Use your microphone while you talk to it".into(),
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
+        "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),
         other => other.into(),
     }
 }
@@ -2003,6 +2004,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     // Process tasks are reached directly, not through `state.pty`: host.process is registered without a terminal backend.
     let processes = mini_caps::kill_owned_processes(id);
+    // What it answers other programs with (`net.listen`) ends too; the port is free a moment later.
+    mini_caps::stop_owned_listeners(id);
     let still_running = if terminals + processes > 0 {
         settle_terminals(
             || owned_terminals_alive(id) + mini_caps::running_owned_processes(id),
@@ -2250,7 +2253,7 @@ pub(crate) struct LocalParsed {
 pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     #[cfg(feature = "bundled-catalog-from-disk")]
     {
-        let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
+        let mut rows = parse_catalog_rows(&crate::bundled::bundled().local_catalog());
         for row in &mut rows {
             if let Ok(bytes) = local_package_bytes(&row.listing.package_id) {
                 row.listing.sha256 = Some(sha256_hex(&bytes));
@@ -2260,7 +2263,7 @@ pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     }
     #[cfg(not(feature = "bundled-catalog-from-disk"))]
     {
-        parse_catalog_rows(crate::bundled::bundled().local_catalog)
+        parse_catalog_rows(&crate::bundled::bundled().local_catalog())
     }
 }
 
@@ -2270,7 +2273,7 @@ fn parse_catalog_rows(catalog: &[u8]) -> Vec<LocalParsed> {
     if catalog.is_empty() {
         return Vec::new();
     }
-    let Ok(items) = serde_json::from_slice::<Vec<Value>>(catalog) else {
+    let Ok(items) = serde_json::from_slice::<Vec<Value>>(&catalog) else {
         tracing::warn!("embedded local catalog is not valid; local catalog is empty");
         return Vec::new();
     };
@@ -2326,8 +2329,8 @@ mod catalog_row_tests {
 
     #[test]
     fn every_bundled_row_parses() {
-        let catalog = crate::bundled::bundled().local_catalog;
-        let rows = serde_json::from_slice::<Vec<Value>>(catalog).map(|r| r.len()).unwrap_or(0);
+        let catalog = crate::bundled::bundled().local_catalog();
+        let rows = serde_json::from_slice::<Vec<Value>>(&catalog).map(|r| r.len()).unwrap_or(0);
         assert_eq!(parse_local_catalog().len(), rows, "a bundled catalogue row does not parse");
     }
 }
