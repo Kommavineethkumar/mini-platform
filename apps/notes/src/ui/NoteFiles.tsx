@@ -72,6 +72,7 @@ export function useNoteFiles({ current, draft, canImport, shared, load, workspac
     if (busy.current) return;
     busy.current = true;
     settled.current?.();
+    announce("Taking the notes back…");
     try {
       const { message } = await api.importUndo(id, ws);
       await load();

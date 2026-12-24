@@ -118,6 +118,8 @@ export async function importAdd(input: AddInput, ctx: WorkerCtx, store: BringSto
 
 /** Bytes of notes moved to Trash in one step: storage takes 4 MB, and each note is in it twice. */
 const TRASH_BYTES = 1_200_000;
+/** Notes read at once to take them back: as many as a search reads, so that very long ones still fit in the worker's memory. */
+const TRASH_NOTES = 32;
 
 /** Moves an import's notes to Trash, as deleting them by hand would. One that anyone changed since stays. */
 export async function importUndo(input: UndoInput, ctx: WorkerCtx, store: BringStore): Promise<UndoOutput> {
@@ -148,7 +150,7 @@ export async function importUndo(input: UndoInput, ctx: WorkerCtx, store: BringS
       if (attempt >= ATTEMPTS) throw new Error("Notes changed while they were being taken back. Try again.");
     }
   };
-  for (let i = 0; i < record.notes.length; i += CALL_NOTES) await trash(record.notes.slice(i, i + CALL_NOTES));
+  for (let i = 0; i < record.notes.length; i += TRASH_NOTES) await trash(record.notes.slice(i, i + TRASH_NOTES));
   await ctx.cap("storage.kv", "compareExchangeMany", { expectedWorkspace: ctx.context.workspace, checks: { [LAST_KEY]: { present: true, value: stored } }, deleteKeys: [LAST_KEY] });
   ctx.log("import taken back", removed, "stayed", stayed);
   if (removed) await store.publish();
