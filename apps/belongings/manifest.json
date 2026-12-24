@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2492,7 +2492,7 @@
     {
       "id": "belongings.shared.v1",
       "title": "See what the team shares",
-      "description": "Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, where it is kept, who looks after it, who booked it for which days and who asked for it. Use this when the person asks who has something at work, whether it is free, or what they borrowed. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: taking, booking and handing over are done in Belongings.",
+      "description": "Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, whether one does not work, where it is kept, who looks after it, who booked it for which days and who asked for it. Use this when the person asks who has something at work, whether it is free or broken, or what they borrowed. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: taking, booking, handing over and saying that one is broken are done in Belongings.",
       "input": {
         "type": "object",
         "properties": {
@@ -2543,6 +2543,10 @@
                 "backBy": {
                   "type": "string",
                   "description": "The day they said it is back, YYYY-MM-DD"
+                },
+                "wrong": {
+                  "type": "string",
+                  "description": "Only when it does not work: who said so, when, and what is wrong"
                 },
                 "keptIn": {
                   "type": "string"
@@ -2673,6 +2677,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "belongings.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
