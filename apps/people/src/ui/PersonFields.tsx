@@ -81,6 +81,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
           </div>
           <input class="inp pp-set-kind" aria-label={`What kind of ${one.toLowerCase()}, such as ${kinds}`} placeholder="Kind" value={d.label ?? ""} maxLength={40}
             onInput={(e) => put(i, { label: e.currentTarget.value })} />
+          {/* The one empty row a form starts with has nothing to remove; its place is kept so that the boxes do not move. */}
           <IconButton icon="x" label={`Remove ${one.toLowerCase()}${d.value ? ` ${d.value}` : ""}`} disabled={form[key].length === 1 && !d.value && !d.label && (key === "phones" || key === "emails")}
             onClick={() => {
               const rest = form[key].filter((_, j) => j !== i);

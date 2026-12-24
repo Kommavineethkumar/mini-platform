@@ -11,6 +11,7 @@ import { BotFace } from "./BotFace";
 import { deadLetterEvidence, heldKeyWitness, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
+import { nextRunAt } from "./bots/roster";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
 import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
@@ -1191,13 +1192,22 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
   // Another bot, the fleet or the create flow picked: the right side settles into place.
   const main = useRef<HTMLDivElement>(null);
   useSettle(main, botId ?? (home ? "" : "new"), SETTLE_SM);
+  // The picked bot stands in sight in the list, which scrolls: down beside the panel, sideways above it on a phone.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = list.current, on = ul?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!ul || !on) return;
+    const box = ul.getBoundingClientRect(), at = on.getBoundingClientRect();
+    if (at.left < box.left || at.right > box.right) ul.scrollLeft += at.left - box.left;
+    if (at.top < box.top || at.bottom > box.bottom) ul.scrollTop += at.top - box.top;
+  }, [botId]);
   return (
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
         <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={goHome}><Icon name="grid" size={14} /><span>Fleet home</span></button>
         <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
-          <ul class="bs-bots">
+          <ul ref={list} class="bs-bots">
             {bots.map((b) => {
               const t = botHealthTone(s, b);
               return (
@@ -1268,7 +1278,7 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "A new bot"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "Your bots, and templates to start from"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
     </Sheet>
   );
@@ -1446,7 +1456,8 @@ function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
  * The routines that keep the open bot busy, with Run now, Pause and Resume, and a way to add one in Recipes. A bot with
  * none yet gets its suggested schedule (its blueprint's, or the one it proposed) with "Turn on schedule": one click.
  */
-export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+/** `quiet`: in the bot's own chat, nothing is drawn while there is nothing to say (its offer to look around says how to start it). */
+export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiState; conv: Conversation; quiet?: boolean }) {
   const r = s.routines?.convId === conv.id ? s.routines : undefined;
   const list = r?.list ?? [];
   const suggestion = !list.length && r?.available !== false ? c.scheduleSuggestion(conv) : undefined;
@@ -1457,6 +1468,9 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
   const manage = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines" } });
   const shown = list.slice(0, 3);
   const active = list.filter((x) => x.enabled).length;
+  // The bot's own schedules, which Mini runs itself, beside the ones Recipes keeps: a bot with one is never "None yet".
+  const own = (conv.botTriggers ?? []).filter((t) => t.kind === "schedule");
+  if (quiet && !list.length && !own.length && !suggestion && !r?.notice && !r?.error) return null;
   return (
     <section class="bot-duties" aria-label="Responsibilities">
       <div class="bd-head">
@@ -1468,6 +1482,19 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
         {list.length > 0 && <LinkButton onClick={manage}>Manage</LinkButton>}
         <Button size="sm" icon="plus" onClick={add}>Add responsibility</Button>
       </div>
+      {own.map((t) => {
+        const next = t.enabled ? nextRunAt({ botTriggers: [t] }) : undefined;
+        return (
+          <div class={`bd-row${t.enabled ? "" : " off"}`} key={t.id}>
+            <span class={`bd-dot${t.enabled ? " on" : ""}`} aria-hidden="true" />
+            <span class="bd-text">
+              <span class="bd-t">{t.prompt?.trim() || t.label}</span>
+              <span class="bd-s">{t.enabled ? [t.scheduleHint, next ? `next ${whenText(next)}` : ""].filter(Boolean).join(" · ") || "On" : "Off"}</span>
+            </span>
+            <Button size="sm" kind="ghost" label={`Change: ${t.label}`} onClick={() => c.openBotStudio(conv.id, "triggers")}>Change</Button>
+          </div>
+        );
+      })}
       {shown.map((x) => (
         <div class={`bd-row${x.enabled ? "" : " off"}`} key={x.id}>
           <span class={`bd-dot${x.enabled ? " on" : ""}`} aria-hidden="true" />
@@ -1480,7 +1507,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
         </div>
       ))}
       {list.length > shown.length && <LinkButton class="bd-more" onClick={manage}>{list.length - shown.length} more in Recipes</LinkButton>}
-      {!list.length && !r?.loading && (
+      {!list.length && !own.length && !r?.loading && (
         suggestion ? (
           <div class="bd-suggest" role="group" aria-label="Suggested schedule">
             <span class="bd-suggest-text">Suggested: <b>{suggestion.when}</b> — “{suggestion.prompt}”</span>

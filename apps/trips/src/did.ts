@@ -4,6 +4,7 @@ import type { Change } from "./team";
 
 const some = (n: number, one: string, more: string): string => (n === 1 ? one : more.replace("#", String(n)));
 const packed = (v: unknown): boolean => { const brought = (v as { brought?: unknown } | null)?.brought; return Array.isArray(brought) && brought[1] === true; };
+const booked = (v: unknown): unknown[] => { const how = (v as { booked?: unknown } | null)?.booked; return Array.isArray(how) ? how : []; };
 const parsed = (was: string | null): Record<string, unknown> | null => (was === null ? null : (JSON.parse(was) as Record<string, unknown>));
 
 export function didWords(changes: readonly Change[], undo?: boolean): string | null {
@@ -15,7 +16,14 @@ export function didWords(changes: readonly Change[], undo?: boolean): string | n
   if (head) return dated(head.value) && !dated(parsed(head.was)) ? "set the dates" : "changed the trip’s details";
   const kind = first.id.slice(0, 2), n = changes.length;
   if (kind === "p.") return first.was === null ? some(n, "added to the plan", "added # things to the plan") : first.value ? "changed the plan" : some(n, "took something off the plan", "took # things off the plan");
-  if (kind === "b.") return first.was === null ? some(n, "added a booking", "added # bookings") : first.value ? "changed a booking" : some(n, "deleted a booking", "deleted # bookings");
+  if (kind === "b.") {
+    const was = booked(parsed(first.was)), now = booked(first.value), open = (first.value ? now : was)[0] === "open";
+    if (first.was === null) return open ? some(n, "added something to book", "added # things to book") : some(n, "added a booking", "added # bookings");
+    if (!first.value) return open ? some(n, "deleted something to book", "deleted # things to book") : some(n, "deleted a booking", "deleted # bookings");
+    if (was[0] === "open" && !open) return "booked something";
+    if (was[0] !== "open" || !open) return "changed a booking";
+    return JSON.stringify(was) === JSON.stringify(now) ? "changed something to book" : "changed who books what";
+  }
   if (kind === "d.") return first.value ? "suggested dates" : "deleted suggested dates";
   if (first.was === null) return some(n, "added something to bring", "added # things to bring");
   if (!first.value) return some(n, "took something off the list to bring", "took # things off the list to bring");
