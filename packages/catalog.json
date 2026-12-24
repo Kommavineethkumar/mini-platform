@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.55.0",
-    "sha256": "fc71adf8a5419ff36edd6e9d0b9ed252984f457967d0226e44a9beec4f969277",
-    "size": 2190312,
+    "sha256": "469e4b93cc93fd43a1c2d1e083c7be0a324cfcdb1b801a8974baa4199037e39d",
+    "size": 2218224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -450,6 +450,11 @@
                       "glyph": {
                         "type": "string",
                         "description": "One character or emoji drawn in place of the artwork."
+                      },
+                      "icon": {
+                        "type": "string",
+                        "maxLength": 24,
+                        "description": "Which of Mini's bot icons it wears, by name (mail, calendar, research and so on). Left out, Mini picks the one that fits its job."
                       }
                     }
                   }
@@ -3646,9 +3651,17 @@
                         "glyph": {
                           "type": "string"
                         },
+                        "icon": {
+                          "type": "string",
+                          "description": "Which of the icons Mini draws for bots it wears."
+                        },
                         "picture": {
                           "type": "boolean",
                           "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                        },
+                        "drawn": {
+                          "type": "boolean",
+                          "description": "True when that picture is an icon drawn for the bot, shown in its own outline."
                         }
                       },
                       "required": [
@@ -5858,8 +5871,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.1",
-    "sha256": "42e23fab0f52dc3e4346680d8d3959a9b066e43430e7df737aa54805e4199f94",
-    "size": 325400,
+    "sha256": "bd41b539c369223ce46e46a61da029ec853926938afafedcf3a32d7346af5e6d",
+    "size": 328487,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7869,8 +7882,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.14.0",
-    "sha256": "1fc83d00176d0d805fad53bcc5a1bf642d3c8eeacbc9e81496f2c6dc94a1bfe9",
-    "size": 288385,
+    "sha256": "602aec0ac24cf0ae43ab0bbdd92cb99b102371b87998e5586b7a2d3f33ad670b",
+    "size": 293116,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11122,14 +11135,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.16.0",
-    "sha256": "e594697299581e7526725e5ada2f74fd065164ee164c2a844646ac2e04579d1d",
-    "size": 292832,
+    "version": "0.17.0",
+    "sha256": "284bfa4ecfcce02d90dc5c5a4cf9f85c4bc8593c5a0555300b0555c191a11e62",
+    "size": 298451,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14546,7 +14559,7 @@
         {
           "id": "bills.team.v1",
           "title": "See the team's subscriptions",
-          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -14644,6 +14657,10 @@
                           "until"
                         ]
                       }
+                    },
+                    "seats": {
+                      "type": "integer",
+                      "description": "How many people it is paid for; the cost is for all of them"
                     },
                     "usedBy": {
                       "type": "array",
@@ -14992,14 +15009,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.44.0",
-    "sha256": "3aec25e6adac5e09d49b221d66c995f1799a91d4fa01adcfa8e2df67e8c360a7",
-    "size": 1284352,
+    "version": "1.45.0",
+    "sha256": "3613b78f0af7d050cf8363ccbf09533ba7351a78267ecfaabf9295ff9dae6ff4",
+    "size": 1294932,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.44.0",
+      "version": "1.45.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19663,8 +19680,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.12.1",
-    "sha256": "471aa67d11f647c8552019c172e5af2007555f15425d913d0cd4ac28330234e7",
-    "size": 1164265,
+    "sha256": "13b9224156b1665cbafecb40ee5d58dacc2db840743209e8a4db1ac4a462bee2",
+    "size": 1177011,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -20405,6 +20422,13 @@
           "default": false
         },
         {
+          "key": "labsOpens",
+          "type": "boolean",
+          "title": "Labs: Open things in their own app",
+          "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsAllSizes",
           "type": "boolean",
           "title": "Labs: Every size at once",
@@ -20616,8 +20640,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.20.0",
-    "sha256": "ed0e5e959a7ecabcc104bb12f4963c92bbee237873eabef356b384ab5de5c5c9",
-    "size": 816502,
+    "sha256": "3d6dd3ccd7ddef5f909c68e233c35c4f8d4ca56e018b09c93a7f233ef473b4a3",
+    "size": 819595,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -22542,8 +22566,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.10.0",
-    "sha256": "c71f446d0d53af674c28358be9ade9ba2e6d3ac5433c6ddb71f788a565c7ff64",
-    "size": 251743,
+    "sha256": "5cd869c9576db53118ea00f59fde4d2d015b3f4dfde8e9d62b425f1b7d342c3c",
+    "size": 253402,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -23576,8 +23600,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.17.0",
-    "sha256": "9cc7494088eb1ac24d62a711e68f0b420f70b98d9caec57713c083773271faf9",
-    "size": 309540,
+    "sha256": "a16a5481aa64d70bc750fe211643f2e85fb3a4692ec1b4aff6f5c177f44b3a1f",
+    "size": 312601,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -24076,8 +24100,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.16.0",
-    "sha256": "598d3109ba0e05c0ec8c050f3548274256e0bfa80b7b27abc8374b124fc4517a",
-    "size": 265323,
+    "sha256": "4594fe5fd5d2072ccd26ca5af4020ee11bf40b76712fea22fe2b3516ae588057",
+    "size": 269963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -26871,8 +26895,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.15.0",
-    "sha256": "4bbd13f169ea61a6200270f4d1f4b1c0b964065dfbf4815b283da807aac0b3bd",
-    "size": 319077,
+    "sha256": "b8e49ce1336188b0b3546468d838e70c26f4c017bdc6207cfe1ee79e12bf2fbb",
+    "size": 323784,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -30243,8 +30267,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.29.0",
-    "sha256": "3949c25e60aec0a1ba0c4bf23ec07fc2bfd915c858aea9014acf124488248e4c",
-    "size": 821395,
+    "sha256": "457086a8109a2a86aee36e891155dd6704b9b0e6fff6537f0a19cb78c04b375a",
+    "size": 829028,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -31107,8 +31131,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.24.0",
-    "sha256": "f1f198a4ec4573cc0581d705affabf86b6692527e441ba5c6bdeaf18915c061f",
-    "size": 451737,
+    "sha256": "2d745a0e71acc088982b6de0d931395f4a23e0838a89fff59d86b810819d784d",
+    "size": 459619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -31659,8 +31683,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.17.0",
-    "sha256": "dcddec7f570d48920f10478cb99c3c2cde73426d39a67d104dbaf800a4fc69aa",
-    "size": 1161411,
+    "sha256": "184b81105d84f3d39ac699ef328dcd9eb25cd13942c1b5adbc51731930bbe40f",
+    "size": 1164566,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -32814,8 +32838,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "553ac4d3ff1a3054678d74e812e007f83445f4e4d12ecc95c2450a9fdffc32ec",
-    "size": 178067,
+    "sha256": "f4d1987a2f3b1959be0d47ec9a55a85f13a515021c0a7cc1b06c3bad2aeb1183",
+    "size": 179697,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -32907,8 +32931,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "be81484a44fec5173255e764600fc35d89c2aa47f7a0ab8e95b7e620d820c8fb",
-    "size": 1210236,
+    "sha256": "61371e6752cf81efbee35d89419b0373d57f18a094070ac2c7b91e08648fc84e",
+    "size": 1213513,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -35715,8 +35739,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.16.0",
-    "sha256": "a0f6b50f4677625cb1c0408a97586bbf51d3333f943210f6fce368890a5b6ec2",
-    "size": 274449,
+    "sha256": "866afe624796a2dfe60034ed6b5cacfc61c035bf7940fa52b8e4dc2271bcbe63",
+    "size": 276107,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -38583,8 +38607,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.22.0",
-    "sha256": "e09e95da414a2bc99dcaba2d5116087cf2ea6d5c77283dc1db5c01cc3cb13017",
-    "size": 279112,
+    "sha256": "f12fd3276a05b080b13516533c0e9e5b7070a40a72bf33fa8d5dce8470e10474",
+    "size": 280774,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -39592,8 +39616,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.9.0",
-    "sha256": "471309b742eaae25c6c9ee7a69230ce76e916869a1aaa8a9883ef6c97b7d262d",
-    "size": 257345,
+    "sha256": "8f43fc71b2775ada83f590fda0912884d71d092618f1927411554f035d4b85cc",
+    "size": 259000,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -43247,8 +43271,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.0",
-    "sha256": "5ea2293d52847a0ea4a58b8ca742ae9657b55dbaf6e4d6e69fbcce63ae13be2d",
-    "size": 195346,
+    "sha256": "93bb35fcc908f95c8c0b8f5a2bbb60fd395935e3dfb3dd1dc85f151f4a3b87c0",
+    "size": 196962,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -43339,8 +43363,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "57687c0528bf76017e7d7ae0d827ea3a698d8cf3ba7466b169bedb5acc8546da",
-    "size": 245458,
+    "sha256": "68b66511b065e2ff1543ff040cc92ed939ed606fa245cb0642f619356cf644c9",
+    "size": 248571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -46487,8 +46511,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.21.0",
-    "sha256": "60853582cc32d553eb4ac960cb1dcff06dbff8d8472e81c785589d316fee793e",
-    "size": 357545,
+    "sha256": "0a2a27a174ead72c16f02b6aa449c89515230cc01ffc09324c5d28bb592af71d",
+    "size": 359218,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -47122,14 +47146,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.46.0",
-    "sha256": "a7010c6802427889b7937c8bf7787b75bc4d7ef8b8622dff99ac515d7461fb89",
-    "size": 874053,
+    "version": "1.47.0",
+    "sha256": "f712adef0edff75794cb18d7ceca8d8bd47f623c8907e5e690472ac4d1171de7",
+    "size": 877368,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.46.0",
+      "version": "1.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49992,6 +50016,11 @@
       },
       "intents": [
         {
+          "intent": "show.note",
+          "title": "Open the note",
+          "view": "main"
+        },
+        {
           "intent": "share.url",
           "title": "Save to Notes",
           "view": "capture"
@@ -50322,8 +50351,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.8.0",
-    "sha256": "bf6a622b6185ced76cae35dec7824ca54b88520f0cf325e23562bea3be3a98af",
-    "size": 315381,
+    "sha256": "daa2644bb3193a9c7c9dd3b3ac94ab6d2a3e20fa6a7d24fce7ef361aa8b66cc7",
+    "size": 317021,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -51560,8 +51589,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.25.0",
-    "sha256": "2fa939df79482c3529f3a98ef8e13169df34627079ad4eca19636d1f1ad10991",
-    "size": 78044,
+    "sha256": "cc5d863a1431040a3c88a4110817a70b11a8af3a6a29185a9aa1988473cd1a28",
+    "size": 79512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -57700,8 +57729,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.20.0",
-    "sha256": "a21d1823149cc1bb2f4fa6abf088800ad46060343779f746d7d9076e801f0cef",
-    "size": 862058,
+    "sha256": "d42af904a68e04046efb37f04f305879d9e0925591f9703fe661b0239721d66c",
+    "size": 870253,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -58522,8 +58551,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.17.0",
-    "sha256": "735ba6b2d8a7bde50c2faa7a0ecb66bf22a8e8c839e2c9506ba9d12c9243e3de",
-    "size": 1147878,
+    "sha256": "1b0996dffdd9fb0ea6d5f34f64be6e868087ee0a65aff575c5592a3205be9c66",
+    "size": 1151041,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -59645,8 +59674,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.22.0",
-    "sha256": "7bab367512907476cd87a1884c979a8f805ec7343f129a37ebe069e8888d289f",
-    "size": 464509,
+    "sha256": "9c55c677969078f2a1961296cdfe774c9375608780a22ae9390ec122271668db",
+    "size": 472523,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -61960,8 +61989,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.15.0",
-    "sha256": "21b1e149f3397aa4752ae54b743db1bab80de24eb60c8c7d0658b51f56e5fc0a",
-    "size": 380183,
+    "sha256": "61b9b0f41370915fbfa86029d4b0fd364489fbe8d6672b1bd995cd69e2919611",
+    "size": 381861,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -62305,8 +62334,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.51.0",
-    "sha256": "9ff3fc1ca8773ccae0eccae6c05680b649d2fc766c5d67f4a1b4a62eecfb59cd",
-    "size": 468521,
+    "sha256": "fe34950705b584a1924f305ea1eecafe43587c2c0602576b6568c2a7cd006f51",
+    "size": 471731,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -64080,6 +64109,11 @@
       "minHost": "0.1.0",
       "intents": [
         {
+          "intent": "show.event",
+          "title": "Open the event",
+          "view": "main"
+        },
+        {
           "intent": "create.event",
           "title": "Add to Schedule",
           "view": "main"
@@ -64112,14 +64146,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.13.1",
-    "sha256": "2b9b62e0a3be89706fa96e6854509f2f307d049652659d066b5d9f3f84f55ca1",
-    "size": 318178,
+    "version": "0.14.0",
+    "sha256": "939318fd18490ff27e2453e5220091d65b725c6d7be96dd7ea8b1c7e9c213db0",
+    "size": 326176,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.13.1",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64835,6 +64869,34 @@
                         ]
                       }
                     },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "what": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number",
+                            "description": "What it cost, in the cost's currency"
+                          },
+                          "for": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Who had it, by name"
+                          }
+                        },
+                        "required": [
+                          "what",
+                          "amount",
+                          "for"
+                        ]
+                      },
+                      "description": "The items of a bill that is split by who had what; split is amounts then"
+                    },
                     "rate": {
                       "type": "string"
                     },
@@ -65236,6 +65298,34 @@
                 },
                 "description": "Each person's share, when split is parts, amounts or percent."
               },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "for": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who had it, by name. Without it, everyone in the group."
+                    }
+                  },
+                  "required": [
+                    "amount"
+                  ]
+                },
+                "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+              },
               "currency": {
                 "type": "string",
                 "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
@@ -65345,6 +65435,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -65667,6 +65785,34 @@
                 },
                 "description": "Each person's share, when split is parts, amounts or percent."
               },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "for": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who had it, by name. Without it, everyone in the group."
+                    }
+                  },
+                  "required": [
+                    "amount"
+                  ]
+                },
+                "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+              },
               "currency": {
                 "type": "string",
                 "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
@@ -65780,6 +65926,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -66104,6 +66278,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -66437,6 +66639,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -66764,6 +66994,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -67117,6 +67375,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -67464,6 +67750,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -67792,6 +68106,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -68115,6 +68457,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -68443,6 +68813,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -70330,8 +70728,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "bf81326554c840166f162c7637964ebe09051e0b815758dac07a9313f5b72e8d",
-    "size": 248978,
+    "sha256": "313bd5998e74776b2f6cbcb9d254bb207ab516e35f867d3b40608e90e1ce93d0",
+    "size": 250632,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -72030,8 +72428,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "8a0e016b8b65b68c6e76cbf008296cc4667c7e0141ee0ca1e91fbfb29fd6f814",
-    "size": 256970,
+    "sha256": "0a0cc9fce6082286674d5bb51eb324e4584466eae1055f2b7d1b4dbcf561f21c",
+    "size": 258619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -72502,8 +72900,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.1",
-    "sha256": "72c3f8438d62f940bb154c1b2bec731b051d5a94a1513b62f2aec12ce3a767b1",
-    "size": 344250,
+    "sha256": "d906c55a7b57c919476852c06fa435bf2a2b4fd8e805e6ab9ad08dbf6a70d214",
+    "size": 345933,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -72957,14 +73355,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.27.0",
-    "sha256": "912975ccd8e6933a951cdf6f396a190a1a5aecf84c4525c612b83dadb7fa3f76",
-    "size": 674570,
+    "version": "1.29.0",
+    "sha256": "bb2fdc9fee2a2731e0d888880fb978efe7cbde58cf5b3dc4c0ad90118218e93d",
+    "size": 683746,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.27.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -74844,6 +75242,11 @@
       ],
       "intents": [
         {
+          "intent": "show.task",
+          "title": "Open the task",
+          "view": "main"
+        },
+        {
           "intent": "create.task",
           "title": "Add to the team board",
           "action": "teamboard.task.create.v1",
@@ -75111,8 +75514,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.27.0",
-    "sha256": "812765669548390f62c4adb4289a4d08725094decb7f8891ebe08094307cabc2",
-    "size": 618076,
+    "sha256": "0fdea7fede1047bc1a999a8f25cc1fd7fa964a88232d9e2b006f881fa61ba342",
+    "size": 619718,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -76707,8 +77110,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "ce12a2d4b2e3a22aa3911f7299ee43b4ebf2c8edd8acabcf599424a88854776d",
-    "size": 290606,
+    "sha256": "45a5df1047f06cf5ee478746eac884058f763586edcd827a920423fea026823a",
+    "size": 292267,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -77288,8 +77691,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.13.1",
-    "sha256": "6bb29ac9fafc994d5fa37fc81c25e7b650ba9aa89f2876847d575b4de44b6d87",
-    "size": 323565,
+    "sha256": "34cc4fd4294d8aa8c0a2228c8987c64128fbe3751edb9fb5a0c6142522865384",
+    "size": 328199,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -81296,14 +81699,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.11.0",
-    "sha256": "96c281a6b9192df3c507746a0fdb5fe3fbb71afaef185ad2857d5be48937c9b1",
-    "size": 231254,
+    "version": "1.12.0",
+    "sha256": "675303635ebc94ed5db49820602b9e688607c4e6df40ace42421756c572f0a6c",
+    "size": 232907,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81468,8 +81871,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.17.0",
-    "sha256": "e20544311e8c87b9817d99f4ed3b10e6194b7309808507d9687927a48d9c3133",
-    "size": 319325,
+    "sha256": "b021d9e53ec3b72e88b9eedbf29514cc49de1db156b587dee7ae92a06bd1ae3c",
+    "size": 325649,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
