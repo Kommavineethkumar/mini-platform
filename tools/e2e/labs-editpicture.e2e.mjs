@@ -45,7 +45,7 @@ const camera = (jpeg, { turn = 1, place = false } = {}) => {
   if (place) {
     b.writeUInt16BE(4, 38);
     [[1, 2, 2, 0x4e000000], [2, 5, 3, 96], [3, 2, 2, 0x57000000], [4, 5, 3, 120]].forEach(([tag, type, n, v], i) => { const o = 40 + i * 12; b.writeUInt16BE(tag, o); b.writeUInt16BE(type, o + 2); b.writeUInt32BE(n, o + 4); b.writeUInt32BE(v, o + 8); });
-    [41, 1, 8, 1, 30, 1, 8, 1, 36, 1, 40, 1].forEach((v, i) => b.writeUInt32BE(v, 96 + i * 4));
+    [41, 1, 8, 1, 30, 1, 8, 1, 36, 1, 40, 1].forEach((v, i) => { b.writeUInt32BE(v, 96 + i * 4); });
   }
   const head = Buffer.alloc(4); head.writeUInt16BE(0xffe1); head.writeUInt16BE(b.length + 8, 2);
   return Buffer.concat([jpeg.subarray(0, 2), head, Buffer.from("Exif\0\0"), b, jpeg.subarray(2)]);
@@ -144,7 +144,7 @@ try {
     assert.equal(await crop.getAttribute("aria-label"), cut);
     await page.keyboard.press("Control+z");
   });
-  await check("a shape, a turn, the web size and a kind; the copy lands beside the picture, chosen, with no camera details", async () => {
+  await check("a shape and the web size; the copy lands beside the picture, chosen, with no camera details", async () => {
     await dialog(frame).getByRole("radio", { name: "Square" }).click();
     assert.equal(await dialog(frame).locator(".pe-crop").getAttribute("aria-label"), "Crop, 3,024 by 3,024");
     await dialog(frame).getByRole("radio", { name: "16:9", exact: true }).click();
@@ -222,6 +222,17 @@ try {
     await dialog(frame).waitFor({ state: "detached" });
     assert.equal(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label")), "More for Studio logo.png");
     assert.equal(readdirSync(ws).length, before + 1);
+  });
+  await check("an icon is shown large enough to cut, and saved at its own size", async () => {
+    put("Tab icon.png", await paint(24, 24, { type: "image/png", logo: true }));
+    await row(frame, "Tab icon.png").waitFor();
+    await viaMenu(frame, "Tab icon.png");
+    assert.ok((await dialog(frame).locator(".pe-crop").boundingBox()).width > 200);
+    await page.keyboard.press("Shift+ArrowLeft"); await page.keyboard.press("Shift+ArrowUp");
+    await snap(page, "editpicture-icon-light-wide");
+    await saved(frame, "Tab icon edited.png");
+    const seen = await look(disk("Tab icon edited.png"));
+    assert.deepEqual([seen.w, seen.h, seen.corners[0]], [23, 23, "clear"]);
   });
   await check("all by keyboard: typed numbers, arrows, Tab to the button", async () => {
     await viaMenu(frame, "Menu board.webp");

@@ -172,7 +172,7 @@ export function Editor({ path, names, onSave, onClose }: {
           <span class="pe-buttons"><Button onClick={() => setLeaving(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Leave without saving</Button></span></>
           : <><div class="pe-result" data-waiting={fresh ? undefined : ""}>
             <p class="pe-weight">{shown?.failed ?? (shown?.bytes ? <><span class="pe-was">{formatBytes(ready.picture.bytes)} to </span><strong>{sizeWords(shown)}</strong><span class={shown.bytes > MOST_SAVED ? "pe-less over" : "pe-less"}>{shown.bytes > MOST_SAVED ? "over the 10 MB limit" : changeWords(shown.bytes, ready.picture.bytes)}</span></> : long ? formatBytes(ready.picture.bytes) : "Working out the size…")}</p>
-            <p class="pe-facts" title={saveAs}>{dimsWords(out)} · {FORMAT_WORDS[edit.format]} · {saveAs}</p>
+            <p class="pe-facts" title={saveAs}>{dimsWords(out)} · {FORMAT_WORDS[edit.format]} · <bdi>{saveAs}</bdi></p>
           </div>
           <span class="pe-buttons"><Button disabled={saving} onClick={onClose}>Cancel</Button>
             <BusyButton kind="primary" busy={saving} busyLabel="Saving a copy…" disabled={!!long} onClick={() => void save()}>Save a copy</BusyButton></span></>}
@@ -180,7 +180,7 @@ export function Editor({ path, names, onSave, onClose }: {
     </div>;
   }
 
-  return <Dialog class="pe-dialog" title="Edit picture" sub={ready ? <span class="pe-title"><span class="pe-name">{name}</span><span>{dimsWords(ready.picture.dims)}</span></span> : name} width={1160} onClose={close} footer={foot ?? <Button onClick={onClose}>{failed ? "Close" : "Cancel"}</Button>}>
+  return <Dialog class="pe-dialog" title="Edit picture" sub={ready ? <span class="pe-title"><bdi class="pe-name">{name}</bdi><span>{dimsWords(ready.picture.dims)}</span></span> : name} width={1160} onClose={close} footer={foot ?? <Button onClick={onClose}>{failed ? "Close" : "Cancel"}</Button>}>
     {main}
     <div class="sr-only" role="status">{said}</div>
   </Dialog>;

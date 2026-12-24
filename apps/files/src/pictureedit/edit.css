@@ -5,7 +5,7 @@
 .pe-dialog > .db { container-type: size; padding: 0; gap: 0; border-top: 1px solid var(--hair-0); }
 .pe-dialog > .df:has(.pe-foot) { display: block; }
 .pe-title { display: flex; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
-.pe-title > span { flex: none; }
+.pe-title > * { flex: none; }
 .pe-title > .pe-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pe { display: flex; flex: 1; min-height: 0; }
@@ -15,6 +15,7 @@
 .dark .pe-paper { --pe-a: color-mix(in srgb, var(--ink) 48%, var(--ground)); --pe-b: color-mix(in srgb, var(--ink) 54%, var(--ground)); }
 .pe-paper.white, .dark .pe-paper.white { background: white; /* style-ok: the paper a JPEG puts under see-through parts */ }
 .pe-paper > canvas { display: block; width: 100%; height: 100%; }
+.pe-paper > canvas[data-pixels] { image-rendering: pixelated; }
 .pe-dim { position: absolute; inset: 0; fill: var(--scrim-lightbox); fill-opacity: .72; pointer-events: none; }
 
 /* The crop's own lines lie on a photo, not on Mini's ground: light with a dark edge in both themes, so they show on any picture. */

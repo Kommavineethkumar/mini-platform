@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { drawView } from "./draw";
 import { count, growCrop, HANDLES, LEAST, moveCrop, pullCrop, ratioOf, viewOf, type Dims, type Edit, type Handle, type Rect } from "./model";
 
-/** A small picture is shown at most this much larger than it is. */
-const MOST_ZOOM = 2;
+/** A picture is shown at most this much larger than it is, but an icon large enough to take hold of. */
+const mostZoom = (view: Dims) => Math.max(2, 320 / Math.max(view.w, view.h));
 /** Handles of a crop smaller than this on screen would lie over each other. */
 const LEAST_ON_SCREEN = 28;
 /** After the last arrow press the thirds stay this long. */
@@ -37,7 +37,7 @@ export function Stage({ small, source, edit, white, name, still, onCrop, drawn }
   useLayoutEffect(() => { if (canvas.current) { drawView(canvas.current, small, edit); drawn(canvas.current); } }, [small, edit.turn, edit.flip]);
 
   const view = viewOf(source, edit.turn), crop = edit.crop, ratio = ratioOf(edit, view);
-  const k = room.w && room.h ? Math.min(MOST_ZOOM, room.w / view.w, room.h / view.h) : 0;
+  const k = room.w && room.h ? Math.min(mostZoom(view), room.w / view.w, room.h / view.h) : 0;
   const smallest = k ? Math.max(LEAST, LEAST_ON_SCREEN / k) : LEAST;
 
   const down = (e: PointerEvent) => {
@@ -58,9 +58,9 @@ export function Stage({ small, source, edit, white, name, still, onCrop, drawn }
   useEffect(() => {
     if (!dragging) return;
     // Escape lets go of the drag, not of the picture: heard ahead of the dialog, which would close.
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); letGo.current(); } };
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
+    const stop = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); letGo.current(); } };
+    window.addEventListener("keydown", stop, true);
+    return () => window.removeEventListener("keydown", stop, true);
   }, [dragging]);
   const up = (e: PointerEvent) => { if (drag.current?.pointer === e.pointerId) { drag.current = undefined; setDragging(false); } };
   const key = (e: KeyboardEvent) => {
@@ -81,7 +81,7 @@ export function Stage({ small, source, edit, white, name, still, onCrop, drawn }
   const W = view.w * k, H = view.h * k, at = { x: crop.x * k, y: crop.y * k, w: crop.w * k, h: crop.h * k };
   return <div ref={box} class="pe-stage">
     <div class={`pe-paper${white ? " white" : ""}`} style={{ width: W, height: H }}>
-      <canvas ref={canvas} role="img" aria-label={name} />
+      <canvas ref={canvas} data-pixels={k >= 4 ? "" : undefined} role="img" aria-label={name} />
       <svg class="pe-dim" width={W} height={H} aria-hidden="true"><path fill-rule="evenodd" d={`M0 0H${W}V${H}H0ZM${at.x} ${at.y}v${at.h}h${at.w}v${-at.h}Z`} /></svg>
       {/* Arrow keys belong to the crop here, which is what "application" tells a screen reader. */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the crop is moved with the keyboard */}
