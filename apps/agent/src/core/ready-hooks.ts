@@ -7,7 +7,8 @@
 // does not say so in its words, so these checks do not see that; the sheet says so.
 import { commandParts, programOf, type CommandPart } from "./customs-reach";
 import { looksSecret } from "./memory/safety";
-import type { HookEvent, HookOutput, RiskClass, Run } from "./types";
+import type { HookEvent, HookOutput, RiskClass, Run, Step } from "./types";
+import { unresolvedLabels } from "./unresolved";
 
 /** What a builtin may keep between its own calls in one run. */
 export type HookMemory = Map<string, unknown>;
@@ -231,9 +232,23 @@ const OWN_BUSINESS = /^(agent\.(bot\.|send\.|report\.|todo)|browser\.tabs?\.|pla
 const PASS: HookOutput = {};
 const askFirst = (reason: string): HookOutput => ({ decision: "ask", reason });
 
-const CHECK_WORK = `<check>
-Before you finish, look at the work once more. Read what the person asked for, and compare each part with what you did. Read back what you changed. Put right anything that is missing or wrong. Then give your final answer again in full, short, and say plainly what you could not do or check.
-</check>`;
+/**
+ * The second look, told what Mini knows already: a change the app's answer showed is not read back again, and one that came
+ * out other than asked is named. What is left for the agent is what only it can judge: is this what the person asked for?
+ */
+function checkWork(steps: readonly Step[]): string {
+  const changes = steps.filter((s) => s.kind === "tool" && s.status === "ok" && !!s.risk && s.risk !== "read" && !s.simulated && !s.virtual);
+  const off = changes.filter((s) => s.check || s.unsettled), unseen = changes.filter((s) => !s.shown && !s.check && !s.unsettled);
+  const some = (list: readonly Step[]) => `${[...new Set(list.map((s) => s.title))].slice(0, 8).join("; ")}${list.length > 8 ? "; and others" : ""}`;
+  return [
+    "<check>",
+    "Before you finish, look at the work once more. Read what the person asked for, and compare each part with what you did.",
+    changes.some((s) => s.shown) && !unseen.length && !off.length ? "The apps' answers show that every change was saved: do not read them back."
+      : `${unseen.length ? `Read back what no answer has shown yet: ${some(unseen)}.` : ""}${off.length ? ` Not as asked: ${unresolvedLabels(off).slice(0, 8).join("; ")}.` : ""}${changes.some((s) => s.shown) ? " The other changes were saved: do not read them back." : ""}`.trim(),
+    "Put right anything that is missing or wrong. Then give your final answer again in full, short, and say plainly what you could not do or check.",
+    "</check>",
+  ].filter(Boolean).join("\n");
+}
 
 export const READY_HOOKS: readonly ReadyHook[] = [
   {
@@ -280,9 +295,9 @@ export const READY_HOOKS: readonly ReadyHook[] = [
     run: (p, memory) => {
       const run = p.run as Run | undefined;
       const changed = run?.steps?.some((s) => s.kind === "tool" && s.status === "ok" && !!s.risk && s.risk !== "read" && !s.simulated);
-      if (!changed || memory.get("asked")) return PASS;
+      if (!run || !changed || memory.get("asked")) return PASS;
       memory.set("asked", true);
-      return { decision: "continue", reason: CHECK_WORK };
+      return { decision: "continue", reason: checkWork(run.steps) };
     },
   },
 ];
