@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -271,11 +271,61 @@
         "properties": {
           "task": {
             "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "On a personal board: how to take the task off again"
           }
         },
         "required": [
           "task"
         ]
+      },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.task.share.v1",
+      "title": "Make a task from shared text",
+      "description": "Makes a task from text another app shares: the first line (or the title, when given) is what needs doing and the rest its notes, with the page it came from under them. It goes in the first column, for nobody yet, and is shared with everyone in the workspace. To set anything else, use teamboard.task.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The shared words"
+          },
+          "title": {
+            "type": "string",
+            "description": "What to call the task, instead of the first line"
+          },
+          "url": {
+            "type": "string",
+            "description": "The page the words came from (http or https)"
+          },
+          "sourceTitle": {
+            "type": "string",
+            "description": "The title of that page"
+          },
+          "source": {
+            "type": "object",
+            "description": "Where the words came from: {kind: \"note\", id, title} or {kind: \"page\", url, title}"
+          }
+        },
+        "required": ["text"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "On a personal board: how to take the task off again"
+          }
+        },
+        "required": ["task"]
       },
       "sideEffect": "external",
       "handler": "worker"
@@ -494,6 +544,11 @@
           "id": {
             "type": "string",
             "description": "Task id from the list action"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Leave the task alone if it changed after this time (an undo's guard)"
           }
         },
         "required": [
@@ -988,6 +1043,11 @@
         "notes": "{$.url}\n\n{$.excerpt}"
       },
       "result": { "view": "main", "params": { "task": "$.task.id" } }
+    },
+    {
+      "intent": "share.text",
+      "title": "Add as a task",
+      "action": "teamboard.task.share.v1"
     }
   ],
   "settings": [

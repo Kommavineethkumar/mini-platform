@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.25.0",
+  "version": "1.25.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -28,6 +28,17 @@
     {
       "id": "capture",
       "title": "Save to Notes",
+      "slots": [
+        "pane",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane",
+      "unlisted": true
+    },
+    {
+      "id": "append",
+      "title": "Add to a note",
       "slots": [
         "pane",
         "sidebar-panel",
@@ -2122,6 +2133,16 @@
       "intent": "share.text",
       "title": "Save to Notes",
       "view": "capture"
+    },
+    {
+      "intent": "share.url",
+      "title": "Add to a note",
+      "view": "append"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add to a note",
+      "view": "append"
     },
     {
       "intent": "create.note",

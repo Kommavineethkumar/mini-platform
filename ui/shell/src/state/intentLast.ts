@@ -1,6 +1,6 @@
 // Which app the person sent each kind of thing to last, so the chooser (frame/IntentChooser.tsx) can list it first.
 // Kept in this device's own storage only, never in the settings that sync, and only as ids: the kind of thing (`defaultKey`:
-// "share.text", "open.url:web") and the handler ("dev.mini.notes/view:capture"). Never what was sent, from where or when.
+// "share.text", "open.url:web", and "share.text/note" for a thing found in the launcher) and the handler ("dev.mini.notes/view:capture"). Never what was sent, from where or when.
 const KEY = "mini.intents.last.v1";
 const MOST = 40;
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200 && !/\s/.test(v);

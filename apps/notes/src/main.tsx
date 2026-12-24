@@ -10,7 +10,7 @@ import { watchKin } from "./kinLinks";
 import { watchStain } from "./stainMarks";
 import { watchGravity } from "./gravityFront";
 import { watchPremended } from "./premended";
-import { CaptureView } from "./capture/CaptureView";
+import { APPEND_VIEW, CaptureView } from "./capture/CaptureView";
 import { ALL_NOTES_ROW } from "./openRow";
 import { ABOUT_VIEW, AboutPanel } from "./about/AboutPanel";
 import "./styles.css";
@@ -42,7 +42,8 @@ watchPremended(mini);
 mini.ready().then(
   () => {
     // "Save to Notes": the capture sheet is its own small view (manifest view `capture`), with none of the Notes workspace around it.
-    if (mini.view?.id === "capture") { rowsElsewhere(); render(<CaptureView />, root); return; }
+    // "Add to a note" (view `append`) is the same sheet, with an existing note to choose from the start.
+    if (mini.view?.id === "capture" || mini.view?.id === APPEND_VIEW) { rowsElsewhere(); render(<CaptureView />, root); return; }
     // "Kept about this" (view `about`): the panel beside another app, not the notes workspace.
     if (mini.view?.id === ABOUT_VIEW) { render(<AboutPanel />, root); return; }
     render(<App />, root); watchSeams(); watchPointParts();

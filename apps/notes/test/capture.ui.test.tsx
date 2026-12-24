@@ -6,17 +6,18 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const sdk = vi.hoisted(() => ({
-  params: {} as unknown, listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
+  params: {} as unknown, view: "capture", listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
   call: vi.fn(async (_action: string, _input: Record<string, unknown>): Promise<unknown> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
+    context: { workspace: "local:ws_1" }, settings: {}, view: { get id() { return sdk.view; }, get params() { return sdk.params; }, slot: "pane" },
     get collab() { return sdk.collab; },
     call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; },
     ui: { setTitle: sdk.setTitle, openView: sdk.openView, close: sdk.close },
   },
 }));
+import manifest from "../manifest.json";
 import { CaptureView } from "../src/capture/CaptureView";
 import { teamStore } from "../src/capture/store";
 import { parseCapture } from "../src/capture/capture";
@@ -39,7 +40,7 @@ const NOTES = [
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.collab = undefined;
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.view = "capture"; sdk.collab = undefined;
   sdk.call.mockImplementation(async (action, input) => {
     if (action === "notes.list.v1") return { notes: NOTES };
     if (action === "notes.search.v1") return { notes: NOTES.filter((n) => n.text.toLowerCase().includes(String(input.query).toLowerCase())) };
@@ -582,5 +583,27 @@ describe("adding under a heading", () => {
     expect(host.textContent).toContain("Added under “Food”");
     await click(button("Save"));
     expect(writes()).toEqual([["notes.update.v1", expect.objectContaining({ id: "n_3", text: `# Trip\n\n## Food\n\n- soup\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser\n\n## Trains` })]]);
+  });
+});
+
+describe("Add to a note, sent from another app", () => {
+  it("opens on the notes to choose from, and adds to the one chosen only on Save", async () => {
+    sdk.view = "append"; sdk.params = { intent: "share.text", data: { title: "Trip", text: "Pack the tent" }, from: "dev.mini.agent" };
+    await mount(); await wait(10);
+    expect(host.querySelector("h1")?.textContent).toBe("Add to a note");
+    expect(radio("Add to", "Existing note")?.checked).toBe(true);
+    expect(host.querySelector<HTMLDetailsElement>("details.capture-more")?.open).toBe(true);
+    // Nothing chosen yet, so there is nothing to save to.
+    expect(button("Save")?.disabled).toBe(true);
+    await click([...must(group("Add to")).querySelectorAll("button")].find((b) => b.textContent?.includes("Reading list")));
+    expect(writes()).toEqual([]);
+    await click(button("Save"));
+    expect(writes()).toMatchObject([["notes.update.v1", { id: "n_1", text: expect.stringMatching(/^Reading list\n\n- one\n\n> Pack the tent/) }]]);
+    expect(host.querySelector(".capture-done-head")?.textContent).toBe("Added to “Reading list”");
+  });
+  it("is a place of its own beside Save to Notes, for text and for pages", () => {
+    const views = new Set(manifest.views.map((v) => v.id));
+    expect(manifest.intents.filter((i) => i.intent.startsWith("share.")).map((i) => [i.intent, i.title, i.view, views.has(i.view ?? "")])).toEqual([
+      ["share.url", "Save to Notes", "capture", true], ["share.text", "Save to Notes", "capture", true], ["share.url", "Add to a note", "append", true], ["share.text", "Add to a note", "append", true]]);
   });
 });

@@ -17,7 +17,7 @@ import { AppIcon, Button, Dialog, Icon, Kbd, Toggle } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
-import { appById, openView, readSetting, failToast, toast } from "../state/store";
+import { appById, contexts, openView, readSetting, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, needsFacts, sentPreview, summarize, usable, withDefault } from "../state/intents";
 import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
@@ -101,7 +101,10 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
       if (remembered) {
         const change = () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time."));
         toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });
-      } else if (h.kind === "action") toast(`${label}.`, { icon: "check", ...open });
+      } else if (h.kind === "action") {
+        const context = contexts.peek()?.active;
+        void import("./palette/sentMade").then((m) => m.sayMade(h, r.output, context)).catch(() => toast(`${label}.`, { icon: "check", ...open }));
+      }
     } else if (r.status === "pending") toast(`${h.appName} is waiting for your approval in Requests.`, { icon: "warn" });
     else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
     return { ok: r.ok, handler: h.id, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) };
@@ -114,9 +117,10 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
 /**
  * Send `intent` as app `appId`: the handlers that fit, a remembered choice, else the chooser. `only` limits it to one handler (a Lasso
  * shortcut that names one). `fromItem` is the sending pane's layout item, when known (the Living seams log), and `place` where in
- * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. Never throws.
+ * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. `thing`: what kind of found
+ * thing it is ("note", "task"), so the app used last for that kind leads. Never throws.
  */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace): Promise<Result> {
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, thing?: string): Promise<Result> {
   const name = appById.value.get(appId)?.manifest.name ?? appId;
   let handlers: IntentHandler[];
   try {
@@ -139,16 +143,24 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place);
   }
   if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
-  const handler = await askWhich(name, intent, data, handlers);
+  const handler = await askWhich(name, intent, data, handlers, thing);
   if (!handler) return fail("not_found", "Nothing was chosen.", "cancelled");
   const r = await deliver(appId, intent, data, handler, false, fromItem, place);
-  if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), handler.id);
+  if (r.ok || r.status === "pending") remember(intent, data, handler.id, thing);
   return r;
 }
 
+/** The app used last, by the kind of thing when it is known ("share.text/note") and by the intent alone for every other sender. */
+const thingKey = (intent: string, data: Record<string, unknown>, thing: string) => `${defaultKey(intent, data)}/${thing}`;
+function remember(intent: string, data: Record<string, unknown>, handlerId: string, thing?: string) {
+  if (thing) noteHandler(thingKey(intent, data, thing), handlerId);
+  noteHandler(defaultKey(intent, data), handlerId);
+}
+
 /** Ask the person which app, and keep "Always use this" when they turned it on. Null when they chose none. */
-async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[]): Promise<IntentHandler | null> {
-  const last = lastHandler(defaultKey(intent, data));
+async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], thing?: string): Promise<IntentHandler | null> {
+  const ofThing = thing ? lastHandler(thingKey(intent, data, thing)) : undefined;
+  const last = handlers.some((h) => h.id === ofThing) ? ofThing : lastHandler(defaultKey(intent, data));
   const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) =>
     show({ intent, data, from, handlers: lastFirst(handlers, last), last, noun: choiceNoun(intent, data), done }));
   if (choice?.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
@@ -176,7 +188,7 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
   const h = await askWhich(from, intent, data, handlers);
   if (!h) return fail("not_found", "Nothing was chosen.", "cancelled");
   if (openView({ appId: h.appId, viewId: h.view, params: { intent, data } }) === null) return { ok: false, handler: h.id, status: "error" };
-  noteHandler(defaultKey(intent, data), h.id);
+  remember(intent, data, h.id);
   return { ok: true, handler: h.id, status: "opened" };
 }
 

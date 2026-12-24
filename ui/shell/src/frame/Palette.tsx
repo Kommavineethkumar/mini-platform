@@ -1624,7 +1624,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
   }, picks.held);
   /** "Send to…" (palette/sendTo.ts): gives what the row holds to another app through the chooser, once the launcher has closed. */
-  const sendTo = (it: PaletteItem | undefined) => sendToAction(foundOf(it), { off: locked || standalone, typed: q, selection: seedSel, actions, close });
+  const sendTo = (it: PaletteItem | undefined) => sendToAction(foundOf(it), { off: locked, typed: q, selection: seedSel, actions, close, ...(standalone ? { post: (p: Record<string, unknown>) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } } : {}) });
   const peopleDeps: PeopleDeps = {
     close, join: hits.join, notice: (text) => toast(text, { icon: "warn" }), said: (text) => { if (!standalone) toast(text, { icon: "copy", private: true }); },
     open: (appId, params) => { if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params }); focusFrontView(); } },
@@ -2277,8 +2277,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const h = cur.data as CrossHit;
         return (
           <>
-            <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this recipe. Running it starts its steps now.</div>
-            {has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => void runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
+            <div class="muted" style={{ fontSize: textPx(12.5) }}>{h.facts?.runs ? "Opens this recipe. Running it starts its steps now." : "Opens this recipe. Run it from there: it asks you something first or hands part of the work to the agent."}</div>
+            {h.facts?.runs && has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => void runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
           </>
         );
       })()}

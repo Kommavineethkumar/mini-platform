@@ -20,17 +20,20 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
  * not open over the person's files again. One found in something saved is dropped: nobody is asking for it now.
  */
 const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
+/** Text sent to Schedule fills in its New event form once; coming back with a saved layout it would open that form again. */
+const SCHEDULE = "dev.mini.schedule";
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (params: Record<string, unknown>): boolean => typeof params.intent === "string" && ONCE_INTENTS.has(params.intent);
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean =>
+  typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === SCHEDULE && params.intent === "share.text"));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
-  if (isRecord(params) && usedOnce(params)) return withoutIntent(params);
+  if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
   if (appId !== AGENT || !isRecord(params) || !Object.keys(params).some((k) => ONCE.has(k))) return params;
   const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
   return Object.keys(rest).length ? rest : undefined;
@@ -41,7 +44,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   if (!isRecord(params)) return params;
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
-  if (usedOnce(params)) return withoutIntent(params);
+  if (usedOnce(appId, params)) return withoutIntent(params);
   if (appId !== AGENT || !(params.send === true || params.source === "palette")) return params;
   const { send: _send, source, ...rest } = params;
   // The Agent sends whatever the search bar hands it, so that name is not kept either.
