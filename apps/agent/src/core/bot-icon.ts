@@ -56,7 +56,7 @@ const ANSWER = ICON_ANSWER.replace("@@back\n", "@@FACE <x> <y>\n@@back\n");
 export interface BotIconArt { art: IconArt; face: readonly [x: number, y: number] }
 type Drawn = BotIconArt & { shapes: Shape[][] };
 
-const EYE = { w: 5.5, h: 9, gap: 14 } as const;
+const EYE = { w: 5.5, h: 9, gap: 14 } as const; /* style-ok: places in a drawing, not on a page */
 const eyes = ([x, y]: readonly [number, number]): Shape[] => {
   const one = (at: number) => `<rect x="${at - EYE.w / 2}" y="${y - EYE.h / 2}" width="${EYE.w}" height="${EYE.h}" rx="${EYE.w / 2}" fill="shade"/>`;
   const read = readShapes(one(x - EYE.gap / 2) + one(x + EYE.gap / 2), TONES);
