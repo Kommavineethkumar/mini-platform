@@ -447,7 +447,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
             {!inertNow && <CodeCallOpen code={code} />}
             {closed && !inertNow && <CodeToTerminal code={code} lang={lang} />}
-            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={14} onClick={() => copyText(code)} />
           </div>
         </div>,
       );
@@ -497,7 +497,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
               </tbody>
             </table>
           </div>
-          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={13} onClick={copyTable} />
+          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={14} onClick={copyTable} />
         </div>,
       );
       continue;
