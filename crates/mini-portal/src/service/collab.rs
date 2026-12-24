@@ -207,7 +207,7 @@ fn valid_app_id(s: &str) -> bool {
 }
 
 /// Finds the room's scope and checks that the caller can see it (`404` when not, like every other scope).
-fn open(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::Roles)> {
+fn open(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::Roles)> {
     let org = find_org(tx, &p.org)?;
     let (target, workspace_id, project_id, scope_org) = match p.scope_kind.as_str() {
         "workspace" => {
@@ -285,13 +285,13 @@ fn generation_key(key: &CollabRoomKey) -> String {
     format!("collab.generation.{}", super::hash_token(&address.to_string()))
 }
 
-fn generation(tx: &mut dyn Tx, key: &CollabRoomKey) -> MiniResult<String> {
+fn generation(tx: &mut Tx<'_>, key: &CollabRoomKey) -> MiniResult<String> {
     if let Some(id) = tx.portal_setting(&generation_key(key))? { return Ok(id); }
     Ok(tx.collab_room_cursor(key)?.map(|(_, id)| id).unwrap_or_else(|| "initial".into()))
 }
 
 /// `GET …/{room}?since=<seq>`: the whole document, or (with a cursor the room still covers) the ops after it.
-pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> MiniResult<Value> {
+pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> MiniResult<Value> {
     let (room, roles) = open(tx, user, p)?;
     let cursor = tx.collab_room_cursor(&room.key)?;
     let head = cursor.as_ref().map_or(0, |(head, _)| *head);
@@ -362,17 +362,17 @@ fn parse_op(v: &Value) -> Option<Op> {
 ///
 /// Permission and size are checked for the whole request before anything is applied (`403` / [`is_too_large`]).
 /// After that each op stands alone: a malformed one or a failed `ifSeq` lands in `rejected`, the rest apply.
-pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniResult<(Value, Option<CollabDraft>)> {
+pub fn send(tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: OpsIn) -> MiniResult<(Value, Option<CollabDraft>)> {
     send_inner(tx, user, p, input, false)
 }
 
-fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_workshop: bool) -> MiniResult<(Value, Option<CollabDraft>)> {
+fn send_inner(tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: OpsIn, closing_workshop: bool) -> MiniResult<(Value, Option<CollabDraft>)> {
     send_with_limit(tx, user, p, input, closing_workshop, MAX_OPS_PER_REQUEST)
 }
 
 /// Check and write the initial brief under one store write transaction. Do not use this endpoint for ordinary edits.
 pub fn initialize_notes_brief(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     p: &RoomPath,
     input: NotesBriefInitializeIn,
@@ -424,7 +424,7 @@ pub fn initialize_notes_brief(
 }
 
 fn send_with_limit(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     p: &RoomPath,
     input: OpsIn,
@@ -594,7 +594,7 @@ fn walkthrough_changed() -> MiniError {
 }
 
 fn checked_walkthrough(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, fence: WalkthroughFence, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, fence: WalkthroughFence, epoch: i64,
 ) -> MiniResult<(Room, CollabEntryRow)> {
     if !is_browser_walkthrough(p) {
         return Err(MiniError::not_found("Walkthrough not found."));
@@ -622,7 +622,7 @@ fn checked_walkthrough(
 
 /// End the original active walkthrough in the same write transaction as the scope, author and revision checks.
 pub fn end_walkthrough(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughEndIn, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: WalkthroughEndIn, epoch: i64,
 ) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (_, meta) = checked_walkthrough(tx, user, p, WalkthroughFence {
         expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
@@ -683,7 +683,7 @@ fn walkthrough_receipt_missing() -> MiniError {
 }
 
 fn walkthrough_receipt_room(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath,
 ) -> MiniResult<(Room, CollabEntryRow)> {
     if !is_browser_walkthrough(p) {
         return Err(walkthrough_receipt_missing());
@@ -699,7 +699,7 @@ fn walkthrough_receipt_room(
 
 /// Check a historical acknowledgement without opening a writable room or exposing shared page data.
 pub fn read_walkthrough_share_receipt(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, q: WalkthroughShareReceiptQuery, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, q: WalkthroughShareReceiptQuery, epoch: i64,
 ) -> MiniResult<Value> {
     match (q.operation_id.as_deref(), q.probe) {
         (Some(operation), None) if valid_walkthrough_share_operation(operation) => {
@@ -726,7 +726,7 @@ pub fn read_walkthrough_share_receipt(
 
 /// Publish the next explicitly reviewed page. The server computes its sequence, and never creates or reopens a room.
 pub fn share_walkthrough(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughShareIn, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: WalkthroughShareIn, epoch: i64,
 ) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, _) = checked_walkthrough(tx, user, p, WalkthroughFence {
         expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
@@ -773,7 +773,7 @@ pub fn share_walkthrough(
 }
 
 /// Read only the original presenter's valid audience. No access row is normal before their first invitation.
-fn walkthrough_audience(tx: &mut dyn Tx, room: &Room, actor: &User) -> MiniResult<(i64, Value)> {
+fn walkthrough_audience(tx: &mut Tx<'_>, room: &Room, actor: &User) -> MiniResult<(i64, Value)> {
     let Some(access) = tx.collab_entry(&room.key, "e", "access")? else {
         return Ok((0, json!({"guests": []})));
     };
@@ -794,7 +794,7 @@ fn walkthrough_audience(tx: &mut dyn Tx, room: &Room, actor: &User) -> MiniResul
 }
 
 fn write_walkthrough_audience(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, revision: i64, value: Value, session: Option<String>,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, revision: i64, value: Value, session: Option<String>,
 ) -> MiniResult<(Value, Option<CollabDraft>)> {
     send(tx, user, p, OpsIn {
         ops: vec![json!({"op": "set", "id": "access", "ifSeq": revision, "value": value})],
@@ -802,7 +802,7 @@ fn write_walkthrough_audience(
     })
 }
 
-fn possible_walkthrough_guest(tx: &mut dyn Tx, room: &Room, presenter: &User, id: &str) -> MiniResult<Option<User>> {
+fn possible_walkthrough_guest(tx: &mut Tx<'_>, room: &Room, presenter: &User, id: &str) -> MiniResult<Option<User>> {
     if id == presenter.id || id.is_empty() || id.encode_utf16().count() > 128
         || !tx.org_member(&room.key.org_id, id)?.is_some_and(|member| member.status == MemberStatus::Active)
     {
@@ -817,7 +817,7 @@ fn possible_walkthrough_guest(tx: &mut dyn Tx, room: &Room, presenter: &User, id
 
 /// Read-only, bounded search over this workspace/project's explicit members, not the organization directory.
 pub fn walkthrough_invite_candidates(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughInviteCandidatesIn, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: WalkthroughInviteCandidatesIn, epoch: i64,
 ) -> MiniResult<Value> {
     let query = input.query.trim();
     if !(2..=80).contains(&query.encode_utf16().count()) {
@@ -854,7 +854,7 @@ pub fn walkthrough_invite_candidates(
 
 /// Invite one exact existing, still-eligible project teammate without sending an external notification.
 pub fn invite_walkthrough_guest(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughInviteIn, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: WalkthroughInviteIn, epoch: i64,
 ) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, _) = checked_walkthrough(tx, user, p, WalkthroughFence {
         expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
@@ -875,7 +875,7 @@ pub fn invite_walkthrough_guest(
 
 /// Remove only the reviewed guest in the original presentation. Other guests and the shared step stay in place.
 pub fn remove_walkthrough_guest(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughRemoveGuestIn, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: WalkthroughRemoveGuestIn, epoch: i64,
 ) -> MiniResult<(Value, Option<CollabDraft>)> {
     if input.guest_id.is_empty() || input.guest_id.encode_utf16().count() > 128 {
         return Err(MiniError::invalid("Choose the exact invited teammate."));
@@ -892,7 +892,7 @@ pub fn remove_walkthrough_guest(
 
 /// Presence for a deliberately reattached presenter. The caller cannot add peer or live fields.
 pub fn walkthrough_presence(
-    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughPresenceIn, epoch: i64,
+    tx: &mut Tx<'_>, user: &User, p: &RoomPath, input: WalkthroughPresenceIn, epoch: i64,
 ) -> MiniResult<CollabDraft> {
     checked_walkthrough(tx, user, p, WalkthroughFence {
         expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
@@ -951,7 +951,7 @@ fn build_presence_draft(
 
 /// `POST …/{room}/presence`: a heartbeat for the open streams. Nothing is stored or audited. Who the peer is
 /// (id, name, role) comes from the caller's token, not from the body.
-pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> MiniResult<CollabDraft> {
+pub fn presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath, body: Value) -> MiniResult<CollabDraft> {
     let (room, roles) = open(tx, user, p)?;
     build_presence_draft(
         room.key.org_id,
@@ -1016,7 +1016,7 @@ pub async fn presence_fast(
 }
 
 /// `DELETE …/{room}`: drops the room and everything in it (owner, admin or manager of the scope).
-pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Value, Option<CollabDraft>)> {
+pub fn delete(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, _) = open(tx, user, p)?;
     perm::require(tx, user, Perm::ManageCollab, &room.target)?;
     let deleted = tx.collab_delete_room(&room.key)?;

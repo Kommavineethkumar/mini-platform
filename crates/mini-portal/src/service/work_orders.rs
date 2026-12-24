@@ -71,15 +71,15 @@ struct Sides {
     receiving: bool,
 }
 
-pub(super) fn workspace(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
+pub(super) fn workspace(tx: &mut Tx<'_>, id: &str) -> MiniResult<Workspace> {
     tx.workspace_by_id(id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))
 }
 
-pub(super) fn in_ws(tx: &mut dyn Tx, user: &User, perm: Perm, ws_id: &str) -> MiniResult<bool> {
+pub(super) fn in_ws(tx: &mut Tx<'_>, user: &User, perm: Perm, ws_id: &str) -> MiniResult<bool> {
     perm::can(tx, user, perm, &Target::Workspace(ws_id.to_string()))
 }
 
-fn sides(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow) -> MiniResult<Sides> {
+fn sides(tx: &mut Tx<'_>, user: &User, w: &WorkOrderRow) -> MiniResult<Sides> {
     Ok(Sides {
         requesting: in_ws(tx, user, Perm::ViewWorkspace, &w.from_workspace_id)?,
         receiving: in_ws(tx, user, Perm::ViewWorkspace, &w.to_workspace_id)?,
@@ -87,7 +87,7 @@ fn sides(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow) -> MiniResult<Sides> {
 }
 
 /// A team's lead: whoever manages the workspace, or its named lead while they can still work in it.
-pub(super) fn leads(tx: &mut dyn Tx, user: &User, ws: &Workspace) -> MiniResult<bool> {
+pub(super) fn leads(tx: &mut Tx<'_>, user: &User, ws: &Workspace) -> MiniResult<bool> {
     if in_ws(tx, user, Perm::ManageWorkspace, &ws.id)? {
         return Ok(true);
     }
@@ -95,7 +95,7 @@ pub(super) fn leads(tx: &mut dyn Tx, user: &User, ws: &Workspace) -> MiniResult<
 }
 
 /// The order, for someone on either side of it. Anyone else is told it does not exist.
-fn load(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(WorkOrderRow, Sides)> {
+fn load(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(WorkOrderRow, Sides)> {
     let gone = || MiniError::not_found("Work order not found.");
     let w = tx.work_order_by_id(id)?.ok_or_else(gone)?;
     let s = sides(tx, user, &w)?;
@@ -157,14 +157,14 @@ fn clean_links(links: Vec<WorkOrderLink>) -> MiniResult<Vec<WorkOrderLink>> {
         .collect()
 }
 
-pub(super) fn person(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+pub(super) fn person(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": id, "name": "Unknown"}),
     })
 }
 
-pub(super) fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+pub(super) fn team(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.workspace_by_id(id)? {
         Some(w) => json!({"id": w.id, "name": w.name}),
         None => json!({"id": id, "name": "Unknown"}),
@@ -172,7 +172,7 @@ pub(super) fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
 }
 
 /// The Agent named on the order. A bot private to the receiving workspace keeps its name there.
-fn agent(tx: &mut dyn Tx, w: &WorkOrderRow, s: &Sides) -> MiniResult<Value> {
+fn agent(tx: &mut Tx<'_>, w: &WorkOrderRow, s: &Sides) -> MiniResult<Value> {
     let Some(id) = &w.bot_id else { return Ok(Value::Null) };
     Ok(match tx.bot_by_id(id)? {
         Some(b) if s.receiving || b.workspace_id.is_none() => json!({"id": b.id, "name": b.name}),
@@ -181,7 +181,7 @@ fn agent(tx: &mut dyn Tx, w: &WorkOrderRow, s: &Sides) -> MiniResult<Value> {
 }
 
 /// What the caller may do next, so a client never has to guess the rules.
-fn caps(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow) -> MiniResult<Value> {
+fn caps(tx: &mut Tx<'_>, user: &User, w: &WorkOrderRow) -> MiniResult<Value> {
     let from = workspace(tx, &w.from_workspace_id)?;
     let to = workspace(tx, &w.to_workspace_id)?;
     let writes_from = in_ws(tx, user, Perm::WriteTasks, &from.id)?;
@@ -195,7 +195,7 @@ fn caps(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow) -> MiniResult<Value> {
     }))
 }
 
-fn view(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow, s: &Sides) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, user: &User, w: &WorkOrderRow, s: &Sides) -> MiniResult<Value> {
     let mut history = Vec::with_capacity(w.history.len());
     for e in &w.history {
         history.push(json!({"at": e.at, "by": person(tx, &e.by)?, "action": e.action, "note": e.note}));
@@ -250,7 +250,7 @@ pub struct AssignmentPreflightQuery {
     pub nominee: String,
 }
 
-fn assignment_review_scene(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(WorkOrderRow, Workspace)> {
+fn assignment_review_scene(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(WorkOrderRow, Workspace)> {
     let (order, scope) = load(tx, user, id)?;
     let receiving = workspace(tx, &order.to_workspace_id)?;
     if !scope.receiving || !in_ws(tx, user, Perm::WriteTasks, &receiving.id)? || !leads(tx, user, &receiving)? {
@@ -263,7 +263,7 @@ fn assignment_review_scene(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult
 #[serde(deny_unknown_fields)]
 pub struct AssignmentNomineesQuery { pub q: String }
 
-pub fn assignment_nominees(tx: &mut dyn Tx, user: &User, id: &str, query: AssignmentNomineesQuery) -> MiniResult<Value> {
+pub fn assignment_nominees(tx: &mut Tx<'_>, user: &User, id: &str, query: AssignmentNomineesQuery) -> MiniResult<Value> {
     let (order, receiving) = assignment_review_scene(tx, user, id)?;
     if order.status != WorkOrderStatus::Accepted { return Err(conflict("This order is no longer accepted.")); }
     let query = query.q.trim();
@@ -289,7 +289,7 @@ pub fn assignment_nominees(tx: &mut dyn Tx, user: &User, id: &str, query: Assign
 
 /// A receiving lead's read of the exact order and chosen teammate. This does not authorize an
 /// offer or assert that Portal has observed all work. Do not return any execution identifiers.
-pub fn assignment_preflight(tx: &mut dyn Tx, user: &User, id: &str, query: AssignmentPreflightQuery) -> MiniResult<Value> {
+pub fn assignment_preflight(tx: &mut Tx<'_>, user: &User, id: &str, query: AssignmentPreflightQuery) -> MiniResult<Value> {
     let (order, receiving) = assignment_review_scene(tx, user, id)?;
     assignment_preflight_for(tx, user, &order, &receiving, query.nominee.trim())
 }
@@ -298,7 +298,7 @@ pub(super) fn fixture_requires_assignment_review(state: Option<&str>) -> bool {
     state.is_some_and(|state| !matches!(state, "not_queued" | "finished" | "failed" | "revoked" | "cancelled"))
 }
 
-fn assignment_preflight_for(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, receiving: &Workspace, nominee: &str) -> MiniResult<Value> {
+fn assignment_preflight_for(tx: &mut Tx<'_>, user: &User, order: &WorkOrderRow, receiving: &Workspace, nominee: &str) -> MiniResult<Value> {
     if nominee.is_empty() || nominee.len() > 128 {
         return Err(MiniError::invalid("Choose a receiving teammate."));
     }
@@ -333,7 +333,7 @@ fn assignment_preflight_for(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, 
 }
 
 /// `GET /workspaces/{ws}/work-orders` — what this team sent and received, and the teams it can send to.
-pub fn list(tx: &mut dyn Tx, user: &User, ws_id: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, ws_id: &str) -> MiniResult<Value> {
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws_id.to_string()))?;
     let ws = workspace(tx, ws_id)?;
     let (mut sent, mut received) = (Vec::new(), Vec::new());
@@ -357,7 +357,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, ws_id: &str) -> MiniResult<Value> {
 }
 
 /// `GET /work-orders/{id}`
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (w, s) = load(tx, user, id)?;
     Ok(json!({"order": view(tx, user, &w, &s)?}))
 }
@@ -372,11 +372,11 @@ pub(super) fn request_key(raw: Option<&str>) -> MiniResult<Option<&str>> {
 
 /// `POST /workspaces/{ws}/work-orders` — send an order from this team to another. Sending the same request
 /// again (same key, or the same open request with no key) returns the first order with `duplicate: true`.
-pub fn create(tx: &mut dyn Tx, user: &User, ws_id: &str, input: WorkOrderIn) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, ws_id: &str, input: WorkOrderIn) -> MiniResult<Value> {
     create_with_service(tx, user, ws_id, input, None)
 }
 
-pub(super) fn create_with_service(tx: &mut dyn Tx, user: &User, ws_id: &str, input: WorkOrderIn, service: Option<(&str, i64)>) -> MiniResult<Value> {
+pub(super) fn create_with_service(tx: &mut Tx<'_>, user: &User, ws_id: &str, input: WorkOrderIn, service: Option<(&str, i64)>) -> MiniResult<Value> {
     perm::require(tx, user, Perm::WriteTasks, &Target::Workspace(ws_id.to_string()))?;
     let from = workspace(tx, ws_id)?;
     let to = tx
@@ -394,7 +394,7 @@ pub(super) fn create_with_service(tx: &mut dyn Tx, user: &User, ws_id: &str, inp
     let same_content = |w: &WorkOrderRow| {
         w.to_workspace_id == to.id && w.objective == objective && w.acceptance == acceptance && w.links == links
     };
-    let same_service = |tx: &mut dyn Tx, w: &WorkOrderRow| -> MiniResult<bool> {
+    let same_service = |tx: &mut Tx<'_>, w: &WorkOrderRow| -> MiniResult<bool> {
         let attached = tx.work_order_service(&w.id)?;
         Ok(attached.as_ref().map(|s| (s.id.as_str(), s.revision)) == service)
     };
@@ -462,14 +462,14 @@ pub(super) fn create_with_service(tx: &mut dyn Tx, user: &User, ws_id: &str, inp
 /// `POST /work-orders/{id}/{step}` — withdraw · answer (requesting team) · clarify · accept · decline · deliver
 /// (receiving team). Repeating a step that already took effect returns the order with `repeated: true`; a step
 /// someone else got to first is a conflict.
-pub fn step(tx: &mut dyn Tx, user: &User, id: &str, step: &str, input: StepIn) -> MiniResult<Value> {
+pub fn step(tx: &mut Tx<'_>, user: &User, id: &str, step: &str, input: StepIn) -> MiniResult<Value> {
     use WorkOrderStatus::*;
     let (mut w, s) = load(tx, user, id)?;
     let was = w.status;
     let now = now_ms();
     let from = workspace(tx, &w.from_workspace_id)?;
     let to = workspace(tx, &w.to_workspace_id)?;
-    let repeated = |tx: &mut dyn Tx, w: &WorkOrderRow| -> MiniResult<Value> {
+    let repeated = |tx: &mut Tx<'_>, w: &WorkOrderRow| -> MiniResult<Value> {
         Ok(json!({"order": view(tx, user, w, &s)?, "repeated": true}))
     };
     let settled = |what: &str| conflict(format!("This work order is already {was}; it can no longer be {what}."));

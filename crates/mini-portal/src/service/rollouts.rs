@@ -18,12 +18,12 @@ enum View {
     Pilots(Vec<String>),
 }
 
-fn can_manage(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<bool> {
+fn can_manage(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<bool> {
     perm::can(tx, user, Perm::Approve, &Target::Org(org_id.to_string()))
 }
 
 /// The caller's view of `r`, or `None` when it should learn nothing about it: not a manager, and in no pilot workspace.
-fn view(tx: &mut dyn Tx, user: &User, r: &Rollout) -> MiniResult<Option<View>> {
+fn view(tx: &mut Tx<'_>, user: &User, r: &Rollout) -> MiniResult<Option<View>> {
     if !perm::can(tx, user, Perm::ReadOrg, &Target::Org(r.org_id.clone()))? {
         return Ok(None);
     }
@@ -40,7 +40,7 @@ fn view(tx: &mut dyn Tx, user: &User, r: &Rollout) -> MiniResult<Option<View>> {
 }
 
 /// A rollout the caller may see; anyone else gets the same 404 as for a rollout that does not exist.
-fn find(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(Rollout, View)> {
+fn find(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(Rollout, View)> {
     let nf = || MiniError::not_found("Rollout not found.");
     let r = tx.rollout_by_id(id)?.ok_or_else(nf)?;
     let v = view(tx, user, &r)?.ok_or_else(nf)?;
@@ -52,7 +52,7 @@ fn semver(v: &str, what: &str) -> MiniResult<semver::Version> {
 }
 
 /// The rollout as `view` may see it: pilot workspaces, their checks and `waitingOn` are cut down to the visible pilots.
-fn rollout_json(tx: &mut dyn Tx, user: &User, r: &Rollout, view: &View) -> MiniResult<Value> {
+fn rollout_json(tx: &mut Tx<'_>, user: &User, r: &Rollout, view: &View) -> MiniResult<Value> {
     let shown = |w: &String| match view {
         View::Manage => true,
         View::Pilots(seen) => seen.contains(w),
@@ -136,7 +136,7 @@ pub struct CreateIn {
     pub note: Option<String>,
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: CreateIn) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: CreateIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::Approve, &Target::Org(org.id.clone()))?;
     let to = semver(&input.to_version, "toVersion")?;
@@ -218,7 +218,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: CreateIn) -> M
     Ok(json!({"rollout": rollout_json(tx, user, &r, &View::Manage)?}))
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -230,7 +230,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"rollouts": out}))
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (r, v) = find(tx, user, id)?;
     Ok(json!({"rollout": rollout_json(tx, user, &r, &v)?}))
 }
@@ -253,7 +253,7 @@ pub struct CheckIn {
 /// A pilot workspace reports how the new version went. Its latest report counts. Only someone who may write in that
 /// workspace reports for it (the rule for writing tasks: no org guests, no read-only viewers), and the permission is
 /// checked before anything about the pilot list is said.
-pub fn report_check(tx: &mut dyn Tx, user: &User, id: &str, input: CheckIn) -> MiniResult<Value> {
+pub fn report_check(tx: &mut Tx<'_>, user: &User, id: &str, input: CheckIn) -> MiniResult<Value> {
     let (mut r, v) = find(tx, user, id)?;
     perm::require(tx, user, Perm::WriteTasks, &Target::Workspace(input.workspace_id.clone()))?;
     if !r.pilot_workspaces.contains(&input.workspace_id) {
@@ -322,7 +322,7 @@ fn promotion_receipt_view(r: &Rollout, review: &str, version: &str, at: i64) -> 
 }
 
 pub fn read_promotion_receipt(
-    tx: &mut dyn Tx, user: &User, id: &str, query: PromotionReceiptQuery,
+    tx: &mut Tx<'_>, user: &User, id: &str, query: PromotionReceiptQuery,
 ) -> MiniResult<Value> {
     let missing = || MiniError::not_found("This exact promotion receipt is unavailable.");
     let (r, view) = find(tx, user, id).map_err(|error| {
@@ -361,7 +361,7 @@ fn attempt_id(s: &str) -> bool {
 }
 
 pub fn promotion_attempt_outcome(
-    tx: &mut dyn Tx, user: &User, id: &str, input: PromotionAttemptReview, close: bool,
+    tx: &mut Tx<'_>, user: &User, id: &str, input: PromotionAttemptReview, close: bool,
 ) -> MiniResult<Value> {
     let missing = || MiniError::not_found("This exact promotion attempt is unavailable.");
     let (r, view) = find(tx, user, id)?;
@@ -393,7 +393,7 @@ pub fn promotion_attempt_outcome(
 }
 
 /// The stage changes an approver may make: `promote`, `pause`, `resume`, `stop`, `rollback`.
-pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input: StageIn) -> MiniResult<Value> {
+pub fn change_stage(tx: &mut Tx<'_>, user: &User, id: &str, action: &str, input: StageIn) -> MiniResult<Value> {
     let (mut r, _) = find(tx, user, id)?;
     perm::require(tx, user, Perm::Approve, &Target::Org(r.org_id.clone()))?;
     if let Some(attempt) = input.attempt_id.as_deref() {
@@ -503,7 +503,7 @@ fn deciding<'a>(rollouts: &'a [Rollout], package: &str, version: &str) -> Option
 /// unless its deciding rollout offers it here. The `rollout` note (newest rollout of each app) is shown only in a pilot
 /// workspace of that rollout and to those who manage the org's rollouts; everyone else sees the catalog entry exactly
 /// as it would be without a rollout.
-pub fn gate(tx: &mut dyn Tx, user: &User, org: Option<&str>, ws: Option<&str>) -> MiniResult<Gate> {
+pub fn gate(tx: &mut Tx<'_>, user: &User, org: Option<&str>, ws: Option<&str>) -> MiniResult<Gate> {
     let mut g = Gate::default();
     let Some(org) = org else { return Ok(g) };
     let rollouts: Vec<Rollout> =
@@ -529,7 +529,7 @@ pub fn gate(tx: &mut dyn Tx, user: &User, org: Option<&str>, ws: Option<&str>) -
 /// Whether the org's rollouts hold `version` of `package` back from `user`: its deciding rollout does not offer it to
 /// any workspace the user can see. Those who manage the org's rollouts always may download (they test before
 /// promoting).
-pub fn held_from_user(tx: &mut dyn Tx, user: &User, org: &str, package: &str, version: &str) -> MiniResult<bool> {
+pub fn held_from_user(tx: &mut Tx<'_>, user: &User, org: &str, package: &str, version: &str) -> MiniResult<bool> {
     let rollouts = tx.rollouts_in_org(org)?;
     let Some(r) = deciding(&rollouts, package, version) else { return Ok(false) };
     if offered(r, None) || can_manage(tx, user, org)? {
@@ -545,7 +545,7 @@ pub fn held_from_user(tx: &mut dyn Tx, user: &User, org: &str, package: &str, ve
 
 /// Whether any org holds `version` of `package` back from some of its members. Such a version may not be listed
 /// publicly: a public listing is downloadable by anyone, so no org could keep holding it back.
-pub fn held_by_any_org(tx: &mut dyn Tx, package: &str, version: &str) -> MiniResult<bool> {
+pub fn held_by_any_org(tx: &mut Tx<'_>, package: &str, version: &str) -> MiniResult<bool> {
     let rollouts = tx.rollouts_of_subject(package)?;
     let mut orgs: Vec<&str> = rollouts.iter().map(|r| r.org_id.as_str()).collect();
     orgs.sort_unstable();
