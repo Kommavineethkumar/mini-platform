@@ -1097,15 +1097,15 @@ export const LABS: readonly Lab[] = [
     where: "Sidebar, Rooms layout: Lanes beside the room's name; Show its lanes in another room's menu",
     switch: { kind: "core", key: "labs.lanes" },
   },
-  // Start hub: The desk at this hour (start.html#desk; CRITIQUE: "the desk scene is a skin of The next thing"). The first empty
-  // pane becomes a quiet desk drawn with tokens, lit by this device's clock; on it, real things that each open with one press:
-  // the next thing as a note, today's next Schedule event, a kept Cairn stone, the season, the pane the rim lights
-  // (state/deskHour.ts, deskHourStore.ts, frame/DeskHour.tsx). Nothing is loaded or run.
+  // Start hub: The desk at this hour (start.html#desk; CRITIQUE: "the desk scene is a skin of The next thing"). The home page
+  // (the first empty pane, frame/Home.tsx) in the light of this device's clock, with the day's list: today's next Schedule events,
+  // the pane the rim lights, a break, a kept Cairn stone, the season (state/deskHour.ts, deskHourStore.ts, frame/DeskHour.tsx).
+  // Nothing is loaded or run. It was a drawn desk first; docs/design/home.md says why it is not one now.
   {
     id: "deskhour",
     name: "The desk at this hour",
-    sentence: "An empty pane shows a quiet desk in the light of the hour on this device's clock: morning light, afternoon, the evening lamp, night. What is on the desk is real: the next thing as a note, today's next Schedule event as a card, the rest of today as sticky notes (with Mise en place or The next thing on), a stone you kept with Cairn, a mug when a break is due after a long stretch or a focus block, the season on now, the pane the Ambient rim says is waiting on you, and the Agent as a plant that rests, works or waits on you, each opened with one press. Nothing runs on its own and nothing is loaded from the network; with reduced motion the light, the steam and the leaves stay still.",
-    where: "An empty pane (the start page)",
+    sentence: "The home page takes on the light of the hour from this device's clock, with the sun or the moon on its way across beside the greeting, and lists your day: the next event on Schedule (and the rest of today with Mise en place or The next thing on), the pane the Ambient rim says is waiting on you, a break when one is due after a long stretch or a focus block, something you kept with Cairn, and the season on now. Each opens with one press, and the next thing shows as a card. Nothing runs on its own and nothing is loaded from the network; with reduced motion the light stays still.",
+    where: "The home page (the first empty pane)",
     switch: { kind: "core", key: "labs.deskhour" },
   },
   {
