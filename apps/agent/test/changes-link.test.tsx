@@ -12,7 +12,7 @@ import { AGENT_CHANGES_LINK, type FileBack } from "@mini/sdk/agent-changes";
 import type { ProvideOptions } from "@mini/sdk/link";
 import { answerChanges } from "../src/changesLink";
 import { runTurn } from "../src/core/loop";
-import type { Conversation } from "../src/core/types";
+import type { Conversation, InvokeResponse } from "../src/core/types";
 import { Rewind } from "../src/ui/RunReceipt";
 import { Controller } from "../src/ui/controller";
 import { action, done, FakePlatform, opts, text, tool } from "./fake";
@@ -24,16 +24,15 @@ const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name
 const ref = (path: string, more = {}) => ({ chat: conv.id, run: conv.checkpoints?.[0]?.runId, path: `\${workspace}/${path}`, ...more });
 const call = async (name: string, args: unknown, from = EDITOR) => (await link.onCall?.(name, args, from)) as FileBack & { ok?: boolean; text?: string; seen?: string };
 
-const host = async (name: string, input: unknown) => {
+const host = async (name: string, input: unknown): Promise<InvokeResponse> => {
   const { path, content } = input as { path: string; content?: string };
-  const no = (code: string, message: string) => ({ status: "denied" as const, invocation: "", error: { code, message } });
   if (name === "editor.read.v1") {
     if (!existsSync(at(path))) throw Object.assign(new Error("that file does not exist"), { code: "not_found" });
-    return { status: "ok" as const, output: { path, content: read(path) } };
+    return { status: "ok", invocation: "", output: { path, content: read(path) } };
   }
-  if (refuse) return no("denied", refuse);
+  if (refuse) return { status: "denied", invocation: "", error: { code: "request_denied", message: refuse } };
   if (name === "editor.write.v1") put(path, content ?? ""); else if (name === "files.trash.v1") renameSync(at(path), at(`.trash-${path}`));
-  return { status: "ok" as const, output: { path } };
+  return { status: "ok", invocation: "", output: { path } };
 };
 
 beforeEach(async () => {
@@ -57,7 +56,7 @@ beforeEach(async () => {
     },
     actions: { list: async () => actions }, activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
-    invoke: (name: string, input: unknown) => host(name, input).then((r) => ({ invocation: "i", ...r })),
+    invoke: (name: string, input: unknown) => host(name, input),
     link: { provide: (id: string, o: ProvideOptions) => { expect(id).toBe(AGENT_CHANGES_LINK); link = o; return { publish: (s: unknown) => states.push(s), signal() {}, close() {} }; } },
   };
   c = new Controller(mini as never, { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never);
