@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isApplePlatform } from "@mini/kit";
+import { movedCaret } from "../core/teamPages";
 
 export interface Signal { aborted: boolean }
 
@@ -45,6 +46,32 @@ export function useFocusAfter(): (pick: () => HTMLElement | null | undefined) =>
     if (m && m === newest && Date.now() < m.until && focusLost()) m.pick()?.focus();
   });
   return (pick) => { newest = mine.current = { pick, until: Date.now() + 2000 }; };
+}
+
+/**
+ * The text of a field that a teammate may be changing too. Their words are drawn around the caret, not over it, and not at all
+ * while a word is being composed (an input method, a phone's keyboard), which setting the field would break off: they show once
+ * it is done. `onChange` gets what the field read before the change as well, so nothing that was held back is lost.
+ */
+export function useFieldText(field: { current: HTMLTextAreaElement | null }, text: string, onChange: (text: string, from: string) => void) {
+  const [composing, setComposing] = useState(false);
+  const shown = useRef(text);
+  if (!composing) shown.current = text;
+  const value = shown.current, el = field.current;
+  const kept = el && el === document.activeElement && el.value !== value ? { start: movedCaret(el.value, value, el.selectionStart), end: movedCaret(el.value, value, el.selectionEnd) } : null;
+  useLayoutEffect(() => { if (kept) field.current?.setSelectionRange(kept.start, kept.end); });
+  const read = () => { const now = field.current?.value ?? "", from = shown.current; shown.current = now; onChange(now, from); };
+  return {
+    read,
+    // Lower case: the DOM has no property for these two events, so Preact takes the name as it is written.
+    props: { value, onInput: read, oncompositionstart: () => setComposing(true), oncompositionend: () => setComposing(false), onfocusout: () => setComposing(false) },
+  };
+}
+
+/** Moving a part of the page takes the keyboard out of it, also when it was a teammate who moved it: it goes back in. */
+export function useKeptFocus(list: { current: HTMLElement | null }): void {
+  const at = document.activeElement, held = at instanceof HTMLElement && list.current?.contains(at) ? at : null;
+  useLayoutEffect(() => { if (held?.isConnected && focusLost()) held.focus({ preventScroll: true }); });
 }
 
 /** Ctrl alone on a Mac, where Ctrl+K and Ctrl+P belong to the text field (delete to the end of the line, the line above). */

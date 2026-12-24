@@ -103,6 +103,7 @@ import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missin
 import { nextRunOf } from "./skip";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
+import { activityOfRun, showRun } from "./runActivity";
 import { type EachOutput, runEach } from "./runEach";
 import { fitInput, schemaOf } from "./fitInput";
 import { textList } from "./textList";
@@ -679,7 +680,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         if (itself) throw new Error(itself);
         const answers = event && eventAnswers(recipe, routine, event);
         used = answers?.values ?? resolveInputs(recipe, routine.inputs);
-        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
+        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" ? { saysDone: true } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
         rec = { ...skip(errText(e)), status: "error", error: errText(e) };
@@ -943,8 +944,26 @@ interface ExecOpts {
   confirmed?: ReadonlySet<number>;
   /** Something happened and started it: what a step may use, the same quoted for the agent, and the answers taken from it. */
   event?: Happened & { answers: EventAnswers };
-  /** A recipe note's run: the person's Stop (`recipes.note.stop.v1`) is read before each step. */
+  /** The run's key: the person's Stop (`recipes.note.stop.v1`, `recipes.run.stop.v1`) is read before each step. */
   stopKey?: string;
+  /** A routine's own message in the island says when it is done, so its run's entry there leaves without a word. */
+  saysDone?: boolean;
+  /** Told of each step as it begins; the agent part counts as the one after the last (runActivity.ts). */
+  onStep?: (index: number) => void;
+}
+
+/** Do a run and show it in the island and the menu bar while it goes, unless an agent runs it: the agent's own run shows there. */
+async function shown(ctx: WorkerCtx, recipe: Recipe, o: ExecOpts, run: (o: ExecOpts) => Promise<RunOutput>): Promise<RunOutput> {
+  if (o.via === "agent") return run(o);
+  const show = showRun(ctx, {
+    key: o.stopKey ?? newId("run"), canStop: o.stopKey !== undefined, parts: recipe.steps.length + (o.headless && recipe.prompt.trim() ? 1 : 0), routine: o.routineId !== undefined,
+    ...(o.saysDone ? { saysDone: true } : {}), ...(o.via === "schedule" ? { saysFailed: true } : {}),
+  });
+  let out: RunOutput | null = null;
+  try {
+    out = await run({ ...o, onStep: show.at });
+    return out;
+  } finally { await show.end(out); }
 }
 
 /** The person's Stop, written by `recipes.note.stop.v1`: read before each step of the run it names. A read that fails goes on. */
@@ -996,9 +1015,12 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await publishSidebar(ctx);
   try {
-    return await withHints(await runSteps(ctx, recipe, values, o), () => hostActions(ctx));
+    return await withHints(await shown(ctx, recipe, { ...o, ...(marked ? { stopKey: mark.runId } : {}) }, (x) => runSteps(ctx, recipe, values, x)), () => hostActions(ctx));
   } finally {
-    if (marked) await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
+    if (marked) {
+      await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
+      await kv.del(ctx, KEY.noteStop + mark.runId).catch(() => undefined);
+    }
   }
 }
 
@@ -1053,6 +1075,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   for (const [index, step] of recipe.steps.entries()) {
     const t0 = Date.now();
     const base = { action: step.action, ...(step.label ? { label: step.label } : {}) };
+    o.onStep?.(index);
     if (stopped || await stopAsked(ctx, o.stopKey)) {
       stopped = true;
       steps.push({ ...base, status: "skipped", error: STOPPED, ms: 0 });
@@ -1220,6 +1243,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const prompt = composePrompt(recipe, asked, notes);
     out.prompt = prompt;
     if (o.headless) {
+      o.onStep?.(recipe.steps.length);
       try {
         const r = (await ctx.invoke("agent.ask.v1", { prompt, ...(o.untrusted ? { mode: "ask" } : {}) })) as unknown as { text?: string; status?: string };
         out.text = (r?.text ?? "").slice(0, 20_000);
@@ -1425,7 +1449,8 @@ export default defineWorker<RecipesActions>({
     const confirmed = Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
     if (runKey) await kv.set(ctx, KEY.noteRunning + runKey, Date.now()).catch(() => undefined);
     try {
-      const out = await withHints(await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) }), () => hostActions(ctx));
+      const how: ExecOpts = { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) };
+      const out = await withHints(await shown(ctx, recipe, how, (x) => runSteps(ctx, recipe, values, x)), () => hostActions(ctx));
       await remember(ctx, KEY.noteRuns + noteId, out);
       return out;
     } finally {
@@ -1444,6 +1469,19 @@ export default defineWorker<RecipesActions>({
     // Only a run that is going: a Stop that comes after it ended leaves nothing behind.
     if ((await kv.get<number>(ctx, KEY.noteRunning + runKey)) === null) return { stopping: false };
     await kv.set(ctx, KEY.noteStop + runKey, Date.now());
+    return { stopping: true };
+  },
+
+  /** The person's Stop for any run that is going (its entry in the island): the steps after the one running now do not run. */
+  async "recipes.run.stop.v1"(input, ctx) {
+    checkNoteCaller(ctx.actor, ctx.task);
+    const runId = runKeyOf(input?.runId);
+    if (!runId) throw Object.assign(new Error('"runId" is required.'), { code: "invalid_input" });
+    const [mark, note] = await Promise.all([kv.get<RunningMark>(ctx, KEY.running + runId), kv.get<number>(ctx, KEY.noteRunning + runId)]);
+    if (mark === null && note === null) return { stopping: false };
+    await kv.set(ctx, KEY.noteStop + runId, Date.now());
+    // The step under way still ends by itself: the entry says so, and its button has done what it does.
+    await ctx.cap("notify", "activity", { op: "update", id: activityOfRun(runId), subtitle: "Stopping after this step", actions: null }).catch(() => undefined);
     return { stopping: true };
   },
 

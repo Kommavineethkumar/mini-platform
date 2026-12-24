@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1097,6 +1097,12 @@
               "number",
               "null"
             ]
+          },
+          "every": {
+            "type": "string"
+          },
+          "daily": {
+            "type": "string"
           }
         },
         "required": [
@@ -1138,6 +1144,12 @@
                     "number",
                     "null"
                   ]
+                },
+                "every": {
+                  "type": "string"
+                },
+                "daily": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -1199,6 +1211,10 @@
             "maxLength": 40,
             "minLength": 1,
             "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "due": {
+            "type": "boolean",
+            "description": "Mini's own window sends this at the moment a countdown ends, so the reminder is shown and taken off. Before that moment nothing happens."
           }
         },
         "required": [
@@ -1285,6 +1301,10 @@
                     "keptBy": {
                       "type": "string"
                     },
+                    "via": {
+                      "type": "string",
+                      "description": "The agent that did it for them."
+                    },
                     "at": {
                       "type": "string"
                     },
@@ -1321,6 +1341,10 @@
                         },
                         "from": {
                           "type": "string"
+                        },
+                        "via": {
+                          "type": "string",
+                          "description": "The agent that did it for them."
                         },
                         "at": {
                           "type": "string"
@@ -1507,6 +1531,297 @@
       },
       "sideEffect": "external",
       "handler": "worker"
+    },
+    {
+      "id": "platform.team.discussion.reply.v1",
+      "title": "Comment on",
+      "description": "Writes a comment in one item's discussion as the person, with your name beside theirs. The first comment on an item starts its discussion. The person is asked first and sees the words: write only what they would send. Read the discussion before you answer it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The item's key, as platform.team.items.v1 gives it."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The comment, in plain words, as the person would write it."
+          },
+          "mention": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "People to notify: each name or email address as the comment says it after an @."
+          },
+          "view": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The app's view that shows the item, for an item the team does not have yet."
+          }
+        },
+        "required": [
+          "app",
+          "key",
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          },
+          "seq": {
+            "type": "integer",
+            "description": "The comment's number in the discussion."
+          },
+          "notReached": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "People you mentioned who cannot open this workspace or project, so they were not told."
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sent",
+          "seq"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "no",
+          "note": "Teammates can read it at once"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "platform.team.item.handover.v1",
+      "title": "Hand over",
+      "description": "Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. The person is asked first and sees who it goes to and the note. Hand over only what they asked you to.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The item's key, as platform.team.items.v1 gives it."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The teammate's name, or their email address when two share a name."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What they need to know to go on from here."
+          },
+          "view": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The app's view that shows the item, for an item the team does not have yet."
+          }
+        },
+        "required": [
+          "app",
+          "key",
+          "title",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string"
+          },
+          "told": {
+            "type": "boolean",
+            "description": "false when they cannot open this workspace or project."
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "told"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "partly",
+          "note": "You can hand it on or mark it done, but they have been told"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "platform.team.shelf.keep.v1",
+      "title": "Keep on the team shelf",
+      "description": "Puts one item on the team shelf, where everyone in the workspace or project finds and opens it, with your name beside the person's. The person is asked first. The shelf is short: keep only what the team works from now.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The item's key, as platform.team.items.v1 gives it."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "One line for the team: why it is here."
+          },
+          "view": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The app's view that shows the item, for an item the team does not have yet."
+          }
+        },
+        "required": [
+          "app",
+          "key",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean",
+            "description": "false when it was on the shelf already."
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kept"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "undoable",
+          "note": "Take it off the shelf again"
+        },
+        "cost": {
+          "free": true
+        }
+      }
+    },
+    {
+      "id": "platform.team.shelf.remove.v1",
+      "title": "Take off the team shelf",
+      "description": "Takes one item off the team shelf for everyone. The item itself stays as it is. The person is asked first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The item's key, as platform.team.items.v1 gives it."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+          }
+        },
+        "required": [
+          "app",
+          "key",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean",
+            "description": "false when it was not on the shelf."
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "undoable",
+          "note": "Keep it on the shelf again"
+        },
+        "cost": {
+          "free": true
+        }
+      }
     }
   ],
   "capabilities": [

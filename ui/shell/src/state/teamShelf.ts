@@ -17,7 +17,7 @@ import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
 import { sharedViews, type SharedView } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
-import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
+import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
 // ---------------------------------------------------------------- the sheet
 
@@ -111,7 +111,7 @@ export function loadShelf(scope: CollabScope): Promise<void> {
 const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadShelf(scope)) ?? loadShelf(scope);
 
 /** Whether the Portal of this scope can be asked, as far as this window knows. */
-const reachable = (scope: Pick<CollabScope, "account">): boolean =>
+export const reachable = (scope: Pick<CollabScope, "account">): boolean =>
   connection.value === "online" && contexts.value?.accounts.find((a) => a.id === scope.account)?.status !== "offline";
 /** Shown from memory: a teammate may have changed it since. */
 export const shelfIsOld = (scope: CollabScope): boolean => shelfOf(scope)?.status === "failed" || !reachable(scope);
@@ -189,6 +189,23 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
   return true;
 }
 
+/** As above without a word to the person, for something larger that says it itself (starterMake.ts). False when it is not there after. */
+export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string }): Promise<boolean> {
+  const id = itemId(item), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+  try {
+    await change(scope, (now) => {
+      if (now.has(id)) return {};
+      if (now.size >= SHELF_MAX) throw new Told("The team shelf is full.");
+      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
+    });
+    return true;
+  } catch { return false; }
+}
+/** Take off what `keepQuietly` put on. */
+export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string }): Promise<boolean> {
+  try { await change(scope, (now) => { const del = now.get(itemId(item)); return del ? { del } : {}; }); return true; } catch { return false; }
+}
+
 /** Take an item off, with Undo, which puts back what was there: its line, its place, and who kept it. */
 export async function takeOffShelf(scope: CollabScope, id: string): Promise<boolean> {
   let was: ShelfEntry | undefined;
@@ -223,6 +240,10 @@ export async function setShelfNote(scope: CollabScope, id: string, text: string,
   } catch (e) { return { why: whyNot(e), ...(newer ? { newer } : {}) }; }
 }
 
+/** The item was renamed (state/titleFollow.ts): its new title, if the shelf still says `from`. Quiet, and thrown when it does not go through. */
+export const retitleOnShelf = (v: Pick<SharedView, "scope" | "appId" | "key" | "title">, from: string): Promise<void> =>
+  change(v.scope, (now) => ({ set: retitled(now.get(itemId(v)), from, v.title) }));
+
 /** Move an item one step up (-1) or down (1). */
 export async function moveOnShelf(scope: CollabScope, id: string, step: -1 | 1): Promise<void> {
   try { await change(scope, (now) => ({ set: moved(shelfOrder(now.values()), id, step) })); }
@@ -242,12 +263,14 @@ function shownTitle(scope: Pick<CollabScope, "key">, e: ShelfEntry): string {
 
 export interface ShelfRow {
   id: string;
+  /** The item's own key in its app, to tell whether another list has it too. */
+  key: string;
   title: string;
   appId: string;
   /** The app's name, when it is here. */
   app?: string;
   note?: string;
-  /** Who kept it: "you", or a teammate's name. */
+  /** Who kept it: "you", or a teammate's name, and the agent that did it for them: "Asha via Claude". */
   by: string;
   at: number;
   /** Why it cannot be opened here, as a sentence; absent when it can. */
@@ -256,13 +279,14 @@ export interface ShelfRow {
   open: () => boolean;
 }
 
+/** Until the shelf was asked for, what this computer saw last, so that a page drawn at the start has it from its first paint. */
 export function rowsOf(scope: CollabScope): ShelfRow[] {
-  return shelfOrder(shelfOf(scope)?.entries.values() ?? []).map((e) => {
+  return shelfOrder((shelfOf(scope)?.entries ?? lastSeen(scope)).values()).map((e) => {
     const app = appById.value.get(e.app), title = shownTitle(scope, e);
     const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
     return {
-      id: e.id, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
-      by: e.by.id === scope.self?.id ? "you" : e.by.name, at: e.at, ...(blocked ? { blocked } : {}),
+      id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
+      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
         if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view })) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });
@@ -271,6 +295,8 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
     };
   });
 }
+/** The workspace or project in words: "Design". */
+export const placeName = (s: Pick<CollabScope, "kind" | "label">): string => (s.kind === "project" ? s.label.project : undefined) ?? s.label.workspace;
 /** The shelf of the workspace or project on screen, in order, for any page that shows it. Empty in a personal workspace. */
 export const shelfRows = computed<readonly ShelfRow[]>(() => (activeTeamScope.value ? rowsOf(activeTeamScope.value).slice(0, SHELF_MAX) : []));
 

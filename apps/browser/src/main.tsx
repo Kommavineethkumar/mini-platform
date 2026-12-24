@@ -35,6 +35,7 @@ import { startPdfLinks } from "./pdfLinks";
 import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
+import { startArticles } from "./articles";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
@@ -42,8 +43,10 @@ import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
+import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
+import { registerPageChecks } from "./pagecheck/actions";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
@@ -51,6 +54,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
 watchSiteCards(mini);
+// Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.
+watchSitesWait();
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 // Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
@@ -122,6 +127,7 @@ async function start() {
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),
     ]);
     registerAgentActions();
+    registerPageChecks();
     render(<Main />, root);
     watchSeams();
     placeSeams();
@@ -144,6 +150,7 @@ async function start() {
     startTellingRecipes();
     startLoginOffer();
     startLoginSave();
+    startArticles();
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

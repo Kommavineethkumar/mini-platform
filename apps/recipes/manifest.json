@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well and add copies of your teammates’.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -1408,6 +1408,35 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.run.stop.v1",
+      "title": "Stop a run",
+      "description": "Stops a recipe or routine run that is going: the steps after the one running now do not run. Only for the person, from Recipes or Notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopping"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.note.runs.v1",
       "title": "A recipe note's runs",
       "description": "The last runs of a recipe note, newest first, as Recipes kept them, and the note's schedule if it has one (never the note's text). Only for the person, from Notes or Recipes.",
@@ -1782,7 +1811,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep your recipes, routines and their run history."
+      "reason": "Keep your recipes, routines and their run history, and a copy of what your team shares, on this device."
     },
     {
       "id": "actions.invoke",

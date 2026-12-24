@@ -666,3 +666,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .wh-again:first-child { border-top: 0; }
 .rc-again { align-self: flex-start; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 @media (forced-colors: active) { .wt-days, .wt-warn { border: 1px solid CanvasText; } .wt-marks > i { background: CanvasText; } }
+
+/* The recipes a team shares (ui/Team.tsx). */
+.rt-lead { flex: 1; min-width: min(100%, 240px); /* style-ok: the search drops below before the words get narrower */ margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A teammate's name can be long: it is cut short on the card, and whole in the sheet, where it wraps. */
+.rc-card .meta .rt-who { min-width: 0; max-width: 100%; }
+.rc-card .meta .rt-who > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
+.rt-say { flex: 1; min-width: min(100%, 180px); /* style-ok: the button drops below before the words get narrower */ overflow-wrap: anywhere; }
+.rf-note.ok { color: var(--ok-ink); }
+.rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
+.rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }

@@ -3,12 +3,14 @@
 // at the first change to the note or when the search does. Mount it anew (`key`) for each press on a result.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { Mode, Ref } from "../ui/types";
-import { foundIn } from "./found";
+import { foundIn, foundLine } from "./found";
 import { BoxMarks, clearMarks, readPage } from "./marks";
 import "./find.css";
 
-export function FoundMarks({ query, draft, mode, off, onOver, taRef, previewRef }: {
+export function FoundMarks({ query, line, draft, mode, off, onOver, taRef, previewRef }: {
   query: string; draft: string; mode: Mode;
+  /** One line to mark, as the note has it and as the page shows it, in place of the words of `query`. */
+  line?: { raw: string; shown: string; from: number };
   /** The find bar is up, and has marks of its own. */
   off: boolean;
   /** The note changed, or the bar took over: this search is done with it. */
@@ -25,7 +27,7 @@ export function FoundMarks({ query, draft, mode, off, onOver, taRef, previewRef 
     if (!on) return;
     const ta = mode === "preview" ? null : taRef.current, page = previewRef.current;
     if (ta) {
-      const { matches, at } = foundIn(ta.value, query), here = matches[at];
+      const { matches, at } = line ? foundLine(ta.value, line.raw, line.from) : foundIn(ta.value, query), here = matches[at];
       if (!here) return;
       const own = new BoxMarks(ta);
       own.draw(matches, at);
@@ -34,13 +36,13 @@ export function FoundMarks({ query, draft, mode, off, onOver, taRef, previewRef 
         // Where the keyboard starts, once the person goes to the text.
         if (document.activeElement !== ta) ta.setSelectionRange(here.from, here.from);
         if (!page) return;
-        const read = readPage(page), there = foundIn(read.text, query), spot = there.matches[there.at];
+        const read = readPage(page), there = (line ? foundLine(read.text, line.shown, line.from) : foundIn(read.text, query)), spot = there.matches[there.at];
         if (spot) read.show(spot);
       };
       return () => own.leave();
     }
     if (!page) return;
-    const read = readPage(page), { matches, at } = foundIn(read.text, query), here = matches[at];
+    const read = readPage(page), { matches, at } = line ? foundLine(read.text, line.shown, line.from) : foundIn(read.text, query), here = matches[at];
     if (!here) return;
     read.draw(matches, at);
     land.current = () => read.show(here);

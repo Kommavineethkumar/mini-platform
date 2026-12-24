@@ -166,6 +166,16 @@ export function searchSnippets(list: Snippet[], q: string): Snippet[] {
   return list.filter((s) => { const x = `${s.name}\n${s.text}`.toLowerCase(); return terms.every((t) => x.includes(t)); });
 }
 
+/** Moving about and looking: typed again faster than it is found in a list. */
+const LOOKING = /^(?:cd|ls|ll|la|cat|less|head|tail|echo|man|open|clear|exit|which|pwd|rm|mv|cp|mkdir|touch|history|vim?|nano|code)\b/;
+/** Long enough to be worth keeping, and not one of those. */
+const SAVE_FROM = 12;
+/** Up to `max` commands from the history (newest first) that would be worth a snippet and are not one yet. */
+export function worthSaving(history: readonly string[], snippets: readonly Snippet[], max = 4): string[] {
+  const kept = new Set(snippets.flatMap((s) => s.text.split("\n").map((l) => l.trim())));
+  return history.filter((c) => c.length >= SAVE_FROM && c.includes(" ") && !LOOKING.test(c) && !kept.has(c)).slice(0, max);
+}
+
 // ------------------------------------------------------------------ export
 
 /** A file name for an exported transcript: `terminal-zsh-mini-2026-11-16-1530.txt`. */
