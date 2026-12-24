@@ -332,6 +332,8 @@ async function childTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: s
         outputRefs: (host.options.outputRefs ?? []).filter((ref) => spec.text.includes(ref)),
         ...(isolation.worktree ? { worktree: isolation.worktree } : {}),
         parent: { runId: host.parentRunId, stepId: parentStepId, guard: childGuard, ...(host.rootConversationId ? { conversationId: host.rootConversationId } : {}) },
+        typed: undefined,
+        asked: undefined, // the person asked the run that started it, not this one
         interactionMode: undefined,
         activePlan: undefined,
         pinnedContext: undefined,

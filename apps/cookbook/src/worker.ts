@@ -62,7 +62,7 @@ export type Actions = {
   "cookbook.shopping.list.v1": { input: Record<string, never>; output: ListOut };
   "cookbook.shopping.needed.v1": { input: { from?: string; days?: number }; output: ToBuyOut };
   "cookbook.shopping.add.v1": { input: ShopInput; output: Said & { added: ItemOut[]; already: string[]; leftOut: string[]; left: number } };
-  "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: Said & { item: ItemOut; left: number } };
+  "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: { message: string; /** Null: it was so already. */ undo: Undo | null; item: ItemOut; left: number } };
   "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string }; output: Said & { item: ItemOut } };
   "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
@@ -384,6 +384,7 @@ export default defineWorker<Actions>({
 
   async "cookbook.shopping.tick.v1"(input, ctx) {
     const ticked = input?.ticked !== false;
+    let already = false;
     const { out } = await change(ctx, { shopping: true }, (s) => {
       let l: Line | undefined = input?.id === undefined ? undefined : s.shopping.lines[input.id];
       if (!l && input?.id === undefined) {
@@ -394,11 +395,12 @@ export default defineWorker<Actions>({
       }
       if (!l) throw refuse("That is not on the shopping list any more.", "not_found");
       const { ticked: was, ...rest } = l, next: Line = ticked ? { ...rest, ticked: was ?? Date.now() } : rest;
+      already = isLeft(l) !== ticked;
       s.shopping.lines[l.id] = next;
       return { item: itemOut(next, today()), left: left(s) };
     }, false);
     return { ...out, message: ticked ? `Ticked ${out.item.name}. ${out.left ? `${counted(out.left, "thing")} left.` : "That was the last one."}` : `${out.item.name} is back on the list.`,
-      undo: { action: "cookbook.shopping.tick.v1", input: { id: out.item.id, ticked: !ticked }, title: `${ticked ? "Untick" : "Tick"} ${out.item.name}` } };
+      undo: already ? null : { action: "cookbook.shopping.tick.v1", input: { id: out.item.id, ticked: !ticked }, title: `${ticked ? "Untick" : "Tick"} ${out.item.name}` } };
   },
 
   async "cookbook.shopping.change.v1"(input, ctx) {

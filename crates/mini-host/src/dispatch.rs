@@ -2326,7 +2326,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         "invocation": invocation,
         "sideEffect": side_effect_str(def.side_effect),
         "durationMs": now_ms() - started,
-        "approvedBy": approved_by,
+        "approvedBy": &approved_by,
     });
     // Which line let the call run, beyond `approvedBy`: a task yes (`trustLine: "req:<id>"`) and the ask line whose question
     // was answered yes (`leashLine: "rule:<id>"`). A rewind reads these from the row (earned leash).
@@ -2355,11 +2355,15 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // can name it. What the bridge does that acts (the ask, a stop) has a side effect, and is logged.
             let channel_quiet_read = def.side_effect == SideEffect::None && actor == Actor::User && via == Some("channel");
             // Nor is what Mini's own sheet asks to list the choices of a widget (`widgets[].options[].from`): it is asked when
-            // the sheet opens and again after each change, as a widget's own data is, and the person pressed none of it.
+            // the sheet opens and again after each change, as a widget's own data is, and the person pressed none of it. Only the
+            // window's own call (`via` names the command line and every other way in) with nothing but the widget's settings, and
+            // never one that somebody had to say yes to: what an app calls a list of choices must not hide any other use of it.
             let choices_quiet_read = def.side_effect == SideEffect::None
                 && actor == Actor::User
+                && via.is_none()
+                && approved_by.is_none()
                 && req.task.is_none()
-                && app.manifest.widgets.iter().filter_map(|w| w.ext.options.as_ref()).any(|o| mini_contract::widget_options::asks_for_choices(o, &def.id));
+                && app.manifest.widgets.iter().any(|w| w.ext.options.as_ref().is_some_and(|o| mini_contract::widget_options::asks_for_choices(o, w.input.as_ref(), &def.id, &req.input)));
             // Another app's read of this app's action, outside any task, is logged once per window for the same caller,
             // action and place (CR KI3): one row still says that the caller read this app's data, without a row for every
             // page Notes' "Kept about this" panel asks about. A failure, a write and a read inside a task are always logged.
