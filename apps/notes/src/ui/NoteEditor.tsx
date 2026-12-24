@@ -280,8 +280,8 @@ export function NoteEditor({
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited, onAsk: (list) => askAbout(askFrom, fromListed(list)) });
   const gather = useGatherPanel({ sel, notes, draft, text: previewDraft, mode, setMode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, onAsk: (rows) => askAbout(askFrom, fromGathered(rows)), onStart: () => support.stop() });
   const support = useSupportPanel({ sel, notes, draft, text: previewDraft, mode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, openNote, onStart: gather.stop });
-  // With other buttons at chosen words it is one of them; it brings up no bar of its own (More has it, and a key).
-  const atWords = useMemo(() => (support.button ? [...forWords, support.button] : forWords), [forWords, support.button]);
+  // With other buttons for the chosen words it is the last of them. It brings up no bar of its own, and takes no place from the format bar's letters: More has it, and a key.
+  const atWords = useMemo(() => (support.button && forWords.length ? [...forWords, support.button] : forWords), [forWords, support.button]);
   // The two do not both fit beside the text: the outline is behind its button meanwhile.
   const outlineShown = (gather.column || support.column) && outline.shown ? { ...outline, shown: "button" as const } : outline;
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });

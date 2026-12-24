@@ -63,8 +63,8 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
-* **Find support for this** (`apps/notes/src/support/`), in More while words are chosen or the caret is in a sentence, in the bar at
-  chosen words when that bar is there, or Ctrl- or Cmd-Shift-6, lists passages the person already has that say something close to that
+* **Find support for this** (`apps/notes/src/support/`), in More while words are chosen or the caret is in a sentence, beside
+  Reword in the bar at chosen words, or Ctrl- or Cmd-Shift-6, lists passages the person already has that say something close to that
   sentence, the closest first: from their PDFs, the pages they highlighted, Read later and saved articles, and their other notes. The
   panel does not say that a passage backs the sentence; the person judges. A press opens the passage at its place. "Add under the
   sentence" writes the quote and its source line right after the paragraph, under what was added there before, with Undo; another note

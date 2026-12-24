@@ -136,6 +136,17 @@ describe("Find support for this", () => {
     expect(rows()).toHaveLength(2);
     expect(panel()?.textContent).not.toContain("PDF");
   });
+  it("is the last button at chosen words where Reword is, and brings up no bar without it", async () => {
+    const drag = async () => { await act(async () => { box().focus(); box().dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 })); const at = NOTE.indexOf(SAID); box().setSelectionRange(at, at + SAID.length); window.dispatchEvent(new Event("pointerup")); document.dispatchEvent(new Event("selectionchange")); }); await wait(260); };
+    await start(); await drag();
+    expect(document.querySelector(".format-bar")).toBeNull();
+    render(null, root); mocks.settings = { labsReword: true };
+    await start(); await drag();
+    const last = [...document.querySelectorAll<HTMLElement>(".format-bar button")].at(-1);
+    expect(last?.textContent).toBe("Find support for this");
+    await press(last); await wait(40);
+    expect(panel()?.querySelector(".support-of")?.textContent).toContain(SAID);
+  });
   it("takes the place of Your sources, and gives it back", async () => {
     await start(); await caret("spring"); await shortcut();
     await key(window, "(", { ctrlKey: true, shiftKey: true, code: "Digit9" });
