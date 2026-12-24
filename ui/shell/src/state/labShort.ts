@@ -394,7 +394,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
-  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
   filesgit: "The list says which files changed since your last commit, and shows what.",

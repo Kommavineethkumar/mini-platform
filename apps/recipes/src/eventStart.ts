@@ -2,6 +2,7 @@
 // beside the routine while the host starts the run. Pure but for the key-value calls it is handed.
 import type { Creator, EventContext } from "./core";
 import type { ChainSoFar } from "./chainStart";
+import { within } from "./clock";
 import { FINISHED, knownEvent } from "./events";
 
 /** `event-waiting:<routineId>`: what happened, for the firing the host is about to make. */
@@ -23,14 +24,15 @@ export function eventStarts(event: string, actor: { kind?: string; appId?: strin
 }
 
 interface Kv<C> { get<T>(ctx: C, key: string): Promise<T | null>; del(ctx: C, key: string): Promise<unknown> }
-const fresh = (e: SentEvent | null): e is SentEvent => !!e && typeof e.event === "string" && typeof e.at === "number" && Date.now() - e.at < EVENT_FRESH_MS;
+/** Is what happened still waiting for its firing? */
+export const isFresh = (e: SentEvent | null): boolean => !!e && typeof e.event === "string" && typeof e.at === "number" && within(e.at, Date.now(), EVENT_FRESH_MS);
 
-export const waitingEvent = async <C>(kv: Kv<C>, ctx: C, id: string): Promise<boolean> => fresh(await kv.get<SentEvent>(ctx, EVENT_KEY + id));
+export const waitingEvent = async <C>(kv: Kv<C>, ctx: C, id: string): Promise<boolean> => isFresh(await kv.get<SentEvent>(ctx, EVENT_KEY + id));
 
-/** What happened, for this firing, taken once. */
-export async function takeEvent<C>(kv: Kv<C>, ctx: C, id: string): Promise<SentEvent | undefined> {
+/** What happened, for this firing, taken once. `late`: a firing that can only be for it, however long the host took (the computer slept). */
+export async function takeEvent<C>(kv: Kv<C>, ctx: C, id: string, late = false): Promise<SentEvent | undefined> {
   const e = await kv.get<SentEvent>(ctx, EVENT_KEY + id);
   if (e === null) return undefined;
   await kv.del(ctx, EVENT_KEY + id);
-  return fresh(e) ? e : undefined;
+  return late || isFresh(e) ? e : undefined;
 }
