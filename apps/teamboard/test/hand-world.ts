@@ -35,6 +35,7 @@ export function world(me: Person, boards: Record<string, BoardIn> = { "w1/": {} 
       return c;
     },
     give(id: string, to: Person, by: Person) { const t = tasks.get(id); if (t) tasks.set(id, { ...t, assignee: `user:${to.id}`, assigneeLabel: to.name, assignedBy: `user:${by.id}`, updatedAt: ++clock } as MyTask); },
+    comments: (id: string) => [...(comments.get(id) ?? [])],
     said: (id: string) => (comments.get(id) ?? []).map((c) => c.body),
     board(place: string): BoardData {
       const b = boards[place];

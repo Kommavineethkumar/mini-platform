@@ -16,6 +16,8 @@ import { useEverywhere } from "./useEverywhere";
 import { NewMark, useNewCommentsMine } from "./NewComments";
 import { HandedToMe } from "./HandedToMe";
 import { HandMany } from "./HandMany";
+import { BackLine, BackToWork, HandMenu, mayLookBack } from "./BackToWork";
+import { shutLine } from "./cameBack";
 import { walkRows } from "./walkRows";
 
 const POLL_PLAIN_MS = 15_000;
@@ -28,7 +30,9 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [error, setError] = useState<string | null>(null);
   const [quickAddUser, setQuickAddUser] = useState("");
   const [meId, setMeId] = useState("");
-  const [handing, setHanding] = useState(false);
+  const [handing, setHanding] = useState<"" | "over" | "back">("");
+  /** Every task of the organisation, as "Handed to others" reads it. */
+  const [everyones, setEveryones] = useState<MyTask[] | null>(null);
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
@@ -198,9 +202,9 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         {everywhere ? countEverywhere(every) > 0 && <Badge>{countEverywhere(every)}</Badge> : tasks && !checkingEmpty && open.length > 0 && <Badge>{open.length}</Badge>}
         <WhereChoice every={every} />
         <span class="grow" />
-        {canHand && !everywhere && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setHanding(true)}>Hand over my work</Button>}
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        {!everywhere && <HandMenu onHand={canHand ? () => setHanding("over") : undefined} onBack={mayLookBack(ctx, meId, everyones) ? () => setHanding("back") : undefined} />}
       </div>
       {quickAddUser && (
         <div class="panel-add">
@@ -219,6 +223,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it */}
       {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <div ref={listRef} class="panel-scroll" onKeyDown={(e) => walkRows(e, listRef.current)}>
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
+        <BackLine ctx={ctx} meId={meId} tasks={everyones} asked={`${asked} ${handing}`} onShow={() => setHanding("back")} />
         {meId && open.length > 0 && <HandedToMe api={api} ctx={ctx} meId={meId} tasks={open} asked={asked} onOpen={openTask} />}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
@@ -248,9 +253,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             })}
           </div>
         ))}
-        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} />}
+        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} onList={setEveryones} />}
       </div>}
-      {handing && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding(false)} />}
+      {handing === "back" && <BackToWork api={api} ctx={ctx} meId={meId} today={today} onOpen={openTask} onChanged={refresh} onSeen={() => shutLine(ctx, meId, Date.now(), Date.now())} onClose={() => setHanding("")} />}
+      {handing === "over" && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding("")} />}
     </div>
   );
 }

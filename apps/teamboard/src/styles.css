@@ -208,7 +208,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mine-meta > .due:is(.overdue, .today) { background: none; }
 /* My tasks everywhere (Labs): one list of every place's tasks. */
 .every:focus { outline: none; }
-/* "Here | Everywhere" beside a count and "Hand over my work" is more than a narrow panel is wide: the buttons go under it. */
+/* "Here | Everywhere" beside a count and the buttons is more than a narrow panel is wide: the buttons go under it. */
 .panel-head:has(> .mini-seg) { flex-wrap: wrap; }
 .every-dot { flex: none; display: inline-flex; justify-content: center; width: 18px; }
 .every .mine-meta { font-variant-numeric: tabular-nums; }

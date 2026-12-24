@@ -43,6 +43,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("several tasks go over in one press, are
     const holder = async (id: string) => (await call<{ task: MyTask }>(a, asha, "GET", `tasks/${id}`)).task.assignee;
 
     const pa = await mineOf(a);
+    await pa.press("More");
     await pa.press("Hand over my work");
     await pa.all();
     const offered = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);

@@ -38,7 +38,7 @@ const giveAllTo = async (who: string) => {
   await act(async () => { must(document.querySelector<HTMLButtonElement>(".hm-form > div .mini-listbox")).click(); });
   await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((o) => o.textContent === who), who).click(); });
 };
-const ready = async (w: ReturnType<typeof world>) => { await show(w); await press("Hand over my work"); };
+const ready = async (w: ReturnType<typeof world>) => { await show(w); await press("More"); await press("Hand over my work"); };
 
 describe("Hand over my work", () => {
   it("says who will be told and how many tasks each gets, then sends each task once with its words", async () => {
@@ -81,7 +81,7 @@ describe("Hand over my work", () => {
     act(() => render(null, root));
     const v = world(asha, { "w1/": { write: false } }); v.add("Page"); v.add("Poster");
     await show(v);
-    expect(find("Hand over my work")).toBeUndefined();
+    expect(find("More")).toBeUndefined();
   });
   it("says why a task was not changed, and does not offer to try that one again", async () => {
     const w = world(asha); w.add("Page"); w.add("Poster");
