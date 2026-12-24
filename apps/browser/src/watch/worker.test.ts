@@ -13,11 +13,11 @@ let clock = START;
 type Site = { status?: number; body?: string; headers?: Record<string, string>; url?: string } | Error;
 
 /** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
-function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; shop?: unknown; kv?: Record<string, unknown>; computer?: Record<string, unknown> } = {}) {
+function host(o: { site?: Site; model?: (body: unknown) => unknown; models?: boolean; page?: unknown; shop?: unknown; kv?: Record<string, unknown>; computer?: Record<string, unknown> } = {}) {
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
   const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, computer: o.computer, pageId: "wv_1", beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     calls.push({ cap: capability, op, args });
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };

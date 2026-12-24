@@ -1,0 +1,97 @@
+// A shared record of an app made in Builder as one of the team's items: what Mini is told, when, and the way to a hand-over.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordKey, teamShown } from "../src/teamShown";
+import type { TeamRecords, TeamState } from "../src/teamRecords";
+
+const on = { table: "deals", id: "a" }, key = "record:deals:a", item = { key, title: "Acme", discussion: "handOver" };
+function setup(first: Partial<TeamState> = {}) {
+  const state = { using: "team", readOnly: false, offline: false, opening: false, ...first } as TeamState;
+  const records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "" }, at: 1 }];
+  const sent: [string, unknown][] = [], say = vi.fn();
+  let info: (m: Record<string, unknown>) => void = () => {};
+  const team = { state: () => state, records: () => records, say } as unknown as TeamRecords;
+  const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (_t, cb) => { info = cb; } }, team, (_t, v) => String(v.name || "Untitled deal"));
+  return { state, records, sent, say, shown, info: (k: string, available = true) => info({ key: k, available, comments: 0, unread: 0, resolved: false }) };
+}
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("what Mini is told is on show", () => {
+  it("is a shared record by its name, once, and then nothing when it is put away", () => {
+    const s = setup();
+    s.shown.at("page", on); s.shown.at("page", on);
+    expect(s.sent).toEqual([["shared.show", { item }]]);
+    s.shown.at("page", null);
+    expect(s.sent.at(-1)).toEqual(["shared.show", { item: null }]);
+  });
+  it("follows its name, and stops when it is removed", () => {
+    const s = setup();
+    s.shown.at("page", on);
+    s.records[0] = { table: "deals", id: "a", value: { name: "Acme Ltd" }, at: 2 }; s.shown.look();
+    expect(s.sent.at(-1)).toEqual(["shared.show", { item: { ...item, title: "Acme Ltd" } }]);
+    s.records.shift(); s.shown.look();
+    expect(s.sent.at(-1)).toEqual(["shared.show", { item: null }]);
+  });
+  it("is never a private record, nor one that is not there, whatever the app says", () => {
+    const s = setup({ using: "mine" });
+    s.shown.at("page", on); s.shown.hand(on);
+    expect(s.sent).toEqual([]);
+    s.state.using = "team"; s.shown.at("page", { table: "deals", id: "gone" });
+    expect(s.sent).toEqual([]);
+    // The app's page still shows it when the person comes to the shared records.
+    s.shown.at("page", on);
+    expect(s.sent).toHaveLength(1);
+    s.state.using = "mine"; s.shown.look();
+    expect(s.sent.at(-1)).toEqual(["shared.show", { item: null }]);
+  });
+  it("is what is in front: the comments, then Mini's window of a record, then the app's own page", () => {
+    const s = setup(), b = { table: "deals", id: "b" }, key = () => (s.sent.at(-1)?.[1] as { item: { key: string } | null } | undefined)?.item?.key;
+    s.shown.at("page", on); s.shown.at("sheet", b);
+    expect(key()).toBe(recordKey(b));
+    s.shown.at("line", on); expect(key()).toBe(recordKey(on));
+    s.shown.at("line", null); expect(key()).toBe(recordKey(b));
+    s.shown.at("sheet", null); expect(key()).toBe(recordKey(on));
+  });
+});
+
+describe("handing one over", () => {
+  it("waits until Mini knows the record, and then opens its form once", () => {
+    const s = setup();
+    s.shown.hand(on);
+    expect(s.sent).toEqual([["shared.show", { item }]]);
+    s.info("something-else"); s.info(key, false);
+    expect(s.sent).toHaveLength(1);
+    s.info(key); s.info(key);
+    // The person is on no record in the app: when the form is up, nothing more is on show.
+    expect(s.sent.filter(([t]) => t === "shared.ask")).toEqual([["shared.ask", { act: "handOver" }]]);
+    vi.advanceTimersByTime(10_000);
+    expect(s.say).not.toHaveBeenCalled();
+  });
+  it("says whom it is for, where that is known", () => {
+    const s = setup(), to = { id: "usr_b", name: "Ben Ode" };
+    s.shown.hand(on, to); s.info(key);
+    expect(s.sent).toContainEqual(["shared.ask", { act: "handOver", to }]);
+  });
+  it("works for a record that is on show already, which then stays so", () => {
+    const s = setup();
+    s.shown.at("page", on); s.info(key); s.sent.length = 0;
+    s.shown.hand(on);
+    expect(s.sent).toEqual([["shared.show", { item: null }], ["shared.show", { item }]]);
+    s.info(key);
+    expect(s.sent.slice(2)).toEqual([["shared.ask", { act: "handOver" }]]);
+  });
+  it("says so when Mini does not answer", () => {
+    const s = setup();
+    s.shown.hand(on); vi.advanceTimersByTime(5000);
+    expect(s.say).toHaveBeenCalledWith("Mini did not answer. Try handing it over again.");
+    s.info(key);
+    expect(s.sent.some(([t]) => t === "shared.ask")).toBe(false);
+  });
+  it("is not for someone who may only look, and waits for the connection", () => {
+    const s = setup();
+    expect(s.shown.can(on)).toBe(true);
+    s.state.offline = true; expect(s.shown.can(on)).toBe(false);
+    s.shown.hand(on); expect(s.say).toHaveBeenCalledWith("You are offline. It can be handed over when you are connected again.");
+    s.state.offline = false; s.state.readOnly = true; expect(s.shown.can(on)).toBe(false);
+  });
+});

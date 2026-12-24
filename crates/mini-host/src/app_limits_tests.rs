@@ -31,7 +31,7 @@ fn install(s: &S, id: &str, name: &str, actions: Vec<ActionDef>) {
     let app = InstalledApp {
         id: id.into(),
         version: "1.0.0".into(),
-        manifest,
+        manifest: manifest.into(),
         scope: Scope { kind: ScopeKind::User, id: None },
         enabled: true,
         required: false,
@@ -191,7 +191,7 @@ async fn a_command_the_agent_runs_is_held_too() {
 async fn outside_agents_are_told_of_what_they_may_run_and_minis_own_sees_the_limit() {
     let (_d, host) = fixture();
     let s = &host.state;
-    let all = || crate::env::list_actions(s, &here()).unwrap();
+    let all = || crate::env::list_actions(s, &here(), crate::env::Wanted::default()).unwrap();
     let plain = marked(s, &all()).unwrap();
     assert!(plain.as_array().unwrap().iter().all(|a| a.get("agentUse").is_none()));
     set(s, NOTES, "read").unwrap();
@@ -235,4 +235,17 @@ async fn one_choice_never_undoes_another_and_bad_ones_are_refused() {
     for (app, word) in [("dev.mini.agent", "off"), ("mcp", "off"), ("", "off"), ("a b", "off"), (NOTES, "write")] {
         assert_eq!(set(s, app, word).unwrap_err().code, ErrorCode::InvalidInput, "{app} {word}");
     }
+}
+
+#[tokio::test]
+async fn a_caller_gets_only_the_actions_and_apps_it_names() {
+    let (_d, host) = fixture();
+    let of = |ids, apps| -> Vec<String> {
+        crate::env::list_actions(&host.state, &here(), crate::env::Wanted { ids, apps }).unwrap().into_iter().map(|a| a.def.id).collect()
+    };
+    let all = ["tnotes.list.v1", "tnotes.create.v1", "tplans.save.v1", "tplans.list.v1"];
+    assert_eq!(of(None, None).iter().filter(|id| id.starts_with('t')).collect::<Vec<_>>(), all, "neither named: every action");
+    assert_eq!(of(Some("tplans.list.v1,nobody.does.v1"), None), ["tplans.list.v1"]);
+    assert_eq!(of(None, Some(NOTES)), all[..2]);
+    assert_eq!(of(Some("tplans.list.v1"), Some(NOTES)), ["tnotes.list.v1", "tnotes.create.v1", "tplans.list.v1"], "either one is enough");
 }

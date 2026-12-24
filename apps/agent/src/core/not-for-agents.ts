@@ -43,8 +43,9 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "spending.linked.update.v1", "tables.append.v1", "teamboard.portfolio.schedule.v1",
   // The person's own press: each app refuses anyone else.
   "browser.media.control.v1", "browser.page.agentsRead.v1", "browser.page.answer.v1", "browser.page.copyMarkdownLink.v1", "browser.page.readAloud.v1",
-  "browser.page.readLater.v1", "browser.page.snooze.undo.v1", "browser.page.takeNotes.v1", "browser.page.translate.v1",
-  "browser.page.watch.v1", "browser.site.mute.v1", "browser.tabs.backToPin.v1", "browser.tabs.bookmarkAll.v1",
+  "browser.page.outOfDate.v1", "browser.page.pointOut.v1", "browser.page.readLater.v1", "browser.page.sendTeammate.v1", "browser.page.snooze.undo.v1",
+  "browser.page.takeNotes.v1", "browser.page.teamAdd.v1", "browser.page.teamLink.v1", "browser.page.teamWatch.v1", "browser.page.translate.v1",
+  "browser.page.watch.v1", "browser.site.mute.v1", "browser.site.teamNote.v1", "browser.tabs.backToPin.v1", "browser.tabs.bookmarkAll.v1",
   "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1", "browser.tabs.pageSet.v1",
   "browser.tabs.readGroupLater.v1", "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1", "browser.tabs.recent.v1",
   "browser.tabs.reopenAll.v1", "browser.table.keep.v1", "browser.tabs.tidy.v1", "browser.video.notes.v1", "browser.watch.restore.v1",

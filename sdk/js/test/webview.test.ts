@@ -34,7 +34,7 @@ describe("mini.webview.create", () => {
     await makeWebview(d).create({ url: "https://a.test/", bounds, holdDownloads: true });
     expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ holdDownloads: true }));
     await makeWebview(d).create({ url: "https://a.test/", bounds });
-    expect("holdDownloads" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+    expect(d.cap.mock.calls.at(-1)?.[2]).not.toHaveProperty("holdDownloads");
   });
 
   it("passes the ground a page opens on, and leaves it out when none is asked (Dark websites)", async () => {
@@ -42,7 +42,7 @@ describe("mini.webview.create", () => {
     await makeWebview(d).create({ url: "https://a.test/", bounds, startGround: "#18181b" });
     expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ startGround: "#18181b" }));
     await makeWebview(d).create({ url: "https://a.test/", bounds });
-    expect("startGround" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+    expect(d.cap.mock.calls.at(-1)?.[2]).not.toHaveProperty("startGround");
   });
 
   it("passes the sites whose pages wait to be drawn, and leaves the list out when it is empty (Hide parts of a site)", async () => {
@@ -50,7 +50,9 @@ describe("mini.webview.create", () => {
     await makeWebview(d).create({ url: "https://a.test/", bounds, startHold: ["a.test"] });
     expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ startHold: ["a.test"] }));
     await makeWebview(d).create({ url: "https://a.test/", bounds, startHold: [] });
-    expect("startHold" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+    expect(d.cap.mock.calls.at(-1)?.[2]).not.toHaveProperty("startHold");
+    await makeWebview(d).create({ url: "https://a.test/", bounds, pageMenu: true });
+    expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ pageMenu: true }));
   });
 
   it("keeps the host's full answer", async () => {

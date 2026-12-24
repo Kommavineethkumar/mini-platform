@@ -287,6 +287,21 @@ describe("mini.messages offline queue", () => {
     expect(a.queued()).toEqual([]);
   });
 
+  it("keeps both messages when two windows queue one at the same moment, also after both are closed", async () => {
+    const kv = fakeKv();
+    // Every call takes a moment on its way to the host, as in the app.
+    const slow = <F>(f: F): F => (async (...a: unknown[]) => { await tick(); const r = await (f as (...a: unknown[]) => Promise<unknown>)(...a); await tick(); return r; }) as F;
+    kv.get = slow(kv.get.bind(kv)); kv.set = slow(kv.set.bind(kv)); kv.compareExchange = slow(kv.compareExchange.bind(kv));
+    const portal = fakePortal();
+    portal.add("cnv_1");
+    portal.up = false;
+    const a = setup({ kv, portal, ids: "a" }), b = setup({ kv, portal, ids: "b" });
+    const [fromA, fromB] = await Promise.all([a.messages.open("cnv_1").send({ body: "see you at six" }), b.messages.open("cnv_1").send({ body: "bring the keys" })]);
+    expect([fromA.pending, fromB.pending]).toEqual([true, true]);
+    // Both said "waiting to send". Mini is closed; the next start finds both.
+    expect(a.queued().map((i) => i.body).sort()).toEqual(["bring the keys", "see you at six"]);
+  });
+
   it("drops a send the portal refuses for good and reports it; the sends behind it still go", async () => {
     const t = setup();
     t.portal.add("cnv_1");
@@ -345,14 +360,14 @@ describe("mini.messages when this computer cannot keep the queue", () => {
     const { kv, portal, messages, queued } = setup();
     portal.add("cnv_1");
     portal.up = false;
-    const set = kv.set;
-    kv.set = async () => { throw new MiniApiError("internal", "database or disk is full"); };
+    const { set, compareExchange } = kv;
+    kv.set = kv.compareExchange = async () => { throw new MiniApiError("internal", "database or disk is full"); };
     const h = messages.open("cnv_1");
     await expect(h.send({ body: "the only copy" })).rejects.toThrow(/storage/);
     expect(queued()).toEqual([]);
     expect(await messages.pending()).toEqual([]);
     // Room again: the next one waits as usual, and the one given back is not sent behind the person's back.
-    kv.set = set;
+    Object.assign(kv, { set, compareExchange });
     expect(bodies([await h.send({ body: "second" })])).toEqual(["second…"]);
     expect(queued().map((i) => i.body)).toEqual(["second"]);
     portal.up = true;
@@ -462,6 +477,20 @@ describe("mini.messages delivery", () => {
     t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: 251, kind: "channel" } });
     await vi.waitFor(() => expect(seen.length).toBe(250));
     expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual(Array.from({ length: 250 }, (_, i) => i + 2));
+  });
+
+  it("sends what waits as soon as the portal's feed is open again, not when the back-off ends", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    t.portal.up = false;
+    await t.messages.open("cnv_1").send({ body: "waits" });
+    t.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: false });
+    t.portal.up = true;
+    await tick();
+    expect(t.queued()).toHaveLength(1); // a feed that stopped says nothing about when to send
+    t.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: true });
+    await vi.waitFor(() => expect(t.queued()).toEqual([]));
+    expect(t.portal.sent()).toEqual(["waits"]);
   });
 
   it.each(["portal.resync", "hello", "events.lagged"])("a loaded empty conversation catches up on %s and a later gap", async (signal) => {

@@ -1217,6 +1217,7 @@ describe("Notes for a view-only role", () => {
       const asha = await teammate();
       await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Beta", false, 2) }, { op: "set", id: "n_b", value: note("n_b", "Alpha", false, 1) }]);
       const sent = net.log.length;
+      mocks.state.context = { ...mocks.state.context, org: "org_1" };
       const c = await mount(teamScope(role));
       expect(host.querySelector(".collab-pill")?.textContent).toContain("View only");
       expect(host.querySelector('[role="note"]')?.textContent).toContain("View only. You can still arrange your own view.");
@@ -1234,6 +1235,8 @@ describe("Notes for a view-only role", () => {
       await click(moreRow("More…"));
       expect(moreRow("Copy as Markdown")).toBeTruthy();
       expect(moreRow("Make flashcards")).toBeTruthy();
+      // The Portal takes a page from somebody who may only read here, and none from a guest.
+      expect(!!moreRow("Publish to your organisation…")).toBe(role === "viewer");
       expect(moreRow("Delete note")).toBeUndefined();
       expect(moreRow("Change kind…")).toBeUndefined();
       await click(more());
@@ -1386,7 +1389,7 @@ describe("One of my own notes, asked for in a team workspace (a meeting's notes,
     expect(byText("Project brief")).toBeUndefined();
     expect(asha.presence().flatMap((p) => p.selection ?? [])).toEqual([]);
     await type("Only mine, with more");
-    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1"));
+    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1", expect.any(Number)));
     expect(asha.entries().map((e) => e.id)).toEqual(["n_a"]);
     await click(byText("Back to the team's notes"));
     expect(bar()).toBeNull();
@@ -1804,11 +1807,11 @@ describe("Add to a task… from a team note", () => {
     expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("This note is not saved yet, so it was not added to a task. Save it, then try again.");
   });
 
-  it("a viewer can: Board says what they may do there", async () => {
+  it("a viewer is not offered it, since Board would refuse the link", async () => {
     await open("viewer");
     await click(more());
-    await click(moreRow(ADD));
-    expect(sent()).toHaveLength(1);
+    expect(moreRow("Copy with formatting")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
   });
 
   it("is not offered in my personal copy, nor for a new note: nobody else could open those", async () => {

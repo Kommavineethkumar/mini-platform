@@ -459,7 +459,7 @@ export const MAX_TYPED = 500;
 /** Catalogue suggestions start after this many typed characters (history ones after one). */
 export const CATALOGUE_MIN = 2;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+const CONTROL = /\p{Cc}/u;
 
 /**
  * The completion for what was typed: the newest history line that starts with it, else the first catalogue command that

@@ -101,7 +101,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     expect(room.get(`p:${key.slice(2)}`)?.value).toMatchObject({ kind: "prices", past: [{ amount: 24000, currency: "EUR" }] });
 
     // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem }] = await Promise.all([import("../src/teamCopy"), import("../src/teamSubs")]);
+    const [{ readCopies }, { entryProblem }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/teamSubs")]);
     const copy = await until("Asha's copy", async () => {
       const [c] = await readCopies<Value>({ cap: asha.mini.cap } as unknown as WorkerCtx, "subscriptions", entryProblem, new Date().toISOString().slice(0, 10));
       return c?.entries.some((e) => e.id === key && (e.value as { about?: string }).about === "Cancel under Billing") && c.entries.some((e) => e.value.kind === "prices") ? c : undefined;

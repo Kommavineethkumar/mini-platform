@@ -970,22 +970,15 @@ fn overview_reader(s: &S, c: &Caller) -> Result<bool, ApiError> {
 
 async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     let view = manifest_view(q.get("view"));
-    let (slim, all) = off_worker(move || {
-        let slim = overview_reader(&s, &c)?;
+    ok(off_worker(move || {
+        let overview = overview_reader(&s, &c)?;
         let ctx = ctx_from_query(&s, &q)?;
-        Ok((slim, app_rows(&s, &ctx, view)?))
+        if overview {
+            return Ok(Value::Array(apps::overview_rows(&s, &ctx)?));
+        }
+        app_rows(&s, &ctx, view)
     })
-    .await?;
-    if !slim {
-        return ok(all);
-    }
-    let rows: Vec<Value> = all
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|a| json!({ "id": a["id"], "name": a["name"], "version": a["version"], "icon": a["icon"], "kind": a["kind"], "enabled": a["enabled"], "required": a["required"] }))
-        .collect();
-    ok(Value::Array(rows))
+    .await?)
 }
 
 async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -2175,12 +2168,16 @@ async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>)
 // ---------------------------------------------------------------- actions
 
 async fn list_actions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    let ctx = ctx_from_query(&s, &q)?;
-    let actions = env::list_actions(&s, &ctx)?;
-    if c.actor.is_agentic() {
-        return ok(to_value(&crate::app_limits::offered(&s, actions)?));
-    }
-    ok(crate::app_limits::marked(&s, &actions)?)
+    // The whole list is a couple of megabytes with Mini's own apps, so it is made off the async worker.
+    ok(off_worker(move || {
+        let ctx = ctx_from_query(&s, &q)?;
+        let actions = env::list_actions(&s, &ctx, env::Wanted { ids: q.get("ids").map(String::as_str), apps: q.get("apps").map(String::as_str) })?;
+        if c.actor.is_agentic() {
+            return Ok(to_value(&crate::app_limits::offered(&s, actions)?));
+        }
+        Ok(crate::app_limits::marked(&s, &actions)?)
+    })
+    .await?)
 }
 
 #[derive(Deserialize)]

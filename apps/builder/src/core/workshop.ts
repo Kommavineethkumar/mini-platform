@@ -468,7 +468,7 @@ export class PrivateCatalog {
     const e = this.entries.get(appId) ?? fail("not_approved", "There is no approved build of this app in the team catalog yet.");
     if ((await sha256Hex(e.bytes)) !== e.sha256) fail("tampered", "The catalog copy does not match the approved build.");
     let mine = this.installs.get(person);
-    if (!mine) this.installs.set(person, (mine = new Map()));
+    if (!mine) { mine = new Map(); this.installs.set(person, mine); }
     mine.set(appId, e.version);
     return { version: e.version, message: { type: "mini.builder.install", name: e.name, base64: base64(e.bytes) } };
   }

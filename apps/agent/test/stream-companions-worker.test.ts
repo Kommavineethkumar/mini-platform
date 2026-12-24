@@ -63,8 +63,8 @@ function fakeCtx(o: { answer?: () => string; notes?: () => unknown[]; settings?:
   return { ctx, kv, host, prompts, invoked, offeredTools };
 }
 
-const as = (ctx: Record<string, any>, actor: unknown) => ({ ...ctx, actor }) as never;
-const trigger = (ctx: Record<string, any>, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"](input as never, as(ctx, actor)) as Promise<Record<string, any>>;
+const as = (ctx: Record<string, unknown>, actor: unknown) => ({ ...ctx, actor }) as never;
+const trigger = (ctx: Record<string, unknown>, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"](input as never, as(ctx, actor)) as Promise<Record<string, any>>;
 
 async function makeCompanion(f: ReturnType<typeof fakeCtx>, name = "Scout", focus = "spots risks"): Promise<string> {
   const out = (await worker["agent.bot.create.v1"](companionCreateInput(name, focus) as never, as(f.ctx, AGENT))) as { conversationId: string };
@@ -174,7 +174,7 @@ describe("Stream companions in the worker", () => {
 
   it("keep the sweep's schedule while the lab is on and a companion exists", async () => {
     const f = fakeCtx();
-    const work = (ctx: Record<string, any>) => worker["agent.bot.work.v1"]({ op: "schedules" } as never, as(ctx, { kind: "user" })) as Promise<Record<string, unknown>>;
+    const work = (ctx: Record<string, unknown>) => worker["agent.bot.work.v1"]({ op: "schedules" } as never, as(ctx, { kind: "user" })) as Promise<Record<string, unknown>>;
     expect(await work(f.ctx)).toMatchObject({ streamSweep: "kept" });
     expect(f.host.has(STREAM_SWEEP_SCHEDULE_ID)).toBe(false);
     await makeCompanion(f);
