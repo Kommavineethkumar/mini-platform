@@ -58,7 +58,7 @@ describe("notes worker actions", () => {
     const { ctx } = fakeCtx();
     const { id } = await worker["notes.create.v1"]({ text: "Packing" }, ctx);
     await worker["notes.delete.v1"]({ id }, ctx);
-    for (const act of ["notes.copy.v1", "notes.get.v1", "notes.export.v1", "notes.append.v1"] as const) await expect(worker[act]({ id, text: "x" } as never, ctx)).rejects.toMatchObject({ code: "not_found", detail: { reason: "in_trash" } });
+    for (const act of ["notes.copy.v1", "notes.get.v1", "notes.export.v1", "notes.append.v1"] as const) await expect(worker[act]({ id, text: "x" } as never, ctx)).rejects.toMatchObject({ code: "conflict", detail: { reason: "in_trash" } });
   });
 
   it("rejects bad input with readable errors and never touches storage", async () => {
