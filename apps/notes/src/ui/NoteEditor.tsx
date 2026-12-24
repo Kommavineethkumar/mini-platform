@@ -18,7 +18,11 @@ import { BatonReviewSlot, BatonStripSlot } from "../labs/BatonSlots";
 import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
 import type { Surface } from "../labs/useSurface";
+import { QuickInsert } from "../insert/QuickInsert";
+import { useLabSwitch } from "../labSwitch";
 import { Markdown } from "../markdown";
+import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
+import { useOutline } from "../outline/useOutline";
 import { wordsLine } from "../readingTime";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
@@ -49,6 +53,8 @@ export interface NoteEditorProps {
   files: Pick<NoteFiles, "exportAs" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   actionItems: unknown[]; handOff: () => void; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
+  /** A note for today (labs): the days either side and what the last one left open. */
+  dayStrip?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
   /** The open note is being deleted: its text is not to be changed meanwhile. */
   locked: boolean;
@@ -76,7 +82,7 @@ export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files,
-  surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
+  surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
@@ -96,6 +102,8 @@ export function NoteEditor({
     shown.current = { key, visit: shown.current.visit + (moved ? 1 : 0) };
   }
   useSettle(editor, shown.current.visit, SETTLE_SM);
+  const quickInsert = useLabSwitch("labsQuickInsert");
+  const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -134,6 +142,7 @@ export function NoteEditor({
             {peerEditing && <span class="peer-editing">Editing: {peerEditing.name}</span>}
             <Segmented items={MODES} value={mode} onChange={setMode} label="Editor mode" />
             <div class="editor-actions">
+              <OutlineButton outline={outline} />
               <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
               <KindMenu current={current} disabled={deleting !== null} fixed={readOnly ? "View only: you can't change kinds here" : undefined} onChange={(k) => void changeKind(k)} />
               <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : "History"}>
@@ -143,6 +152,7 @@ export function NoteEditor({
                 surface={surface} copy={copy} files={files} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
             </div>
           </div>
+          {dayStrip}
           <SurfaceStrip surface={surface} sel={sel} current={current} draft={draft} />
           <AlsoOnMenu surface={surface} sel={sel} />
           <BatonStripSlot baton={baton} />
@@ -182,11 +192,13 @@ export function NoteEditor({
                   else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
                 }}
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+              {showWrite && quickInsert && <QuickInsert taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
                 </div>
               )}
+              <OutlineColumn outline={outline} />
             </div>
             </>
           )}

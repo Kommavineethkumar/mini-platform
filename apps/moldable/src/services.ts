@@ -1,12 +1,13 @@
 // What the UI needs from its surroundings. `main.tsx` builds these from the Mini SDK; tests pass in-memory fakes.
 import type { Session } from "./core/session";
 import type { FolderGate } from "./folderGate";
+import type { OpenPages } from "./openPages";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
 
 /**
- * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `play:source`, `coach`),
+ * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `coach`),
  * and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
  */
 export interface Store {
@@ -48,6 +49,13 @@ export interface Services {
    * Moldable's page in the Library. Absent where Mini sends no word.
    */
   folder?: FolderAccess;
+  /** The notebook pages open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
+  openPages?: OpenPages;
+  /**
+   * Tells which storage key another view, the worker or this view changed; no key when any may have (words were missed). Returns
+   * a function that stops it. Absent where storage sends no word.
+   */
+  onStored?(fn: (key?: string) => void): () => void;
 }
 
 export interface FolderAccess {

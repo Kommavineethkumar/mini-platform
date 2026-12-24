@@ -7,9 +7,33 @@ import { kvOver } from "./store";
 import { isFolderHeld, libraryTarget } from "./accessTaken";
 import { FolderGate, passWord } from "./folderGate";
 import { listTools, syncTools } from "./tools";
+import { OpenPages } from "./openPages";
 import type { Cap, Services } from "./services";
 
 const cap: Cap = (c, o, a) => mini.cap(c, o, a);
+
+/** Follows the app's storage (`storage.changed` names the key, never the value). A view that missed words is told so with no key. */
+const onStored: Services["onStored"] = (fn) => {
+  const offs = [
+    mini.on("storage.changed", (e) => {
+      const { workspace, key } = e as { workspace?: string; key?: string };
+      if (workspace && mini.context?.workspace && workspace !== mini.context.workspace) return;
+      fn(typeof key === "string" ? key : undefined);
+    }),
+    mini.on("hello", () => fn()),
+    mini.on("events.lagged", () => fn()),
+  ];
+  return () => { for (const off of offs) off(); };
+};
+
+/** The rows of the open notebook pages; none where the shell has no sidebar. */
+function pageRows(store: Services["store"]): OpenPages | undefined {
+  try {
+    const pages = new OpenPages({ sidebar: mini.sidebar, instance: mini.view.instance }, store);
+    mini.on("lifecycle", ({ state }) => pages.lifecycle(state));
+    return pages;
+  } catch { return undefined; }
+}
 
 async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* the sandbox may refuse: use the old way */ }
@@ -50,5 +74,5 @@ export async function makeServices(): Promise<Services> {
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder };
+  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: pageRows(store), onStored };
 }

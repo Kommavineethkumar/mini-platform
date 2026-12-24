@@ -50,12 +50,17 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; conn
                    base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 pub(crate) fn asset(content_type: &'static str, body: impl IntoResponse) -> Response {
+    asset_with(content_type, CSP, body)
+}
+
+/// [`asset`] under another page's policy, for a page that needs one more thing than the review page (a logo, say).
+pub(crate) fn asset_with(content_type: &'static str, csp: &'static str, body: impl IntoResponse) -> Response {
     (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
             // A signed-in page and its script are never kept by a shared cache or the back-forward cache.
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-            (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP)),
+            (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(csp)),
             (header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")),
             (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
             (HeaderName::from_static("x-frame-options"), HeaderValue::from_static("DENY")),

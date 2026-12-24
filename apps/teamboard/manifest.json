@@ -18,6 +18,7 @@
     {
       "id": "main",
       "title": "Board",
+      "keepAlive": true,
       "slots": [
         "full-page",
         "pane"
@@ -777,6 +778,8 @@
     },
     {
       "id": "shell.sidebar",
+      "privacy": "private",
+      "create": "New task",
       "reason": "Show your open tasks in the sidebar"
     },
     {

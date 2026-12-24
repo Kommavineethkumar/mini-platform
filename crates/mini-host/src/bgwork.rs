@@ -26,7 +26,8 @@
 //! **Global pause.** "Pause background work" (`background.rs`) makes every trigger skip its turn; nothing queues.
 //!
 //! HTTP (shell or CLI as the person): `GET /api/v1/running` (every service, background task and widget with state, last and next
-//! run, trigger, CPU, memory and time used), `POST /api/v1/running/{app}/enable | disable | pause | resume | run`. An app token:
+//! run, trigger, CPU, memory and time used), `POST /api/v1/running/{app}/enable | disable | pause | resume | run`, and
+//! `POST /api/v1/running/{app}/time {trigger, at}`, which the app may also call for its own work. An app token:
 //! `POST /api/v1/app-events {name, data?}` emits the allowlisted event `app.event` back to that app only.
 //! Events: `running.changed {appId}`.
 //!
@@ -90,6 +91,17 @@ pub struct Saved {
     pub consecutive_failures: u32,
     #[serde(default)]
     pub total_overruns: u32,
+    /// Daily times the person moved, by trigger id.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub times: HashMap<String, Moved>,
+}
+
+/// A daily trigger at another time than the manifest's. `was` is the manifest's time when it was moved: a new version that names
+/// another time wins.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Moved {
+    pub at: String,
+    pub was: String,
 }
 
 /// Why the work is paused. `by`: `person`, `budget` (used too much) or `failures`.
@@ -324,8 +336,8 @@ fn idle_reason(state: &HostState, w: &Work) -> Option<Idle> {
 }
 
 fn work_for(state: &HostState, app: &InstalledApp, current: &Context) -> Option<Work> {
-    let block = app.manifest.background.clone()?;
     let saved = load(state, &app.id);
+    let block = with_times(app.manifest.background.clone()?, &saved);
     let ctx = saved
         .context
         .clone()
@@ -362,6 +374,25 @@ fn find_work(state: &HostState, app_id: &str) -> MiniResult<Work> {
     let all = state.cached_apps().map_err(|_| none())?;
     let first = all.iter().find(|a| a.id == app_id && a.manifest.background.is_some()).ok_or_else(none)?;
     work_for(state, first, &current).ok_or_else(none)
+}
+
+/// `HH:MM` when the trigger is a schedule at one time of day.
+fn daily_of(t: &BackgroundTrigger) -> Option<String> {
+    match schedule::parse_spec(t.schedule.as_ref()?).ok()? {
+        schedule::Spec::Daily { at, .. } if t.type_name() == "schedule" => Some(at),
+        _ => None,
+    }
+}
+
+/// The block with the times the person moved. Everything after this (the next run, what a row says) reads the moved time.
+fn with_times(mut block: BackgroundBlock, saved: &Saved) -> BackgroundBlock {
+    for t in &mut block.triggers {
+        let Some(m) = saved.times.get(&t.id).filter(|m| daily_of(t).as_ref() == Some(&m.was)) else { continue };
+        if let Some(s) = t.schedule.as_mut().and_then(Value::as_object_mut) {
+            s.insert("daily".into(), json!(m.at));
+        }
+    }
+    block
 }
 
 fn schedule_args(t: &BackgroundTrigger) -> Option<Value> {
@@ -928,6 +959,36 @@ pub fn resume(state: &S, app_id: &str) -> MiniResult<Value> {
     row_of(state, app_id)
 }
 
+/// Move the time of a daily trigger (`at`: `HH:MM`), or put the manifest's own back (`None`). Its days stay. Nothing else about the
+/// work can be changed this way, and it runs no more often: once on each of its days.
+pub fn set_time(state: &S, app_id: &str, trigger: &str, at: Option<&str>) -> MiniResult<Value> {
+    let mut w = parts(state, app_id)?;
+    let own = w.app.manifest.background.as_ref().and_then(|b| b.trigger(trigger)).ok_or_else(|| MiniError::not_found(format!("{} has no trigger {trigger}.", w.app.manifest.name)))?;
+    let was = daily_of(own).ok_or_else(|| MiniError::invalid("Only work that runs at a time of day can be moved to another time.").with_detail(json!({ "reason": "not_daily" })))?;
+    let at = match at {
+        Some(at) => match schedule::parse_spec(&json!({ "daily": at }))? {
+            schedule::Spec::Daily { at, .. } => at,
+            _ => was.clone(),
+        },
+        None => was.clone(),
+    };
+    if at == was {
+        w.saved.times.remove(trigger);
+    } else {
+        w.saved.times.insert(trigger.to_string(), Moved { at: at.clone(), was: was.clone() });
+    }
+    save(state, app_id, &w.saved);
+    let next = w.app.manifest.background.clone().map(|b| with_times(b, &w.saved)).as_ref().and_then(|b| b.trigger(trigger)).and_then(|t| next_for(t, now_ms()));
+    if let Some(rt) = state.bgwork.lock().svcs.get_mut(app_id).filter(|rt| rt.active) {
+        if let Some(tr) = rt.trig.get_mut(trigger) {
+            tr.next_at = next;
+        }
+    }
+    state.bgwork.poke();
+    changed(state, app_id);
+    Ok(json!({ "trigger": trigger, "at": at, "was": was }))
+}
+
 /// Run a trigger now (`trigger` or, by default, the first one that is not an event). The work must be on; a pause by the budget or
 /// the person does not stop a manual run (it is how you try again), the global pause does. Returns the row and, with `wait`, the
 /// outcome once the run has finished.
@@ -1112,6 +1173,19 @@ async fn http_run(State(s): State<S>, c: Caller, Path(app): Path<String>, crate:
     Ok(Json(run_now(&s, &app, b.get("trigger").and_then(Value::as_str), wait).await?))
 }
 
+/// `POST /api/v1/running/{app}/time {trigger, at}`: the person, or the app itself for its own work (its page shows the times).
+async fn http_time(State(s): State<S>, c: Caller, Path(app): Path<String>, crate::api::JsonBody(b): crate::api::JsonBody<Value>) -> ApiResult<Json<Value>> {
+    if !matches!(&c.actor, Actor::App { app_id } if app_id == &app) {
+        c.need_sc()?;
+    }
+    let at = match b.get("at") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "at is a time like 08:30, or null for the app's own time"))?),
+    };
+    let trigger = b.get("trigger").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "trigger is needed"))?;
+    Ok(Json(set_time(&s, &app, trigger, at)?))
+}
+
 /// `POST /api/v1/app-events {name, data?}` with an app token: emit the allowlisted event `app.event` to that app only.
 async fn http_app_event(State(s): State<S>, c: Caller, crate::api::JsonBody(b): crate::api::JsonBody<Value>) -> ApiResult<Json<Value>> {
     let app = match (&c.actor, &c.app_id) {
@@ -1142,6 +1216,7 @@ pub fn router(state: S) -> Router {
         .route("/api/v1/running/{app}/pause", post(http_pause))
         .route("/api/v1/running/{app}/resume", post(http_resume))
         .route("/api/v1/running/{app}/run", post(http_run))
+        .route("/api/v1/running/{app}/time", post(http_time))
         .route("/api/v1/app-events", post(http_app_event))
         .with_state(state)
 }

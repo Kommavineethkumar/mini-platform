@@ -1,6 +1,79 @@
 //! Floating palette, menu bar and island windows, including their clipboard lifecycle.
 use super::*;
 
+/// What asked for the menu bar window. The rectangles are the icon's, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenubarAsk {
+    /// A click on the icon.
+    Icon((f64, f64, f64, f64)),
+    /// Its key or a command; `None` when there is no icon or the system does not say where it is.
+    Key(Option<(f64, f64, f64, f64)>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MenubarPress {
+    Open,
+    Close,
+    Nothing,
+}
+
+/// How soon after the window lost the keyboard a press is the one that took it. On Windows and Linux the press on the icon moves the
+/// keyboard and its release reports the click; on X11 a system-wide key takes the keyboard for as long as it is held.
+const SAME_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// What a press does. `left`: how long ago the window closed because it lost the keyboard, if that is how it closed. The press that
+/// closed it that way must not open it again.
+pub(super) fn menubar_press(shown: bool, left: Option<std::time::Duration>) -> MenubarPress {
+    if shown {
+        MenubarPress::Close
+    } else if left.is_some_and(|d| d < SAME_PRESS) {
+        MenubarPress::Nothing
+    } else {
+        MenubarPress::Open
+    }
+}
+
+/// The point the menu bar window hangs from and the part of the screen it may use, both logical: under the icon, or in the corner the
+/// system keeps its icons in, on the screen with the pointer.
+fn menubar_place(target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> ((f64, f64, f64, f64), MonitorRect) {
+    let icon = match ask {
+        MenubarAsk::Icon(r) => Some(r),
+        MenubarAsk::Key(r) => r,
+    };
+    let anchor = icon.map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h));
+    #[cfg(target_os = "macos")]
+    let area = match anchor {
+        Some((x, y, w, h)) => crate::macos::screen_work_area_for_point(x + w / 2.0, y + h / 2.0),
+        None => crate::macos::mouse_screen_work_area(),
+    };
+    #[cfg(windows)]
+    let area = icon
+        .map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
+        .or_else(|| target.cursor_position().ok().map(|p| (p.x, p.y)))
+        .and_then(|(x, y)| crate::win::work_area_at(x, y))
+        .map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h));
+    #[cfg(target_os = "linux")]
+    let area = Current::work_area_at(anchor.map(|(x, y, ..)| (x, y)));
+    let area = area.or_else(|| monitor_rects(target).into_iter().next()).unwrap_or((0.0, 0.0, 1440.0, 900.0));
+    (anchor.unwrap_or_else(|| crate::window_state::corner_anchor(area, Os::current())), area)
+}
+
+impl AuxWin {
+    /// Put the window on screen with the keyboard in it. `set_visible` makes it key; a non-activating one does so without bringing Mini
+    /// or its other windows forward, and hiding it leaves the app the person came from frontmost.
+    fn show_with_keyboard(&self) {
+        self.window.set_visible(true);
+        #[cfg(target_os = "macos")]
+        let keyed = self.non_activating && crate::macos::is_key_window(&self.window);
+        #[cfg(not(target_os = "macos"))]
+        let keyed = false;
+        if !keyed {
+            Current::focus_os_window(&self.window);
+        }
+        let _ = self.view.focus();
+    }
+}
+
 impl Native {
     pub fn is_aux(&self, id: &str) -> bool {
         id == PALETTE_WINDOW || id == MENUBAR_WINDOW || id == ISLAND_WINDOW
@@ -50,12 +123,8 @@ impl Native {
         let non_activating = false;
         #[cfg(target_os = "macos")]
         match style {
-            AuxStyle::Glass(corner_radius) | AuxStyle::QuickEntry(corner_radius) => {
-                if matches!(style, AuxStyle::QuickEntry(_)) {
-                    non_activating = crate::macos::configure_quick_entry_panel(&window, corner_radius);
-                } else {
-                    crate::macos::configure_floating_panel(&window, corner_radius);
-                }
+            AuxStyle::QuickEntry(corner_radius) => {
+                non_activating = crate::macos::configure_quick_entry_panel(&window, corner_radius);
                 // The shell's theme as the main window has it (a rebuilt palette must not fall back to the system's).
                 if let Some(main) = self.windows.get(MAIN_WINDOW) {
                     crate::macos::copy_appearance(&main.window, &window);
@@ -211,6 +280,11 @@ impl Native {
         self.glance.mark()
     }
 
+    /// Whether the latest glance model says something is at work, for the tray icon's face.
+    pub fn glance_working(&self) -> bool {
+        self.glance.working()
+    }
+
     /// Whether `win` is a window that presents the glance model and may ask the main shell to act on it.
     pub fn is_glance_presenter(&self, win: &str) -> bool {
         win == MENUBAR_WINDOW || win == ISLAND_WINDOW
@@ -341,17 +415,7 @@ impl Native {
             p.window.set_outer_position(LogicalPosition::new(x, y));
             #[cfg(any(target_os = "macos", windows))]
             let _ = p.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
-            // `set_visible` makes the window key; a non-activating one does so without bringing Mini or its other
-            // windows forward, and hiding it leaves the app the person came from frontmost.
-            p.window.set_visible(true);
-            #[cfg(target_os = "macos")]
-            let keyed = p.non_activating && crate::macos::is_key_window(&p.window);
-            #[cfg(not(target_os = "macos"))]
-            let keyed = false;
-            if !keyed {
-                Current::focus_os_window(&p.window);
-            }
-            let _ = p.view.focus();
+            p.show_with_keyboard();
             p.shown = true;
             p.idle.shown();
         }
@@ -371,29 +435,24 @@ impl Native {
         }
     }
 
-    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, phys_x: f64, phys_y: f64, phys_w: f64, phys_h: f64) {
-        if self.menubar.as_ref().is_some_and(|m| m.shown) {
-            self.hide_menubar();
-            return;
+    /// Open the menu bar window, or close it when it is open: a click on the icon, its system-wide key, or the shell's command.
+    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
+        let left = self.menubar_left.take().map(|at| at.elapsed());
+        match menubar_press(self.menubar.as_ref().is_some_and(|m| m.shown), left) {
+            MenubarPress::Close => self.hide_menubar(),
+            MenubarPress::Nothing => {}
+            MenubarPress::Open => self.open_menubar(target, ask),
         }
+    }
+
+    fn open_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
         self.hide_palette();
         if self.menubar.is_none() {
             let url = crate::ipc::menubar_url(&self.environments.local.url);
-            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, self.menubar_h), AuxStyle::Glass(12.0));
+            // Like the palette, it takes the keyboard without bringing Mini forward, so closing it leaves the person in the app they were in.
+            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, self.menubar_h), AuxStyle::QuickEntry(12.0));
         }
-        let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
-        let work_area = {
-            #[cfg(target_os = "macos")]
-            {
-                crate::macos::screen_work_area_for_point(anchor.0 + anchor.2 / 2.0, anchor.1 + anchor.3 / 2.0)
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                None
-            }
-        }
-        .or_else(|| monitor_rects(target).into_iter().next())
-        .unwrap_or((0.0, 0.0, 1440.0, 900.0));
+        let (anchor, work_area) = menubar_place(target, ask);
         let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h);
         self.menubar_at = Some((anchor, work_area));
 
@@ -402,9 +461,7 @@ impl Native {
             m.window.set_outer_position(LogicalPosition::new(x, y));
             #[cfg(any(target_os = "macos", windows))]
             let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
-            m.window.set_visible(true);
-            Current::focus_os_window(&m.window);
-            let _ = m.view.focus();
+            m.show_with_keyboard();
             m.shown = true;
             m.idle.shown();
             let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, &self.last_snapshot));

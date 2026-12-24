@@ -242,6 +242,21 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
   healthweeks: "See how the last 8 weeks went, one mark for each week.",
+  // Notes
+  todos: "Every open to-do from all your notes on one page, ready to tick.",
+  todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
+  quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
+  outline: "See a long note's headings beside it, and jump to any of them.",
+  // Files
+  filepreviews: "See pictures and laid-out Markdown pages right in Files.",
+  filetables: "Sort and filter a CSV file, and see the total of each column.",
+  pickseveral: "Tick several files, then move, copy, rename or remove them together.",
+  filespace: "See which folders and files are biggest, and files kept twice.",
+  // Editor
+  grid: "Edit a CSV file as a table, with rows, columns and cells.",
+  parts: "Jump to a heading, function or column from a short list.",
+  bothviews: "Write Markdown on the left and see the finished page on the right.",
+  filechanges: "Marks beside the lines you changed, with what they said before.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

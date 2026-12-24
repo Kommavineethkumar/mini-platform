@@ -497,3 +497,40 @@ async fn a_background_run_reads_another_app_with_that_apps_own_permissions_and_c
     assert!(row["lastError"].as_str().unwrap_or_default().contains("storage.kv"), "a change keeps the background run's own list: {row}");
     let _ = t.host.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_daily_time_can_be_moved_by_the_person_or_the_app_itself_and_a_new_version_wins() {
+    let t = start().await;
+    let run = format!("{}.run.v1", prefix(A));
+    let triggers = |at: &str| json!([{ "id": "day", "on": "schedule", "action": run, "schedule": { "daily": at, "days": [1, 2, 3, 4, 5] } }, { "id": "often", "on": "interval", "everySec": 3600, "action": run }]);
+    t.install(A, triggers("08:30")).await;
+    t.act(A, "enable", json!({})).await;
+    let day = |row: Value| row["triggers"].as_array().unwrap().iter().find(|x| x["id"] == "day").cloned().unwrap();
+    let before = day(t.row(A).await);
+
+    let tok = t.post(&format!("/api/v1/apps/{A}/token"), &t.shell, json!({})).await.1["token"].as_str().unwrap().to_string();
+    let path = format!("/api/v1/running/{A}/time");
+    let (st, r) = t.post(&path, &tok, json!({ "trigger": "day", "at": "9:05" })).await;
+    assert_eq!((st, &r["at"], &r["was"]), (200, &json!("09:05"), &json!("08:30")), "{r}");
+    let after = day(t.row(A).await);
+    assert!(after["describe"].as_str().unwrap().contains("09:05"), "{after}");
+    let moved = after["nextAt"].as_i64().unwrap() - before["nextAt"].as_i64().unwrap();
+    assert!(moved.rem_euclid(86_400_000) == 35 * 60_000, "35 minutes later on one of its days: {before} {after}");
+
+    // Only a time of day, only its own work.
+    assert_eq!(t.post(&path, &tok, json!({ "trigger": "often", "at": "09:05" })).await.0, 400);
+    assert_eq!(t.post(&path, &tok, json!({ "trigger": "day", "at": "25:00" })).await.0, 400);
+    assert_eq!(t.post(&path, &tok, json!({ "trigger": "nope", "at": "09:05" })).await.0, 404);
+    t.install("dev.test.beta", json!([{ "id": "day", "on": "schedule", "action": format!("{}.run.v1", prefix("dev.test.beta")), "schedule": { "daily": "08:30" } }])).await;
+    assert_eq!(t.post("/api/v1/running/dev.test.beta/time", &tok, json!({ "trigger": "day", "at": "09:05" })).await.0, 403);
+
+    // The person puts it back; then moves it, and a version that names another time takes over.
+    assert_eq!(t.post(&path, &t.shell, json!({ "trigger": "day", "at": null })).await.0, 200);
+    assert_eq!(day(t.row(A).await)["describe"], before["describe"]);
+    t.post(&path, &t.shell, json!({ "trigger": "day", "at": "10:00" })).await;
+    t.install(A, triggers("07:15")).await;
+    let row = t.row(A).await;
+    assert!(day(row.clone())["describe"].as_str().unwrap().contains("07:15"));
+    assert_eq!((row["enabled"].clone(), row["state"].as_str()), (json!(true), Some("enabled")), "a new version stays on: {row}");
+    let _ = t.host.stop().await;
+}
