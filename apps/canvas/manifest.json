@@ -636,6 +636,13 @@
       "default": false
     },
     {
+      "key": "labsBoardTime",
+      "type": "boolean",
+      "title": "Labs: Time on the board",
+      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. Needs Schedule. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",
