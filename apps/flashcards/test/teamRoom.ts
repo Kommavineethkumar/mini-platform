@@ -17,7 +17,7 @@ export function createTeam() {
   const here = new Map<string, { id: string; name: string; role: string; session: string; hue: number; live?: object }[]>();
   const sit = (key: string, now: NonNullable<ReturnType<typeof here.get>>, session: string) => { here.set(key, [...(here.get(key) ?? []).filter((p) => p.session !== session), ...now]); for (const r of [...rooms]) if (r.key === key) r.emit("presence", { joined: session === "own" ? [] : now }); };
   const apply = (key: string, op: Op, by: string, from?: object) => {
-    if (op.op === "del") at(key).delete(op.id); else at(key).set(op.id, { id: op.id, value: op.value, seq: ++seq, by, at: 0 });
+    if (op.op === "del") at(key).delete(op.id); else at(key).set(op.id, { id: op.id, value: op.value, seq: ++seq, by, at: Date.now() });
     const e = op.op === "del" ? { entries: [], removed: [op.id] } : { entries: [at(key).get(op.id)], removed: [] };
     for (const r of [...rooms]) if (r.key === key) r.emit("change", { ...e, origin: r === from ? "local" : "remote" });
   };

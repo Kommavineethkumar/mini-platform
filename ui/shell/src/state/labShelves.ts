@@ -22,13 +22,13 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [CANVAS_APP]: [
     ["Drawing and arranging", ["sprout", "ports", "gaps", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes"]],
     ["Diagrams", ["diagram", "flow", "loops"]],
-    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "trailcanvas"]],
+    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "boardtime", "trailcanvas"]],
     ["People on a board", ["rollcall", "edgemarks", "follow", "spotlight", "mapfaces", "cursorchat", "laser", "cheer", "dotvote", "boardtimer", "doorway"]],
     ["The Agent and bots", ["annotate", "tagbots", "outsideboards"]],
   ],
   [CREATIVE_APP]: [
     ["Cards", ["stacks", "pins", "reactions", "lightup", "pourcreative"]],
-    ["Running a session", ["round", "invite", "helper", "liveahead", "elsewhere", "marks"]],
+    ["Running a session", ["round", "invite", "helper", "liveahead", "elsewhere", "take", "marks"]],
     ["Catching up", ["catchmeup", "catchup", "trailcreative"]],
     ["From cards to an app", ["together", "fanoutcreative"]],
     ["Small and touch screens", ["holdmove", "thumbreach", "lanelife"]],

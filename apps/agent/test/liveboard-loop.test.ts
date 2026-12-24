@@ -5,7 +5,7 @@ import { boardStatus } from "../src/core/liveboard/view";
 import { runTurn } from "../src/core/loop";
 import type { CompleteRequest, Run } from "../src/core/types";
 import { boardLine, boardPhase } from "../src/ui/boardModel";
-import { action, done, FakePlatform, opts, text, tool, type Script } from "./fake";
+import { answersReminder, action, done, FakePlatform, opts, text, tool, type Script } from "./fake";
 
 const ACTIONS = [action("notes.create.v1", "local"), action("notes.list.v1"), action("mail.send.v1", "external")];
 const TODO = { items: [{ text: "Read the notes", status: "done" }, { text: "Draft the reply", status: "pending" }, { text: "Send it", status: "pending" }] };
@@ -22,7 +22,7 @@ function platform(script: Script[], canvas?: (action: string, input: unknown) =>
     }
     return { status: "ok", output: { ok: true } };
   };
-  return p;
+  return answersReminder(p);
 }
 const applies = (p: FakePlatform) => p.invocations.filter((i) => i.action === APPLY_ACTION).map((i) => i.input as ApplyInput);
 const lastDoc = (p: FakePlatform) => (applies(p).at(-1) as ApplyInput).doc;
