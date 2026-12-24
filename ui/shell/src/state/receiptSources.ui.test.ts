@@ -207,6 +207,6 @@ describe("the whole receipt", () => {
     const r = await readReceipt(now);
     expect(r.failed).toEqual(["history"]);
     expect(r.lines.map((l) => l.id)).toEqual(["layouts", "usage", "activity"]);
-    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "removed-workspaces", "journal", "tape", "stones", "usage", "activity", "lookagain", "downloads", "cookies", "agent-memory"]);
+    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "opened", "removed-workspaces", "journal", "tape", "stones", "usage", "activity", "lookagain", "downloads", "cookies", "agent-memory"]);
   });
 });

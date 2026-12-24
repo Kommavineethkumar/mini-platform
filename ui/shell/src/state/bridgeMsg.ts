@@ -23,6 +23,7 @@ import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
@@ -121,6 +122,8 @@ export type AppMessage =
   | GravitySpotsMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
+  /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
+  | ({ type: "project.environment" } & EnvProposal)
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -438,6 +441,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointFocusedMessage(d);
     case "kin.open": // Kin (labs): read only from a Browser frame, with the lab on, for its tab in front and a token it was given (frame/kinBrowser.ts)
       return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
+    case ENV_PROPOSED: { // Projects (labs): read only from an Agent frame, with the lab on; nothing is saved by it (frame/projectEnvFrames.ts)
+      const p = envProposalOf(d);
+      return p ? { type: ENV_PROPOSED, ...p } : null;
+    }
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)

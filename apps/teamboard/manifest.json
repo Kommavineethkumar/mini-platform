@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.5.0",
+  "version": "1.7.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -91,7 +91,7 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}]}"
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it"
           },
           "tasks": {
             "type": "array",
@@ -106,7 +106,9 @@
                 "assignee": {"type": ["string", "null"], "description": "a name, or null"},
                 "due": {"type": ["string", "null"], "description": "YYYY-MM-DD, or null"},
                 "labels": {"type": "array", "items": {"type": "string"}},
-                "updatedAt": {"type": "number", "description": "ms time"}
+                "updatedAt": {"type": "number", "description": "ms time"},
+                "blocked": {"type": "boolean", "description": "whether something holds it up; left out when the board does not know"},
+                "blockedBy": {"type": "array", "items": {"type": "string"}, "description": "titles of the open tasks it waits for, when known"}
               }
             }
           }
@@ -1069,7 +1071,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
     },
     {
       "id": "portal.api",
@@ -1087,7 +1089,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on"
+      "reason": "Hand a task card to the Agent to work on, and open Schedule at the time planned for a task"
     },
     {
       "id": "collab.messages",

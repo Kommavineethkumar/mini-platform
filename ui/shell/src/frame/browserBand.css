@@ -176,7 +176,9 @@
 .bb-zoom { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-2); font-size: var(--fs-body); }
 .bb-zoom .bb-ic { color: var(--muted); }
 .bb-zoom .t { flex: 1; margin-left: calc(var(--sp-15) / 2); }
-.bb-zoom-v { border: 0; background: transparent; color: var(--ink); min-width: 42px; font-size: var(--fs-sm); }
+.bb-zoom-v { min-width: 42px; min-height: var(--hit-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--fs-sm); }
+.bb-zoom-v:hover { background: var(--hover); }
+.bb-zoom-v:active { background: var(--press); }
 
 .bb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-md)); }

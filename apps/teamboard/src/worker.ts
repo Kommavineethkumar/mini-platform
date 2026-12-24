@@ -3,13 +3,14 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { assignedTo, assigneeUserId, bare, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { assignedTo, assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
 import { PLAN_LAB, boardLab } from "./labs";
+import { blockedFacts } from "./triage";
 import { listToday, picksOn, parseKept, todayKey } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
@@ -26,7 +27,7 @@ import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
@@ -289,14 +290,15 @@ export default defineWorker<Actions>({
     const want = input?.fields;
     if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
     const defs = data.board.fields ?? [];
+    const done = boardDoneColumn(data.board);
     const tasks = data.tasks
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => slimTask(t, data.board.columns, 600, defs, data.people));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
-      ...(doneColumn ? { doneColumn } : {}) }, tasks };
+      ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

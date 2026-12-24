@@ -12,12 +12,12 @@ import type { Kept } from "../src/todayPicks";
 const WS = "local:ws_p";
 const h = vi.hoisted(() => ({
   kv: new Map<string, unknown>(), get: vi.fn(), set: vi.fn(), settings: {} as Record<string, unknown>, on: new Map<string, Set<(v: unknown) => void>>(),
-  actions: [] as string[], cap: vi.fn(), call: vi.fn(), openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), intent: vi.fn(), request: vi.fn(), params: undefined as unknown,
+  actions: [] as string[], cap: vi.fn(), call: vi.fn(), openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), intent: vi.fn(), request: vi.fn(), params: undefined as unknown, invoke: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main", get params() { return h.params; } }, context: { workspace: "local:ws_p" }, get settings() { return h.settings; },
   kv: { get: h.get, set: h.set, delete: async (k: string) => { h.kv.delete(k); } }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
-  cap: h.cap, call: h.call, intents: { send: h.intent }, portal: { request: h.request }, request: async () => ({ comments: [] }),
+  cap: h.cap, call: h.call, invoke: h.invoke, intents: { send: h.intent }, portal: { request: h.request }, request: async () => ({ comments: [] }),
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: (fn: (v: boolean) => void) => { fn(true); return () => {}; }, activeInterval: () => () => {},
 } }));
@@ -49,7 +49,7 @@ beforeEach(() => {
   h.intent.mockImplementation(async () => ({ ok: true, handler: "dev.mini.focus", output: { session: { status: "active" } } }));
   save([task("old", { due: "2026-12-12" }), task("late", { due: "2026-12-23", column: "doing" }), task("now", { due: DAY }), task("week", { due: "2026-12-28", order: 2 }), task("free", { order: 3 }), task("done", { column: "done" })]);
 });
-afterEach(async () => { await act(() => render(null, root)); for (const m of [h.get, h.set, h.cap, h.call, h.openView, h.toast, h.toastError, h.intent, h.request]) m.mockReset(); h.on.clear(); vi.useRealTimers(); });
+afterEach(async () => { await act(() => render(null, root)); for (const m of [h.get, h.set, h.cap, h.call, h.openView, h.toast, h.toastError, h.intent, h.request, h.invoke]) m.mockReset(); h.on.clear(); vi.useRealTimers(); });
 
 const settle = async () => { for (let i = 0; i < 10; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const mount = async (ctx: Ctx = { workspace: WS }) => { await act(async () => render(<Board ctx={ctx} />, root)); await vi.waitFor(() => expect(root.querySelector("[data-task], .tb-empty")).toBeTruthy()); await settle(); };
@@ -192,23 +192,69 @@ describe("on a personal board", () => {
     expect(group("Not finished yesterday")).toBeUndefined();
   });
 
-  it("with Schedule and Focus here, says whether it fits and hands the tasks over", async () => {
-    h.actions = ["schedule.events.list.v1", "schedule.blocks.list.v1", "focus.session.start.v1"];
-    const ms = (hour: number, min = 0) => new Date(2026, 11, 24, hour, min).getTime();
-    h.call.mockImplementation(async (id: string) => (id === "schedule.blocks.list.v1" ? { now: NOW, blocks: [{ id: "b", taskId: "now", title: "Task now", day: DAY, start: ms(17), end: ms(17, 30) }] }
-      : { events: [{ start: `${DAY}T15:00`, end: `${DAY}T16:00`, title: "Secret lunch" }, { start: `${DAY}T17:00`, end: `${DAY}T17:30`, busy: true }], now: "", truncated: false }));
-    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 120 }] } } });
+  /** A Schedule that keeps what is added to it and gives the next open half hour or more after half past two. */
+  const PLAN = ["schedule.events.list.v1", "schedule.time.open.v1", "schedule.event.create.v1", "schedule.event.undo.v1", "schedule.about.list.v1"];
+  const schedule = (events: { id: string; task?: string; start: string; end: string; title?: string; version?: number }[], day = DAY, last = 18 * 60) => {
+    const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, min = (s: string) => Number(s.slice(11, 13)) * 60 + Number(s.slice(14, 16));
+    h.actions = [...PLAN, "focus.session.start.v1"];
+    h.call.mockImplementation(async () => ({ events: events.filter((e) => e.start.startsWith(day)).map(({ start, end, title }) => ({ start, end, title })), now: "", truncated: false }));
+    h.invoke.mockImplementation(async (id: string, input: { minutes: number; tasks: string[]; id: string; date: string; time: string; about: { task: string; app: string } }) => {
+      if (id === "schedule.about.list.v1") return { status: "ok", output: { events: events.filter((e) => e.task && input.tasks.includes(e.task)).map((e) => ({ task: e.task, eventId: e.id, start: e.start, end: e.end })) } };
+      if (id === "schedule.time.open.v1") {
+        const taken = (at: number) => events.some((e) => e.start.startsWith(day) && at < min(e.end) && at + input.minutes > min(e.start));
+        let at = 15 * 60; while (taken(at)) at += 15;
+        return { status: "ok", output: { times: at + input.minutes <= last ? [{ start: `${day}T${clock(at)}`, end: `${day}T${clock(at + input.minutes)}` }] : [{ start: "2026-12-25T09:00", end: `2026-12-25T${clock(540 + input.minutes)}` }], now: "" } };
+      }
+      if (id === "schedule.event.create.v1") {
+        const from = Number(input.time.slice(0, 2)) * 60 + Number(input.time.slice(3)), e = { id: `e${events.length}`, task: input.about.task, start: `${input.date}T${input.time}`, end: `${input.date}T${clock(from + input.minutes)}` };
+        events.push(e);
+        return { status: "ok", output: { created: true, id: e.id, version: 1 } };
+      }
+      const i = events.findIndex((e) => e.id === input.id && (e.version ?? 1) === 1);
+      if (i >= 0) events.splice(i, 1);
+      return { status: "ok", output: { removed: i >= 0 } };
+    });
+    return events;
+  };
+  const facts = () => [...(plan()?.querySelectorAll(".pt-pick .pt-m") ?? [])].map((x) => x.textContent);
+
+  it("with Schedule here, says whether it fits, gives each task an open time, and takes them all back at once", async () => {
+    const events = schedule([{ id: "lunch", title: "Secret lunch", start: `${DAY}T15:00`, end: `${DAY}T16:00` }, { id: "had", task: "now", start: `${DAY}T17:00`, end: `${DAY}T17:30` }]);
+    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }, { id: "late", minutes: 90 }] } } });
     await mount(); await open();
-    expect(h.call.mock.calls.map(([id, input]) => [id, input])).toEqual([["schedule.events.list.v1", { from: DAY, to: DAY, limit: 100 }], ["schedule.blocks.list.v1", { from: DAY, to: DAY }]]);
-    expect(sentence()).toMatch(/^2 tasks, 2 hr 30 min\. You have 2 hr 30 min free before 6 PM\.$/);
-    await press(named(/^Everything else/)); await press(named("Add Task free to Today"));
-    expect(sentence()).toContain("so 30 min of it does not fit.");
+    expect(sentence()).toMatch(/^3 tasks, 3 hr\. You have 2 hr 30 min free before 6 PM, so 30 min of it does not fit\.$/);
     expect(plan()?.textContent).not.toContain("Secret");
-    expect(plan()?.querySelector(".pt-pick .pt-m")?.textContent).toBe("Next · In your schedule at 5 PM · Due today · To do");
+    expect(facts()[0]).toBe("Next · Planned 5:00 PM · Due today · To do");
     await press(named("Put it in my schedule"));
-    const [view] = h.openView.mock.calls.at(-1) ?? [];
-    expect([view.app, JSON.parse(view.params.fit)]).toEqual(["dev.mini.schedule", { day: DAY, tasks: expect.arrayContaining([{ id: "week", title: "Task week", minutes: 120 }]) }]);
-    expect(JSON.parse(view.params.fit).tasks.some((t: { id: string }) => t.id === "now")).toBe(false); // it has its time
+    expect(events.slice(2)).toEqual([{ id: "e2", task: "week", start: `${DAY}T16:00`, end: `${DAY}T17:00` }, { id: "e3", task: "late", start: "2026-12-25T09:00", end: "2026-12-25T10:30" }]);
+    expect(h.invoke).toHaveBeenCalledWith("schedule.event.create.v1", { title: "Task week", date: DAY, time: "16:00", minutes: 60, about: { app: "dev.mini.teamboard", task: "week", title: "Task week" } });
+    expect(facts().map((x) => x?.match(/Planned[^·]*[AP]M/)?.[0])).toEqual(["Planned 5:00 PM", "Planned 4:00 PM", "Planned tomorrow 9:00 AM"]);
+    expect(plan()?.querySelector(".pt-foot .pt-said")?.textContent).toBe("2 tasks are in your schedule now. For 1 of them the next open time was on another day.Undo");
+    expect(sentence()).toBe("3 tasks, 3 hr. 1 is planned for another day. You have 2 hr 30 min free before 6 PM.");
+    await press(named("Open my schedule"));
+    expect(h.openView.mock.calls.at(-1)?.[0]).toMatchObject({ app: "dev.mini.schedule", params: { day: DAY } });
+    await key("z", document.body);
+    expect(events.map((e) => e.id)).toEqual(["lunch", "had"]);
+    expect([plan()?.querySelector(".pt-foot .pt-said")?.textContent, !!named("Put it in my schedule")]).toEqual(["2 tasks taken off your schedule.", true]);
+  });
+
+  it("says why when Schedule asks for approval or does not answer, and offers nothing to an older one", async () => {
+    schedule([]);
+    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }] } } });
+    await mount(); await open();
+    const answer = h.invoke.getMockImplementation();
+    h.invoke.mockImplementation(async (id: string, input: unknown) => (id === "schedule.event.create.v1" ? { status: "pending", request: "r", expiresAt: 0, invocation: "i" } : answer?.(id, input)));
+    await press(named("Put it in my schedule"));
+    expect(plan()?.querySelector(".pt-foot .pt-said")?.textContent).toBe("It waits for your approval in Mini.");
+    expect(h.invoke.mock.calls.filter(([id]) => id === "schedule.event.create.v1")).toHaveLength(1);
+    await act(async () => { for (const fn of h.on.get("visibility") ?? []) { h.actions = ["schedule.events.list.v1"]; fn(true); } }); await settle();
+    expect([named("Put it in my schedule"), !!named("Open my schedule")]).toEqual([undefined, true]);
+  });
+
+  it("starts Focus for the next task, and says why when it cannot", async () => {
+    h.actions = ["focus.session.start.v1"];
+    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }] } } });
+    await mount(); await open();
     await press(named("Start focus"));
     expect(h.intent).toHaveBeenCalledWith({ intent: "focus.start", data: { title: "Task now", minutes: 30, linkedTaskId: "now" } });
     expect(h.toast).toHaveBeenCalledWith("Focus started: Task now, 30 min.");

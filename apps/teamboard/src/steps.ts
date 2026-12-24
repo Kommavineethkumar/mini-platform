@@ -116,6 +116,12 @@ const mayHaveSteps = (notes: string): boolean => /\[[ xX]\]/.test(notes);
 
 export const stepsOf = (notes: string): Step[] => read(notes).map((f) => f.step);
 
+/** Whether the notes hold steps and nothing else, so the list already says all of them. */
+export function onlySteps(notes: string): boolean {
+  const at = new Set(read(notes).map((f) => f.line));
+  return at.size > 0 && linesOf(notes).every((l, i) => at.has(i) || blank(l.text));
+}
+
 export interface StepCount { done: number; total: number }
 /** How many steps are done, or null when the notes hold none. */
 export function countSteps(notes: string): StepCount | null {

@@ -142,7 +142,7 @@ it("keeps a change that could not be saved in the notes, for Save to try again",
   await mount(); await open("a");
   fail = () => Object.assign(new Error("x"), { code: "network_error" });
   await tick(0);
-  expect(root.querySelector('.steps [role="alert"]')?.textContent).toBe("This was not saved. The portal could not be reached. Check your connection and try again. Your change is still in the notes below: press Save to try again.");
+  expect(root.querySelector('.steps [role="alert"]')?.textContent).toBe("This was not saved. The portal could not be reached. Check your connection and try again. Your change is still here: press Save to try again.");
   expect([list()[0], now(), primary()?.disabled]).toEqual(["x Book the room", NOTES, false]);
   fail = null; await press(primary());
   expect(now()).toBe(NOTES.replace("[ ] Book", "[x] Book"));
@@ -206,6 +206,21 @@ it("renames, moves and deletes from the keyboard with the focus kept, and puts e
   expect(now()).toBe(NOTES.replace("Send the slides", "Send the deck"));
   await press(rows()[2]?.querySelector('[aria-label^="More for"]')); await press([...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent === "Move up"));
   expect(list()).toEqual(["- Book the room", "- Send the deck", "x Ask Zoe"]);
+});
+
+it("folds the notes box away while the steps already say all of it, and keeps it open once used", async () => {
+  const fold = () => root.querySelector(".notes-fold .mini-disc-head");
+  if (tasks[1]) tasks[1].notes = "- [ ] a\r\n- [x] b";
+  await mount(); await open("a"); expect([fold(), box()?.closest("[hidden]")]).toEqual([null, null]);
+  await press(byText("Close")); await open("b");
+  expect([fold()?.getAttribute("aria-expanded"), box()?.closest("[hidden]") !== null]).toEqual(["false", true]);
+  await tick(0); expect([tasks[1]?.notes, primary()?.disabled]).toEqual(["- [x] a\r\n- [x] b", true]);
+  await press(fold()); expect(box()?.closest("[hidden]")).toBeNull();
+  const same = box(); await type(same, "- [x] a\n- [x] b\nAnd more"); await settle();
+  expect(box()).toBe(same); // still the box that is typed in
+  await press(fold()); // closed with other words in it: a plain box
+  await vi.waitFor(() => expect([fold(), document.activeElement]).toEqual([null, box()]));
+  await press(primary()); expect(tasks[1]?.notes).toBe("- [x] a\r\n- [x] b\r\nAnd more");
 });
 
 it("turns a plain list into steps, and back", async () => {

@@ -1231,7 +1231,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
 /** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
  *  must not raise an alert each time its chat is opened. */
 const RunError = ({ text }: { text: string }) => (
-  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{text}</div>
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5), overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
 );
 
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */

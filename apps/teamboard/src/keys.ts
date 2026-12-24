@@ -62,7 +62,7 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["←", "→", "↑", "↓"], label: "Go to the card beside, above or below" },
   { keys: ["Enter"], label: "Open the focused task" },
   { keys: ["E"], label: "Edit the focused task" },
-  { keys: ["Z"], label: "Undo the last move", write: true },
+  { keys: ["Z"], label: "Undo the last move, date change or delete", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused card to another column", write: true },
   { keys: ["Alt", "↑", "↓"], label: "Move the focused card up or down", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused task's due date by a day, on the timeline", write: true },

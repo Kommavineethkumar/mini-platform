@@ -80,6 +80,10 @@
 .set-choice-tx { flex: 1; min-width: 0; }
 .set-choice-t { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-choice-s { display: block; font-size: var(--fs-sm); margin-top: var(--sp-05); }
+/* It answers the pointer as any row does: a wash over the card, and a dot that darkens. The chosen one has nothing left to pick. */
+.set-choice:not([data-selected], :disabled):hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+.set-choice:not([data-selected], :disabled):active { background-image: linear-gradient(var(--press), var(--press)); }
+.set-choice:not([data-selected], :disabled):hover .set-choice-dot { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); }
 /* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. The mark, the title and the
    dot dim; the line under the title does not, since it says what the choice is and why it cannot be picked. */
 .set-choice[disabled] > :not(.set-choice-tx), .set-choice[disabled] .set-choice-t { opacity: var(--op-disabled); }

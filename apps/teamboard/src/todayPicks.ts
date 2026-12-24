@@ -6,6 +6,8 @@
 import { assignedUserId, bare, boardDoneColumn, daysUntil, isBotTask } from "./core";
 import type { BoardData, Column, Ctx, Task } from "./core";
 import { addDays, dayLabel, isDay, weekStart } from "./plan";
+import { readPlanned } from "./taskTime";
+import type { PlannedSlot, Slot } from "./taskTime";
 import { waitingColumns } from "./waiting";
 
 /** How long a task may be planned for, in minutes. */
@@ -188,16 +190,14 @@ export function busyOn(answer: unknown, day: string): Span[] | null {
     return from === null || to === null || to <= from || to - from >= DAY ? [] : [{ from, to }];
   });
 }
-/** The time blocks made from board tasks on `day` (`schedule.blocks.list.v1`), by task. */
-export function placedOn(answer: unknown, day: string): Map<string, Span> {
-  const out = new Map<string, Span>(), blocks = record(answer)?.blocks;
-  for (const raw of Array.isArray(blocks) ? blocks : []) {
-    const b = record(raw), at = (v: unknown) => { const d = typeof v === "number" && Number.isFinite(v) ? new Date(v) : null; return d ? d.getHours() * 60 + d.getMinutes() : null; };
-    const from = at(b?.start), to = at(b?.end);
-    if (typeof b?.taskId === "string" && b.day === day && from !== null && to !== null && to > from && !out.has(b.taskId)) out.set(b.taskId, { from, to });
-  }
-  return out;
-}
+/** The planned times that fall on `day`, as minutes of it. */
+export const spansOn = (slots: readonly Slot[], day: string): Span[] => slots.flatMap((s) => {
+  const from = s.day === day ? minuteOf(s.stamp, day) : null, long = Math.round((s.end - s.start) / 60_000);
+  return from === null || from + long > DAY ? [] : [{ from, to: from + long }];
+});
+/** When each of these tasks is planned next (`schedule.about.list.v1`). */
+export const plannedNext = (answer: unknown, ids: readonly string[], now: number): Map<string, PlannedSlot> =>
+  new Map(ids.flatMap((id) => { const [first] = readPlanned(answer, id, now); return first ? [[id, first] as const] : []; }));
 
 /** A gap shorter than the shortest task is no time to plan with. */
 const GAP = LENGTHS[0];
@@ -228,24 +228,20 @@ export function clockWords(minute: number, locale?: string): string {
 
 /** What is known of the day: no Schedule here, one that could not be read, or the free minutes left. */
 export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number };
-/** One plain sentence or two: how much is picked, and whether it fits. */
-export function fitWords(list: readonly TodayTask[], free: Free, locale?: string): string {
-  const open = list.filter((x) => !x.done), need = open.reduce((n, x) => n + x.minutes, 0), end = clockWords(DAY_ENDS, locale);
+/** A sentence or two: how much is picked, and whether it fits. `elsewhere`: tasks with a time on another day, which need none today. */
+export function fitWords(list: readonly TodayTask[], free: Free, locale?: string, elsewhere: ReadonlySet<string> = new Set()): string {
+  const open = list.filter((x) => !x.done), total = open.reduce((n, x) => n + x.minutes, 0), away = open.filter((x) => elsewhere.has(x.task.id));
+  const need = total - away.reduce((n, x) => n + x.minutes, 0), end = clockWords(DAY_ENDS, locale);
   if (!list.length) return free.kind === "free" && free.minutes > 0 ? `You have ${lengthWords(free.minutes)} free before ${end}.` : "";
   if (!open.length) return list.length === 1 ? "The task you picked is done." : `All ${list.length} tasks you picked are done.`;
-  const sum = `${open.length} ${open.length === 1 ? "task" : "tasks"}${open.length < list.length ? " left" : ""}, ${lengthWords(need)}.`;
+  const sum = `${open.length} ${open.length === 1 ? "task" : "tasks"}${open.length < list.length ? " left" : ""}, ${lengthWords(total)}.${away.length ? ` ${away.length === open.length ? (away.length === 1 ? "It is" : "All are") : away.length === 1 ? "1 is" : `${away.length} are`} planned for another day.` : ""}`;
+  if (!need) return sum;
   if (free.kind === "none") return sum;
   if (free.kind === "unread") return `${sum} Your schedule could not be read, so free time is not counted.`;
   if (free.now >= DAY_ENDS) return `${sum} It is past ${end}, so no working time is left today.`;
   if (free.minutes === 0) return `${sum} You have no free time left before ${end}.`;
   return `${sum} You have ${lengthWords(free.minutes)} free before ${end}${need > free.minutes ? `, so ${lengthWords(need - free.minutes)} of it does not fit` : ""}.`;
 }
-
-/** Most tasks handed to Schedule at once (the agreed limit of its `fit` view param). */
-export const FIT_MAX = 20;
-/** Schedule's `fit` view param: these tasks, ready to be given a time. */
-export const fitParam = (day: string, list: readonly TodayTask[]): string =>
-  JSON.stringify({ day, tasks: list.slice(0, FIT_MAX).map(({ task, minutes }) => ({ id: task.id, title: task.title.replace(/\s+/g, " ").trim().slice(0, 200), minutes })) });
 
 /** `{ plan: "today" }` in view params: opened from the Dashboard's widget. */
 export const planParam = (p: unknown): boolean => record(p)?.plan === "today";

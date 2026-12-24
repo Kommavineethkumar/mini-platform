@@ -1,11 +1,12 @@
 // Roadmap view of the Projects section: each project on a calendar by target date, with its milestones by due date,
 // coloured by health and always labelled in words. A timeline in wide panes, a dated agenda under 640 px (roadmap.ts).
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Pill } from "@mini/kit";
+import { Button, Icon, Pill, reducedMotion } from "@mini/kit";
 import * as api from "../portal";
 import { LoadingRows, Note, useResource, useWidth } from "../kitx";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_LABEL, type ProjectRow } from "../projects";
-import { agenda, buildRoadmap, dayNum, markWords, moveFocus, pctAt, type RoadmapMark, type Tone } from "../roadmap";
+import { Fold } from "../fold";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, isClosed, type ProjectRow } from "../projects";
+import { agenda, buildRoadmap, dayNum, markWords, moveFocus, pctAt, scrollToToday, todayOutside, type AgendaMonth, type RoadmapMark, type Tone } from "../roadmap";
 import type { Milestone } from "../types";
 
 /** Fill and ink per tone; tokens only. */
@@ -85,7 +86,8 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
 
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
-      {map.lanes.length > 0 && <Legend />}
+      {/* The timeline's legend row also holds its way back to today, so the timeline draws its own. */}
+      {map.lanes.length > 0 && narrow && <Legend />}
       {(res.data?.incomplete || res.error) && <Note icon="warn">
         Could not load every project’s milestones. The roadmap may be incomplete.{" "}
         <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>
@@ -133,28 +135,74 @@ function Timeline({ map, today, places, onOpen }: { map: ReturnType<typeof build
   const todayAt = pctAt(map, dayNum(today));
   const minWidth = Math.max(480, map.months.length * 72);
 
+  // A year of finished work must not be the first thing seen: the timeline opens at today, and says so when today is out of view.
+  const label = useRef<HTMLSpanElement>(null);
+  const corner = useRef<HTMLSpanElement>(null);
+  const placed = useRef<number>();
+  const [outside, setOutside] = useState<"earlier" | "later" | null>(null);
+  const measure = () => {
+    const el = box.current, day = label.current;
+    if (!el || !day) return null;
+    const left = el.getBoundingClientRect().left, spot = day.getBoundingClientRect(), names = corner.current?.getBoundingClientRect();
+    return { el, at: spot.left + spot.width / 2 - left + el.scrollLeft, names: names ? names.right - left : 0, view: el.clientWidth };
+  };
+  const look = () => {
+    const m = measure();
+    if (m) setOutside(todayOutside(m.at, m.names, m.view, m.el.scrollLeft));
+  };
+  // Milestones that arrive later can stretch the calendar; it follows today until the person has scrolled it themselves.
+  useLayoutEffect(() => {
+    const m = measure();
+    if (!m) return;
+    if (placed.current === undefined || Math.abs(m.el.scrollLeft - placed.current) <= 1) {
+      m.el.scrollLeft = scrollToToday(m.at, m.names, m.view);
+      placed.current = m.el.scrollLeft;
+    }
+    look();
+  }, [map.start, map.end]);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !box.current) return;
+    const ro = new ResizeObserver(look);
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
+  const toToday = () => {
+    const m = measure();
+    if (!m) return;
+    const left = scrollToToday(m.at, m.names, m.view);
+    if (typeof m.el.scrollTo === "function") m.el.scrollTo({ left, behavior: reducedMotion() ? "auto" : "smooth" });
+    else m.el.scrollLeft = left;
+  };
+
   return (
-    <div class="portal-roadmap" ref={box}>
-      <div class="portal-roadmap-inner" style={{ minWidth: minWidth + 180 }}>
+    <>
+    <div class="portal-roadmap-top">
+      <Legend />
+      {outside && <Button size="sm" icon={outside === "earlier" ? "left" : "right"} title="Show today on the roadmap" onClick={toToday}>Today</Button>}
+    </div>
+    <div class="portal-roadmap" ref={box} onScroll={look}>
+      <div class="portal-roadmap-inner" style={{ minWidth: minWidth + 190 }}>
         <div class="portal-roadmap-head" aria-hidden="true">
-          <span />
+          <span class="portal-roadmap-name" ref={corner} />
           <div class="portal-roadmap-track">
             {map.months.map((m) => <span key={m.day} class="portal-roadmap-month" style={{ left: `${pctAt(map, m.at)}%` }}>{m.label}</span>)}
-            <span class="portal-roadmap-todaylabel" style={{ left: `${todayAt}%` }}>Today</span>
+            <span class="portal-roadmap-todaylabel" ref={label} style={{ left: `${todayAt}%` }}>Today</span>
           </div>
         </div>
         <ul class="portal-list" aria-label="Roadmap. Use the arrow keys to move between dates.">
           {map.lanes.map((lane, li) => (
             <li key={lane.row.key} class="portal-roadmap-lane">
-              <button type="button" class="portal-rowbtn" onClick={() => onOpen(lane.row.key)} style={{ flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-05)" }}
-                aria-label={`${named(lane.row.name, places.get(lane.row.key))}, ${HEALTH_LABEL[lane.row.health]}${lane.row.status ? `, ${STATUS_LABEL[lane.row.status]}` : ""}. Open details`}>
+              <div class="portal-roadmap-name"><button type="button" class="portal-rowbtn" onClick={() => onOpen(lane.row.key)} style={{ flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-05)" }}
+                aria-label={`${named(lane.row.name, places.get(lane.row.key))}, ${[!isClosed(lane.row) && HEALTH_LABEL[lane.row.health], lane.row.status && STATUS_LABEL[lane.row.status]].filter(Boolean).join(", ")}. Open details`}>
                 <span class="ell" style={{ fontWeight: "var(--fw-semibold)", maxWidth: "100%" }}>{lane.row.name}</span>
                 {places.has(lane.row.key) && <span class="muted" style={{ maxWidth: "100%", overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{places.get(lane.row.key)}</span>}
                 <span style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", maxWidth: "100%" }}>
-                  <Pill kind={HEALTH_KIND[lane.row.health]} dot>{HEALTH_LABEL[lane.row.health]}</Pill>
+                  {/* A closed project says that it is closed, not how it once stood. */}
+                  {lane.row.status && isClosed(lane.row) ? <Pill kind={STATUS_KIND[lane.row.status]}>{STATUS_LABEL[lane.row.status]}</Pill>
+                    : <Pill kind={HEALTH_KIND[lane.row.health]} dot>{HEALTH_LABEL[lane.row.health]}</Pill>}
                   {lane.undated.length > 0 && <span class="muted num ell" style={{ fontSize: "var(--fs-meta)" }}>+{lane.undated.length} undated</span>}
                 </span>
-              </button>
+              </button></div>
               <div class="portal-roadmap-track">
                 {map.months.map((m) => <span key={m.day} class="portal-roadmap-grid" style={{ left: `${pctAt(map, m.at)}%` }} aria-hidden="true" />)}
                 <span class="portal-roadmap-today" style={{ left: `${todayAt}%` }} aria-hidden="true" />
@@ -175,6 +223,7 @@ function Timeline({ map, today, places, onOpen }: { map: ReturnType<typeof build
         </ul>
       </div>
     </div>
+    </>
   );
 }
 
@@ -190,7 +239,24 @@ function MarkButton({ m, workspace, at, today, focusable, dataAt, onFocus, onKey
 }
 
 function Agenda({ map, today, places, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; places: ReadonlyMap<string, string>; onOpen: OpenRoadmapProject }) {
-  const months = useMemo(() => agenda(map), [map]);
+  // The list opens at today as the timeline does: dates that passed and need nothing are folded above it, late ones are not.
+  const [months, before] = useMemo(() => {
+    const past = (m: RoadmapMark) => m.day < today && !m.overdue;
+    const only = (keep: (m: RoadmapMark) => boolean) => agenda({ ...map, lanes: map.lanes.map((l) => ({ ...l, marks: l.marks.filter(keep) })) });
+    return [only((m) => !past(m)), only(past)];
+  }, [map, today]);
+  const earlier = before.reduce((n, g) => n + g.marks.length, 0);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      {earlier > 0 && <Fold id="roadmap-earlier" title="Earlier dates" sub={String(earlier)} autoOpen={months.length === 0}>
+        <AgendaMonths months={before} today={today} places={places} onOpen={onOpen} />
+      </Fold>}
+      <AgendaMonths months={months} today={today} places={places} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function AgendaMonths({ months, today, places, onOpen }: { months: AgendaMonth[]; today: string; places: ReadonlyMap<string, string>; onOpen: OpenRoadmapProject }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       {months.map((g) => (

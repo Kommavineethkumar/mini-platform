@@ -7,7 +7,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 
 const APP = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule", FOCUS = "dev.mini.focus", on = { labsPlanToday: true };
 const t = await setup();
-const real = !!t.host.install;
+const real = !!t.host.install, weekend = [0, 6].includes(new Date().getDay()); // Schedule's working days are Monday to Friday
 const api = async (method, path, body) => (await fetch(`${t.host.url}/api/v1/${path}`, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).json();
 const act = async (action, input = {}) => { const r = await api("POST", "actions/invoke", { action, input }); assert.equal(r.status, "ok", JSON.stringify(r)); return r.output; };
 const pad = (n) => String(n).padStart(2, "0");
@@ -17,13 +17,18 @@ const LONG = "Order new badges for the front desk and the two meeting rooms upst
 const seed = [["Send the Q3 numbers to Priya", "To do", -3], ["Fix the sign-up form", "Doing", -1], [LONG, "To do", -12], ["Return the projector", "To do", -5], ["Write the launch announcement", "To do", 0], ["Review Theo's budget draft", "To do", 0],
   ["Prepare slides for Monday", "Doing", 2], ["Book the venue for the offsite", "To do", 4], ["Update the hiring page", "To do", 30], ["Clean up the shared drive", "To do", null], ["Renew the domain", "Done", -2]];
 /** The dev host has no guarded read, no list of actions and no Schedule: what the view asks for is answered here. */
+let held = [];
 const standIn = async (page) => {
   await page.route("**/cap/storage.kv/getGuarded", (r) => r.continue({ url: r.request().url().replace("getGuarded", "get") }));
-  await page.route("**/cap/actions.invoke/list", (r) => r.fulfill({ json: { actions: ["schedule.events.list.v1", "schedule.blocks.list.v1", "focus.session.start.v1"].map((id) => ({ id })) } }));
+  await page.route("**/cap/actions.invoke/list", (r) => r.fulfill({ json: { actions: ["schedule.events.list.v1", "schedule.time.open.v1", "schedule.event.create.v1", "schedule.event.undo.v1", "schedule.about.list.v1", "focus.session.start.v1"].map((id) => ({ id })) } }));
   await page.route("**/actions/invoke", (r) => {
-    const { action } = r.request().postDataJSON(), answer = (output) => r.fulfill({ json: { status: "ok", output } });
+    const { action, input } = r.request().postDataJSON(), answer = (output) => r.fulfill({ json: { status: "ok", output } });
     if (action === "schedule.events.list.v1") return answer({ events: [{ title: "Private lunch", start: `${iso(0)}T13:00`, end: `${iso(0)}T14:00` }], now: "", truncated: false });
-    return action === "schedule.blocks.list.v1" ? answer({ blocks: [], now: Date.now() }) : r.continue();
+    if (action === "schedule.about.list.v1") return answer({ events: held.map(({ version, ...e }) => e) });
+    if (action === "schedule.time.open.v1") { const h = 8 + held.length * 2; return answer({ times: [{ start: `${iso(1)}T${pad(h)}:00`, end: `${iso(1)}T${pad(h + Math.floor(input.minutes / 60))}:${pad(input.minutes % 60)}` }], now: "" }); }
+    if (action === "schedule.event.create.v1") { const at = Number(input.time.slice(0, 2)) * 60 + input.minutes; held.push({ task: input.about.task, eventId: `e${held.length}`, start: `${input.date}T${input.time}`, end: `${input.date}T${pad(Math.floor(at / 60))}:${pad(at % 60)}` }); return answer({ created: true, id: held.at(-1).eventId, version: 1 }); }
+    if (action === "schedule.event.undo.v1") { held = held.filter((e) => e.eventId !== input.id); return answer({ removed: true }); }
+    return r.continue();
   });
 };
 /** Opens the board with the keyboard in it, then Plan today with its key. */
@@ -69,7 +74,7 @@ try {
     assert.deepEqual((await heads(frame)).map((x) => x.trim()), ["Slipped 4", "Due today 2", "Under way 1", "Due in the next 7 days 1"]);
     assert.equal(await frame.locator(".pt-row .pt-t").first().textContent(), LONG);
     assert.equal(await frame.getByText("Clean up the shared drive").count(), await frame.locator(".tb-view").getByText("Clean up the shared drive").count()); // Everything else is closed
-    await frame.locator(".pt-fit").filter({ hasText: /free|working time/ }).waitFor();
+    await frame.locator(".pt-fit").filter({ hasText: weekend ? /^$/ : /free|working time/ }).waitFor({ state: "attached" });
     assert.equal(await frame.getByText("Private lunch").count(), 0);
     await snap(page, "plan-empty-light");
   });
@@ -131,11 +136,25 @@ try {
     await frame.locator(".pt-line").click();
     await frame.locator(".pt-pick").first().waitFor();
   });
-  await check("Focus starts for the next task, and Schedule is opened with what is left", async () => {
-    await frame.getByRole("button", { name: "Put it in my schedule" }).click();
-    const fit = await (await page.waitForFunction(() => window.__shell.messages.find((m) => m.type === "openView" && m.app === "dev.mini.schedule")?.params?.fit)).jsonValue();
-    const { day, tasks } = JSON.parse(fit);
-    assert.deepEqual([day, tasks.map((x) => x.minutes)], [iso(0), [90, 30, 30]]);
+  await check("every task left gets an open time, the rows say when, and one Undo takes them all back", async () => {
+    const mine = async () => (await act("schedule.events.list.v1", { from: iso(0), to: iso(5), limit: 100 })).events.map((e) => e.title);
+    const put = frame.getByRole("button", { name: "Put it in my schedule" }), said = frame.locator(".pt-foot .pt-said");
+    await put.focus(); await page.keyboard.press("Enter");
+    await said.filter({ hasText: /^3 tasks are in your schedule now\./ }).waitFor({ timeout: 20_000 });
+    assert.equal(await focused(frame), "Open my schedule");
+    assert.equal(await frame.locator(".pt-pick:not([data-done]) .pt-m").filter({ hasText: /Planned .*\d+:\d\d/ }).count(), 3);
+    if (real) assert.equal((await mine()).filter((x) => x === "Write the launch announcement").length, 1);
+    await snap(page, "plan-placed-light");
+    await said.getByRole("button", { name: "Undo" }).click();
+    await said.filter({ hasText: "3 tasks taken off your schedule." }).waitFor({ timeout: 20_000 });
+    await put.waitFor();
+    if (real) assert.equal((await mine()).includes("Write the launch announcement"), false);
+    await put.click();
+    await said.filter({ hasText: /^3 tasks are in your schedule now\./ }).waitFor({ timeout: 20_000 });
+    await frame.getByRole("button", { name: "Open my schedule" }).click();
+    await page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "openView" && m.app === "dev.mini.schedule" && m.params?.day));
+  });
+  await check("Focus starts for the next task", async () => {
     await frame.getByRole("button", { name: "Start focus" }).click();
     await page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "intent.send" && m.intent === "focus.start" && m.data.linkedTaskId && m.data.minutes === 90));
   });

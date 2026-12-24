@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOTES_MAX, beside, changeSteps, cleanStep, countSteps, keepBreaks, keyOf, listLines, pastedSteps, quoteStep, rowKey, stepsOf } from "../src/steps";
+import { NOTES_MAX, beside, changeSteps, cleanStep, countSteps, keepBreaks, keyOf, onlySteps, listLines, pastedSteps, quoteStep, rowKey, stepsOf } from "../src/steps";
 import type { StepChange, StepKey } from "../src/steps";
 
 const words = (notes: string) => stepsOf(notes).map((s) => `${"  ".repeat(s.depth)}${s.done ? "x" : "-"} ${s.text}`);
@@ -123,6 +123,10 @@ it("reads pasted lines as steps, without their marks", () => {
   expect(pastedSteps("Shopping\r\n- milk\n  2. eggs\n\n[x] tea\n☑ bread\n• 🍞 rolls\n- [ ] jam\n3 apples")).toEqual([
     ["Shopping", false], ["milk", false], ["eggs", false], ["tea", true], ["bread", true], ["🍞 rolls", false], ["jam", false], ["3 apples", false]].map(([text, done]) => ({ text, done })));
   expect(pastedSteps(Array.from({ length: 300 }, (_, i) => `s${i}`).join("\n"))).toHaveLength(200);
+});
+
+it("knows notes that are nothing but steps", () => {
+  expect(["- [ ] a\r\n\r\n  - [x] b\n", "- [ ] a\nWords", "- [ ] a\n  more on a", "- a", "", "```\n- [ ] a\n```"].map(onlySteps)).toEqual([true, false, false, false, false, false]);
 });
 
 it("keeps rows, breaks and names steady", () => {

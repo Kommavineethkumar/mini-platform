@@ -166,12 +166,43 @@ describe("Notebook", () => {
     expect(menuItem("Move up")).toBeUndefined();
     expect(menuItem("Move down")).not.toBeUndefined();
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"]')];
-    expect(rows.map((r) => r.getAttribute("role"))).toEqual(["menuitem", "separator", "menuitem"]);
-    expect(rows[2]!.textContent).toBe("Delete snippet");
+    expect(rows.map((r) => r.getAttribute("role"))).toEqual(["menuitem", "menuitem", "separator", "menuitem"]);
+    expect(rows[3]!.textContent).toBe("Delete snippet");
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await openMenu(snips().length - 1);
     expect(menuItem("Move down")).toBeUndefined();
     expect(menuItem("Move up")).not.toBeUndefined();
+  });
+
+  it("duplicates a snippet below itself, and puts a deleted one back where it was", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Welcome"));
+    const sources = () => t.ui.qa("section.sf-snip").map((s) => s.getAttribute("aria-label") + "|" + (s.querySelector("textarea")?.value ?? s.textContent));
+    const pick = async (i: number, item: string) => { await click(t.ui.qa("section.sf-snip")[i]!.querySelector<HTMLElement>('button[aria-label="More"]')); await click(menuItem(item)); await settle(); };
+    const before = sources();
+    await pick(0, "Duplicate");
+    expect(sources()).toHaveLength(before.length + 1);
+    await pick(1, "Delete snippet");
+    expect(sources()).toEqual(before);
+    await pick(0, "Delete snippet");
+    expect(sources()).toHaveLength(before.length - 1);
+    await click(t.ui.byText("button", "Undo"));
+    await settle();
+    expect(t.ui.qa("section.sf-snip")).toHaveLength(before.length);
+    expect(t.ui.host.textContent).not.toContain("Undo");
+  });
+
+  it("duplicates a page under a name of its own", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    const snippets = t.ui.qa("section.sf-snip").length;
+    for (const name of ["Orders copy", "Orders copy copy"]) {
+      await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
+      await click(menuItem("Duplicate page"));
+      await settle();
+      expect(t.ui.q("article")!.getAttribute("aria-label")).toBe(name);
+      expect(t.ui.qa("section.sf-snip")).toHaveLength(snippets);
+    }
   });
 
   it("Linked from shows only when a page links here", async () => {

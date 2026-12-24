@@ -15,8 +15,17 @@ export const FIELD_LINES = 6;
 export const KEYBOARD_SETTLE = 300;
 /** The counter shows from this many characters left. */
 export const NEAR_LIMIT = 20;
-/** A paste of this many lines (one card each) is offered as separate cards. */
-export const PASTE_CARDS = { min: 2, max: 10 } as const;
+/** A paste of `min` lines or more is offered as separate cards, one per line; one press adds up to `group` of them. */
+export const PASTE_CARDS = { min: 2, group: 25 } as const;
+
+/** How many of the pasted cards still waiting one press adds: a group, or all of them when that would leave a single one. */
+export const pasteGroup = (waiting: number): number => (waiting <= PASTE_CARDS.group + 1 ? waiting : PASTE_CARDS.group);
+
+/** What that press says. `more`: an earlier press already added a group of the same list. */
+export function pasteOffer(waiting: number, more: boolean): string {
+  const n = pasteGroup(waiting);
+  return n < waiting ? `Add the ${more ? "next" : "first"} ${n} of ${waiting} cards` : more ? `Add the last ${n} cards` : `Add ${n} cards`;
+}
 
 /** The cards a pasted text would make: one per line that is not blank, each kept within a card's limit. */
 export function pastedCards(text: string): string[] {

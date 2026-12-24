@@ -14,7 +14,7 @@ import "./steps.css";
 
 const CHANGED = "Someone changed this step in the meantime, so nothing was saved.";
 const FULL = "These notes are full. Shorten them to make room for more steps.";
-const STILL_HERE = "Your change is still in the notes below: press Save to try again.";
+const STILL_HERE = "Your change is still here: press Save to try again.";
 
 export interface StepsInput {
   api: Pick<BoardApi, "updateTask" | "task">;

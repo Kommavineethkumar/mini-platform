@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardData, Task } from "../src/core";
-import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitParam, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, placedOn, planGroups, planParam, quickDays, setLength, settleDay, todayKey, todayTasks, whenDue } from "../src/todayPicks";
+import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, planGroups, planParam, plannedNext, quickDays, setLength, settleDay, spansOn, todayKey, todayTasks, whenDue } from "../src/todayPicks";
 import type { Kept } from "../src/todayPicks";
 import { moveDates, putBack } from "../src/planDates";
 
@@ -108,11 +108,12 @@ describe("the time", () => {
     // the block for a task in the plan is that task's own time
     expect(freeMinutes([{ from: at(15), to: at(16) }], at(14), [{ from: at(15), to: at(16) }])).toBe(240);
   });
-  it("finds the time a task already has", () => {
-    const ms = (h: number) => new Date(2026, 11, 24, h).getTime();
-    expect([...placedOn({ blocks: [{ taskId: "a", day: DAY, start: ms(14), end: ms(15) }, { taskId: "b", day: "2026-12-25", start: ms(14), end: ms(15) }, { day: DAY, start: ms(9), end: ms(10) }, null, { taskId: "c", day: DAY, start: "x" }] }, DAY)])
-      .toEqual([["a", { from: 840, to: 900 }]]);
-    expect(placedOn(null, DAY).size).toBe(0);
+  it("finds the time a task already has, and what of it is today", () => {
+    const events = [{ task: "a", eventId: "2", start: "2026-12-25T09:00", end: "2026-12-25T10:00" }, { task: "a", eventId: "1", start: `${DAY}T14:00`, end: `${DAY}T15:00` }, { task: "b", eventId: "3", start: "2026-12-28T09:00", end: "2026-12-28T09:30" }, null, { task: "c", eventId: "4", start: "x" }];
+    const next = plannedNext({ events }, ["a", "b", "c"], new Date(2026, 11, 24, 10).getTime());
+    expect([...next].map(([id, s]) => [id, s.eventId])).toEqual([["a", "1"], ["b", "3"]]);
+    expect(spansOn([...next.values()], DAY)).toEqual([{ from: 840, to: 900 }]);
+    expect(plannedNext(null, ["a"], 0).size).toBe(0);
   });
   it("says in one sentence whether it fits", () => {
     const list = todayTasks([pick("a", 60), pick("b", 30), pick("c", 30)], [task("a"), task("b"), task("c")], "done");
@@ -123,6 +124,9 @@ describe("the time", () => {
     expect(free(0)).toBe("3 tasks, 2 hr. You have no free time left before 6 PM.");
     expect(free(0, DAY_ENDS)).toBe("3 tasks, 2 hr. It is past 6 PM, so no working time is left today.");
     expect(fitWords(list, { kind: "unread" }, "en-US")).toContain("could not be read");
+    const free4 = { kind: "free", minutes: 60, now: 600 } as const;
+    expect(fitWords(list, free4, "en-US", new Set(["a"]))).toMatch(/^3 tasks, 2 hr\. 1 is planned for another day\. You have 1 hr free before 6 PM\.$/);
+    expect(fitWords(list, free4, "en-US", new Set(["a", "b", "c"]))).toBe("3 tasks, 2 hr. All are planned for another day.");
     const some = list.map((x) => ({ ...x, done: x.task.id !== "a" }));
     expect(fitWords(some, { kind: "none" })).toBe("1 task left, 1 hr.");
     expect(fitWords(some.map((x) => ({ ...x, done: true })), { kind: "none" })).toBe("All 3 tasks you picked are done.");
@@ -131,12 +135,6 @@ describe("the time", () => {
   it("words lengths and the clock", () => {
     expect([0, 15, 60, 135].map(lengthWords)).toEqual(["0 min", "15 min", "1 hr", "2 hr 15 min"]);
     expect([clockWords(1080, "en-US"), clockWords(870, "en-US"), clockWords(1080, "de-DE")]).toEqual(["6 PM", "2:30 PM", "18:00"]);
-  });
-  it("hands Schedule at most twenty tasks, with titles on one line", () => {
-    const list = todayTasks(Array.from({ length: 25 }, (_, n) => pick(`t${n}`)), Array.from({ length: 25 }, (_, n) => task(`t${n}`, { title: `One\n  two ${"x".repeat(300)}` })), "done");
-    const fit = JSON.parse(fitParam(DAY, list));
-    expect([fit.day, fit.tasks.length, fit.tasks[0].id, fit.tasks[0].minutes, fit.tasks[0].title.length]).toEqual([DAY, 20, "t0", 30, 200]);
-    expect(fit.tasks[0].title.startsWith("One two x")).toBe(true);
   });
 });
 
