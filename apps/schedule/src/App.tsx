@@ -167,9 +167,11 @@ import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { eventSeed } from "./makeAppFrom";
 import { bindNoter, type Noter } from "./aroundPress";
 import { bindOpener, type Opener } from "./readyPress";
+import { bindStarter, startBlock, type Starter } from "./focusCard";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
+import { bindSaver, saveDay, type SaveAnswer } from "./daySave";
 import { bindFreer, type Freer } from "./freeForApp";
 import { chatReadsPrivate } from "./agentEvents";
 import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
@@ -1071,6 +1073,13 @@ export function App() {
     bindOpener((press) => (opener.current ? opener.current(press) : Promise.resolve(null)));
     return () => bindOpener(null);
   }, []);
+  // "Start focus" for a block of a day plan, on the same card (focusCard.ts).
+  const starter = useRef<Starter | null>(null);
+  starter.current = null;
+  useEffect(() => {
+    bindStarter((press) => (starter.current ? starter.current(press) : Promise.resolve(null)));
+    return () => bindStarter(null);
+  }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
@@ -1134,6 +1143,14 @@ export function App() {
   useEffect(() => {
     bindFreer(() => freer.current?.() ?? null);
     return () => bindFreer(null);
+  }, []);
+
+  // The Agent's plan for a day (daySave.ts): bound the same way.
+  const saver = useRef<((input: unknown) => Promise<SaveAnswer | null>) | null>(null);
+  saver.current = null;
+  useEffect(() => {
+    bindSaver((input) => (saver.current ? saver.current(input) : Promise.resolve(null)));
+    return () => bindSaver(null);
   }, []);
 
   // Plan a live session (Creative's Labs "Live sessions from the Schedule"): Creative opens Schedule with what to plan, and
@@ -2010,6 +2027,11 @@ export function App() {
     const answer = await notesOf(notesClient, meeting, facts, mini.context?.workspace);
     return scheduleContext() === place ? answer : { message: "Schedule changed while the notes were opening. Try again." };
   };
+  starter.current = async ({ id, onlyMe }) => {
+    if ((onlyMe ? ps : rs).status === "loading") return null;
+    const s = stored.find((e) => e.private === onlyMe && e.id === id);
+    return s ? startBlock(mini, s.value, Date.now()) : { said: "That time is not on your schedule any more.", wrong: true };
+  };
   opener.current = async ({ id, onlyMe, day }) => {
     const source = roomFor(onlyMe);
     if (!source || (onlyMe ? ps : rs).status === "loading") return null;
@@ -2185,6 +2207,15 @@ export function App() {
   changer.current = {
     change: async (input, app, person) => (ownLoading() ? null : changeAsked(input, { app, reads: reads(app, person) }, ownRoom(), BEFORE, Date.now())),
     remove: async (input, app) => (ownLoading() ? null : removeAsked(input, app, ownRoom(), BEFORE)),
+  };
+  saver.current = async (input) => {
+    if (!blocksRead) return null;
+    const { answer, written, said } = await saveDay(input, {
+      me, now: Date.now(), room: planWhere ? roomFor(planWhere === "private") : null, project: mini.context?.project?.split("/").at(-1) ?? "", remindersOn: remind, newId: () => crypto.randomUUID(),
+      taking: (range) => expandEvents(stored, range).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)),
+    });
+    if (written.length) fitWritten.current(written, said);
+    return answer;
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });
