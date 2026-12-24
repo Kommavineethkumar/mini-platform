@@ -105,6 +105,15 @@ export function lockDecision(st: IdleState, now: number, al: Pick<AutoLock, "idl
 }
 export const advance = (st: IdleState, now: number, active: boolean): IdleState => ({ lastActive: active ? now : st.lastActive, lastTick: now });
 
+// ---------------------------------------------------------------- how long things are kept
+
+/** The periods offered, in days; 0 keeps everything until the person deletes it. */
+export const KEEP_CHOICES: readonly number[] = [30, 90, 365, 0];
+/** The choices for a class kept for `days` now: a period set elsewhere (45 days) stays in the list, in its place. */
+export const keepOptions = (days: number): number[] =>
+  KEEP_CHOICES.includes(days) ? [...KEEP_CHOICES] : [...KEEP_CHOICES, days].sort((a, b) => (a || Infinity) - (b || Infinity));
+export const keepLabel = (days: number): string => (days === 0 ? "Until I delete it" : days === 365 ? "1 year" : days === 1 ? "1 day" : `${days} days`);
+
 // ---------------------------------------------------------------- backup (DP8)
 
 export const BACKUP_EXT = ".minibackup";
@@ -205,6 +214,13 @@ export function clearBody(range: ClearRange, who: ClearWho, now: number, agentSt
 export function clearQuestion(range: ClearRange, who: ClearWho, agentStorage = false): string {
   if (agentStorage && agentStorageOffered(range, who)) return "Delete all browsing history and agent storage?";
   return who === "agent" ? "Delete all of the agent's browsing history?" : clearTitle(range);
+}
+/** What the button would delete now, said beside it: the everyday case, or the choice made under More choices. */
+export function clearScope(who: ClearWho, agentStorage = false): string {
+  if (who === "agent") return "Deletes only the agent's visits, from any time. Your own visits stay.";
+  return agentStorage
+    ? "Deletes your visits, the agent's, and everything agents saved for web sites."
+    : "Deletes your visits and the agent's. Never your passwords or bookmarks.";
 }
 /** The confirm dialog's line under the question. */
 export function clearWarning(who: ClearWho, agentStorage = false): string {

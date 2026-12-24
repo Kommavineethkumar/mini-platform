@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings, Privacy and data: "Forget layout history" (Half-remembered, labs.recall) shows only with the lab on, and
+// Settings, Privacy and data: "Delete layout history" (Half-remembered, labs.recall) shows only with the lab on, and
 // forgetting asks first, then deletes the record on this device.
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { h, render } from "preact";
@@ -34,12 +34,12 @@ it("with the lab on, says how many layouts are kept and forgets them after a con
   act(() => render(h(RecallSection, {}), root));
   expect(root.textContent).toContain("Layout history");
   expect(root.textContent).toContain("1 layout kept.");
-  act(() => button("Forget layout history")!.click());
+  act(() => button("Delete layout history")!.click());
   expect(localStorage.getItem(RECALL_KEY)).not.toBeNull(); // nothing is deleted before the confirm
-  act(() => button("Forget")!.click());
+  act(() => button("Delete")!.click());
   expect(localStorage.getItem(RECALL_KEY)).toBeNull();
   expect(root.textContent).toContain("Nothing is kept yet.");
-  expect(button("Forget layout history")!.disabled).toBe(true);
+  expect(button("Delete layout history")!.disabled).toBe(true);
 });
 
 it("Keep titles too is off until pressed, and turning it off takes out the titles kept", () => {

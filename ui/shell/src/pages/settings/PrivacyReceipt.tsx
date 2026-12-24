@@ -1,6 +1,6 @@
 // Settings, Privacy and data: today's data receipt (settings.html#receipt, labs.receipt). A receipt of what Mini keeps on this
-// device: each line with how many, where, for how long and a Forget that calls the store's own clear path (state/receiptSources.ts).
-// A Forget the store can take back goes at once, with an Undo; one it cannot asks first. Lines kept inside an app say so and
+// device: each line with how many, where, for how long and a Delete that calls the store's own clear path (state/receiptSources.ts).
+// A Delete the store can take back goes at once, with an Undo; one it cannot asks first. Lines kept inside an app say so and
 // open the app. Shown only while the lab is on.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Toggle } from "@mini/kit";
@@ -41,17 +41,17 @@ function ReceiptBody() {
 
   const forget = async (l: ReceiptLine) => {
     if (!l.forget) return;
-    setSaid(""); // a failed Forget must not leave the last "Forgot ..." standing
+    setSaid(""); // a failed Delete must not leave the last "Deleted ..." standing
     const res = await act.run(() => l.forget!());
     setAsk(null);
     if (!res) return;
-    if (!res.forgot) { setSaid(`Nothing to forget in ${l.label.toLowerCase()}.`); await reload(); return; }
+    if (!res.forgot) { setSaid(`Nothing to delete in ${l.label.toLowerCase()}.`); await reload(); return; }
     const what = l.forgetWhat ?? l.label.toLowerCase();
-    setSaid(`Forgot ${what}.`);
+    setSaid(`Deleted ${what}.`);
     if (res.undo && !res.said) {
       const undo = res.undo;
-      toast(`Forgot ${what}.`, { icon: "trash", action: "Undo", ttl: UNDO_MS, onAction: () => { undo(); setSaid(`Put back ${what}.`); void reload(); } });
-    } else if (!res.said) toast(`Forgot ${what}.`, { icon: "trash" });
+      toast(`Deleted ${what}.`, { icon: "trash", action: "Undo", ttl: UNDO_MS, onAction: () => { undo(); setSaid(`Put back ${what}.`); void reload(); } });
+    } else if (!res.said) toast(`Deleted ${what}.`, { icon: "trash" });
     await reload();
   };
   const press = (l: ReceiptLine) => { if (l.undoable) void forget(l); else setAsk(l); };
@@ -66,7 +66,7 @@ function ReceiptBody() {
   const lines = useRef<HTMLUListElement>(null);
   useRowMotion(lines, r?.lines.map((l) => l.id));
   return (
-    <SettingGroup id="receipt" title="Today's data receipt" sub={`What Mini keeps on ${device}, line by line, with a Forget for each line it can clear.`}>
+    <SettingGroup id="receipt" title="Today's data receipt" sub={`What Mini keeps on ${device}, and what you can delete.`}>
       {!r ? (readErr ? <ErrorNote error={readErr} /> : <Loading rows={3} />) : (
         <section class="rcpt" aria-label="Today's data receipt">
           <header class="rcpt-head">
@@ -82,12 +82,11 @@ function ReceiptBody() {
           <div class="rcpt-tear" aria-hidden="true" />
           <dl class="rcpt-tot">
             <div><dt>Lines</dt><dd>{t!.lines}</dd></div>
-            <div><dt>You can forget here</dt><dd>{t!.forgettable}</dd></div>
+            <div><dt>You can delete here</dt><dd>{t!.forgettable}</dd></div>
             {t!.keptByApps > 0 && <div><dt>Kept by apps</dt><dd>{t!.keptByApps}</dd></div>}
           </dl>
           {r.failed.length > 0 && <p class="rcpt-failed" role="note">Mini could not read {r.failed.length === 1 ? "one line" : `${r.failed.length} lines`} just now. <button type="button" class="rcpt-link" onClick={() => void reload()}>Read again</button></p>}
           <footer class="rcpt-foot">
-            <span>Thank you for using a browser that tells you.</span>
             <div class="rcpt-tools">
               <Button size="sm" icon="copy" onClick={() => void copy()}>Copy</Button>
               <Button size="sm" icon="download" onClick={save}>Save as text</Button>
@@ -98,10 +97,10 @@ function ReceiptBody() {
       )}
       <ErrorNote error={act.error} />
       <p class="rcpt-said" role="status" aria-live="polite">{said}</p>
-      <Setting id="receipt-daily-note" title="Tell me when it's ready" sub={receiptDailyNote.value ? "On: a quiet note after 6 pm, once a day." : "Off: open it here or from the palette."}
+      <Setting id="receipt-daily-note" title="Tell me when it's ready" sub={receiptDailyNote.value ? "A quiet note after 6 pm, once a day." : "Off. You can always open it here."}
         control={<Toggle on={receiptDailyNote.value} label="Tell me when it's ready" onChange={(v) => void setReceiptDailyNote(v, (k, val) => api.saveCoreSettings({ [k]: val }) as Promise<void>)} />} />
       {ask && (
-        <ConfirmDialog title={`Forget ${ask.forgetWhat ?? ask.label.toLowerCase()}?`} sub="This can't be undone." confirm="Forget" danger busy={act.busy} error={act.error}
+        <ConfirmDialog title={`Delete ${ask.forgetWhat ?? ask.label.toLowerCase()}?`} sub="This can't be undone." confirm="Delete" danger busy={act.busy} error={act.error}
           onConfirm={() => void forget(ask)} onClose={() => setAsk(null)}>
           <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{amountText(ask)} on {device}. {ask.note ?? ""}</div>
         </ConfirmDialog>
@@ -123,7 +122,7 @@ function Line({ l, busy, onForget }: { l: ReceiptLine; busy: boolean; onForget: 
       {l.note && <div class="rcpt-note">{l.note}</div>}
       {l.forget ? (
         <div class="rcpt-act">
-          <Button size="sm" kind="ghost" icon="trash" disabled={busy || !canForget(l)} label={`Forget ${l.forgetWhat ?? l.label.toLowerCase()}`} onClick={onForget}>Forget</Button>
+          <Button size="sm" kind="ghost" icon="trash" disabled={busy || !canForget(l)} label={`Delete ${l.forgetWhat ?? l.label.toLowerCase()}`} onClick={onForget}>Delete</Button>
         </div>
       ) : l.keptBy && app ? (
         <div class="rcpt-act">

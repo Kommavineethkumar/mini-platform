@@ -86,10 +86,10 @@ describe("receipt text", () => {
     expect(t).toContain("  On this Mac, for 90 days. 6 from today");
     expect(t).toContain("  No page text.");
     expect(t).toMatch(/^Agent memory notes \.+ Kept by Agent$/m);
-    expect(t).toMatch(/^You can forget here \.+ 1$/m);
+    expect(t).toMatch(/^You can delete here \.+ 1$/m);
     expect(t).toMatch(/^Kept by apps \.+ 1$/m);
     expect(t).toContain("Mini could not read one line just now.");
-    expect(rows.at(-1)).toBe("Thank you for using a browser that tells you.");
+    expect(rows.at(-1)).toMatch(/^(- )+-$/);
     // every dotted row is the same width
     const dotted = rows.filter((r) => / \.+ /.test(r));
     expect(new Set(dotted.map((r) => r.length)).size).toBe(1);

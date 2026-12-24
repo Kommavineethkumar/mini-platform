@@ -89,7 +89,7 @@ describe("journal", () => {
     expect(journal.value.entries).toHaveLength(0);
     expect(localStorage.getItem(journalKey(activeWorkspaceId.peek()))).toContain('"entries":[]');
     const t = toasts.value.at(-1)!;
-    expect(t.text).toBe("Forgot the journal.");
+    expect(t.text).toBe("Deleted the journal.");
     t.onAction!();
     expect(journal.value.entries).toHaveLength(3);
   });
@@ -166,7 +166,7 @@ describe("activity log", () => {
     expect(act).toHaveBeenCalledWith({ since: midnight, limit: HOST_PAGE });
     expect(l).toMatchObject({ count: 2, keepsFor: "for 90 days" });
     expect(l.forget).toBeUndefined();
-    expect(l.note).toContain("can't be forgotten here");
+    expect(l.note).toContain("can't be deleted here");
   });
 
   it("says when the organization holds it", async () => {

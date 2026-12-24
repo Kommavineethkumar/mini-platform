@@ -29,11 +29,11 @@ it("with the lab off, says a film from before is kept and forgets it after a con
   act(() => render(h(TapeSection, {}), root));
   expect(root.textContent).toContain("A film from before is kept");
   expect(root.textContent).toContain("2 moments kept");
-  expect(button("Forget this hour")).toBeUndefined(); // the lab is off: only forgetting it all is offered
+  expect(button("Delete the last hour")).toBeUndefined(); // the lab is off: only forgetting it all is offered
   expect(ids()).toEqual(["old", "new"]); // looking at it changes nothing
-  act(() => button("Forget the tape")?.click());
+  act(() => button("Delete the tape")?.click());
   expect(ids()).toEqual(["old", "new"]);
-  act(() => button("Forget")?.click());
+  act(() => button("Delete")?.click());
   expect(localStorage.getItem(TAPE_KEY)).toBeNull();
   expect(root.textContent).toBe(""); // nothing left to forget, so the section goes
 });
@@ -44,13 +44,13 @@ it("with the lab on, forgets the last hour, then the whole tape after a confirm"
   act(() => render(h(TapeSection, {}), root));
   expect(root.textContent).toContain("Desk tape");
   expect(root.textContent).toContain("2 moments on the tape.");
-  act(() => button("Forget this hour")!.click());
+  act(() => button("Delete the last hour")!.click());
   expect(ids()).toEqual(["old"]);
   expect(root.textContent).toContain("1 moment on the tape.");
-  act(() => button("Forget the tape")!.click());
+  act(() => button("Delete the tape")!.click());
   expect(ids()).toEqual(["old"]); // nothing is deleted before the confirm
-  act(() => button("Forget")!.click());
+  act(() => button("Delete")!.click());
   expect(localStorage.getItem(TAPE_KEY)).toBeNull();
   expect(root.textContent).toContain("Nothing is on the tape yet.");
-  expect(button("Forget the tape")!.disabled).toBe(true);
+  expect(button("Delete the tape")!.disabled).toBe(true);
 });
