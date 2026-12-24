@@ -58,7 +58,7 @@ import { useRunTime, type RunTime } from "./runtime/useRunTime";
 import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
 import { terminalAsks, type TerminalAsks } from "./openTerminal";
 import { EndedRun, putBack } from "./endedRun";
-import { keepRuns, type LastRun, readRuns } from "./keptRun";
+import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -1166,9 +1166,9 @@ export function App() {
   // A prompt's own title ("ana@laptop: ~/work/site") is cut in a tab before the part that tells it apart, so the tab names the folder
   // as the row in Mini's sidebar does. The whole title is in the tooltip.
   /** A tab whose shell stopped with Mini still says what it was: its own name, else the folder a new session opens in. */
-  const endedName = (id: string) => { const p = places.current[id]; return p?.name || (p?.cwd ? basename(p.cwd) : "") || "shell"; };
-  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || endedName(t.focus);
-  const tabLabel = (t: Tab) => { const v = t.name ? undefined : sessionsRef.current.find((s) => s.id === t.focus); return v ? rowName(v) : t.name || endedName(t.focus); };
+  const nameOfEnded = (id: string) => { const p = places.current[id]; return endedName(p, p?.cwd ? basename(p.cwd) : "", runs.current[id]); };
+  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || nameOfEnded(t.focus);
+  const tabLabel = (t: Tab) => { const v = t.name ? undefined : sessionsRef.current.find((s) => s.id === t.focus); return v ? rowName(v) : t.name || nameOfEnded(t.focus); };
 
   /** The pane with the keyboard fills its tab, or every pane shows again. */
   const fillPane = (key = activeTabRef.current) =>
