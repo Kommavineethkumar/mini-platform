@@ -1,0 +1,33 @@
+/* Controls for what's playing (Labs): the control in the top bar and its panel (PlayerPill.tsx). It fades in once and moves nothing else. */
+.pl-pill { display: inline-flex; align-items: center; min-width: 0; min-height: var(--hit-sm); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); white-space: nowrap; animation: pl-in var(--dur-enter) var(--ease); }
+@keyframes pl-in { from { opacity: 0; } }
+.pl-pill > button { display: inline-flex; align-items: center; min-height: var(--hit-sm); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); cursor: default; }
+.pl-pill > button:hover { background: var(--hover); color: var(--ink); }
+.pl-pill > button:focus-visible, .pl-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pl-title { gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill) 0 0 var(--r-pill); }
+.pl-title-t { max-width: var(--pl-title, 168px); overflow: hidden; text-overflow: ellipsis; }
+.pl-icon { display: inline-flex; flex: none; color: var(--muted); }
+.pl-b { gap: var(--sp-05); padding: 0 var(--sp-15); }
+.pl-pill > .pl-b:last-of-type { padding-inline-end: var(--sp-2); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
+.pl-n { color: var(--muted); }
+/* Voice's own pill grows from the middle of the bar while it works: this one gives it room. */
+.pl-pill[data-brief] .pl-title-t, .pl-pill[data-tight] .pl-title-t, .tb-center.idle:is(:hover, :focus-within) ~ .tb-right .pl-title-t { width: 0; }
+.pl-pill[data-brief] .pl-title, .pl-pill[data-tight] .pl-title { gap: 0; }
+
+.pl-panel { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2); font-size: var(--fs-sm); color: var(--ink); }
+.pl-head, .pl-other { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.pl-go { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; min-height: var(--hit-sm); justify-content: center; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; }
+.pl-go:hover { background: var(--hover); }
+.pl-name, .pl-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-head .pl-name { font-weight: var(--fw-semibold); }
+.pl-from { color: var(--muted); font-size: var(--fs-meta); }
+.pl-times { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.pl-main { justify-content: center; }
+.pl-row > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.pl-label { color: var(--muted); }
+.pl-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.pl-said { color: var(--ink2); }
+.pl-said:empty { display: none; }
+.pl-others { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: var(--sp-2) 0 0; list-style: none; border-top: 1px solid var(--hair); }
+@media (forced-colors: active) { .pl-pill { border: 1px solid CanvasText; } }
