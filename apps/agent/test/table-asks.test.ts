@@ -7,7 +7,10 @@ import { runTurn } from "../src/core/loop";
 import { addCard, emptyBoard, runNight } from "../src/core/nightcrew";
 import { MemoryEngine } from "../src/core/memory";
 import { DEFAULT_PRICES } from "../src/core/pricing";
+import { createGoal } from "../src/core/goal";
+import { TABLE_STAND_IN } from "../src/core/one-question";
 import { ExecutionCheckpoint } from "../src/core/resume";
+import { runMayShare } from "../src/core/run-card";
 import { AgentSession } from "../src/core/session";
 import { AgentStore } from "../src/core/store";
 import { namesTable, NOT_ASKED, personAsked, SAID_NO, tableInput, tableQuestion, tableSeen, UNANSWERED } from "../src/core/tableAsks";
@@ -20,7 +23,7 @@ import { action, done, FakePlatform, opts, type Script, text, tool } from "./fak
 const table = (id: string): ActionInfo => ({ ...action(id), input: { type: "object", properties: { path: { type: "string" }, question: { type: "string" }, asked: { type: "boolean" }, tzOffsetMinutes: { type: "number" } }, required: ["path"] } });
 const LOOK = "tables__look__v1", ANSWER = "tables__answer__v1";
 const ACTIONS = [table("tables.look.v1"), table("tables.answer.v1"), action("files.list.v1"), action("browser.read.v1")];
-const OUT = { clear: true, path: "Money/Orders.xlsx", file: "Orders.xlsx", say: "Add up Amount, only where Category is Travel", answer: "Amount added up: $4,856.19, from 25 rows", rows: { columns: [], cells: [], of: 25 }, notes: [], open: { path: "Money/Orders.xlsx", sheet: "Orders", ask: { asked: { measure: { of: "sum", column: 4 } }, names: { 4: "Amount" } } }, untrusted: { source: "Orders.xlsx", notice: "data" } };
+const OUT = { private: true, clear: true, path: "Money/Orders.xlsx", file: "Orders.xlsx", say: "Add up Amount, only where Category is Travel", answer: "Amount added up: $4,856.19, from 25 rows", rows: { columns: [], cells: [], of: 25 }, notes: [], open: { path: "Money/Orders.xlsx", sheet: "Orders", ask: { asked: { measure: { of: "sum", column: 4 } }, names: { 4: "Amount" } } }, untrusted: { source: "Orders.xlsx", notice: "data" } };
 const ASK = { path: "Money/Orders.xlsx", question: "how much on travel", asked: true, dayFirst: false };
 const Q = "How much did we spend on travel in Orders.xlsx?";
 const make = (script: Script[] = [[tool("t1", ANSWER, ASK), done("tool_use")], [text("$4,856.19."), done()]]) => {
@@ -79,6 +82,30 @@ describe("the person's own message", () => {
 });
 
 describe("what stays of it", () => {
+  it("does not send the rows along with a later message; the answer the Agent wrote stays, and the step for the person", async () => {
+    const p = make();
+    p.invokeImpl = () => ({ status: "ok", output: { ...OUT, rows: { columns: ["Person"], cells: [["Omar Lindqvist"]], of: 25 } } });
+    const first = await runTurn(p, { text: Q, options: asked() });
+    expect(p.said()).toContain("Omar Lindqvist");
+    p.script.push([text("Sure."), done()]);
+    await runTurn(p, { text: "Thanks", conversationId: first.conversation.id, options: opts({ origin: "ui" }) });
+    const later = JSON.stringify(p.requests.at(-1)?.messages);
+    expect([later.includes("Omar Lindqvist"), later.includes(TABLE_STAND_IN), later.includes("$4,856.19.")]).toEqual([false, true, true]);
+    expect(JSON.stringify(first.run.steps)).toContain("Omar Lindqvist");
+    // Nor to the background summaries, another chat or a phone's card.
+    expect(runMayShare(first.run)).toBe(false);
+  });
+
+  it("answers nothing once a goal has the run go on by itself", async () => {
+    const p = make([[tool("t1", ANSWER, ASK), done("tool_use")], [text("first"), done()], [tool("t2", ANSWER, ASK), done("tool_use")], [text("second"), done()], [text("second"), done()]]);
+    const made = createGoal({ objective: "Sort out the travel costs", now: 1, newId: (k) => `${k}_1` });
+    if ("error" in made) throw new Error(made.error);
+    await new AgentStore(p.store).saveConversation(chat({ goal: made.goal }));
+    await runTurn(p, { text: Q, conversationId: "conv_1", mustExist: true, options: asked() });
+    expect(p.invocations).toHaveLength(1);
+    expect(p.requests.length).toBeGreaterThan(3);
+  });
+
   it("keeps a figure from a table out of the memory that other chats, bots and schedules read", async () => {
     const kept = async (script: Script[]) => {
       const p = make(script);

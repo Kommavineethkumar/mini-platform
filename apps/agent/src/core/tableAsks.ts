@@ -6,8 +6,8 @@ import type { ActionInfo, Conversation, ModelMessage, Run, RunOptions } from "./
 
 export const TABLES_APP = "dev.mini.tables";
 const LOOK = "tables.look.v1", ANSWER = "tables.answer.v1";
-const READS: ReadonlySet<string> = new Set([LOOK, ANSWER]);
-export const isTableRead = (a: Pick<ActionInfo, "id" | "appId"> | undefined): boolean => !!a && a.appId === TABLES_APP && READS.has(a.id);
+export const TABLE_READS: ReadonlySet<string> = new Set([LOOK, ANSWER]);
+export const isTableRead = (a: Pick<ActionInfo, "id" | "appId"> | undefined): boolean => !!a && a.appId === TABLES_APP && TABLE_READS.has(a.id);
 
 /**
  * Whether this run answers the person's own message in their own chat. `asked` is set for that one message (core/session.ts), is
@@ -23,7 +23,7 @@ const MINIS = ["asked", "dayFirst", "tzOffsetMinutes"] as const;
 export interface AskedHere { /** How the person's device writes 03/04/2026. */ dayFirst?: boolean; tzOffsetMinutes?: number }
 /** The input as it goes to the host. Every platform sends every call through this; `here` only comes with a call the loop marked. */
 export function tableInput(action: string, input: unknown, here?: AskedHere): unknown {
-  if (!READS.has(action)) return input;
+  if (!TABLE_READS.has(action)) return input;
   const given = input && typeof input === "object" && !Array.isArray(input) ? { ...(input as Record<string, unknown>) } : {};
   for (const k of MINIS) delete given[k];
   return here ? { ...given, asked: true, ...here } : given;
@@ -58,7 +58,7 @@ export function namesTable(words: string, path: string): boolean {
 }
 /** Whether an earlier answer of this chat came from the same file: the person named it then, or said yes. Without a path: from any table. */
 export function tableSeen(history: readonly ModelMessage[], path?: string): boolean {
-  const names = new Set([...READS].map((id) => id.replaceAll(".", "__"))), calls = new Set<string>();
+  const names = new Set([...TABLE_READS].map((id) => id.replaceAll(".", "__"))), calls = new Set<string>();
   for (const m of history) {
     if (typeof m.content === "string") continue;
     for (const b of m.content) {

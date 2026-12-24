@@ -3454,7 +3454,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // this chat answered from before, or one they say yes to now. What a page or another file says never opens a third one.
     const table = isTableRead(action);
     if (table) {
-      if (!tablesAsked) return { type: "tool_result", toolUseId: tu.id, content: NOT_ASKED, isError: true };
+      // Once a goal has the run go on by itself, it is no longer the answer to what the person asked.
+      if (!tablesAsked || goalDriven) return { type: "tool_result", toolUseId: tu.id, content: NOT_ASKED, isError: true };
       const path = tablePath(input);
       if (path && !tablesAnswered.has(path) && !namesTable(run.prompt, path) && !tableSeen(conv!.history, path)) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: NO_ONE, isError: true };

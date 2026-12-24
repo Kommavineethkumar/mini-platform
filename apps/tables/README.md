@@ -78,8 +78,9 @@ most 10 of the rows behind it. When the words are not clear it says which it cou
   chat (`apps/agent/src/core/tableAsks.ts`), so bots, schedules, mail, board tasks, playbooks, helpers and resumed runs have none;
 - "Let the Agent answer from my tables when I ask" is on.
 
-A file the person did not name in that message or earlier in the chat gets a card first. Nothing is written and nothing is kept here; the
-chat keeps the answer, and the Agent keeps it out of its memory. The file as saved is what counts, up to 4 MB, and at most as many cells as
+A file the person did not name in that message or earlier in the chat gets a card first. Nothing is written and nothing is kept here. The
+chat keeps the answer and its step. `private: true` on both keeps the run out of the Agent's memory, background summaries and other
+chats, and the rows go to the model for that one question only (`apps/agent/src/core/one-question.ts`). The file as saved is what counts, up to 4 MB, and at most as many cells as
 a worker's memory holds. `open` in the answer is what `desk.openAt()` takes, so a press under the Agent's answer shows it here with its rows.
 
 **The Agent cannot change a table through this app.** Do not add an action that does, or give these two a wider door, without the person's word.

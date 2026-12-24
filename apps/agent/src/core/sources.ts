@@ -249,9 +249,8 @@ export const MAX_WRITTEN_SOURCES = 20;
 const plain = (s: string) => s.replace(/\[/g, "(").replace(/\]/g, ")").replace(/[`<>|\\*]/g, " ").replace(/\s+/g, " ").trim();
 const linkUrl = (url: string) => url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/[<>\s]/g, encodeURIComponent);
 
-/** One source as Notes keeps it: a page is a link, a PDF its path and page in words, a table its path and what was asked, a note a link to it. Null when it names no place. */
+/** One source as Notes keeps it: a page is a link, a PDF its path and page in words, a note a link to it. Null when it names no place. */
 export function sourceMarkdown(s: Source): string | null {
-  if (s.table) return [plain(s.table.path), plain(s.table.say ?? "")].filter(Boolean).join(" · ");
   const ref = s.ref ?? parseSource({ kind: "page", url: s.url, title: s.title });
   if (!ref) return null;
   const title = plain(ref.title ?? s.title ?? "");

@@ -44,7 +44,6 @@ describe("the sources under an answer", () => {
     expect([chip.textContent, chip.title]).toEqual(["Orders.xlsx · Add up Amount", "Orders.xlsx · Add up Amount\nOpen in Tables"]);
     await act(() => chip.click());
     expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.tables", view: "main", slot: "pane", params: { path: "Money/Orders.xlsx", sheet: "Orders", ask } });
-    expect(withSources("It was $4,856.19.", [{ title: "Orders.xlsx", how: "read", table: { path: "Money/Orders.xlsx", say: "Add up Amount" } }])).toBe("It was $4,856.19.\n\n## Sources\n\n1. Money/Orders.xlsx · Add up Amount");
   });
 
   it("opens the whole list, what was read apart from what only came up, and closes it again", async () => {
