@@ -13,7 +13,7 @@ export function tileColor(seed: string): string {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export function tileSvg(letter: string, color: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><text x="16" y="22" text-anchor="middle" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="18" font-weight="700" fill="#fff">${esc(letter)}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><text x="16" y="22" text-anchor="middle" font-family="-webkit-system-font,-apple-system,Helvetica,Arial,sans-serif" font-size="18" font-weight="700" fill="#fff">${esc(letter)}</text></svg>`;
 }
 
 export const svgDataUrl = (svg: string) => "data:image/svg+xml," + encodeURIComponent(svg);

@@ -23,6 +23,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
+import "./frame/linux.css";
 import { isLabKey, isRecentAct, isRunKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
