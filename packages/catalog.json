@@ -39322,14 +39322,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "sha256": "1a7f116a8fe06da7baf470384b102799f459104b17015c27e62ad053e3052a79",
     "size": 464961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39358,7 +39358,7 @@
         {
           "id": "moldable.eval.v1",
           "title": "Run a script and look at the result",
-          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/line/treemap, defineView({title, when, build}).",
           "input": {
             "type": "object",
             "properties": {
