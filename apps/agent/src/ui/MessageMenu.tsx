@@ -22,7 +22,7 @@ import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { answerRequest, questionOf, replySelection, sendAnswer } from "./sendTo";
+import { answerRequest, questionOf, readAnswer, replySelection, sendAnswer } from "./sendTo";
 import { WORDS_EVENT, type WordsAsk } from "./selectionWords";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
@@ -313,99 +313,105 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
+      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={14} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
-              {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={14} />Copy</span></button>}
               {text.trim() && what === "answer" && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void copy("plain")}>
-                  <span class="l"><Icon name="copy" size={13} />Copy as plain text</span>
+                  <span class="l"><Icon name="copy" size={14} />Copy as plain text</span>
                   <span class="s">Without Markdown symbols</span>
                 </button>
               )}
               {text.trim() && what === "answer" && sources.length > 0 && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void copy("sources")}>
-                  <span class="l"><Icon name="copy" size={13} />Copy with sources</span>
+                  <span class="l"><Icon name="copy" size={14} />Copy with sources</span>
                   <span class="s">The answer and the {plural(sources.length, "source")} it read</span>
                 </button>
               )}
               {text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.picked; close(); c.set({ prefill: { text: quoteText(part || text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
-                  <span class="l"><Icon name="chat" size={13} />Quote in reply</span>
+                  <span class="l"><Icon name="chat" size={14} />Quote in reply</span>
                   {open.picked ? <span class="s">Just the part you selected</span> : null}
                 </button>
               )}
               {text.trim() && what === "message" && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
-                  <span class="l"><Icon name="pin" size={13} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
+                  <span class="l"><Icon name="pin" size={14} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
                   {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
                 </button>
               )}
               {door?.scope.capabilities.canWrite && text.trim() && what === "message" && (
                 <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.prompts(text.trim()); }}>
-                  <span class="l"><Icon name="users" size={13} />Share as a prompt…</span>
+                  <span class="l"><Icon name="share" size={14} />Share as a prompt…</span>
                   <span class="s">{door.team} can use it too</span>
                 </button>
               )}
               {text.trim() && what === "answer" && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
-                  <span class="l"><Icon name="bookmark" size={13} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
+                  <span class="l"><Icon name="bookmark" size={14} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
                   {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
                 </button>
               )}
               {notes && text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
-                  <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
+                  <span class="l"><Icon name="note" size={14} />{SAVE_TO_NOTES_LABEL}</span>
                   {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
                 </button>
               )}
               {notes && text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={toApp}>
-                  <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
+                  <span class="l"><Icon name="send" size={14} />{SEND_TO}</span>
                   {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
+                </button>
+              )}
+              {notes && what === "answer" && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.part; close(); readAnswer(c, notes, itemId, text, part); }}>
+                  <span class="l"><Icon name="speaker" size={13} />Read aloud</span>
+                  {open.part ? <span class="s">Only the part you selected</span> : null}
                 </button>
               )}
               {readable && open.words && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { if (open.words) lookFor({ kind: "words", ...open.words }); }}>
-                  <span class="l"><Icon name="search" size={13} />Where does this come from?</span>
+                  <span class="l"><Icon name="search" size={14} />Where does this come from?</span>
                   <span class="s">Looks for the part you selected in what it read</span>
                 </button>
               )}
               {readable && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => lookFor({ kind: "answer" })}>
-                  <span class="l"><Icon name="book" size={13} />Check against its sources</span>
+                  <span class="l"><Icon name="book" size={14} />Check against its sources</span>
                   <span class="s">Looks for each sentence in what it read</span>
                 </button>
               )}
               {slides && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
-                  <span class="l"><Icon name="present" size={13} />Save as slides</span>
+                  <span class="l"><Icon name="present" size={14} />Save as slides</span>
                   <span class="s">A PowerPoint file you can edit</span>
                 </button>
               )}
               {stickies && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
-                  <span class="l"><Icon name="grid" size={13} />Put on a board</span>
+                  <span class="l"><Icon name="grid" size={14} />Put on a board</span>
                   <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
                 </button>
               )}
               {onRoutine && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRoutine(); }}>
-                  <span class="l"><Icon name="clock" size={13} />{MAKE_ROUTINE_LABEL}</span>
+                  <span class="l"><Icon name="clock" size={14} />{MAKE_ROUTINE_LABEL}</span>
                   <span class="s">Send the same message on a schedule</span>
                 </button>
               )}
               {onRegenerate && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRegenerate(); }}>
-                  <span class="l"><Icon name="sync" size={13} />Regenerate</span>
+                  <span class="l"><Icon name="refresh" size={14} />Regenerate</span>
                   <span class="s">Ask again for a new answer. This one is kept.</span>
                 </button>
               )}
               <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>
-                <span class="l"><Icon name="split" size={13} />Fork from here</span>
+                <span class="l"><Icon name="split" size={14} />Fork from here</span>
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
               </button>
             </>

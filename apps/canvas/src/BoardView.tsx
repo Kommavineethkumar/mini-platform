@@ -797,7 +797,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   }
   if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
-  if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
+  if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
     { label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) },
@@ -810,7 +810,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
-  if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
+  if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "eye", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
   const moreRest: MoreRow[] = narrow ? [
     { label: "Zoom to fit", icon: "map", sub: `Now ${Math.round(vp.zoom * 100)}%`, run: fit },
     { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
@@ -896,7 +896,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     <fieldset class={narrow ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
-      {narrow && canComment && focus && <IconButton icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
+      {narrow && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
   ) : null;
@@ -964,14 +964,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
         {!readOnly && (
           <span class="group hist-group">
-            <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={!historyLen.undo} onClick={() => travel("undo")} />
-            <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={!historyLen.redo} onClick={() => travel("redo")} />
+            <IconButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={!historyLen.undo} onClick={() => travel("undo")} />
+            <IconButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={!historyLen.redo} onClick={() => travel("redo")} />
           </span>
         )}
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
         {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
         {!narrow && selActions}
-        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
+        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
@@ -1551,7 +1551,7 @@ class LayerRow extends Component<LayerRowProps> {
     const inside = `${holds} ${holds === 1 ? "layer" : "layers"} inside`;
     const locked = isLocked(shape as Shape), hidden = isHidden(shape as Shape);
     const mark = (what: LayerFlag, set: boolean, icon: string, verb: string, title: string) => (flag || set) && (
-      <button type="button" class="layer-mark" tabIndex={tabIndex} data-set={set ? "" : undefined} data-layer-mark={what} disabled={!flag} aria-label={`${verb} ${name}`} title={title} onClick={() => flag?.(id, what, !set)}>{what === "locked" && !set ? <OpenLock size={13} /> : <Icon name={icon} size={13} />}</button>
+      <button type="button" class="layer-mark" tabIndex={tabIndex} data-set={set ? "" : undefined} data-layer-mark={what} disabled={!flag} aria-label={`${verb} ${name}`} title={title} onClick={() => flag?.(id, what, !set)}>{what === "locked" && !set ? <OpenLock size={14} /> : <Icon name={icon} size={14} />}</button>
     );
     return (
       <li data-flip-key={id} data-holds={holds ? "" : undefined} data-marked={locked || hidden ? "" : undefined} data-off={off ? "" : undefined} data-on={on ? "" : undefined} style={{ paddingLeft: rowIndent(depth) }}>
@@ -1572,7 +1572,7 @@ class LayerRow extends Component<LayerRowProps> {
           {mark("hidden", hidden, hidden ? "eyeoff" : "eye", hidden ? "Show" : "Hide", hidden ? "Hidden: not drawn or exported. Show" : "Hide on the board")}
         </span>
         {holds > 0 && <button type="button" class="layer-fold" tabIndex={tabIndex} data-layer-fold={id} aria-expanded={!folded} aria-label={`${name}, ${inside}`} title={folded ? `Show ${inside}` : `Hide ${inside}`} onClick={() => this.props.fold(id)}>
-          {folded && <span class="num">{holds}</span>}<Icon name="down" size={13} />
+          {folded && <span class="num">{holds}</span>}<Icon name="down" size={14} />
         </button>}
       </li>
     );

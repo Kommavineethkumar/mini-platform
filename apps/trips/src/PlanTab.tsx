@@ -119,7 +119,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
           <MenuSep />
           {next && <MenuItem icon="down" shortcut="Alt+Down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
           {back && <MenuItem icon="up" shortcut="Alt+Up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
-          {days.length > 1 && <MenuItem icon="right" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
+          {days.length > 1 && <MenuItem icon="move" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
           {at.day && <MenuItem icon="star" onClick={ask(() => void move(at, ""))}>Move to Ideas</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>

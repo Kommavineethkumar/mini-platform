@@ -131,7 +131,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .start-typed { flex: 1 1 300px; min-width: 0; max-width: 460px; }
 .schedule-app .start-said { display: flex; align-items: baseline; gap: var(--sp-1); margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .start-said:empty { display: none; }
-.schedule-app .start-said svg { flex: none; align-self: center; }
+.schedule-app .start-said svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .schedule-app .start-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit); }
 .schedule-app .week-blocks { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--raised); }
 .schedule-app .week-blocks h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
@@ -793,6 +793,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-write { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .du-write > :first-child { flex: 1 1 200px; min-width: 0; }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
+/* What a search found in what was written down in meetings (SaidLines.tsx). */
+.said-found { flex: none; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-35); border-bottom: 1px solid var(--hair); }
+.said-head { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.said-list { margin: 0; padding: 0; list-style: none; }
 /* "Your next steps" (NextStepsDialog.tsx). A tick strikes the words through and leaves the row where it is. */
 .next-steps { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ns-list { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }

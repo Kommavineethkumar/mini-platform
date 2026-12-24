@@ -13,6 +13,8 @@ import { apps, contexts, eventTaps, focusedId, layout, toasts } from "../state/s
 import { askId, askValue, pickId, pickValue } from "../state/itemQuestionLogic";
 import { resetQuestionsForTests } from "../state/itemQuestions";
 import { resetStatusForTests, wireStatus } from "../state/teamStatus";
+import { wordValue } from "../state/teamWords";
+import { lookWords, resetWordsForTests, setMarksWords, wordsSheet } from "../state/teamWordsStore";
 import { DiscussionButton } from "./DiscussionButton";
 import { COPY_LINK, DISCUSS, HAND_OVER, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { ItemDiscussion } from "./ItemDiscussion";
@@ -26,7 +28,7 @@ const NO_BODY = { title: "", scope: { kind: "", id: "" }, body: "", ops: [] } as
 const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
-  tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>,
+  tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
   picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false,
 }));
 /** What must be there, or the test stops here. */
@@ -75,6 +77,7 @@ vi.mock("../api/client", async (orig) => {
   const req = async (method: string, path: string, body = NO_BODY) => {
     if (portal.offline) throw new TypeError("Failed to fetch");
     if (path.includes("/status")) return json({ head: 1, entries: portal.status });
+    if (path.includes("/words")) return json({ head: 1, entries: portal.words });
     if (path.includes("/picks")) {
       if (portal.noPicks) throw new TypeError("Failed to fetch");
       if (method === "GET") return json({ head: portal.picksHead, entries: Object.fromEntries(portal.picks) });
@@ -147,7 +150,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, picks: new Map(), picksHead: 0, noPicks: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -157,7 +160,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = [];
-  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetQuestionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -194,6 +197,21 @@ describe("looking", () => {
     expect(portal.log).toContain("POST orgs/org/conversations/cnv_1/read");
     await click(must(count()));
     expect(document.querySelector(".idisc")).toBeNull();
+  });
+
+  it("marks the team's own words in a comment, once each, and a press opens the list at that word", async () => {
+    portal.words = { "word:a": { value: wordValue({ word: "NPI", means: "New product introduction" }, "Priya"), seq: 1, by: "u_priya", at: 1 }, "word:b": { value: wordValue({ word: "QBR", asked: { id: "u_dev", name: "Dev" } }, "Dev"), seq: 1, by: "u_dev", at: 1 } };
+    talk("launch", ["NPI for @{user:u_dev}: https://example.com/NPI then NPI and QBR", "The NPI again"]);
+    await show(); await act(async () => { await lookWords(true); });
+    await open();
+    const marks = () => [...sheet().querySelectorAll<HTMLElement>(".mini-word")];
+    expect(marks().map((m) => m.textContent)).toEqual(["NPI", "NPI"]);
+    expect(said()).toEqual(["NPI for @Dev: https://example.com/NPI then NPI and QBR", "The NPI again"]);
+    await click(marks()[1]);
+    expect(wordsSheet.value?.find).toBe("NPI");
+    // Whoever knows them all can do without, on this computer.
+    await act(async () => { setMarksWords(false); });
+    expect([marks().length, said()[1]]).toEqual([0, "The NPI again"]);
   });
 
   it("closes on Escape and gives the keyboard back", async () => {
@@ -662,6 +680,26 @@ describe("a question with answers", () => {
     expect(box().value).toBe("");
     // One's own question does not wait for oneself.
     expect(strip()).toEqual([]);
+  });
+
+  it("asks a teammate by name: @ in the question lists people, and Enter picks one before it goes on to the answers", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await click(button("Ask with answers", sheet()));
+    await type(field("Question"), "@Pri");
+    expect(field("Question").getAttribute("aria-expanded")).toBe("true");
+    await press(field("Question"), "Escape");
+    // Escape closes the list and not the form.
+    expect([field("Question").value, field("Question").getAttribute("aria-expanded")]).toEqual(["@Pri", "false"]);
+    await type(field("Question"), "@Priy");
+    await press(field("Question"), "Enter");
+    expect([field("Question").value, document.activeElement]).toEqual(["@Priya ", field("Question")]);
+    await type(field("Question"), "@Priya Blue or green?");
+    await press(field("Question"), "Enter");
+    expect(document.activeElement).toBe(field("Answer 1"));
+    await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "Green");
+    await click(button("Ask", sheet()));
+    expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} Blue or green?\n1. Blue\n2. Green", subject: "question" });
   });
 
   it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
