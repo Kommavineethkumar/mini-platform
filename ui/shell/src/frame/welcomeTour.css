@@ -10,7 +10,7 @@
 .welcome-tour-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .welcome-tour-eye { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
 .welcome-tour-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.welcome-tour-line { margin: 0; text-wrap: wrap; }
+.welcome-tour-line { margin: 0; }
 .welcome-tour-fine { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .welcome-tour-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .welcome-tour-foot > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); } /* the quiet button's word lines up with the text above it */
