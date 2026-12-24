@@ -63,6 +63,7 @@ pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
+mod agent_project; // what an external agent is told when it works in a project folder
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
