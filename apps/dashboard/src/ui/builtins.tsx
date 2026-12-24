@@ -16,6 +16,7 @@ import { buildBriefing, type AppSource, type BriefingInput, type SectionState } 
 import { audience, redact, showsAll } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
+import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { Resume } from "./Resume";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
@@ -63,7 +64,7 @@ function Today({ state }: { state: WState }) {
             <li class="li td-i" key={s.id} data-state={s.state}>
               <div class="td-row">
                 <button type="button" class="li-main" aria-label={`${s.label}: ${s.headline}`} onClick={() => { if (s.open) store.open(s.open); }}>
-                  <span class="li-ic"><Icon name={s.icon as never} size={15} /></span>
+                  <span class="li-ic"><Icon name={s.icon as never} size={14} /></span>
                   <span class="li-tx"><span class="li-t">{s.label}</span><span class="li-s">{s.headline}</span></span>
                 </button>
                 {s.state !== "idle" && s.badge !== "Clear" && <Pill kind={BRIEF_PILL[s.state]}>{s.badge}</Pill>}
@@ -100,10 +101,13 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
-      <div class="g-top">
-        <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
-        <span class="g-date num">{c.date} · {c.time}</span>
-        {!preview && inst.input?.back !== false && <Resume />}
+      <div class="g-head">
+        <div class="g-top">
+          <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
+          <span class="g-date num">{c.date}<span class="g-time"> · {c.time}</span></span>
+          {!preview && inst.input?.back !== false && <Resume />}
+        </div>
+        {!preview && <NextLine id={inst.id} />}
       </div>
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
@@ -114,7 +118,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
               </div>
             } />
             <span class="c-spacer" />
-            <button type="submit" class="c-send" aria-label="Send to the Agent" disabled><Icon name="send" size={14} /></button>
+            <button type="submit" class="c-send" aria-label="Send to the Agent" title="Send to the Agent" disabled><Icon name="send" size={14} /></button>
           </>
         )} />
     </div>
@@ -286,7 +290,7 @@ function Links({ inst }: { inst: Instance }) {
       <div class="lk-all" role="list">
       {links.map((l) => (
         <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
-          <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={15} /></span>
+          <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={14} /></span>
           <span class="lk-t">{l.title}</span>
         </button>
       ))}

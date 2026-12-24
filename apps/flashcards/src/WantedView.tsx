@@ -1,4 +1,5 @@
 // Cards that wait for an answer (wanted.ts): the line on the deck's page, and the dialog that goes through them one by one.
+import { mini } from "@mini/sdk";
 import { Button, Dialog, ErrorNote } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
@@ -10,13 +11,16 @@ import type { Ways } from "./useWays";
 import type { Wanted } from "./wanted";
 
 export function WantedLine({ wanted, me, mayWrite, onOpen }: { wanted: readonly Wanted[]; me: string; mayWrite: boolean; onOpen: () => void }) {
-  const first = wanted[0];
+  const first = wanted[0], [can, setCan] = useState(false);
+  useEffect(() => mini.shared?.onInfo?.((info) => setCan(info.available)), []);
   if (!first) return null;
   const own = first.from === me, same = wanted.every((w) => w.from === first.from), n = wanted.length;
   return (
     <div class="news">
       <p role="status">{!same ? `${counted(n, "card")} need an answer.` : <>{own ? "You ask" : <><bdi>{first.who}</bdi> asks</>}{n === 1 ? " for the answer to a card." : ` for the answers to ${counted(n, "card")}.`}</>}</p>
-      {mayWrite && <Button size="sm" onClick={onOpen}>{own ? (n === 1 ? "Show it" : "Show them") : n === 1 ? "Answer it" : "Answer them"}</Button>}
+      {/* Mini's discussion of the deck, where naming a teammate sends them the way here. */}
+      {mayWrite && <span class="do">{own && same && can && <Button size="sm" kind="ghost" onClick={() => mini.shared?.discuss()}>Ask someone</Button>}
+        <Button size="sm" onClick={onOpen}>{own ? (n === 1 ? "Show it" : "Show them") : n === 1 ? "Answer it" : "Answer them"}</Button></span>}
     </div>
   );
 }

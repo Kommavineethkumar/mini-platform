@@ -162,7 +162,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
           {kept.length > 0 && <div class="muted" role="status">{plural(kept.length, "file")} {kept.length === 1 ? "stays" : "stay"} as {kept.length === 1 ? "it is" : "they are"} now. The turns still go back, and Undo leaves {kept.length === 1 ? "it" : "them"} alone.</div>}
           {skipped.length > 0 && (
             <div class="ag-rewind-conflict" role="alert">
-              <Icon name="warn" size={13} />
+              <Icon name="warn" size={14} />
               <span>{plural(skipped.length, "file")} {skipped.length === 1 ? "is" : "are"} left as {skipped.length === 1 ? "it is" : "they are"}, so no later work is lost.</span>
             </div>
           )}
@@ -225,7 +225,7 @@ export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: str
   useLayoutEffect(() => () => { active.current = null; }, []);
   return (
     <>
-      <IconButton icon="history" size={13} haspopup="dialog" expanded={!!at} disabled={locked}
+      <IconButton icon="history" size={14} haspopup="dialog" expanded={!!at} disabled={locked}
         label={locked ? "Rewind to here (wait for the run to finish first)" : "Rewind to here: take the chat and its files back to before this message"}
         onClick={(e) => {
           if (active.current) { close(active.current); return; }

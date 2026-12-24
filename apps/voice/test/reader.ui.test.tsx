@@ -14,11 +14,13 @@ import { fakeVoice } from "./fakeVoice";
 const h = vi.hoisted(() => ({
   state: null as unknown as VoiceSessionState, calls: [] as [string, unknown][], answer: undefined as unknown, kv: new Map<string, unknown>(), params: {} as unknown, pane: "p1",
   on: new Map<string, Set<(v: unknown) => void>>(), opened: [] as unknown[], errors: [] as string[], sent: [] as unknown[],
+  actions: [] as string[], answers: {} as Record<string, unknown>, asked: [] as [string, unknown][],
 }));
 vi.mock("@mini/sdk", async (real) => ({ parseIntentBack: (await real<typeof import("@mini/sdk")>()).parseIntentBack, mini: {
   on: (e: string, f: (v: unknown) => void) => { const s = h.on.get(e) ?? new Set(); s.add(f); h.on.set(e, s); return () => { s.delete(f); }; },
   get view() { return { id: "main", instance: h.pane, params: h.params }; },
-  activities: { onOpen: (f: (v: unknown) => void) => { h.on.set("activity.open", new Set([f])); return () => {}; } }, app: async () => null, cap: async () => [], invoke: async () => ({ status: "ok", output: { projects: [] } }),
+  activities: { onOpen: (f: (v: unknown) => void) => { h.on.set("activity.open", new Set([f])); return () => {}; } }, app: async () => null, cap: async () => [], context: { workspace: "local:ws_1" }, actions: { list: async () => h.actions.map((id) => ({ id })) },
+  invoke: async (id: string, input: unknown) => { h.asked.push([id, input]); return h.answers[id] ?? { status: "ok", output: { projects: [] } }; },
   intents: { send: async (r: unknown) => { h.sent.push(r); return { ok: true, handler: "x" }; } },
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); }, compareExchange: async () => true },
   ui: { setTitle: () => {}, toast: () => {}, toastError: (t: string) => { h.errors.push(t); }, openView: (v: unknown) => { h.opened.push(v); } },
@@ -60,7 +62,7 @@ const status = () => root.querySelector('.reader [role="status"]')?.textContent;
 const readingCalls = () => h.calls.filter(([n]) => n === "reading").map(([, a]) => a as { id: string; on: boolean; at?: number });
 
 beforeEach(() => {
-  voice = fakeVoice(); hasTts = true; speakers = []; packs = null; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1";
+  voice = fakeVoice(); hasTts = true; speakers = []; packs = null; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1"; h.actions = []; h.answers = {}; h.asked = [];
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
@@ -145,6 +147,114 @@ describe("a text from another app", () => {
     await click("More");
     await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Send to…"))).click(); }); await flush();
     expect(h.sent).toEqual([{ intent: "share.text", choose: true, data: { title: "Launch plan", text: NOTE.data.text } }]);
+  });
+});
+
+describe("\"Read this page aloud\" pressed in another app", () => {
+  const page = (o: Record<string, unknown> = {}, from = "dev.mini.browser") => ({ intent: "share.text", from, data: { title: "Tea", text: "Tea is grown on hills. It is picked by hand.", back: { view: "main", params: { url: "https://tea.example/" } }, play: Date.now(), ...o } });
+
+  it("reads it at once, in the pane it opens, and goes on from its place when pressed again", async () => {
+    // The pane was opened with it: it arrives before Voice knows what can speak here.
+    const first = page(); h.params = first;
+    await mount(); await arrive(first);
+    expect(voice.now).toBe("Tea");
+    expect(root.querySelector(".rd-from")?.textContent).toBe("From Browser: Tea");
+    await act(async () => { voice.start(); await voice.end(); }); await flush();
+    expect(voice.now).toBe("Tea is grown on hills.");
+    await click("Pause");
+    await arrive(page());
+    expect(voice.now).toBe("Tea is grown on hills.");
+    await click("Pause"); await click("Close");
+    await arrive(page());
+    expect(voice.now).toBe("Tea is grown on hills.");
+  });
+
+  it("waits its turn while another text is read", async () => {
+    await mount(); await arrive(NOTE); await click("Play"); await act(async () => { voice.start(); });
+    await arrive(page());
+    expect(voice.now).toBe("Launch plan");
+    expect(root.querySelector(".un-next")?.textContent).toBe("Next: Tea");
+    await click("Read it now");
+    expect(voice.now).toBe("Tea");
+  });
+
+  it("takes the place of a text nobody pressed Play on, which is up next then", async () => {
+    await mount(); await arrive(NOTE); await arrive(page());
+    expect(voice.now).toBe("Tea");
+    expect(root.querySelector(".un-next")?.textContent).toBe("Next: Launch plan");
+  });
+
+  it("starts by itself only for Mini's own rows, only just after the press, and never over a talk", async () => {
+    await mount();
+    for (const i of [page({}, "com.example.other"), page({ play: Date.now() - 10 * 60_000 }), page({ play: true }), page({ play: undefined })]) { await arrive(i); expect(voice.said).toEqual([]); await click("Close"); }
+    await session({ phase: "listening" }); await arrive(page());
+    expect(voice.said).toEqual([]);
+    expect(button("Play")?.disabled).toBe(true);
+  });
+
+  it("says what is missing when nothing here can speak, and does not start later by itself", async () => {
+    hasTts = false; await mount(); await arrive(page());
+    expect(root.querySelector(".rd-novoice h2")?.textContent).toBe("Mini needs a voice to read aloud");
+    expect(voice.said).toEqual([]);
+  });
+});
+
+describe("Keep this", () => {
+  const PAGE = { intent: "share.text", from: "dev.mini.browser", data: { title: "Tea", text: "Tea is grown on hills. The market opens on 2027-01-05. It is loud.", back: { view: "main", params: { url: "https://tea.example/a?utm_source=x" } } } };
+  const upTo = async (i: unknown, n: number) => { await mount(); await arrive(i); await click("Play"); for (let k = 0; k < n; k++) { await act(async () => { voice.start(); await voice.end(); }); await flush(); } };
+  const row = () => [...root.querySelectorAll(".rd-keep fieldset button")].map((b) => b.textContent);
+
+  it("keeps the sentence being read as a note with its page, while the reading goes on", async () => {
+    await upTo(PAGE, 1);
+    expect(voice.now).toBe("Tea is grown on hills.");
+    await click("Keep this");
+    expect(root.querySelector(".rd-keep q")?.textContent).toBe("Tea is grown on hills.");
+    expect(row()).toEqual(["Note", "Task", "Event"]);
+    expect(document.activeElement?.textContent).toBe("Note");
+    expect(voice.now).toBe("Tea is grown on hills.");
+    // It stays the sentence it was pressed on.
+    await act(async () => { voice.start(); await voice.end(); }); await flush();
+    expect(now()).toBe("The market opens on 2027-01-05.");
+    await click("Keep as a note");
+    expect(h.sent).toEqual([{ intent: "create.note", data: { text: "> Tea is grown on hills.", url: "https://tea.example/a", sourceTitle: "Tea", app: "Browser" } }]);
+    expect(root.querySelector(".rd-keep")).toBeNull();
+    expect(root.querySelector('.rd-say [role="status"]')?.textContent).toBe("Kept as a note.");
+    expect(document.activeElement).toBe(button("Keep this"));
+  });
+
+  it("offers the day a sentence names, takes the one before along, and leads back to that place here", async () => {
+    await upTo(PAGE, 2);
+    await key("k");
+    expect(row()[0]).toContain("Event");
+    await click("Add the sentence before");
+    expect(root.querySelector(".rd-keep q")?.textContent).toBe("Tea is grown on hills. The market opens on 2027-01-05.");
+    await act(async () => { must(root.querySelector<HTMLButtonElement>(".rd-keep fieldset button")).click(); }); await flush();
+    const { intent, data } = h.sent[0] as { intent: string; data: { back: { view: string; params: { listen: { id: string } } } } };
+    expect(intent).toBe("create.event");
+    expect(data).toMatchObject({ title: "Tea is grown on hills. The market opens on 2027-01-05.", start: "2027-01-05", url: "https://tea.example/a", notes: "From “Tea”\nhttps://tea.example/a", back: { view: "main", params: { listen: { at: 2, source: { kind: "page", url: "https://tea.example/a" } } } } });
+    expect(JSON.stringify(data.back)).not.toContain("grown");
+    // Its way back opens the text there, and waits.
+    await click("Pause"); await click("Close");
+    await act(async () => { for (const f of h.on.get("params") ?? []) f(data.back.params); }); await flush();
+    expect(now()).toBe("The market opens on 2027-01-05.");
+    expect(button("Play")).toBeTruthy();
+    // Gone from here: where it came from is one press away.
+    await click("Close"); h.kv.clear(); h.opened = [];
+    await act(async () => { for (const f of h.on.get("params") ?? []) f(data.back.params); }); await flush();
+    expect(root.textContent).toContain("That text is no longer kept in Voice.");
+    await click("Open tea.example");
+    expect(h.opened).toEqual([{ app: "dev.mini.browser", view: "main", slot: "pane", params: { url: "https://tea.example/a" } }]);
+  });
+
+  it("is not there before anything was read or at the end, and Escape puts it away without sending", async () => {
+    await mount(); await arrive(PAGE);
+    expect(button("Keep this")).toBeUndefined();
+    await click("Play"); await click("Keep this"); await key("Escape", must(root.querySelector(".rd-keep button")));
+    expect(root.querySelector(".rd-keep")).toBeNull();
+    expect(h.sent).toEqual([]);
+    for (let k = 0; k < 4; k++) await act(async () => { voice.start(); await voice.end(); });
+    await flush();
+    expect(button("Keep this")).toBeUndefined();
   });
 });
 

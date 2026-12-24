@@ -139,7 +139,7 @@ function SitesEditor({ lab, onDone }: { lab: SitesWaitLab; onDone: () => void })
     </div>
     {(error || lab.problem) && <p id="sites-error" class="sites-error" role="alert">{error || lab.problem}</p>}
     <p class="sr-only" role="status">{said}</p>
-    <button type="button" class="sec-btn" onClick={onDone}><Icon name="check" size={13} />Done</button>
+    <button type="button" class="sec-btn" onClick={onDone}><Icon name="check" size={14} />Done</button>
   </section>;
 }
 

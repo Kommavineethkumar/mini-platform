@@ -276,7 +276,7 @@ export function SelectBar({ several: s, board, people, meId, personal, onTalk }:
       )))}
       {s.menu === "hand" && menu("Hand to", <>
         {people.map((x) => ({ value: assigneeValue({ assignee: `user:${x.id}` as Task["assignee"], assigneeLabel: x.name }), name: names.get(x.id) ?? x.name })).sort(byName).map((x) => (
-          <MenuItem key={x.value} check={all(x.value, "hand")} onClick={() => choose({ kind: "hand", to: x.value }, x.name)}>{x.name}</MenuItem>
+          <MenuItem key={x.value} icon="user" check={all(x.value, "hand")} onClick={() => choose({ kind: "hand", to: x.value }, x.name)}>{x.name}</MenuItem>
         ))}
         <MenuItem icon="x" check={all("", "hand")} onClick={() => choose({ kind: "hand", to: "" }, "nobody")}>Nobody</MenuItem>
       </>)}
