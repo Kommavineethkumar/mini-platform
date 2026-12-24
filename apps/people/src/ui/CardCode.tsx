@@ -13,11 +13,12 @@ const QUIET = 4;
 
 /** Dark on light in every theme: many cameras do not read a light code on a dark ground. */
 function Code({ text, label }: { text: string; label: string }) {
+  const dark = "#000", light = "#fff"; // style-ok: a camera needs black on white in every theme
   const code = useMemo(() => { const c = encodeQr(text); return { side: c.size + 2 * QUIET, path: qrPath(c, QUIET) }; }, [text]);
   return (
     <svg class="pp-code" viewBox={`0 0 ${code.side} ${code.side}`} shape-rendering="crispEdges" role="img" aria-label={label}>
-      <rect width={code.side} height={code.side} fill="#fff" />
-      <path d={code.path} fill="#000" />
+      <rect width={code.side} height={code.side} fill={light} />
+      <path d={code.path} fill={dark} />
     </svg>
   );
 }
