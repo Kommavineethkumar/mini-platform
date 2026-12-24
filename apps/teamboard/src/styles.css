@@ -192,6 +192,18 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mine-sep { white-space: pre; }
 .mine-meta > .due { flex: none; }
 .mine-meta > .due:is(.overdue, .today) { background: none; }
+/* My tasks everywhere (Labs): one list of every place's tasks. */
+.every:focus { outline: none; }
+/* "Here | Everywhere" beside a count and "Hand over my work" is more than a narrow panel is wide: the buttons go under it. */
+.panel-head:has(> .mini-seg) { flex-wrap: wrap; }
+.every-dot { flex: none; display: inline-flex; justify-content: center; width: 18px; }
+.every .mine-meta { font-variant-numeric: tabular-nums; }
+.every-chips { padding: var(--sp-1) var(--sp-15); }
+.every-chips .ell { max-width: 16ch; }
+.every-note { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.every-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-1) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); font-size: var(--fs-sm); }
+.every-failed > p { flex: 1 1 16ch; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.every-gap { height: var(--sp-15); }
 .tb.compact { padding: var(--sp-3); }
 
 /* ---------------------------------------------------------------- custom fields */
