@@ -12,7 +12,7 @@ import type { MetricsSnapshot } from "../core/types";
 /** Follows the readings while `on`. */
 export function useBusyNote(snap: MetricsSnapshot | null, hist: readonly Point[], on: boolean): { note: BusyNote | null; close: () => void } {
   const [state, setState] = useState<BusyState>(QUIET);
-  useEffect(() => { if (on && snap) setState((s) => nextBusy(s, pondOf(snap, hist).creatures)); }, [snap, on]);
+  useEffect(() => { if (on && snap) setState((s) => nextBusy(s, pondOf(snap, hist).creatures, snap.host.totalMemoryBytes)); }, [snap, on]);
   return { note: on ? state.note : null, close: () => setState(closeBusy) };
 }
 
