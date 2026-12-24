@@ -202,7 +202,9 @@ function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
   const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); onDraftChange?.({ scope: next }); };
   const finishText = (next: string) => { setText(next); onDraftChange?.({ text: next }); };
   // The same sites as the address field, for the tab this page is in. One that was turned off or taken away gives way to the web.
-  const sites = allSitesFor({ private: privateTab, profile: viewer?.profile }).filter((s) => !s.off);
+  // History is only looked through once the list is open (or a site learned from it is chosen), so a new tab waits for nothing.
+  const kept = siteSearches.value.items, whole = !!menu || (scope !== "web" && !kept.some((s) => s.id === scope));
+  const sites = (whole ? allSitesFor({ private: privateTab, profile: viewer?.profile }) : kept).filter((s) => !s.off);
   const scopes = [{ value: "web", label: "Web" }, ...sites.map((s) => ({ value: s.id, label: s.name }))];
   const [allScopes, setAllScopes] = useState(false);
   useEffect(() => { if (!menu) setAllScopes(false); }, [menu]);
