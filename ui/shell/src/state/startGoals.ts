@@ -7,7 +7,7 @@ import { announce } from "./announce";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { columns } from "./layout";
 import { activeWorkspaceId, apps, focusView, focusedId, launchable, layout, openView, refreshApps, toast } from "./store";
-import { canMakeFolder, folderPlace, makeFolder } from "./workspaceFolder";
+import { canMakeFolder, folderWords, makeFolder } from "./workspaceFolder";
 
 const openable = (): string[] => launchable.peek().map((a) => a.id);
 
@@ -32,9 +32,9 @@ export const goalSub = (g: StartGoal): string => (goalMakesFolder(g) ? `Makes a 
 async function goalFolder(g: StartGoal): Promise<void> {
   const id = activeWorkspaceId.peek();
   if (!g.folder || !canMakeFolder(id)) return;
-  try { await makeFolder(id); } catch { return; }
-  const at = await folderPlace();
-  toast(`Your files go in ${at ?? "a folder Mini made"}`, { icon: "folder" });
+  let at: string | undefined;
+  try { at = await makeFolder(id); } catch { return; }
+  toast(`Your files go in ${at ? folderWords(at) : "a folder Mini made"}`, { icon: "folder" });
 }
 
 /** Open a goal's apps: the first in front with the focus, the second beside it. False when one of them cannot be opened. */

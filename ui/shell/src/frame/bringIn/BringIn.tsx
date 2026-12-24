@@ -37,7 +37,7 @@ export function BringInSheet() {
   // No folder yet, and Mini can make one: bringing a file in makes it, and each such row says so.
   const makes = folder === false && canMakeFolder();
   const [place, setPlace] = useState<string | null>(null);
-  useEffect(() => { let live = true; if (makes) void folderPlace().then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, [makes]);
+  useEffect(() => { let live = true; if (makes) void folderPlace(activeWorkspaceId.value).then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, [makes, activeWorkspaceId.value]);
   const has = { app: (id: string) => !!apps.get(id)?.enabled, folder, makes };
 
   // Asked again when an app that can tell arrives, and when the person comes back from choosing a folder.
