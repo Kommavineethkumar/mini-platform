@@ -23,7 +23,8 @@ import { createMini, type Mini } from "../../sdk/js/src/mini";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 type Person = string | { name: string; /** Their role in the workspace and the project; "member" when left out. */ role?: "viewer" | "guest" | "member" | "admin" };
-type Json = any; // eslint-disable-line -- answers of the host and the Portal, read field by field
+// biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
+type Json = any;
 
 const freePort = () => new Promise<number>((ok, no) => {
   const s = createServer();
@@ -132,8 +133,10 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       }
       /** The scope the shell would send an app opened in this context (ui/shell/src/state/collabScope.ts `scopeFor`). */
       const scope = async (): Promise<CollabScope> => {
-        const o = (await tree()).accounts.find(a => a.id === account)!.orgs.find(x => x.id === org)!;
-        const ws = o.workspaces.find(w => w.id === context.workspace)!, prj = ws.projects.find(p => p.id === projectId);
+        const o = (await tree()).accounts.find(a => a.id === account)?.orgs.find(x => x.id === org);
+        const ws = o?.workspaces.find(w => w.id === context.workspace);
+        if (!o || !ws) throw new Error(`${name} is no longer in this workspace.`);
+        const prj = ws.projects.find(p => p.id === projectId);
         const kind = projectId ? "project" : "workspace", mine = effectiveRole({ org: o.role, workspace: ws.role, project: prj?.role }, kind);
         return {
           kind, key: collabScopeKey(kind, { account, orgId: org, workspaceId: context.workspace, projectId }), account, orgId: org, workspaceId: context.workspace,
