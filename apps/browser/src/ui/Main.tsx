@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked, useComputed } from "@preact/signal
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx, useListMotion, useMakeApp } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
@@ -490,6 +490,7 @@ export function Main() {
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
+  const makeApp = useMakeApp();
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
@@ -1377,6 +1378,7 @@ export function Main() {
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
+    makeApp,
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     tables: canTables,

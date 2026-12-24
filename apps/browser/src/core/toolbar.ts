@@ -1,5 +1,6 @@
 // What the Browser tells the shell's top band about itself (docs/design/browser-chrome-in-topbar.md). Pure: the state and the menu are
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
+import { MAKE_APP_LABEL } from "@mini/sdk";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
 import type { Suggestion } from "./suggest";
@@ -83,6 +84,8 @@ export interface ToolbarInput {
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
   followSite?: boolean;
+  /** Labs, Make an app from this: Mini says it is on and Builder is here (@mini/kit makeApp.ts). */
+  makeApp?: boolean;
   /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
   markPage?: boolean;
   /** Labs, Make a how-to guide (guide/): what is done on this tab's page may be turned into steps with pictures. */
@@ -163,6 +166,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+const MENU_MAKE_APP: ToolbarMenuEntry = { id: "page:makeApp", label: MAKE_APP_LABEL, icon: "puzzle" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
@@ -279,6 +283,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     for (const entry of MENU_PAGE_ENTRIES) {
       m.push(entry);
       if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
+      if (entry.id === "page:recipe" && i.makeApp) m.push(MENU_MAKE_APP);
     }
   }
   if (i.inspectable) {

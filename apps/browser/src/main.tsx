@@ -10,7 +10,7 @@ import { quietToast } from "./live";
 import { boot, refreshTabs, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
+import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
@@ -67,6 +67,8 @@ const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(tex
 watchKinPage(mini);
 // Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page.
 watchProjectHere(mini);
+// Make an app from this (Labs, @mini/kit makeApp.ts): whether the page menus offer it.
+watchMakeApp(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));

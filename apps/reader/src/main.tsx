@@ -1,4 +1,4 @@
-import { watchProjectHere } from "@mini/kit";
+import { watchMakeApp, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -11,6 +11,8 @@ import "./labs/labs.css";
 watchGravity(mini);
 // Projects (labs): the project the person is in, for its PDFs first where reading goes on (@mini/kit projectHere.ts).
 watchProjectHere(mini);
+// Make an app from this (labs): whether More offers it (@mini/kit makeApp.ts).
+watchMakeApp(mini);
 
 const root = document.getElementById("app")!;
 mini.ready().then(
