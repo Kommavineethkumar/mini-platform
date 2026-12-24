@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee,
+  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, taskTitle,
   type Member,
 } from "../src/core/debrief";
 import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
@@ -35,9 +35,18 @@ describe("debrief draft", () => {
     expect(visible).toEqual(["We finished the export pipeline and it is running on the staging data.", "The retry logic held up under the synthetic load test."]);
     expect(d.questions.map((l) => l.text)).toEqual(["Do we know if the vendor supports the new format?", "who owns the on-call rota."]);
     expect(d.tasks.map((t) => t.text)).toEqual([
-      "Priya will write the rollback runbook", "Sam should check the dashboards on Monday", "Assign the cleanup of old buckets to Marta", "We need to update the readme before the demo",
+      "Priya will write the rollback runbook", "Sam should check the dashboards on Monday", "Assign the cleanup of old buckets to Marta", "Update the readme before the demo",
     ]);
     expect(d.keepTranscript).toBe(false);
+  });
+
+  it("names a task by what is to be done, not by how it was said", () => {
+    const said: [string, string][] = [
+      ["I need to call the van driver tomorrow.", "Call the van driver tomorrow"], ["and then we should book the hall", "Book the hall"], ["Let's ask Ravi", "Ask Ravi"],
+      ["I'll send the invoice", "Send the invoice"], ["We're going to paint the door", "Paint the door"], ["TODO: we still have to pay Meena", "Pay Meena"],
+      ["Meena will send the address by Monday", "Meena will send the address by Monday"], ["We will not ship on Friday", "We will not ship on Friday"], ["We should be ready by nine", "We should be ready by nine"], ["I will", "I will"],
+    ];
+    for (const [from, to] of said) expect(taskTitle(from), from).toBe(to);
   });
 
   it("removes what looks like a secret or a number before the person even looks", () => {
@@ -56,7 +65,7 @@ describe("debrief draft", () => {
     expect(who["Samt2"].member).toBeNull(); // two Sams
     expect(who["Samt2"].note).toMatch(/Sam Lee or Sam Ito/);
     expect(who["Assignt3"].member?.id).toBe("u4"); // explicit "assign … to Marta"
-    expect(who["Wet4"].member).toBeNull(); // "We need to"
+    expect(who["Updatet4"].member).toBeNull(); // "We need to"
     for (const s of ["I will send it", "Someone should check", "He will call them", "They need to decide", "It will ship Friday"]) expect(resolveAssignee(s, MEMBERS).member).toBeNull();
     expect(resolveAssignee("Zed will do it", MEMBERS)).toMatchObject({ member: null, heard: "Zed" });
     expect(resolveAssignee("Priya will do it", [])).toMatchObject({ member: null, heard: "Priya" });
@@ -441,7 +450,7 @@ describe("the debrief as text for another app", () => {
 - [ ] Priya will write the rollback runbook (Priya Nair)
 - [ ] Sam should check the dashboards on Monday (Sam Lee)
 - [ ] Assign the cleanup of old buckets to Marta (Marta Gomez)
-- [ ] We need to update the readme before the demo`,
+- [ ] Update the readme before the demo`,
     });
   });
 
