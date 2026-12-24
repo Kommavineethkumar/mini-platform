@@ -214,7 +214,7 @@ export function executingPrompt(plan: PlanArtifact, checks = true): string {
     `You are executing the approved plan "${clipLine(plan.title, 120)}". Work through its steps in order and verify each one.`,
     "Use plan_step_update with the step id to record in_progress, done, or blocked as work progresses; mark done only after verification. If a step turns out wrong, say so and explain the change instead of silently deviating.",
     ...steps,
-    ...(checks ? ["Do what the steps say and nothing beyond them. When you have finished, look at the result and call check_plan with one honest entry for each step, then give your final answer and say plainly what was not done. If the person's message asks for something else, do that and leave the plan alone."] : []),
+    ...(checks ? ["Do what the steps say and nothing beyond them. The plan is your checklist: do not keep another one. When you have finished, look at the result and call check_plan with one honest entry for each step, then give your final answer and say plainly what was not done. If the person's message asks for something else, do that and leave the plan alone."] : []),
   ].join("\n");
 }
 

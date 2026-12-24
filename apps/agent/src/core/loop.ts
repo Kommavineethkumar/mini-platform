@@ -2703,6 +2703,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (before.length) plan.before = before.slice(0, 10);
     run.plan = plan;
     conv!.activePlan = plan;
+    // The plan is the list now: the same steps are not shown twice.
+    delete run.todo;
+    delete conv!.todo;
     planGate!.show();
     guard.lookOnly();
     recordArtifactStep(tu, "plan", "agent.plan.submit.v1", `Plan · ${plan.title}`, planLine(plan), plan);
@@ -2715,7 +2718,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (!run.planning) {
       run.planning = { why: planGate!.planning!, at: now() };
       guard.lookOnly();
-      run.segments.push({ type: "notice", kind: "info", text: "This is a big job, so you get a plan first. Nothing changes until you start it." });
+      run.segments.push({ type: "notice", kind: "info", text: "This is a big job, so you get a plan first." });
       textSeg = undefined;
       thinkSeg = undefined;
     }

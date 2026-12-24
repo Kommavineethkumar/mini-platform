@@ -138,7 +138,7 @@ const DEFAULT_PERMISSION: Mode = "ask";
 const ACT_ROW = "Do it";
 
 export const PLAN_FIRST_LABEL = "Plan before big jobs";
-export const PLAN_FIRST_SUB = "You see the steps before anything changes. Small requests go straight ahead";
+export const PLAN_FIRST_SUB = "You see the steps first. Small requests go straight ahead";
 
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
