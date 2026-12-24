@@ -90,7 +90,7 @@ const toScope = async (s: CollabScope) => { await act(async () => { scope = s; f
 
 beforeEach(async () => {
   posted.length = 0; names.length = 0; handlers.clear(); entries = new Map(); listeners = new Set(); scopeListeners = new Set(); infoListeners = new Set();
-  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear();
+  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear(); shared.handOver.mockClear();
   install("collab", collab); install("shared", shared);
   await init(); await boot({ wipePrivate: false });
   await dispatch(...tabs.peek().tabs.map((t) => ({ type: "close", id: t.id }) as const));
@@ -210,6 +210,38 @@ describe("a page a teammate added", () => {
     await act(async () => { await dispatch({ type: "update", id: "u", patch: { url: "https://tides.example/tables" } }); await wait(); });
     expect(shown).toBeNull();
     expect(names).toEqual(["Tide tables"]);
+  });
+
+  it("is sent to a teammate from the menu: straight from the list, and through the dialog when it is not on it", async () => {
+    await open("u", { url: "https://tides.example/tables" });
+    await item("menu:sendPage");
+    expect(dialog()).toBeNull();
+    expect(shown).toEqual({ key: "p:tide", title: "Tide tables" });
+    expect(shared.handOver).toHaveBeenCalledTimes(1);
+    expect(shared.discuss).not.toHaveBeenCalled();
+
+    await open("n", { url: "https://names.example/list?token=abc", title: "Names we like" });
+    expect(shown).toBeNull();
+    await item("menu:sendPage");
+    // Nothing has gone yet, and the dialog says that everyone will see it.
+    expect(entries.size).toBe(1);
+    expect(dialog()?.textContent).toContain("which everyone in");
+    await press("Add and pick who", need(dialog()));
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(2);
+    expect(shown).toMatchObject({ title: "Names we like" });
+    expect(JSON.stringify(inRoom())).not.toContain("abc");
+    expect(shared.handOver).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask who to send to when the page did not go on the list", async () => {
+    await open("n", { url: "https://names.example/list", title: "Names we like" });
+    await item("menu:sendPage");
+    offline = true;
+    await press("Add and pick who", need(dialog()));
+    expect(dialog()?.textContent).toContain("That page was not added.");
+    expect(shared.handOver).not.toHaveBeenCalled();
+    expect(shown).toBeNull();
   });
 
   it("opens from a teammate's link in a tab of its own, and says when it is gone", async () => {
