@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
@@ -64,7 +64,7 @@
     {
       "key": "labsFloor",
       "type": "boolean",
-      "title": "Labs: The org at a glance",
+      "title": "Labs: Your organisation as a floor plan",
       "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
       "default": false
     },

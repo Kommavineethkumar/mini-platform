@@ -5,7 +5,7 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { whyNotKept } from "./firstStepsStore";
-import { overTo, type Over, type Row } from "./handWork";
+import { overTo, type Over, type Row, type Who } from "./handWork";
 import { activeTeamScope, eventIn, openDiscussion } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { openShared } from "./sharedItems";
@@ -19,11 +19,11 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 // ------------------------------------------------------------------ the dialog
 
-/** Whose place the dialog is for; null when it is closed. */
-export const handSheet = signal<CollabScope | null>(null);
+/** Which place the dialog is for, and whose work it opens on when that is somebody who left; null when it is closed. */
+export const handSheet = signal<{ scope: CollabScope; from?: string } | null>(null);
 /** Only somebody who may change the place can give its work to somebody else. */
 export const canHand = computed(() => { const s = activeTeamScope.value; return !!s?.self && s.capabilities.canWrite; });
-export function openHand(scope = activeTeamScope.peek()): void { if (scope?.self && scope.capabilities.canWrite) handSheet.value = scope; }
+export function openHand(scope = activeTeamScope.peek(), from?: string): void { if (scope?.self && scope.capabilities.canWrite) handSheet.value = { scope, ...(from ? { from } : {}) }; }
 export const closeHand = (): void => { handSheet.value = null; };
 
 // ------------------------------------------------------------------ what was handed to me
@@ -48,7 +48,10 @@ export async function lookHanded(again = false): Promise<void> {
 /** Somebody handed something over, or took it back, while Home is up. */
 export function handedCame(ev: MiniEvent): void {
   const scope = activeTeamScope.peek();
-  if (scope && ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === `${CORE}/starters` && eventIn(ev, scope)) void lookHanded(true);
+  if (!scope || ev.type !== "portal.collab.ops" || !isObj(ev.target) || ev.target.id !== `${CORE}/starters` || !eventIn(ev, scope)) return;
+  void lookHanded(true);
+  // What somebody left behind may be what was just given away.
+  if (workLeft.peek()) void lookLeft(true);
 }
 /** They have it: the card goes, everywhere they are signed in. True when it went. */
 export async function gotOver(scope: CollabScope, o: Over): Promise<boolean> {
@@ -69,5 +72,44 @@ export function openHandedRow(scope: CollabScope, r: Row): boolean {
   return true;
 }
 
+// ------------------------------------------------------------------ what people who left still have
+
+export interface Left extends Who { n: number }
+const LATER = "mini.workleft.v1", LATER_MAX = 40;
+const ls = typeof localStorage === "undefined" ? undefined : localStorage;
+/** Whom this person said "Not now" to, by place, the latest last. On this computer. */
+let notNow: Record<string, string[]> = {};
+function laterBook(): Record<string, string[]> {
+  try {
+    const v: unknown = JSON.parse(ls?.getItem(LATER) ?? "null");
+    if (isObj(v)) return Object.fromEntries(Object.entries(v).flatMap(([k, ids]) => (Array.isArray(ids) ? [[k, ids.filter((x): x is string => typeof x === "string")] as const] : [])));
+  } catch { /* what this window holds */ }
+  return notNow;
+}
+const left = signal<{ place: string; scope: CollabScope; who: Left[] } | null>(null);
+/** Who left the place in front with work still theirs, for those who look after it. */
+export const workLeft = computed(() => { const l = left.value; return l?.who.length && l.place === placeOf(activeTeamScope.value) ? l : null; });
+const leftAsked = new Map<string, number>();
+/** People leave seldom, and this reads the whole place. */
+const LEFT_AGAIN_MS = 6 * 36e5;
+export async function lookLeft(again = false): Promise<void> {
+  const scope = activeTeamScope.peek(), place = placeOf(scope);
+  if (!scope || !place || !scope.capabilities.canWrite || connection.peek() !== "online" || (!again && Date.now() - (leftAsked.get(place) ?? 0) < LEFT_AGAIN_MS)) return;
+  leftAsked.set(place, Date.now());
+  try {
+    const who = await (await import("./handWorkDo")).readLeft(scope), later = new Set(laterBook()[place]);
+    left.value = { place, scope, who: who.filter((g) => !later.has(g.id)) };
+  } catch { leftAsked.delete(place); }
+}
+/** Not now: nobody is named here again until somebody else leaves. */
+export function leaveIt(): void {
+  const l = left.peek();
+  if (!l) return;
+  const { [l.place]: before = [], ...rest } = laterBook();
+  notNow = Object.fromEntries([...Object.entries(rest), [l.place, [...new Set([...before, ...l.who.map((g) => g.id)])].slice(-LATER_MAX)] as const].slice(-LATER_MAX));
+  try { ls?.setItem(LATER, JSON.stringify(notNow)); } catch { /* kept for this window */ }
+  left.value = null;
+}
+
 /** For tests: forget everything this window holds. */
-export function resetHandForTests(): void { handSheet.value = null; read.value = null; askedAt = 0; turn++; }
+export function resetHandForTests(): void { handSheet.value = null; read.value = null; left.value = null; leftAsked.clear(); notNow = {}; askedAt = 0; turn++; }

@@ -71,14 +71,18 @@ const START_TILES = START_ROW;
 /** How long New Tab's "Don't show" can be undone from its toast. */
 const START_UNDO_MS = 10_000;
 
-/** A few well-known places so a fresh install opens onto somewhere to go, not an empty page. */
+/**
+ * A few well-known places so a fresh install opens onto somewhere to go, not an empty page. The first four are the ones shown, so
+ * they are for anyone; the rest were offered before, and may be bookmarked.
+ */
 export const STARTERS: { url: string; title: string; sub: string }[] = [
-  { url: "https://en.wikipedia.org/", title: "Wikipedia", sub: "Encyclopedia" },
+  { url: "https://en.wikipedia.org/", title: "Wikipedia", sub: "Look something up" },
+  { url: "https://www.youtube.com/", title: "YouTube", sub: "Watch videos" },
+  { url: "https://www.openstreetmap.org/", title: "OpenStreetMap", sub: "Find a place" },
+  { url: "https://archive.org/", title: "Internet Archive", sub: "Free books and films" },
   { url: "https://github.com/", title: "GitHub", sub: "Code" },
   { url: "https://developer.mozilla.org/", title: "MDN Web Docs", sub: "Web reference" },
   { url: "https://news.ycombinator.com/", title: "Hacker News", sub: "Tech news" },
-  { url: "https://www.youtube.com/", title: "YouTube", sub: "Video" },
-  { url: "https://www.openstreetmap.org/", title: "OpenStreetMap", sub: "Maps" },
   { url: "https://stackoverflow.com/", title: "Stack Overflow", sub: "Q&A" },
   { url: "https://arxiv.org/", title: "arXiv", sub: "Papers" },
 ];

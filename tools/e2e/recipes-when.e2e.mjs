@@ -102,7 +102,7 @@ try {
   app = await open({ recipeId: "file-note" });
   await button(app, "Make it a routine").click();
   await waits(app);
-  await app.getByText("A file arrives").first().waitFor();
+  await app.getByRole("radio", { name: /^A file arrives/ }).waitFor();
   await snap("3-choose");
   await button(app, "Money").click();
   await button(app, "Invoices").click();
