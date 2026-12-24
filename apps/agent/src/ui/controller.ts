@@ -42,7 +42,7 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -87,13 +87,15 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
-import { carryChat } from "../core/team/carry";
+import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
+import { restOf } from "../core/plan-check";
+import { editedSteps, planFirstFor } from "../core/plan-first";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
@@ -148,7 +150,8 @@ import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, t
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
-import { snapshotLabel, type ReapplyResult } from "../core/replay";
+import { byThePerson, type UndoPlatform } from "../core/going-back";
+import { reapplyScopeFiles, snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
 import { PEEK_RUNS_READ, PEEK_WORDS, branchRunIds, branchView } from "../core/replay-peek";
@@ -159,6 +162,7 @@ import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replay
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
 import { FolderWatch, libraryTarget, refusedAccess, type FolderWord } from "./accessTaken";
+import { projectFoldersFrom } from "../core/project-folder";
 import { DIRTY_MAIN_REFUSAL, movedAwayNote, threadMovedAwayNote, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -259,7 +263,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -959,6 +963,8 @@ export class Controller {
 
   /** The permission each session's last message was sent with, so a run that starts after the person moved on keeps to it. */
   private readonly sentPermission = new WeakMap<AgentSession, Mode>();
+  /** And, for a new chat left before its first run began, whether it was to show a plan before a big job. */
+  private readonly sentPlanFirst = new WeakMap<AgentSession, boolean | undefined>();
 
   /** A session's permission now: what is on screen while its chat is, else what its last message was sent with, else the chat's own. */
   private sessionPermission(sess: AgentSession, conversationId?: string): Mode | undefined {
@@ -968,14 +974,39 @@ export class Controller {
   }
 
   /** Labs (Live board): a chat's own session answers what the person sends, so asking for a drawing there may move the chat to Canvas. */
-  private asked<O extends { liveBoard?: LiveBoardOptions }>(o: O): O {
-    return o.liveBoard ? { ...o, liveBoard: { ...o.liveBoard, asks: true } } : o;
+  private asked<O extends { liveBoard?: LiveBoardOptions; mode: Mode; interactionMode?: InteractionMode }>(o: O, sess: AgentSession, conversationId = sess.snapshot.conversationId): O & { planFirst?: true; keepPlanFirst?: boolean } {
+    // A plan before a big job, too: only here is the person the one who asks, and there to start it (core/plan-first.ts).
+    const conv = this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId);
+    const chosen = conversationId ? conv?.planFirst : this.shows(sess) ? this.state.newChatPlan : this.sentPlanFirst.get(sess);
+    return {
+      ...o,
+      ...(o.liveBoard ? { liveBoard: { ...o.liveBoard, asks: true } } : {}),
+      ...(!conv?.bot && planFirstFor({ chat: chosen, setting: readSettings(this.mini.settings).planFirst, mode: o.mode, interactionMode: o.interactionMode }) ? { planFirst: true } : {}),
+      ...(!conversationId && chosen !== undefined ? { keepPlanFirst: chosen } : {}),
+    };
+  }
+
+  /**
+   * Whether the open chat shows a plan before a big job. Undefined where that cannot be: a bot's chat, a mode that changes
+   * nothing or always plans, or an outside agent, whose changes Mini does not see before they are made.
+   */
+  planFirst(): boolean | undefined {
+    const s = this.state;
+    if (s.conv?.bot || s.mode === "read" || (s.interactionMode ?? "act") !== "act" || parseModelKey(s.model).provider?.startsWith("acp_")) return undefined;
+    return planFirstFor({ chat: s.conv ? s.conv.planFirst : this.state.newChatPlan, setting: readSettings(this.mini.settings).planFirst, mode: s.mode });
+  }
+
+  /** On or off for this chat; it stays with the chat. A run at work goes on as it began. */
+  async setPlanFirst(on: boolean): Promise<void> {
+    const id = this.state.conv?.id;
+    if (!id) { this.set({ newChatPlan: on }); return; }
+    await this.patchConv(id, { planFirst: on });
   }
 
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess))),
+      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)), sess, conversationId),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -1806,6 +1837,27 @@ export class Controller {
       return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /** The workspace's folders this chat can be given to build in, by name. Throws when the folder cannot be read. */
+  async projectFolders(): Promise<string[]> {
+    return projectFoldersFrom(await this.mini.cap("host.fs", "list", { path: "." }));
+  }
+
+  /** Give the open chat (or the new one) a project folder for a coding agent, or none. */
+  async setProjectFolder(name: string | undefined): Promise<void> {
+    const conv = this.state.conv;
+    if (conv?.bot) return;
+    if (this.state.session.running) { this.set({ info: "Wait for the run to finish, or stop it, before changing the project folder." }); return; }
+    if (!conv) { this.set({ projectFolder: name }); return; }
+    try {
+      await this.editConv((c) => {
+        if (name) c.projectFolder = name;
+        else delete c.projectFolder;
+      });
+    } catch (e) {
+      this.set({ error: `Could not change the project folder: ${errMessage(e)}` });
     }
   }
 
@@ -3066,6 +3118,7 @@ export class Controller {
   quietAllBots(until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quietAll(until)); }
   tellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.tell(id, text)); }
   untellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.untell(id, text)); }
+  stopBotJob(id: string, jobId: string): Promise<void> { return this.loadLooks().then((l) => l.stopJob(id, jobId)); }
   lookNow(id: string): Promise<string | undefined> { return this.loadLooks().then((l) => l.lookNow(id)); }
   laterBotUpdate(id: string, uid: string): Promise<number> { return this.loadLooks().then((l) => l.later(id, uid)); }
   doneBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.done(id, uid)); }
@@ -3084,6 +3137,9 @@ export class Controller {
   loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots((b) => b.loadBotPastChats(...a)); }
   readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots((b) => b.readBotPastChat(...a)); }
   deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots((b) => b.deleteBotPastChat(...a)); }
+  setDrawnBotIcon(...a: Parameters<BotActions["setDrawnBotIcon"]>) { return this.bots((b) => b.setDrawnBotIcon(...a)); }
+  drawBotIcon(...a: Parameters<BotActions["drawBotIcon"]>) { return this.bots((b) => b.drawBotIcon(...a)); }
+  drawNewBotIcon(...a: Parameters<BotActions["drawNewBotIcon"]>) { return this.bots((b) => b.drawNewBotIcon(...a)); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots((b) => b.setBotPicture(...a)); }
   /** What the bots handed to each other; with no bot listed and nothing shown, there is nothing to read or load. */
   loadBotStarted(): Promise<void> {
@@ -3361,9 +3417,10 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined, projectFolder: undefined,
       // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
       ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
+      ...(fromChat || started ? { newChatPlan: undefined } : {}),
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
@@ -4281,6 +4338,7 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
+    if (!this.openId() && this.state.projectFolder && !opts.projectFolder) opts = { ...opts, projectFolder: this.state.projectFolder };
     const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
@@ -4489,7 +4547,8 @@ export class Controller {
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    if (!convId) this.sentPlanFirst.set(sess, this.state.newChatPlan);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -7350,51 +7409,77 @@ export class Controller {
     }
   }
 
-  /** Decide only the draft shown on the review card, even if another pane last saved this chat. */
-  private async decidePlan(chatId: string, reviewed: PlanArtifact, status: "approved" | "revised", message: string, modeOverride?: Mode): Promise<boolean> {
+  /**
+   * Change only the plan the person sees on the card, even if another pane last saved this chat, then send `message` when
+   * there is one. `next` gives the plan as it is to be kept.
+   */
+  private async decidePlan(chatId: string, reviewed: PlanArtifact, next: (plan: PlanArtifact) => PlanArtifact, o: { message?: string; mode?: Mode; interactionMode?: InteractionMode } = {}): Promise<boolean> {
     const nav = this.navSeq, scope = this.goalWorkspaceScope();
     const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === scope;
     const changed = "The plan changed. Review the current draft before deciding.";
     const key = stableStringify(reviewed);
-    if (!current() || reviewed.status !== "draft" || stableStringify(this.state.conv?.activePlan) !== key) {
+    if (!current() || stableStringify(this.state.conv?.activePlan) !== key) {
       this.note(changed);
       return false;
     }
     let savedDecision = false;
     await this.editConv(latest => {
-      const draft = latest.activePlan;
+      const plan = latest.activePlan;
       // The store calls this again with a newer chat if another pane wins the compare-and-swap.
-      savedDecision = current() && !this.state.session.running && !!draft && stableStringify(draft) === key;
-      if (!savedDecision || !draft) return false;
-      latest.activePlan = { ...draft, status, ...(status === "approved" ? { approvedAt: Date.now() } : {}) };
+      savedDecision = current() && !this.state.session.running && !!plan && stableStringify(plan) === key;
+      if (!savedDecision || !plan) return false;
+      latest.activePlan = next(plan);
     }, chatId);
     if (!current()) {
-      if (!this.disposed) this.note(savedDecision
-        ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
-        : "The chat changed. The plan decision was not sent.");
+      if (!this.disposed) this.note(!savedDecision ? "The chat changed. The plan decision was not sent."
+        : o.message ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
+          : "The change to the plan was saved in the original chat.");
       return false;
     }
     if (!savedDecision) {
       this.note(changed);
       return false;
     }
+    if (!o.message) return true;
     if (this.state.session.running) {
       this.note("The plan decision was saved, but another turn started before its message could be sent.");
       return false;
     }
-    this.set({ interactionMode: status === "approved" ? "act" : "plan", ...(modeOverride ? { mode: modeOverride } : {}) });
-    return await this.send(message, { literal: true }) === true;
+    this.set({ ...(o.interactionMode ? { interactionMode: o.interactionMode } : {}), ...(o.mode ? { mode: o.mode } : {}) });
+    return await this.send(o.message, { literal: true }) === true;
   }
 
-  /** Approve the displayed draft and start carrying it out (in act mode, and in `modeOverride` when given). */
-  approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
-    return this.decidePlan(chatId, plan, "approved", "Execute the approved plan step by step.", modeOverride);
+  /** Start the displayed draft (in act mode, and in `modeOverride` when given). */
+  async approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
+    return plan.status === "draft" && this.decidePlan(chatId, plan, (p) => ({ ...p, status: "approved", approvedAt: Date.now() }),
+      { message: "Start the plan.", interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
   }
 
-  /** Send feedback on the displayed draft, not on a plan that replaced it. */
+  /** Send feedback on the displayed draft, not on a plan that replaced it. The next run only looks until it has shown a new one. */
   async revisePlan(chatId: string, plan: PlanArtifact, feedback: string): Promise<boolean> {
     const text = feedback.trim();
-    return !!text && this.decidePlan(chatId, plan, "revised", text);
+    return !!text && plan.status === "draft" && this.decidePlan(chatId, plan, (p) => ({ ...p, status: "revised" }), { message: text, interactionMode: this.planFirst() ? "act" : "plan" });
+  }
+
+  /** The person's own words on the steps, kept with the draft; nothing is started. */
+  async editPlan(chatId: string, plan: PlanArtifact, rows: readonly { id?: string; text: string }[]): Promise<boolean> {
+    const steps = editedSteps(plan.steps, rows);
+    if (!steps.length || plan.status !== "draft") return false;
+    return this.decidePlan(chatId, plan, (p) => ({ ...p, steps, edited: true }));
+  }
+
+  /** Not now: a draft that is not wanted, or a started plan that is not to go on. Nothing it did is taken back. */
+  async dropPlan(chatId: string, plan: PlanArtifact): Promise<boolean> {
+    if (plan.status !== "draft" && plan.status !== "approved" && plan.status !== "executing") return false;
+    if (!await this.decidePlan(chatId, plan, (p) => ({ ...p, status: "dropped" }))) return false;
+    if (this.state.interactionMode === "plan") this.setInteractionMode("act");
+    return true;
+  }
+
+  /** Start again with the steps of a checked plan that were not done. */
+  async finishPlan(chatId: string, plan: PlanArtifact): Promise<boolean> {
+    const at = Date.now(), rest = restOf(plan, { id: `plan_${globalThis.crypto.randomUUID()}`, now: at });
+    return !!rest && plan.status === "completed" && this.decidePlan(chatId, plan, () => ({ ...rest, status: "approved", approvedAt: at }), { message: "Do what is left of the plan.", interactionMode: "act" });
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
@@ -7921,16 +8006,40 @@ export class Controller {
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
    */
   async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  }
+
+  /** Chats an Undo, Redo or Go back is writing files for right now. */
+  private readonly undoing = new Set<string>();
+
+  /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
+    const id = this.state.conv?.id;
+    if (!id) return run();
+    if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
+    this.undoing.add(id);
+    try { return await run(); } finally { this.undoing.delete(id); }
+  }
+
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
-      const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      const r = await rewindFiles(this.byPress(), conv, checkpointId, opts);
       const result = { ...r, restored: r.restored + r.deleted, steps: r.plan };
       if (!opts.dryRun && r.changed.length) {
         try {
-          await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
+          await this.editConv((c) => {
+            noteFileChange(c, "back", r.changed);
+            noteMine(c, r.mine);
+            // Kept with the chat, so Redo is still there after a reload.
+            const cp = c.checkpoints?.find((x) => x.id === checkpointId);
+            const mine = [...new Set([...(cp?.undone?.mine ?? []), ...(r.mine ?? []).map((m) => m.path)])];
+            if (cp) cp.undone = { at: Date.now(), files: [...new Set([...(cp.undone?.files ?? []), ...r.changed])], ...(mine.length ? { mine } : {}) };
+          }, conv.id);
         } catch {
           // A failed chat write or missing acknowledgement does not undo a confirmed file change.
           return { ...result, recordWarning: "Mini could not confirm that this chat was updated. Recheck the affected files before relying on earlier Agent output." };
@@ -7942,14 +8051,60 @@ export class Controller {
     }
   }
 
+  /**
+   * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
+   * replace), each only while it is still as Undo left it. One changed since is left alone and named.
+   */
+  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  }
+
+  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
+    const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
+    const conv = this.state.conv;
+    const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
+    if (!conv || !cp?.undone) return none("There is nothing to redo.");
+    if (this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
+    let r: ReapplyResult;
+    try {
+      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, cp.undone.files, checkpointId, cp.undone.mine);
+    } catch (e) {
+      return none(errMessage(e));
+    }
+    try {
+      await this.editConv((c) => {
+        noteFileChange(c, "again", r.changed);
+        const at = c.checkpoints?.find((x) => x.id === checkpointId);
+        if (!at?.undone) return;
+        // One that failed (or waits for an OK) can still be redone; one written again or changed since is settled.
+        const left = at.undone.files.filter((f) => !r.changed.includes(f) && !r.skipped.some((x) => x.path === f));
+        if (left.length) at.undone = { ...at.undone, files: left };
+        else delete at.undone;
+      }, conv.id);
+    } catch {
+      // The files are written again all the same; the row offers Undo or Redo by what it finds next time.
+    }
+    return r;
+  }
+
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
+
+  /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
+  private byPress(): UndoPlatform {
+    let said = false;
+    return byThePerson(this.platform, () => {
+      if (said) return;
+      said = true;
+      try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
+    });
+  }
 
   private replayHost(): ReplayHost {
     const self = this;
     return {
       get state() { return self.state; },
       mini: this.mini as { settings?: Record<string, unknown> | null },
-      platform: this.platform,
+      platform: this.byPress(),
       set: (patch) => this.set(patch),
       editConv: (fn) => this.editConv(fn),
       open: (id) => this.open(id),
@@ -8011,12 +8166,12 @@ export class Controller {
    * ones the person chose to keep as they are (`choice.keep`).
    */
   rewindToMessage(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice);
+    return this.oneUndo<RewindOutcome>(() => rewindToMessage(this.replayHost(), itemId, choice), (error) => ({ ok: false, error }));
   }
 
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
   undoRewind(): Promise<UndoOutcome> {
-    return undoRewind(this.replayHost());
+    return this.oneUndo<UndoOutcome>(() => undoRewind(this.replayHost()), (error) => ({ ok: false, error }));
   }
 
   /** Forget the open chat's rewind record: Undo is no longer offered for it (the set-aside turns stay in its branches). */
@@ -8024,25 +8179,43 @@ export class Controller {
     return forgetRewind(this.replayHost());
   }
 
-  // ---------------------------------------------------------------- AGT-22: the checkpoint picker (on; files only)
+  // ---------------------------------------------------------------- Go back (ui/GoBack.tsx, ui/Checkpoints.tsx)
 
-  /** Show or hide the open chat's checkpoint picker (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** Show or hide the list of the open chat's messages to go back to, and the points the person saved. */
   toggleCheckpoints(open?: boolean): void {
     this.set({ checkpointsOpen: open ?? !this.state.checkpointsOpen });
   }
 
-  /** What rewinding to just before message `itemId` would do to the files, checked without changing anything. */
-  previewTurnRewind(itemId: string): Promise<ReplayPreview> {
-    return previewReplay(this.replayHost(), itemId, { files: true });
+  /**
+   * Ask about going back to before message `itemId` of the open chat: the window that says what would change opens, and
+   * nothing changes until the person presses Go back in it. `label` names the saved point it was picked from. Without an
+   * item the window closes.
+   */
+  askGoBack(itemId?: string, label?: string): void {
+    const convId = this.state.conv?.id;
+    this.set({ goBack: itemId && convId ? { convId, itemId, ...(label ? { label } : {}) } : undefined });
   }
 
-  /**
-   * The picker's "Rewind to here": the turns from message `itemId` on are set aside as a kept branch and the files their
-   * runs wrote are put back, except the ones in `choice.keep` and any changed since. Only files: no step goes back
-   * through its app. "Undo rewind" takes it back until the next message is sent.
-   */
-  rewindToTurn(itemId: string, choice: Pick<RewindChoice, "keep"> = {}): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice.keep ? { keep: choice.keep } : {}, { files: true });
+  /** Go back to before message `itemId`, and put its words back in the message box when that is empty. */
+  async goBack(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
+    const convId = this.state.conv?.id;
+    const item = this.state.conv?.items.find((i) => i.id === itemId);
+    const r = await this.rewindToMessage(itemId, choice);
+    // One sent with files or pictures is not half brought back: its words alone could go out without them.
+    if (r.ok && item?.kind === "user" && !item.attachments?.length && this.state.conv?.id === convId && !(await this.draftOf(convId).catch(() => "x")).trim()) {
+      this.set({ prefill: { text: item.text, n: (this.state.prefill?.n ?? 0) + 1 } });
+    }
+    return r;
+  }
+
+  /** Undo the last going back; the words it put in the message box come out again if they still stand there alone. */
+  async undoGoBack(): Promise<UndoOutcome> {
+    const itemId = this.state.conv?.replayUndo?.itemId;
+    const r = await this.undoRewind();
+    const conv = this.state.conv;
+    const item = r.ok ? conv?.items.find((i) => i.id === itemId) : undefined;
+    if (item?.kind === "user" && (await this.draftOf(conv?.id).catch(() => "")).trim() === item.text.trim()) await this.lookInBox({ text: item.text });
+    return r;
   }
 
   /**
@@ -8060,7 +8233,7 @@ export class Controller {
       return { ok: false, error: errMessage(e) };
     }
     const r = res as AddMarkResult | undefined;
-    if (!r?.ok) return { ok: false, error: "Send a first message, then add a checkpoint." };
+    if (!r?.ok) return { ok: false, error: "Send a first message, then save the point." };
     return r;
   }
 
@@ -9114,6 +9287,19 @@ export class Controller {
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
+  /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+    if (this.disposed || !chats.length) return;
+    if (this.openId()) this.newChat();
+    const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
+    const chips = chats.map(({ chat, copy }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max);
+      if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+      return chip;
+    }), refs = new Set(chips.map((c) => c.refId));
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && refs.has(a.refId))), ...chips] });
+    this.applyLaunch({ prefill: CATCH_UP, attachments: [], send: false, source: "team" });
+  }
 
   /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
   async useSuggestion(chatId: string, text: string): Promise<void> {
@@ -10625,6 +10811,7 @@ export class Controller {
       out.projectId = cur.projectId;
       out.projectWorkspace = cur.projectWorkspace;
       out.memoryOff = cur.memoryOff;
+      if (cur.planFirst !== undefined) out.planFirst = cur.planFirst;
       if (cur.canvas !== undefined) out.canvas = cur.canvas;
       if (cur.titleSet) {
         out.title = cur.title;

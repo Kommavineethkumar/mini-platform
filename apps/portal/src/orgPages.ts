@@ -36,7 +36,7 @@ export function publishInput(raw: unknown): PublishInput {
   if (content.length > CONTENT_MAX) throw fail("invalid_input", "This note is too long to publish as a page (512 KB at most).");
   if (p.pageId === undefined) return { title, content };
   if (typeof p.pageId !== "string" || !PAGE_ID.test(p.pageId)) throw fail("invalid_input", "That is not a page.");
-  if (typeof p.revision !== "number" || !Number.isInteger(p.revision) || p.revision < 1) throw fail("invalid_input", "Say which revision of the page this replaces.");
+  if (typeof p.revision !== "number" || !Number.isInteger(p.revision) || p.revision < 1) throw fail("invalid_input", "Say which version of the page this replaces.");
   return { title, content, pageId: p.pageId, revision: p.revision };
 }
 

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
+import { Icon } from "./components";
 import { ADD_WAIT_MS, RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
 
 const root = document.createElement("div");
@@ -373,6 +374,15 @@ describe("widget text follows the text size setting", () => {
 });
 
 describe("an empty list", () => {
+  it("an empty card has a tick only when the app says so: its own icon, else its glance's, else the words alone", () => {
+    const icon = (d: Partial<WgData>) => { render(<WidgetBody data={{ kind: "empty", ...d }} size="m" />, root); return root.querySelector(".wv-empty-ic")?.innerHTML ?? null; };
+    const drawn = (name: string) => { render(<Icon name={name} size={14} />, root); return root.innerHTML; };
+    expect(icon({ empty: { text: "Connect an account in Mini to see this.", icon: "user" } })).toBe(drawn("user"));
+    expect(icon({ empty: { text: "Nothing due." }, glance: { icon: "check" } })).toBe(drawn("check"));
+    expect(icon({ empty: { text: "No chores yet.", icon: "list" }, glance: { icon: "check" } })).toBe(drawn("list"));
+    expect(icon({ empty: { text: "No sessions yet.", icon: "no-such-icon" } })).toBeNull();
+  });
+
   it("keeps its action at every size, so the widget offers its next step", () => {
     const run = vi.fn();
     const d: WgData = { kind: "list", items: [], empty: { text: "Nothing due today.", action: { id: "t.add.v1", label: "Add a task" } } };
@@ -539,4 +549,14 @@ describe("rows held back", () => {
     draw({ items: rows.slice(0, 3) }, false);
     expect(root.querySelector(".wv-more")).toBeNull();
   });
+});
+
+it("a small world clock says its first city once, and the next one under it", () => {
+  const d: WgData = { kind: "list", value: "x", unit: "x", items: [{ title: "Tokyo", clock: "Asia/Tokyo" }, { title: "Paris", clock: "Europe/Paris" }] };
+  render(<WidgetBody data={d} size="s" />, root);
+  expect(root.querySelector(".wv-unit")?.textContent).toBe("Tokyo");
+  expect(root.querySelector(".wv-first .wv-title")?.textContent).toBe("Paris");
+  expect(root.querySelector(".wv-first .wv-badge")?.textContent).toMatch(/\d:\d\d/);
+  render(<WidgetBody data={{ ...d, items: d.items!.slice(0, 1) }} size="s" />, root);
+  expect(root.querySelector(".wv-first .wv-title")?.textContent).toBe("Tokyo");
 });

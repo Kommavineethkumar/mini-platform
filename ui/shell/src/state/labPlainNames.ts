@@ -99,4 +99,5 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Screen pictures on Windows": "lab-winpicture",
   "Widgets at a glance": "lab-widgetglance",
   "Today across your workspaces": "lab-acrossday",
+  "Keep a widget on screen": "lab-keepwidget",
 };

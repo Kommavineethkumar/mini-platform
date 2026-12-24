@@ -26,7 +26,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shared > svg { flex: none; align-self: center; }
 .shared > span { min-width: 0; overflow-wrap: anywhere; }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
-.state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
 
 /* The one question to a teammate, above everything that waits for its answer. */
 .who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
@@ -43,10 +43,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .old .mini-disc-head { color: var(--muted); }
 .old .mini-disc-body { padding-inline: 0; }
 .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
-.day { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.day { padding: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* A long note does not push the other costs away. */
 .days .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.amount { color: var(--ink); font-weight: var(--fw-medium); }
+.amount { color: var(--ink); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- a group */
 .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
@@ -55,7 +55,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .part-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-bottom: var(--sp-15); }
 /* The button stands in the heading's line without making it taller. */
 .part-head > .btn { margin-block: calc(-1 * var(--sp-15)); }
-.part-head h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.part-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); color: var(--ink); }
+:where(.page, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
+.by { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .pays { display: grid; gap: var(--sp-1); }
 .pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -72,7 +74,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .balance:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .balance > svg { color: var(--faint); }
 .balance-text { overflow-wrap: anywhere; }
-.balance-text b { font-weight: var(--fw-semibold); }
+.balance-text b { font-weight: var(--fw-medium); }
 /* Two sides of one line: to the right is money to get back, to the left money owed. */
 .scale { position: relative; height: 8px; border-radius: var(--r-pill); background: linear-gradient(to right, transparent calc(50% - .5px), var(--ctl-line) 0 calc(50% + .5px), transparent 0), var(--fill2); overflow: hidden; }
 .scale > span { position: absolute; inset-block: 0; width: calc(50% * var(--part)); min-width: 2px; }
@@ -104,6 +106,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shares { display: grid; gap: var(--sp-1); width: 100%; justify-items: start; }
 .share { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
 .share-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* One line of a bill: what it was and its price, and under them who had it. */
+.item { display: grid; gap: var(--sp-2); width: 100%; min-width: 0; margin: 0; padding: 0 0 var(--sp-3); border: 0; border-bottom: 1px solid var(--hair-0); }
+.item + .item { padding-top: var(--sp-2); }
+.item > .share { gap: var(--sp-2); }
+.item-what { flex: 1; min-width: 0; }
+.comes-to { display: grid; gap: var(--sp-2); width: 100%; padding-top: var(--sp-2); }
+.comes-to > p { font-size: var(--fs-sm); text-wrap: pretty; }
+.comes-to > p:empty { display: none; }
 /* The answer to what is typed: always in sight, above the buttons. */
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
 .sentence[data-problem], .problem { color: var(--danger-ink); }

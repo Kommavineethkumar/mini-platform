@@ -57,7 +57,7 @@ export function LookPanel({ html, x, y, show, onKeep, onClose, busy = false }: L
         </div>
         </fieldset>
         <p class="bd-look-head">Typeface</p>
-        <Segmented label="Typeface" value={font} onChange={pickFont} items={TYPES.map((t) => ({ value: t.value, label: t.name }))} />
+        <Segmented kind="choice" label="Typeface" value={font} onChange={pickFont} items={TYPES.map((t) => ({ value: t.value, label: t.name }))} />
         {(busy || byModel) && (
           <p class="bd-look-note" role="status">{busy ? "Keep waits until the change that is running is done." : "Builder asks the AI to make this one, so it takes a little longer."}</p>
         )}

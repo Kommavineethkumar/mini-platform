@@ -2,7 +2,7 @@
 
 use futures_util::StreamExt;
 use mini_contract::{
-    Actor, BoxFuture, CapCall, CapOutput, Capability, Context, HostEnv, InstalledApp, MiniError, MiniResult, SideEffect,
+    Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, InstalledApp, MiniError, MiniResult, SideEffect,
     WorkerExecutor,
 };
 use mini_host::{HostBuilder, RunningHost};
@@ -2045,6 +2045,162 @@ done
             // The thread's total was 20 and 4 by then. The turn is charged what it added.
             assert_eq!(second["usage"]["inputTokens"], 10, "{second}");
             assert_eq!(second["usage"]["outputTokens"], 2, "{second}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// With a project folder each runtime is started in that folder, told how a Mini app project works, and given only the
+/// file access that goes with it. Without one it starts in an empty folder with nothing changed. Fakes: no real account.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_conversation_with_a_project_folder_runs_the_agent_there() {
+    use mini_host::caps_crate::model::ModelCap;
+    use std::os::unix::fs::PermissionsExt;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("My work [1]");
+    let stock = work.join("stock");
+    std::fs::create_dir_all(&stock).unwrap();
+    std::fs::write(stock.join("README.md"), "# Stock").unwrap();
+    std::fs::create_dir(work.join("other")).unwrap();
+    std::os::unix::fs::symlink(dir.path(), work.join("outside")).unwrap();
+    let (status, workspace) = t.post("/api/v1/local/workspaces", &t.shell, json!({"name":"Work","folder":work})).await;
+    assert_eq!(status, 200, "{workspace}");
+    let workspace = workspace["id"].as_str().unwrap().to_owned();
+    // Each stand-in writes down where it was started, with what, and every frame that carries work.
+    let claude = r#"#!/bin/sh
+printf '%s\n' "$(pwd -P)" >> "$0.cwd"
+printf '%s\n' "$*" >> "$0.args"
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{"models":[{"value":"shared"}]}}}' ;;
+    *'"subtype":"get_usage"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"none"}}' ;;
+    *'"type":"user"'*)
+      printf '%s\n' "$frame" >> "$0.seen"
+      printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Built","usage":{"input_tokens":3,"output_tokens":2}}' ;;
+  esac
+done
+"#;
+    let codex = r#"#!/bin/sh
+printf '%s\n' "$(pwd -P)" >> "$0.cwd"
+while IFS= read -r frame; do
+  id=$(printf '%s' "$frame" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$frame" in
+    *'"method":"model/list"'*) printf '{"id":%s,"result":{"data":[{"id":"shared"}],"nextCursor":null}}\n' "$id" ;;
+    *'"method":"thread/start"'*) printf '%s\n' "$frame" >> "$0.args"; printf '{"id":%s,"result":{"thread":{"id":"t"}}}\n' "$id" ;;
+    *'"method":"turn/start"'*)
+      printf '%s\n' "$frame" >> "$0.seen"
+      printf '{"id":%s,"result":{}}\n' "$id"
+      printf '%s\n' '{"method":"item/agentMessage/delta","params":{"delta":"Built"}}'
+      printf '%s\n' '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}' ;;
+    *) if [ -n "$id" ]; then printf '{"id":%s,"result":{}}\n' "$id"; fi ;;
+  esac
+done
+"#;
+    let pi = r#"#!/bin/sh
+printf '%s\n' "$(pwd -P)" >> "$0.cwd"
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"type":"get_available_models"'*) printf '%s\n' '{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"provider":"p","id":"shared"}]}}' ;;
+  esac
+done
+"#;
+    let cap = ModelCap::default();
+    let user = |text: &str| json!({"role":"user","content":text});
+    let agent = |text: &str| json!({"role":"assistant","content":text});
+    for (name, args, model, script, text_at) in [
+        ("claude", json!([]), "shared", claude, "/message/content/0/text"),
+        ("codex", json!(["app-server"]), "shared", codex, "/params/input/0/text"),
+        ("pi", json!(["--mode", "rpc"]), "p/shared", pi, ""),
+    ] {
+        let home = dir.path().join(format!("{name}-home"));
+        std::fs::create_dir(&home).unwrap();
+        let command = home.join(name);
+        std::fs::write(&command, script).unwrap();
+        std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({"name":name,"command":command,"args":args,"allowTurns":true})).await;
+        assert_eq!(status, 200, "{name}: {row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{name}: {catalog}");
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{name}: {row}");
+        let lines = |file: &str| -> Vec<String> {
+            std::fs::read_to_string(home.join(format!("{name}.{file}"))).unwrap_or_default().lines().map(String::from).collect()
+        };
+        for file in ["cwd", "args"] {
+            let _ = std::fs::remove_file(home.join(format!("{name}.{file}"))); // the model check's own start
+        }
+
+        let ask = |app: &str, project: Value, messages: Value| {
+            cap.call(CapCall {
+                actor: Actor::Agent { run_id: "run-1".into(), app_id: app.into() },
+                app_id: Some(app.into()),
+                context: Context { workspace: workspace.clone(), account: None, org: None, project: None },
+                op: "complete".into(),
+                args: json!({"provider":id,"model":model,"messages":messages,"stream":false,"promptCacheKey":"conv-1","project":project}),
+                constraints: Value::Null, env: t.host.env(),
+            })
+        };
+        // Refused before anything starts: another app, a link out of the workspace, a path, a folder that is not there.
+        for (app, project, code) in [
+            ("dev.other.app", json!({"folder":"stock","edit":true}), ErrorCode::Forbidden),
+            ("dev.mini.agent", json!({"folder":"outside","edit":true}), ErrorCode::NotFound),
+            ("dev.mini.agent", json!({"folder":"../stock"}), ErrorCode::InvalidInput),
+            ("dev.mini.agent", json!({"folder":"missing"}), ErrorCode::NotFound),
+        ] {
+            let error = ask(app, project.clone(), json!([user("Build")])).await.err().unwrap_or_else(|| panic!("{name}: {app} {project} was not refused"));
+            assert_eq!(error.code, code, "{name}: {app} {project}");
+        }
+        assert_eq!(lines("cwd"), Vec::<String>::new(), "{name}");
+        let text = |output: CapOutput| {
+            let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+            reply["text"].clone()
+        };
+        if name == "pi" {
+            let error = ask("dev.mini.agent", json!({"folder":"stock","edit":true}), json!([user("Build")])).await.err().unwrap();
+            assert!(error.message.contains("Pi has no tools"), "{error:?}");
+            assert_eq!(lines("cwd"), Vec::<String>::new(), "it is not started at all");
+            continue;
+        }
+
+        // The first turn and the next one go to one process; a turn that may only look, then one with no folder, get their own.
+        let project = json!({"folder":"stock","edit":true});
+        assert_eq!(text(ask("dev.mini.agent", project.clone(), json!([user("Build")])).await.unwrap()), "Built", "{name}");
+        let more = json!([user("Build"), agent("Built"), user("Go on")]);
+        assert_eq!(text(ask("dev.mini.agent", project, more.clone()).await.unwrap()), "Built", "{name}");
+        assert_eq!(lines("cwd").len(), 1, "{name}: the agent is kept for the next turn");
+        ask("dev.mini.agent", json!({"folder":"stock"}), json!([user("Look")])).await.unwrap();
+        ask("dev.mini.agent", Value::Null, json!([user("Hello")])).await.unwrap();
+        let (cwd, args) = (lines("cwd"), lines("args"));
+        let real = stock.canonicalize().unwrap().display().to_string();
+        assert_eq!((cwd.len(), &cwd[0], &cwd[1]), (3, &real, &real), "{name}: {cwd:?}");
+        assert!(!cwd[2].contains("My work"), "{name}: {cwd:?}");
+        assert!(!std::path::Path::new(&cwd[2]).exists() || cwd[2].contains("mini-model-"), "{name}: {cwd:?}");
+        assert!(stock.join("README.md").is_file(), "{name}: the folder outlives the agent");
+        assert_eq!(std::fs::read_dir(&stock).unwrap().count(), 1, "{name}: Mini writes nothing into the folder");
+
+        let seen: Vec<Value> = lines("seen").iter().map(|line| serde_json::from_str(line).unwrap()).collect();
+        let said: Vec<&str> = seen.iter().map(|frame| frame.pointer(text_at).and_then(Value::as_str).unwrap()).collect();
+        assert!(said[0].starts_with("You are building in a project folder") && said[0].contains("Build"), "{name}: {}", said[0]);
+        assert_eq!(said[1], "Go on", "{name}: a kept agent has its instructions already");
+        assert!(said[2].starts_with("You are building in a project folder"), "{name}");
+        assert!(!said[3].contains("project folder"), "{name}: {}", said[3]);
+        if name == "claude" {
+            assert!(args[0].ends_with("--permission-prompt-tool stdio --allowedTools Edit(/**) --model shared"), "{}", args[0]);
+            for line in &args[1..] {
+                assert!(line.ends_with("--permission-prompt-tool stdio --model shared"), "{line}");
+            }
+        } else {
+            // The thread stays read-only, so Codex does not note the folder as trusted; the turn is what may write.
+            for line in &args {
+                let thread: Value = serde_json::from_str(line).unwrap();
+                assert_eq!((&thread["params"]["sandbox"], &thread["params"]["approvalPolicy"]), (&json!("read-only"), &json!("on-request")), "{thread}");
+            }
+            let write = json!({"type":"workspaceWrite","writableRoots":[],"networkAccess":false});
+            let policies: Vec<&Value> = seen.iter().map(|frame| &frame["params"]["sandboxPolicy"]).collect();
+            assert_eq!(policies, [&write, &write, &Value::Null, &Value::Null]);
         }
     }
     t.host.stop().await.unwrap();

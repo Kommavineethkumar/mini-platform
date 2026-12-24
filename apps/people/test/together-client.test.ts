@@ -71,16 +71,17 @@ it("reads on when a stretch held more than one answer, and says when it stopped 
 
 it("keeps an answer for a minute, shares the board between people, and asks again when told to", async () => {
   await loadTogether(ASHA);
-  const n = invoke.mock.calls.length;
+  // The private events are asked for each time (private-events.test.ts): the count is of the answers that are held.
+  const count = () => invoke.mock.calls.filter(([a]) => a !== "schedule.with.person.v1").length, n = count();
   await loadTogether(ASHA);
-  expect(invoke).toHaveBeenCalledTimes(n);
+  expect(count()).toBe(n);
   await loadTogether(person("Tomas Lind"));
-  expect(invoke).toHaveBeenCalledTimes(n + 1);
+  expect(count()).toBe(n + 1);
   await loadTogether(ASHA, { fresh: true });
-  expect(invoke).toHaveBeenCalledTimes(2 * n + 1);
+  expect(count()).toBe(2 * n + 1);
   vi.setSystemTime(NOW + KEEP_MS + 1);
   await loadTogether(ASHA);
-  expect(invoke.mock.calls.length).toBeGreaterThan(2 * n + 1);
+  expect(count()).toBeGreaterThan(2 * n + 1);
 });
 
 it("asks nothing while the view is hidden, and drops an answer that is no longer wanted", async () => {

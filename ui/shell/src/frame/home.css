@@ -27,7 +27,7 @@
 .home-ask:hover { box-shadow: var(--hover-shadow); }
 .home-ask:focus-within { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
 .home-ask-icon { align-self: flex-start; display: inline-flex; align-items: center; flex: none; height: calc(var(--sp-12) - 2 * var(--sp-15)); }
-.home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: 1.4; border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
+.home-ask-input { flex: 1; min-width: 0; box-sizing: border-box; max-height: calc(var(--sp-12) * 3); margin: 0; padding: calc((var(--sp-12) - 2 * var(--sp-15) - 1lh) / 2) 0; resize: none; overflow: auto; font-family: inherit; line-height: var(--lh); border: 0; outline: none; background: transparent; color: var(--ink); font-size: max(var(--fs-lead), var(--field-fs)); }
 .home-ask-input::placeholder { color: var(--muted); opacity: 1; }
 .home-ask .btn.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
 
@@ -46,8 +46,8 @@
 .home-row-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--sp-5); color: var(--ink2); }
 .home-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .home-row-title, .home-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.4; }
-.home-row-sub { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.home-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh); }
+.home-row-sub { font-size: var(--fs-sm); color: var(--muted); line-height: var(--lh); font-variant-numeric: tabular-nums; }
 
 /* What a row is doing, in words beside a dot, so it never rests on colour alone. */
 .home-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
@@ -86,17 +86,21 @@
 /* The proposals of other labs keep their own look and take the page's width. */
 .home :is(.season-card, .mise, .next-thing) { box-sizing: border-box; width: 100%; }
 /* The one suggestion lies along the page like its lists do: the words from the left edge, the answers at the end of the row. */
-.home :is(.mise, .next-thing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
+.home :is(.season-card, .mise, .next-thing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
 .home .mise { grid-template-columns: auto minmax(0, 1fr) auto; }
 .home .mise-mini { grid-row: 1 / span 3; }
 .home .mise > :is(.mise-title, .mise-because, .mise-apps) { grid-column: 2; }
-.home :is(.mise-acts, .next-thing-acts) { grid-column: -2 / -1; grid-row: 1 / span 3; justify-content: flex-end; }
+.home :is(.season-card-acts, .mise-acts, .next-thing-acts) { grid-column: -2 / -1; grid-row: 1 / span 3; justify-content: flex-end; }
 .home .next-thing-acts { grid-row-end: span 4; }
 @container home (max-width: 620px) { /* no room beside the words: the answers go under them */
-  .home :is(.mise, .next-thing) { grid-template-columns: minmax(0, 1fr); }
-  .home :is(.mise > *, .mise > :is(.mise-title, .mise-because, .mise-apps), .mise-acts, .next-thing-acts) { grid-column: 1; grid-row: auto; justify-content: flex-start; }
-  .home :is(.mise-acts, .next-thing-acts) { margin-top: var(--sp-15); }
+  .home :is(.season-card, .mise, .next-thing) { grid-template-columns: minmax(0, 1fr); }
+  .home :is(.mise > *, .mise > :is(.mise-title, .mise-because, .mise-apps), .season-card-acts, .mise-acts, .next-thing-acts) { grid-column: 1; grid-row: auto; justify-content: flex-start; }
+  .home :is(.season-card-acts, .mise-acts, .next-thing-acts) { margin-top: var(--sp-15); }
   .home .mise-mini { margin-bottom: var(--sp-1); }
+}
+@container home (max-width: 820px) { /* three answers, one with a name in it: they leave the words a narrow column much sooner */
+  .home .first-day { grid-template-columns: minmax(0, 1fr); }
+  .home .first-day > .next-thing-acts { grid-column: 1; grid-row: auto; justify-content: flex-start; margin-top: var(--sp-15); }
 }
 .home .season-line { margin: 0; }
 

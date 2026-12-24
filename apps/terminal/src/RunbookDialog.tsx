@@ -79,7 +79,7 @@ export function RunbookDialog(p: {
       sub={`Everyone in ${p.team} can read it, put its commands in their own prompt and tick off the steps. No command runs until they press Enter.`}
       footer={leaving
         ? <><span class="sharehint" role="alert">What you wrote is not shared yet.</span><Button kind="danger" onClick={p.onClose}>Throw it away</Button><Button kind="primary" onClick={() => setLeaving(false)}>Keep writing</Button></>
-        : <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "share"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
+        : <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <div class="sharebody" ref={box}>
         <Field label="Name" value={draft.title} placeholder="Restart the staging queue" onInput={(title) => change({ ...draft, title })} error={long ? `Keep the name under ${NAME_MAX} characters.` : tried && noName ? "Give it a name first." : undefined} />
         <ol class="bookedit">
@@ -102,7 +102,7 @@ export function RunbookDialog(p: {
         {draft.steps.length < STEPS_MAX && <div><Button size="sm" icon="plus" onClick={add}>Add a step</Button></div>}
         <div class="sharefacts">
           <p>Read it through first. Anything private that you leave in goes too. Your name and the time go with it.</p>
-          {draft.key && <p>A step you change loses its ticks.</p>}
+          {draft.key && <p>A step you change loses its ticks and notes.</p>}
           {p.offline && <p>You are offline. It goes out when you are back online.</p>}
         </div>
         {banner}

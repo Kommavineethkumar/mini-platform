@@ -2,12 +2,12 @@
 .inside-wait { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .inside-wait > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .inside-names { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
-.inside-like { margin: 0; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.inside-like { margin: 0; color: var(--muted); line-height: var(--lh); overflow-wrap: anywhere; }
 .inside-names ul { margin: 0; padding: 0; list-style: none; }
 .inside-wrong > svg { vertical-align: -2px; }
 .inside-stay { border-top: 1px solid var(--hair); padding-top: var(--sp-2); color: var(--muted); }
 .inside-stay > summary { cursor: pointer; }
-.inside-stay li { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--sp-3); padding: var(--sp-1) 0 0 var(--sp-4); overflow-wrap: anywhere; line-height: 1.4; }
+.inside-stay li { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--sp-3); padding: var(--sp-1) 0 0 var(--sp-4); overflow-wrap: anywhere; line-height: var(--lh); }
 .inside-stay li > span:first-child { color: var(--ink2); }
 .inside-names > ul > li { display: grid; grid-template-columns: auto 28px minmax(0, 1fr) auto minmax(0, 2fr); column-gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; border-top: 1px solid var(--hair); }
 .inside-names > ul > li > .mini-check { margin-right: calc(var(--sp-2) * -1); /* its words are for screen readers here, so they take no room */ }
@@ -21,7 +21,7 @@
 .inside-new { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .inside-new .inp { flex: 1; min-width: 0; }
 .inside-ending { flex: none; min-width: 2.9em; color: var(--muted); }
-.inside-why { grid-column: 5; margin-top: var(--sp-1); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); min-height: 20px; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.inside-why { grid-column: 5; margin-top: var(--sp-1); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); min-height: 20px; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .inside-wrong { color: var(--warn-ink); }
 .inside-back { position: relative; flex: none; padding: 0; border: 0; background: transparent; color: var(--ink2); font: inherit; text-decoration: underline; cursor: pointer; }
 .inside-back::before { content: ""; position: absolute; inset: calc((18px - var(--hit-sm)) / 2) 0; /* a full press size around a small word */ }

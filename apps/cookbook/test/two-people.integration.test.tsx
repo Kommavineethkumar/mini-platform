@@ -102,6 +102,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's page with it again", () => ben.control("More for Dal"));
     expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook"); await ben.says("Asha is in");
 
+    // Asha brings something, and everyone reads what.
+    await asha.press("More for Dal");
+    (await until("the way to bring something", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Bring something")))).click();
+    (await until("a salad to press", () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Salad"))).click();
+    await until("salad written down", () => document.querySelector<HTMLInputElement>("[role=dialog] input")?.value === "salad");
+    [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
+    await ben.says("Asha brings salad"); await vic.says("Asha brings salad"); await asha.says("You bring salad");
+    await until("the dialog to close", () => !document.querySelector("[role=dialog]"));
+
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
     (await until("what people do not eat", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("What people do not eat")))).click();
@@ -119,6 +128,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's own word on it", () => ben.control("Show list"));
     await ben.press("Undo");
     await until("the list empty again", () => !asha.root.textContent?.includes("Lentils"));
+
+    // Ben plans it again for next week, with its dish. Who cooks is asked again.
+    await ben.press("More");
+    (await until("the way to plan it again", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Plan these again")))).click();
+    (await until("the way to plan one", () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((e) => e.textContent === "Plan 1 dinner" && !e.disabled))).click();
+    await until("next week at Ben's", () => ben.control("I’ll cook Dal"));
+    await vic.press("Seven days later"); await until("the dinner at Vic's", () => vic.control("More for Dal")); expect(vic.root.textContent).not.toContain("Ben cooks");
+    await vic.press("Dal"); await vic.says("Cook the lentils.");
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
@@ -162,7 +179,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
 
     // Asha shares another one, and Ben fills the week with it: today has something already, so it goes on tomorrow.
     await asha.press("Share your dishes"); await inDialog("Soup"); await inDialog("Share 1 dish"); await vic.says("Soup");
-    await ben.press("The shared dishes"); await ben.press("This week"); await ben.press("More");
+    await ben.press("The shared dishes"); await ben.says("Soup"); await ben.press("This week"); await ben.press("More");
     (await until("the way to fill it", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Fill the empty days")))).click();
     await inDialog("Plan 1 dinner");
     await vic.says("Planned for tomorrow"); await asha.press("This week"); await until("both dinners at Asha's", () => asha.control("More for Soup") && asha.control("More for Dal"));

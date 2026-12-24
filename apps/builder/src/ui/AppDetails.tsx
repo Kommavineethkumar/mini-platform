@@ -5,7 +5,7 @@ import type { SmokeResult } from "../core/app/smoke";
 import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
 import type { AppDraft } from "../core/types";
-import { aboutScreen } from "../core/screens";
+import { aboutScreen, screensSeen } from "../core/screens";
 import { FaceTile } from "./AppFace";
 import { AppHero } from "./AppHero";
 import { SHOT_HEIGHT, SHOT_WIDTH, ScreenPictureFrame, type ScreenPicture } from "./ScreenPictures";
@@ -18,6 +18,11 @@ import type { DownloadSaid } from "./useDownload";
 
 /** How wide a screen's picture is, in CSS pixels: two beside each other in the sheet. */
 const SHOT = 194;
+/** Two pictures beside each other on a phone too, a little smaller; one of full size where even that does not fit. */
+function shotWidth(): number {
+  const half = Math.floor((innerWidth - 48) / 2);
+  return half >= 150 ? Math.min(SHOT, half) : SHOT;
+}
 /** The most plan lines shown before "Show all". */
 const SHOWN_LINES = 6;
 
@@ -33,6 +38,8 @@ export interface AppDetailsProps {
   app: AppDraft;
   /** Its screens in pictures, by the name on their tab (ScreenPictures.tsx). Empty: on their way. Absent: a list in words. */
   pictures?: readonly ScreenPicture[];
+  /** The names on the tabs of the app on show, in their order: its screens go by them. Absent or empty: by the plan's. */
+  names?: readonly string[];
   /** Opens a screen in the app on show. */
   onScreen?: (name: string) => void;
   /** Opens the app out of sight and reports what went wrong (the same check Publish runs). */
@@ -84,19 +91,20 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
   screens: readonly { name: string; about: string }[]; pictures: readonly ScreenPicture[]; onScreen?: (name: string) => void; onChange: (name: string) => void; onAdd: () => void;
 }) {
   const one = screens.length === 0;
+  const wide = shotWidth();
   const pictureOf = (name: string) => pictures.find((p) => p.name.toLowerCase() === name.toLowerCase());
   return (
-    <ul class="bd-about-screens" style={{ "--bd-about-shot": `${SHOT}px` }}>
+    <ul class="bd-about-screens" style={{ "--bd-about-shot": `${wide}px` }}>
       {one && (
         <li>
-          <ScreenPictureFrame {...(pictures[0] ? { doc: pictures[0].doc } : {})} width={SHOT} />
+          <ScreenPictureFrame {...(pictures[0] ? { doc: pictures[0].doc } : {})} width={wide} />
           <span class="muted">As the app grows, give a part of it a screen of its own.</span>
         </li>
       )}
       {screens.map((s) => {
         const picture = pictureOf(s.name);
         const about = aboutScreen(s.name, screens);
-        const shot = <ScreenPictureFrame {...(picture ? { doc: picture.doc } : {})} width={SHOT} />;
+        const shot = <ScreenPictureFrame {...(picture ? { doc: picture.doc } : {})} width={wide} />;
         return (
           <li key={s.name}>
             {picture && onScreen ? <button type="button" class="bd-map-open" aria-label={`Open the ${s.name} screen`} onClick={() => onScreen(picture.name)}>{shot}</button> : shot}
@@ -108,14 +116,14 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
         );
       })}
       <li>
-        <button type="button" class="bd-map-add" style={{ width: `${SHOT}px`, aspectRatio: `${SHOT_WIDTH} / ${SHOT_HEIGHT}` }} title={STARTS} onClick={onAdd}><Icon name="plus" size={16} />Add a screen</button>
+        <button type="button" class="bd-map-add" style={{ width: `${wide}px`, aspectRatio: `${SHOT_WIDTH} / ${SHOT_HEIGHT}` }} title={STARTS} onClick={onAdd}><Icon name="plus" size={16} />Add a screen</button>
       </li>
     </ul>
   );
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const fold = useFolds();
@@ -123,7 +131,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
   useEffect(() => () => run.current?.abort(), []);
 
   const does = whatItDoes(app);
-  const screens = screensOf(app);
+  const screens = screensSeen(screensOf(app), names);
   const kept = keptThings(app);
   const { now, offers } = inMini(app);
   const reach = reachOf(app);
@@ -177,7 +185,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
               </dl>
             )
             : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
-          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
+          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={14} />Add a screen</Button>
           </>}
         </Section>
         {kept.length > 0 && (
@@ -193,7 +201,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
             : <p class="muted">It opens like any other app. It can do more:</p>}
           {offers.length > 0 && (
             <div class="bd-about-offers">
-              {offers.map((o) => <Button key={o.key} size="sm" title="Writes this in the chat. You send it." onClick={() => ask(o.ask)}><Icon name="plus" size={13} />{o.label}</Button>)}
+              {offers.map((o) => <Button key={o.key} size="sm" title="Writes this in the chat. You send it." onClick={() => ask(o.ask)}><Icon name="plus" size={14} />{o.label}</Button>)}
             </div>
           )}
         </Section>

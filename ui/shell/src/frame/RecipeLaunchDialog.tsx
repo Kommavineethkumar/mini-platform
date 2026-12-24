@@ -32,7 +32,7 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
   const input = () => ({ workspace, url, command });
   const review = () => {
     const p = planSavedRecipe(id, input());
-    if (!p) { setErr("That recipe no longer exists."); return; }
+    if (!p) { setErr("That template no longer exists."); return; }
     if (p.problems.length) { setErr(p.problems.join(" ")); return; }
     setErr(""); setBusy(true);
     // The gate: launchRecipe waits here until the person presses Launch (true) or goes back / cancels (false).
@@ -47,9 +47,9 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
   // command, else Launch (never Back, see the kit's OVERLAY_FIRST), or the form's name field after Back. One Dialog for both would leave focus on the removed field, outside the dialog.
   if (plan) {
     return (
-      <Dialog key="review" title={`Launch “${recipe.name}”?`} sub="Check what will happen. Nothing runs on its own." width={460} onClose={close}
+      <Dialog key="review" title={`Start from “${recipe.name}”?`} sub="Check what will happen. Nothing runs on its own." width={460} onClose={close}
         footer={<><Button kind="ghost" onClick={back} disabled={busy}>Back</Button><Button kind="primary" disabled={busy} onClick={launch}>Launch</Button></>}>
-        <div class="recipe-review" style={{ fontSize: "var(--fs-body)", display: "grid", gap: "var(--sp-2)" }}>
+        <div class="recipe-review" style={{ fontSize: "var(--fs-body)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--sp-2)", overflowWrap: "anywhere" }}>
           <div>Creates the workspace <b>{plan.workspace}</b> and switches to it. The workspace open now is not changed.</div>
           <div>Opens: {plan.apps.map(appName).join(", ")}</div>
           {plan.skipped.length > 0 && <div role="note">Not installed, left out: {plan.skipped.map(appName).join(", ")}</div>}
@@ -65,10 +65,10 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
     );
   }
   return (
-    <Dialog key="form" title={`New workspace from “${recipe.name}”`} sub="The recipe brings the apps and their arrangement, never their content." width={460} onClose={close}
+    <Dialog key="form" title={`New workspace from “${recipe.name}”`} sub="The template brings the apps and their arrangement, never their content." width={460} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={review}>Review</Button></>}>
       <Field label="Workspace name" value={workspace} onInput={setWorkspace} placeholder="Review PR 1234" autoFocus onEnter={review} />
-      <Field label="Address to open (optional)" value={url} onInput={setUrl} placeholder="https://github.com/org/repo/pull/1234" mono hint="Opens in the recipe's Browser." onEnter={review} />
+      <Field label="Address to open (optional)" value={url} onInput={setUrl} placeholder="https://github.com/org/repo/pull/1234" mono hint="Opens in the template's Browser." onEnter={review} />
       <Field label="Command (optional)" value={command} onInput={setCommand} placeholder="gh pr checkout 1234" mono hint="Shown for you to copy. Never run for you." onEnter={review} />
       <ErrorNote error={err} />
     </Dialog>

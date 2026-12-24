@@ -142,13 +142,16 @@ export function IconButton(props: IconButtonProps) {
   );
 }
 
+/** A pill longer than its place ends in an ellipsis. The padding (taken back by the margin) keeps the tails of g and y, which a line this tight would clip. */
+const PILL_WORDS: JSX.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", paddingBlock: "var(--sp-05)", marginBlock: "calc(-1 * var(--sp-05))" };
+
 export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
   const [bg, fg] = KIND[kind];
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", fontWeight: "var(--fw-semibold)" }}>
-      {dot && <span style={{ width: 6, height: 6, borderRadius: "var(--r-round)", background: fg }} />}
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", maxWidth: "100%", boxSizing: "border-box", fontWeight: "var(--fw-semibold)" }}>
+      {dot && <span style={{ width: 6, height: 6, flex: "none", borderRadius: "var(--r-round)", background: fg }} />}
       {icon && <Icon name={icon} size={11} />}
-      {children}
+      {typeof children === "string" ? <span style={PILL_WORDS}>{children}</span> : children}
     </span>
   );
 }
@@ -178,16 +181,19 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
-export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
+/** The words beside a checkbox or radio: an unbroken name (a file, an address) wraps instead of leaving its row. */
+const LABEL_WORDS: JSX.CSSProperties = { minWidth: 0, overflowWrap: "break-word" };
+
+export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef, size }: { checked: boolean; /** `sm`: words at the size of a small button, for a dense panel. */ size?: "sm"; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
-    <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
+    <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: size === "sm" ? "var(--fs-sm)" : "var(--fs-body)", position: "relative" }}>
       <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>
-      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
+      <span style={LABEL_WORDS}>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
 }
@@ -199,13 +205,13 @@ export function Radio({ checked, onChange, label, sub, name, disabled }: { check
     <label class={`mini-radio${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none" }} />
-      <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
+      <span style={LABEL_WORDS}>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
 }
 
 /** Positions an indicator under the selected child of `ref` (transform + width only), once laid out. */
-function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
+function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown, count: number, onSize?: () => void) {
   const [box, setBox] = useState<{ x: number; w: number } | null>(null);
   const [ready, setReady] = useState(false);
   const measure = () => {
@@ -214,17 +220,16 @@ function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
     setBox((b) => (next?.x === b?.x && next?.w === b?.w ? b : next));
   };
   useLayoutEffect(measure, [sel, dep]);
-  // Text size, font and density resize the items without changing the selection: measure again when they do. The
-  // indicator is absolutely placed, so moving it resizes nothing that is observed.
+  // Text size, font and density resize the items without changing the selection, and a count that arrives on one item ("Catalog 3")
+  // moves those after it: measure again when any of them does. The indicator is absolutely placed, so moving it resizes nothing observed.
   useEffect(() => {
     const root = ref.current;
     if (!root || typeof ResizeObserver !== "function") return;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => { measure(); onSize?.(); });
     ro.observe(root);
-    const el = root.querySelector<HTMLElement>(sel);
-    if (el) ro.observe(el);
+    for (const el of root.querySelectorAll<HTMLElement>(":scope > button")) ro.observe(el);
     return () => ro.disconnect();
-  }, [sel, dep]);
+  }, [sel, dep, count]);
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   return { box, ready };
 }
@@ -256,15 +261,16 @@ export function Segmented<T extends string>({ items, value, onChange, label, kin
   const ref = useRef<HTMLDivElement>(null);
   const choice = kind === "choice";
   const chosen = choice ? 'button[aria-checked="true"]' : 'button[aria-selected="true"]';
-  const { box, ready } = useIndicator(ref, chosen, value);
-  // More choices than the row is wide (a narrow pane, large text): the row scrolls sideways by itself, its cut edge fades and the
-  // chosen one is kept in view. It used to push the whole dialog or page wider.
-  useScrollEdges(ref, items.length, "x");
-  useLayoutEffect(() => {
+  const showChosen = () => {
     const row = ref.current;
     const on = row?.querySelector<HTMLElement>(chosen);
     if (row && on && row.scrollWidth > row.clientWidth) row.scrollLeft = tabScrollLeft(row.scrollLeft, row.clientWidth, on.offsetLeft, on.offsetWidth);
-  }, [value, items.length]);
+  };
+  const { box, ready } = useIndicator(ref, chosen, value, items.length, showChosen);
+  // More choices than the row is wide (a narrow pane, large text): the row scrolls sideways by itself, its cut edge fades and the
+  // chosen one is kept in view. It used to push the whole dialog or page wider.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(showChosen, [value, items.length]);
   const move = (e: KeyboardEvent) => {
     // A radio group also moves with Up and Down.
     const upDown = choice && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing ? ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key] : undefined;
@@ -307,7 +313,12 @@ export function tabScrollLeft(scrollLeft: number, width: number, left: number, w
 
 export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
+  const showChosen = () => {
+    const list = ref.current;
+    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
+    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
+  };
+  const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value, items.length, showChosen);
   // One tab stop for the list; arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern).
   const move = (e: KeyboardEvent) => {
     const n = rovingKey(items, value, e);
@@ -316,11 +327,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
   const anySelected = items.some((it) => it.value === value);
   // More tabs than fit: the strip scrolls sideways (its cut edge fades) and the selected tab is kept in view.
   useScrollEdges(ref, items.length, "x");
-  useLayoutEffect(() => {
-    const list = ref.current;
-    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
-    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
-  }, [value, items.length]);
+  useLayoutEffect(showChosen, [value, items.length]);
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
       {items.map((it, i) => (
@@ -350,10 +357,38 @@ export function fieldSpellcheck(type?: string, mono?: boolean): boolean {
   return !mono && !NON_PROSE_TYPES.has((type ?? "text").toLowerCase());
 }
 
+/**
+ * Keeps a field's words clear of what sits at its end (a clear button, "Save" and "Cancel"): the input's end padding is at least that wide.
+ * An app that already set more room keeps its own.
+ */
+function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
+  useLayoutEffect(() => {
+    const el = end.current;
+    const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
+    if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      input.style.paddingRight = "";
+      const room = el.offsetWidth + 12;
+      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingRight) || 0)) input.style.paddingRight = `${room}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => { ro.disconnect(); input.style.paddingRight = ""; };
+  }, [on]);
+}
+
+/** The width of a field that asks to fit what it holds. A date or time box says nothing about its own width in WebKit, so it is given here
+ *  (the same sums as controls.css); without it the box shrinks to a stub that shows no time. */
+const FIT_WIDTH: Record<string, string> = Object.fromEntries(([["date", 10], ["month", 10], ["week", 10], ["time", 9], ["datetime-local", 18]] as const)
+  .map(([type, ch]) => [type, `calc(var(--picker-room) + var(--sp-25) + ${ch}ch)`]));
+
 export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
   const id = useFieldId();
+  const end = useRef<HTMLSpanElement>(null);
+  useTrailingRoom(end, !!props.trailing);
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
@@ -367,8 +402,8 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             e.preventDefault();
             if (!e.repeat) props.onEnter();
           }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--fs-sm)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
-        {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+        {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
@@ -398,7 +433,7 @@ export function Select<T extends string>(props: { label?: string; ariaLabel?: st
   // `popup`: the open list is the themed Listbox, not the operating system's popup (see Listbox for the trade-offs).
   if (props.popup) return <Listbox label={props.label} ariaLabel={props.ariaLabel} value={props.value} options={props.options} onChange={props.onChange} hint={props.hint} width={props.width} disabled={props.disabled} invalid={props.invalid} placeholder={props.placeholder} />;
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       {/* The chevron is the kit rule for `select.inp` (controls.css): the same one a raw select gets, drawn once. */}
       <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}>
@@ -434,7 +469,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   };
   const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" id={`${id}-l`} for={id}>{props.label}</label>}
       <button ref={ref} id={id} type="button" class="inp mini-listbox" disabled={props.disabled} aria-haspopup="listbox" aria-expanded={at ? "true" : "false"}
         aria-labelledby={props.label ? `${id}-l ${id}-v` : undefined} aria-label={!props.label && props.ariaLabel ? `${props.ariaLabel}: ${shown}` : undefined}
@@ -442,7 +477,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
         onClick={() => (at ? setAt(null) : open())}
         onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } }}>
         {chosen?.lead && <span class="mini-opt-lead" aria-hidden="true">{chosen.lead}</span>}
-        <span id={`${id}-v`} class="t">{shown}</span>
+        <span id={`${id}-v`} class="t" data-placeholder={chosen ? undefined : ""}>{shown}</span>
         <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
       </button>
       {at && (
@@ -490,7 +525,7 @@ export function Avatar({ name, size = 24, color }: { name: string; size?: number
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25, minWidth: 0, overflowWrap: "break-word" }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
@@ -524,9 +559,9 @@ export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit
   );
 }
 
-export function StepsBar({ done, total, current, height = 6 }: { done: number; total: number; current?: number; height?: number }) {
+export function StepsBar({ done, total, current, height = 6, label = "Steps" }: { done: number; total: number; current?: number; height?: number; label?: string }) {
   return (
-    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={`${done} of ${total}`}>
       {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </div>
   );
@@ -541,23 +576,25 @@ const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "r
  * Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). `titles` says each cell in words (its
  * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
  * always shows: the weeks run from the end and wrap, and only the first line of them has height.
+ * `label` is what a screen reader hears for the picture; say what it shows ("Activity per day: 40 actions, most on 3 May").
  */
-export function HeatGrid({ days, titles, cell = 11, gap = 3 }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number }) {
+export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day" }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const cols: number[] = [];
   for (let i = 0; i < days.length; i += 7) cols.unshift(i);
   return (
-    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label="Activity per day">
+    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label={label}>
       {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
     </div>
   );
 }
 
-export function Bars({ values, width = 200, height = 60, highlight }: { values: number[]; width?: number; height?: number; highlight?: number }) {
+/** Small bars side by side. `label` is what a screen reader hears for the picture; say what it shows ("Checks per hour, most at 14:00"). */
+export function Bars({ values, width = 200, height = 60, highlight, label = "Bar chart" }: { values: number[]; width?: number; height?: number; highlight?: number; label?: string }) {
   const max = Math.max(1, ...values);
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label="Bar chart">
+    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label={label}>
       {values.map((v, i) => <span style={{ flex: 1, height: Math.max(2, Math.round((v / max) * height)), borderRadius: "var(--r-2xs) var(--r-2xs) 1px 1px", background: highlight === i ? "var(--agent)" : "var(--ink)", opacity: highlight === undefined || highlight === i ? 1 : 0.55 }} />)}
     </div>
   );
@@ -604,9 +641,11 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
   return (
     <section style={{ display: "flex", flexDirection: "column", gap }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
-        {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
-        <span style={{ flex: 1 }} />
+        {/* In a narrow pane the line under the title drops below it, instead of the two sharing the row a word at a time. */}
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 var(--sp-2)", overflowWrap: "break-word" }}>
+          <h3 style={{ margin: 0, minWidth: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", lineHeight: 1.3 }}>{title}</h3>
+          {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)", minWidth: 0 }}>{sub}</span>}
+        </div>
         {right}
       </div>
       {children}
@@ -617,7 +656,7 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
 export function SettingRow({ title, sub, control, first }: { title: ComponentChildren; sub?: ComponentChildren; control?: ComponentChildren; first?: boolean }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ flex: 1, minWidth: 0, overflowWrap: "break-word" }}>
         <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
         {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
@@ -637,7 +676,7 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
           <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
           {count !== undefined && <Badge>{typeof count === "number" || typeof count === "string" ? <RollingTally value={count} /> : count}</Badge>}
         </div>
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -674,7 +713,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
     <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}
       onKeyDown={roving ? onKeyDown : undefined}>
       {header}
-      {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
+      {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
       <div ref={list} class="mini-subnav-items" style={{ flex: 1 }}>
         {items.map((it) =>
           "group" in it ? (
@@ -907,6 +946,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Asked as the overlay goes: whether what it was opened from is still the place to go back to.
   const mayRestore = useRef(o.mayRestore);
   mayRestore.current = o.mayRestore;
+  // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
+  const latest = useRef(o);
+  latest.current = o;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -944,8 +986,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
-        if (topEscapeScope() !== me || o.canEscape?.() === false) return;
-        e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
+        if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
+        e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
         const items = [...el.querySelectorAll<HTMLElement>(stop)];
@@ -1095,12 +1137,30 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
   }, [label]);
 }
 
+/**
+ * The ways out of a form that come by accident ask before what was typed is lost. An overlay keeps the first way out it is given,
+ * so `leave` looks at how things are when it is called.
+ */
+function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; question: ComponentChildren } {
+  const now = typed === undefined ? "" : JSON.stringify(typed);
+  const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
+  live.current = { now, onClose };
+  if (!onClose) return { question: null };
+  return {
+    leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },
+    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
+      // One dialog after the other, so that the keyboard goes back to where the form was opened.
+      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(() => live.current.onClose?.()); }}>Discard</Button></>} />,
+  };
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, mayRestore, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
+  const { leave, question } = useLeave(typed, onClose);
+  useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
@@ -1115,7 +1175,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
       {title && (
         <div class="dh">
           <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><OverlayTitle id={titleId}>{title}</OverlayTitle>{sub && <div class="st" id={subId}>{sub}</div>}</div>
-          {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+          {leave && <IconButton icon="x" label="Close" onClick={leave} />}
         </div>
       )}
       <div ref={body} class="db mini-scroll-fade">{children}</div>
@@ -1124,8 +1184,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
   );
   return (
     <>
-      <Scrim dark onClick={onClose} />
+      <Scrim dark onClick={leave} />
       {alert ? <div role="alertdialog" {...frame}>{inner}</div> : <div role="dialog" {...frame}>{inner}</div>}
+      {question}
     </>
   );
 }
@@ -1446,9 +1507,9 @@ export const MenuSep = () => <div role="separator" class="mi-sep" />;
 /** One toast (the stack lives in toasts.tsx). */
 export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string; sub?: ComponentChildren; onDismiss?: () => void }) {
   return (
-    <div role="status" class="mini-toast" style={{ minWidth: 300, maxWidth: 480 }}>
+    <div role="status" class="mini-toast" style={{ minWidth: "min(300px, 100vw - 32px)", maxWidth: 480 }}>
       <span class="ti"><Icon name={icon} size={15} /></span>
-      <span class="tt">{text}{sub && <span class="ts">{sub}</span>}</span>
+      <span class="tt">{sub ? <><span class="tl">{text}</span><span class="ts">{sub}</span></> : text}</span>
       {action && <span class="ta"><Button size="sm" onClick={onAction}>{action}</Button></span>}
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
     </div>

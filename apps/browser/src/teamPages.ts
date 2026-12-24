@@ -17,12 +17,14 @@ import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/tea
 import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import { teamLinkRows, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
 import { teamRoomProblem } from "./core/teamRoom";
+import { isWalkKey, parseWalkKey, walkCallRows, type WalkCall, type WalkCallRow } from "./core/walkthroughCall";
 import { teamPickRows, type TeamChoice, type TeamPicked, type TeamPicks } from "./core/teamPicks";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
 import { keepMe } from "./teamCopy";
 import { activeTab, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
+import { joinWalkthrough, walkItem } from "./ui/walkthroughState";
 
 /** "none": there is no team here, so nothing about the list is shown. */
 export type TeamPagesStatus = "none" | "loading" | "unavailable" | "ready";
@@ -38,6 +40,8 @@ export const teamPicks = signal<TeamPicks>({});
 export const teamSites = signal<readonly TeamSiteRow[]>([]);
 /** The short names the team gave to pages (teamLinks.ts), also from that room. */
 export const teamLinks = signal<readonly TeamLinkRow[]>([]);
+/** The live walkthroughs teammates have open to everybody (walkthroughCall.ts), also from that room. */
+export const teamWalks = signal<readonly WalkCallRow[]>([]);
 /** The workspace or project whose list it is, by name, and whether the person may only look. */
 export const teamPlace = signal<{ name: string; project: boolean; readOnly: boolean }>({ name: "", project: false, readOnly: true });
 /** Which list the Read later page shows. "team" counts only while there is a team. */
@@ -52,7 +56,7 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamLink;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamLink | WalkCall;
 type Room = CollabRoom<Held, never>;
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
@@ -92,6 +96,8 @@ function look() {
   if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
   if (JSON.stringify(sites) !== JSON.stringify(teamSites.peek())) teamSites.value = sites;
   if (JSON.stringify(links) !== JSON.stringify(teamLinks.peek())) teamLinks.value = links;
+  const walks = walkCallRows(room.entries(), me()?.id);
+  if (JSON.stringify(walks) !== JSON.stringify(teamWalks.peek())) teamWalks.value = walks;
   const { label, projectId } = room.scope;
   const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
   if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
@@ -108,6 +114,7 @@ function leave() {
   teamPicks.value = {};
   teamSites.value = [];
   teamLinks.value = [];
+  teamWalks.value = [];
   for (const ask of asks) ask.value = null;
   discussed.value = null;
   hidden.value = new Set();
@@ -146,11 +153,12 @@ export function startTeamPages(): () => void {
       // The list is still on its way, or the workspace the link is from is.
       wanted = key;
     }),
-    // The page is a shared item while it is being discussed in the tab in front, and is still on the list.
+    // The page is a shared item while it is being discussed in the tab in front, and is still on the list. Otherwise the person's own
+    // walkthrough is, once they invited a teammate to it.
     effect(() => {
       const d = discussed.value, t = activeTab.value;
       const row = d && t && t.id === d.tab && laterKey(t.url) === laterKey(d.url) ? teamPages.value.find((r) => r.id === d.key) : undefined;
-      mini.shared?.show(row ? { key: row.id, title: teamPageName(row) } : null);
+      mini.shared?.show(row ? { key: row.id, title: teamPageName(row) } : walkItem.value);
       if (d && !row) discussed.value = null;
     }),
   ];
@@ -268,14 +276,18 @@ const DISCUSS_WAIT_MS = 6_000;
 /** Open the discussion of a page that is in front, or is opened for it; or, there, "Hand to a teammate", where Mini tells the one picked. */
 export async function discussTeamPage(row: TeamRow, act: "discuss" | "handOver" = "discuss"): Promise<void> {
   if (!await bringUp(row)) return;
-  // Mini says what it has on a page a moment after the page was named, unless it was named already.
+  await askMini(act, () => discussed.peek()?.key === row.id);
+}
+/** Open Mini's own part for the item that was just named, while `still` says it is the one. */
+export async function askMini(act: "discuss" | "handOver", still: () => boolean): Promise<void> {
+  // Mini says what it has on an item a moment after the item was named, unless it was named already.
   let off = () => {};
   const opened = await new Promise<boolean>((done) => {
     const late = setTimeout(() => done(false), DISCUSS_WAIT_MS);
-    off = mini.shared.onInfo((i) => { if (i.available && discussed.peek()?.key === row.id) { clearTimeout(late); done(true); } });
+    off = mini.shared.onInfo((i) => { if (i.available && still()) { clearTimeout(late); done(true); } });
   });
   off();
-  if (discussed.peek()?.key !== row.id) return;
+  if (!still()) return;
   if (opened) mini.shared[act](); else mini.ui.toastError(`Couldn’t ${act === "discuss" ? "open the discussion" : "look up your teammates"}. Check your connection, then try again.`);
 }
 
@@ -302,6 +314,7 @@ async function bringUp(row: TeamRow): Promise<boolean> {
 }
 
 async function openShared(key: string): Promise<void> {
+  if (isWalkKey(key)) { const walk = parseWalkKey(key); if (walk) await joinWalkthrough(walk); return; }
   const row = teamPages.peek().find((r) => r.id === key);
   if (row) await bringUp(row); else mini.ui.toast(GONE);
 }

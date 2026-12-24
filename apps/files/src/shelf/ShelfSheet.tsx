@@ -110,7 +110,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                   {file ? <Detail key={file.id} host={host} file={file} now={now} back={narrow ? () => choose(undefined) : undefined} />
                     : gone ? <EmptyPanel fill icon="file" announce title="This file is no longer shared" body={`${gone.name} was taken off the list. Copies people saved stay with them.`} action={narrow ? { label: "Back to the list", icon: "left", onClick: () => choose(undefined) } : undefined} />
                       : missing ? <EmptyPanel fill icon="file" announce title={host.state === "offline" ? "You are offline" : `This file is no longer shared with ${host.team}`} body={host.state === "offline" ? "This file isn't on your list yet. It opens here when you are back online." : undefined} action={narrow ? { label: "Back to the list", icon: "left", onClick: () => choose(undefined) } : undefined} />
-                      : rows.length ? <EmptyPanel fill icon="reader" title="Choose a file to look at" body="Pick any file on the left." /> : <EmptyPanel fill icon="users" title="Nothing shared yet" body="A file someone shares shows up here." />}
+                      : rows.length ? <EmptyPanel fill icon="eye" title="Choose a file to look at" body="Pick any file on the left." /> : <EmptyPanel fill icon="users" title="Nothing shared yet" body="A file someone shares shows up here." />}
                 </section>}
               </div>}
           </div>}
