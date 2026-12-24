@@ -141,6 +141,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
   plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
+  fillhours: "Offers the hours your meetings and focus blocks took, ready to add with one press.",
   river: "See your day as a flowing line, with free time in between.",
   findtime: "Offers times when nobody on an event is busy on this schedule, and says who is.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
@@ -324,6 +325,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
   termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
   // Recipes
+  recipeshere: "In any app, find the recipes that use it from the command bar.",
   recipeideas: "Offers a recipe for things you do again and again.",
   pagewatch: "Checks a web page at times you choose and tells you what changed.",
   recipewhen: "Run a recipe when a file arrives, an event is near or a download ends.",
@@ -368,6 +370,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
+  edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
@@ -376,9 +379,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
-  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
   // Notes

@@ -8,6 +8,7 @@ import { IntentionField } from "./day/IntentionField";
 import { inTheWay } from "./day/planning";
 import { useBoardTasks, useDayEvents, useLookedAt } from "./day/useDay";
 import { type Gap, toTime } from "./dayTime";
+import { FillHours } from "./FillHours";
 import { focusSoon } from "./focusSoon";
 import { HourEdit, type HourPatch } from "./HourEdit";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
@@ -27,10 +28,10 @@ const label=(text:string, element:preact.ComponentChildren)=><label>{text}{eleme
 const menuOf = (h: Row) => [...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === String(h.id))?.querySelector<HTMLElement>(".ib");
 export type TodaySpan = "day" | "week";
 const SPANS: { value: TodaySpan; label: string }[] = [{value:"day", label:"Day"}, {value:"week", label:"Week"}];
-export function TodayView({dryMark = null, span = "day", setSpan = () => {}, closeHourId, hours, backlog = [], act, actAll, planDay = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
+export function TodayView({dryMark = null, span = "day", setSpan = () => {}, closeHourId, hours, backlog = [], act, actAll, planDay = false, fill = false, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; /** Fill in hours from your day (Labs) is on. */ fill?: boolean; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
  const {message:focusMessage, starting:startingFocus, start:startFocus} = useStartFocus();
  const now = new Date(useMinute()), day = dayOf(now);
- const [mode,setMode]=useState("human"), [selected,setSelected]=useState(""), [editing,setEditing]=useState(""), [planning,setPlanning]=useState(false), [reminders,setReminders]=useState(false);
+ const [mode,setMode]=useState("human"), [selected,setSelected]=useState(""), [editing,setEditing]=useState(""), [planning,setPlanning]=useState(false), [filling,setFilling]=useState(false), [reminders,setReminders]=useState(false);
  const tomorrow = dayAfter(day);
  // The day as the other apps know it (day/): today and tomorrow for the lists (the days ahead for the week), and the form's own day when it is another one.
  const lookedAt = useLookedAt(), boardTasks = useBoardTasks(lookedAt), near = useDayEvents(day, span === "week" ? addDays(day, 6) : tomorrow, lookedAt);
@@ -70,7 +71,8 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
   if (done) rowGone();
  };
  // The row goes or changes section: focus goes on to the next hour's own button, else to the form.
- const rowGone = () => focusSoon(()=>document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
+ const nextPlace = () => document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention");
+ const rowGone = () => focusSoon(nextPlace);
  const move = async (h: Row, to: string, at: string) => {
   const { updatedAt } = h;
   if (await act("hour.restore",{hour:{...h,date:to,startTime:at},expectedUpdatedAt:updatedAt},`Moved “${String(h.intention)}” to ${to === day ? "" : `${dayInWords(to, day)} at `}${clockWord(at)}`)) rowGone();
@@ -123,8 +125,8 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
  const planOn = (date: string) => { setPlanning(false); setPlanned(""); setPickedDate(date); setPickedTime(null); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
  const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{setEditing("");setSpan(v);}}/></span>;
  const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(gap.start)); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
- // One main button at a time: an hour being closed out or edited has it before the plan does.
- const quiet = closing !== undefined || hours.some(h=>h.id === editing);
+ // One main button at a time: an hour being closed out or edited has it first, then the list that fills the day in, then the plan.
+ const answering = closing !== undefined || hours.some(h=>h.id === editing), quiet = answering || (fill && filling);
  return <><NowCard hours={hours} onClose={h=>setSelected(h.id)}/>
   {planDay && planning ? <PlanDayPanel hours={hours} backlog={backlog} today={day} now={now} actAll={actAll} quiet={quiet} onClose={()=>{setPlanning(false);focusSoon(()=>document.querySelector<HTMLElement>("[data-plan-day] button"));}}/> :
   <section><div class="card-head"><h2>Plan an hour</h2>{planDay && <span data-plan-day=""><Button size="sm" onClick={()=>setPlanning(true)}>Plan the day</Button></span>}</div>
@@ -143,6 +145,7 @@ export function TodayView({dryMark = null, span = "day", setSpan = () => {}, clo
    </form>
    {pickedDate === null && date !== day && <p class="taken-note">No free hour is left today, so this one is for tomorrow.</p>}
   </section>}
+  {fill && <FillHours hours={hours} today={day} now={now} actAll={actAll} quiet={answering} open={filling} setOpen={setFilling} onDone={nextPlace}/>}
   {span === "week" ? <section><div class="card-head"><h2>This week</h2>{spanSwitch}</div>
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    <WeekView days={week} today={day} open={editing} onOpen={openInWeek} edit={h=>h.status !== "completed" && movable(h) && edit(h)} items={weekItems} canMove={(h,d)=>d !== h.date && slotOn(hours, h, d, now, events) !== null} onMove={(h,d)=>void moveTo(h, d)} onPlan={planOn}/></section> :

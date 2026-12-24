@@ -1,10 +1,12 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, Radio, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
-import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
+import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
+import { readPictures } from "./image";
+import { PictureAdder } from "./Pictures";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -26,19 +28,40 @@ function Form({ title, sub, yes, check, onSave, onClose, children }: { title: st
   );
 }
 
-/** `own`: it comes from the person's own list, so say what stays behind. */
-export function TellDialog({ team, item, own, start, onSave, onClose }: { team: string; item?: Item; own?: boolean; start?: { name: string; place?: string }; onSave: (told: Told) => Promise<void>; onClose: () => void }) {
+/** The small picture the team sees. `own`: the one a thing has on the person's own list, shown to the team only when they say so. */
+function PictureField({ team, own, url, onChange }: { team: string; own?: string; url: string; onChange: (url: string) => void }) {
+  const [reading, setReading] = useState(false), [error, setError] = useState("");
+  async function add(files: File[]) {
+    setReading(true);
+    const { pictures, left } = await readPictures(files.slice(0, 1), 1);
+    setReading(false);
+    setError(left[0] ?? "");
+    if (pictures[0]) onChange(pictures[0].thumb);
+  }
+  return (
+    <fieldset class="bl-field"><legend class="lbl">Picture</legend>
+      {own ? <div class="bl-show"><span class="bl-picked"><img src={own} alt="" /></span><Checkbox checked={url === own} onChange={(on) => onChange(on ? own : "")} label={`Show this picture to ${team}`} /></div>
+        : url ? <div class="bl-show"><span class="bl-picked"><img src={url} alt="" /><IconButton icon="x" size={14} label="Take the picture off" onClick={() => onChange("")} /></span></div>
+        : <PictureAdder one have={0} busy={reading} onFiles={(files) => void add(files)} />}
+      <ErrorNote error={error} />
+    </fieldset>
+  );
+}
+
+/** `own`: it comes from the person's own list, so say what stays behind. `cover`: its small picture there. */
+export function TellDialog({ team, item, picture, own, cover, start, onSave, onClose }: { team: string; item?: Item; picture?: string; own?: boolean; cover?: string; start?: { name: string; place?: string }; onSave: (told: Told) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(item?.name ?? start?.name ?? ""), [place, setPlace] = useState(item?.place ?? start?.place ?? ""), [about, setAbout] = useState(item?.about ?? "");
-  const [ask, setAsk] = useState(item ? !!item.ask : !!own);
+  const [ask, setAsk] = useState(item ? !!item.ask : !!own), [shown, setShown] = useState(picture ?? "");
   const over = (what: string, v: string, max: number) => (v.trim().length > max ? `Shorten the ${what} to ${max} characters.` : "");
   return (
-    <Form title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is written here. The price, serial number, notes and photos stay with you.` : `Everyone in ${team} sees it, and who has it.`}
-      yes={item ? "Save changes" : own ? "Share it" : "Add it"} onSave={() => onSave({ name, place, about, ask })} onClose={onClose}
+    <Form title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is on this form. The price, serial number, notes and ${cover ? "other photos" : "photos"} stay with you.` : `Everyone in ${team} sees it, and who has it.`}
+      yes={item ? "Save changes" : own ? "Share it" : "Add it"} onSave={() => onSave({ name, place, about, ask, picture: shown })} onClose={onClose}
       check={() => (!name.trim() ? "Give it a name, like “Projector”." : over("name", name, NAME_MAX) || over("place", place, PLACE_MAX) || over("last field", about, ABOUT_MAX))}>
       {(save) => <>
         <Field label="What is it" value={name} onInput={setName} placeholder="Projector" onEnter={save} autoFocus />
         <Field label="Where it is kept (optional)" value={place} onInput={setPlace} placeholder="Shelf by the door" onEnter={save} />
         <TextArea label="Good to know (optional)" rows={2} value={about} onInput={setAbout} placeholder="The cable is in the box" />
+        <PictureField team={team} url={shown} onChange={setShown} {...(cover ? { own: cover } : {})} />
         <fieldset class="bl-field"><legend class="lbl">When it is free</legend>
           <Radio name="bl-ask" checked={!ask} onChange={() => setAsk(false)} label="Anyone takes it" />
           <Radio name="bl-ask" checked={ask} onChange={() => setAsk(true)} label={item ? "People ask first" : "People ask me first"} />
@@ -70,6 +93,16 @@ export function BookDialog({ row, me, today, onSave, onClose }: { row: Row; me: 
         {days.length > 0 && <p class="hint">{`Taken already: ${days.map((b) => `${spanText(b, today)} (${b.id === me.id ? "you" : b.name})`).join(", ")}.`}</p>}
         {back && back >= today && <p class="hint">{`${item.holder?.name} says it is back by ${dateText(back, today)}.`}</p>}
       </>}
+    </Form>
+  );
+}
+
+export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
+  const [note, setNote] = useState(""), { item } = row;
+  return (
+    <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" onSave={() => onSave(note)} onClose={onClose}
+      check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
+      {(save) => <Field label="What is wrong (optional)" value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
     </Form>
   );
 }

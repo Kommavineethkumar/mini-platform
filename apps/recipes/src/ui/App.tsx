@@ -1,6 +1,7 @@
 // A6 Recipes: gallery by chore (Gallery.tsx), recipe detail (inputs, run), editor, routines with next run and history.
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailure } from "../core";
 import { eventPast, fillFor, needsEvent } from "../events";
@@ -16,8 +17,10 @@ import { ChooseRecipe } from "./ChooseRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Gallery } from "./Gallery";
+import { ResultSheet, ShareResultButton, ShareResultDialog } from "./Results";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
 import { useSharedItem, useSharedOpen } from "./sharedItem";
+import { isResultKey } from "../teamResults";
 import { useTeam } from "./useTeam";
 import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
@@ -54,6 +57,8 @@ type Panel =
   | { kind: "pick"; thing: ForThing }
   /** A recipe the team shares. */
   | { kind: "shared"; key: string; /** To suggest the changes made to a copy of it. */ suggest?: boolean }
+  /** What a teammate's run made. */
+  | { kind: "result"; key: string }
   /** "New routine": which recipe should run by itself. */
   | { kind: "choose" }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
@@ -88,19 +93,29 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(() => params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
   // Another workspace, or access that ended: a shared recipe does not stay on screen.
   const teamGone = !team || team.phase === "failed";
-  useEffect(() => { setPanel((p) => (p.kind === "shared" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
+  useEffect(() => { setPanel((p) => (p.kind === "shared" || p.kind === "result" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
   const panelNow = useRef(panel);
   panelNow.current = panel;
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
   // Does the panel hold work that is not saved (a changed form, a run going on)? Then nothing else takes its place.
-  const held = useRef(false);
-  const onHeld = (now: boolean) => { held.current = now; };
+  const panelHeld = useRef(false);
+  const onHeld = (now: boolean) => { panelHeld.current = now; };
+  // What a run made, looked over before it goes to the team it was opened for.
+  const [sharing, setSharing] = useState<{ team: string; recipe: Recipe; run: RunRecord } | null>(null);
+  const sharingNow = team && sharing?.team === team.id ? sharing : null;
+  useEffect(() => { if (sharing && !sharingNow) setSharing(null); }, [sharing, sharingNow]);
+  const held = useRef((): boolean => false);
+  held.current = () => panelHeld.current || !!sharingNow;
+  const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
   const [asking, setAsking] = useState(false);
-  const discuss = useSharedItem(panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined);
-  useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current, onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: (key) => setPanel({ kind: "shared", key }) });
+  const onShow = panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined;
+  const result = panel.kind === "result" ? team?.results.find((r) => r.key === panel.key) : undefined;
+  const discuss = useSharedItem(result ?? (onShow && { key: onShow.key, title: onShow.opened.recipe.title, waiting: onShow.waiting }));
+  const openShared = (key: string) => setPanel({ kind: isResultKey(key) ? "result" : "shared", key });
+  useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current(), onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: openShared });
   const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
   const drafts = useDrafts({
-    held: () => held.current,
+    held: () => held.current(),
     open: (key, draft) => { setAsking(false); setTab("recipes"); setPanel({ kind: "edit", key, id: draft.recipeId, draft: draft.form }); },
     create: () => { setTab("recipes"); newRecipe(); },
     ask: () => setAsking(true),
@@ -110,7 +125,7 @@ export function App() {
     const next: Panel = { kind: "edit", id, key: id };
     setAsking(false);
     setPanel(next);
-    void drafts.read(id).then((kept) => { if (kept && panelNow.current === next && !held.current) return drafts.open(id); }).catch(() => undefined);
+    void drafts.read(id).then((kept) => { if (kept && panelNow.current === next && !held.current()) return drafts.open(id); }).catch(() => undefined);
   };
   const draftGone = () => mini.ui.toastError("That recipe is not waiting to be saved any more.");
   useEffect(() => { if (params.draft) void drafts.open(params.draft).catch(() => undefined); }, []);
@@ -196,7 +211,7 @@ export function App() {
       const a = withIntentThing(args.params ?? args);
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
       const picking = c?.name === "view.params" && !a.recipeId ? pickFor(a) : null;
-      if (c?.name === "view.params" && held.current && (picking || a.edit === "new" || (a.recipeId && (a.inputs || a.routine || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
+      if (c?.name === "view.params" && held.current() && (picking || a.edit === "new" || (a.recipeId && (a.inputs || a.routine || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
       if (picking) { void refresh.current(); setAsking(false); setTab("recipes"); setPanel(picking); return; }
       if (c?.name === "view.params" && a.edit === "new") newRecipe();
       if (c?.name === "view.params" && a.conversationId) {
@@ -241,7 +256,7 @@ export function App() {
   // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does, or in a view of its own while
   // this one holds unsaved work. (The drafts' rows are answered first, by useDrafts.)
   useSidebarRows((recipeId) => {
-    if (held.current) return showsRecipe(panelNow.current, recipeId) ? undefined : { another: { recipeId } };
+    if (held.current()) return showsRecipe(panelNow.current, recipeId) ? undefined : { another: { recipeId } };
     void refresh.current();
     setTab("recipes");
     setPanel({ kind: "detail", id: recipeId });
@@ -279,7 +294,7 @@ export function App() {
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
   // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
-  const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? [], team?.items.find((t) => panel.kind === "shared" && t.key === panel.key)?.opened.recipe.title);
+  const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? [], team?.items.find((t) => panel.kind === "shared" && t.key === panel.key)?.opened.recipe.title ?? result?.title);
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Recipes"); } catch { /* not hosted */ } }, [activeTitle]);
   const tz = deviceTzOffset();
   const close = () => {
@@ -308,8 +323,8 @@ export function App() {
       const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
       setHeadMenu(headMenu ? null : { x: b.right - HEAD_MENU_WIDTH, y: b.bottom + 4 });
     }} />;
-  const tabs = <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> },
-    ...(team ? [{ value: "shared" as const, label: <>Shared{team.items.length ? <span class="rc-sub"> {team.items.length}</span> : null}</> }] : [])]} />;
+  const tabs = <Tabs<Tab> label="Recipes and routines" value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> },
+    ...(team ? [{ value: "shared" as const, label: <>Shared{team.items.length + team.results.length ? <span class="rc-sub"> {team.items.length + team.results.length}</span> : null}</> }] : [])]} />;
 
   const search = tab === "recipes" && (
     <div ref={barRef} class="rc-bar">
@@ -358,7 +373,7 @@ export function App() {
 
           <div ref={tabPanel} class="rc-tab">
           {tab === "shared" && team ? (
-            <SharedTab team={team} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={(key) => setPanel({ kind: "shared", key })} onMine={() => { setQ(""); setTab("recipes"); }} />
+            <SharedTab team={team} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onMine={() => { setQ(""); setTab("recipes"); }} />
           ) : tab === "recipes" ? (
             <>
               {d.error && <ErrorNote error={d.error} />}
@@ -380,6 +395,7 @@ export function App() {
             {week.view === "week" && d.routines?.length ? (
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
             ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={starts} onStart={(start) => setPanel({ kind: "start", start })}
+              share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={(r) => shareResult(recipe, r)} />}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
@@ -398,7 +414,7 @@ export function App() {
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} names={panel.names} routines={routinesByRecipe.get(panel.id)} actions={d.actions} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
-          onEdit={() => editRecipe(panel.id)}
+          onShareResult={shareResult} onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "choose" && (
@@ -421,6 +437,7 @@ export function App() {
             setPanel((current) => (current === panel ? { kind: "detail", id: r.id } : current));
           }} />
       )}
+      {panel.kind === "result" && team && <ResultSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
         <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing} actions={d.actions} routines={d.routines ?? []}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
@@ -441,6 +458,7 @@ export function App() {
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
+      {team && sharingNow && <ShareResultDialog key={sharingNow.run.id} team={team} recipe={sharingNow.recipe} run={sharingNow.run} onDone={() => setSharing(null)} />}
       {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
     </div>
   );
@@ -468,8 +486,8 @@ const MENU_WIDTH = 220;
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
 const HEAD_MENU_WIDTH = 240;
 
-function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, starts, onStart, onEdit, onNew, onOffer, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** Labs: ready-made ones that something starts. */ starts: Start[]; onStart: (s: Start) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onDeleted }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: Start[]; onStart: (s: Start) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -659,7 +677,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                     <StatusPill status={h.status} />
                     <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.status === "error" ? h.summary.replace(/^Failed: /, "") : h.summary}{h.why || h.missed || h.via === "schedule" ? "" : h.event ? ` · ${eventPast(h.event)}` : " · run by hand"}{h.why && <span class="rc-why">{h.why}</span>}</span>
                   </>;
-                  const row = runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined}>{line}</RunRow>
+                  const row = runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined} share={recipe && share(recipe, h)}>{line}</RunRow>
                     : <RunDidFold key={h.id} run={h} actions={actions} onUndone={refresh} start={h.id === shownRun}>{line}</RunDidFold>;
                   // The last run's is with why it did not finish, above.
                   return h.again && !(h === last && failed) ? <div key={h.id} class="wh-again">{row}<Button size="sm" class="rc-again" icon="refresh" disabled={busy === r.id} onClick={() => void runNow(r, h)}>{againLabel(h)}</Button></div> : row;
@@ -690,7 +708,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "start": return panel.start.title;
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
     case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
-    case "shared": return shared ?? TAB_TITLE.shared;
+    case "shared": case "result": return shared ?? TAB_TITLE.shared;
     default: return TAB_TITLE[tab];
   }
 }
