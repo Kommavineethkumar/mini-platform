@@ -32,7 +32,7 @@ const VERBS: readonly { kind: RuleKind; re: RegExp; /** Says nothing alone ("nev
 const FILLER = new Set(("a an the my our me i us you your please mini agent ever any anything anyone anybody everything everyone nothing something it its this that these those of on in at to for with from by and or be is are do does "
   + "should must can may will only again new first before then put add create make have app apps site website web page pages out up through into onto").split(" "));
 /** What was taken out of the sentence, by sort, so that what joins two of them can still be seen. */
-const MARK = { app: "\u0001", site: "\u0002", person: "\u0003", time: "\u0004", day: "\u0005", cost: "\u0006" } as const;
+const MARK = { app: "\uE001", site: "\uE002", person: "\uE003", time: "\uE004", day: "\uE005", cost: "\uE006" } as const;
 /** "Sam or Priya" is one part, not two. */
 const joined = (s: string) => Object.values(MARK).reduce((t, k) => t.replace(new RegExp(`${k}(?:(?:\\s|,|\\b(?:or|and|to|on|with|in)\\b)*${k})+`, "g"), k), s);
 /** The things a kind of step is usually about, which add nothing to it. */
@@ -47,7 +47,7 @@ const THINGS: Record<RuleKind, readonly string[]> = {
 };
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const safe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const CLOCK = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(a\\.?m\\.?|p\\.?m\\.?|o'?clock)?|(noon|midday|midnight)";
 interface Clock { minute: number; /** am or pm was said, or it is on the 24-hour clock. */ sure: boolean }
@@ -202,7 +202,7 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   // Apps and sites come out first, so that "Notes" is an app and not a person.
   const used: AppName[] = [];
   for (const a of [...apps].sort((x, y) => y.name.length - x.name.length)) {
-    const re = new RegExp(`(^|[^\\p{L}\\d])(?:(?:in|on|with|from|to|via|through|using)\\s+)?(?:(?:my|the)\\s+)?${escape(a.name)}(?:\\s+app)?(?=$|[^\\p{L}\\d])`, "u");
+    const re = new RegExp(`(^|[^\\p{L}\\d])(?:(?:in|on|with|from|to|via|through|using)\\s+)?(?:(?:my|the)\\s+)?${safe(a.name)}(?:\\s+app)?(?=$|[^\\p{L}\\d])`, "u");
     if (a.name.length > 1 && re.test(text)) { used.push({ id: a.id, name: a.name }); text = text.replace(re, `$1 ${MARK.app} `); }
   }
   const sites: string[] = [];
@@ -226,13 +226,13 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   if (!verb) return { is: "words" };
   const kind = verb.kind;
   const things = new Set(THINGS[kind]);
-  const left = low.replace(verb.re, " ").replace(/[^\p{L}\p{N}\s@'-]/gu, " ").replace(/[\u0001-\u0006]/g, " ").split(/\s+/).filter((w) => w && w !== "-" && !FILLER.has(w.replace(/'/g, "")) && !things.has(w));
+  const left = low.replace(verb.re, " ").replace(/[^\p{L}\p{N}\s@'-]/gu, " ").replace(/[\uE001-\uE006]/g, " ").split(/\s+/).filter((w) => w && w !== "-" && !FILLER.has(w.replace(/'/g, "")) && !things.has(w));
   if (left.length) return { is: "words" };
   // "Never email me" and "never reply all" are about whom, which "me" and "all" do not say to code.
   if (kind === "send" && /\b(?:me|us)\b/.test(low)) return { is: "words" };
   // "Email Sam or post to Slack" is two rules: "or" may join two verbs or two of one sort, never a person and an app.
   const said = low.replace(/,/g, " ").split(/\s+/).filter((w) => w && !(FILLER.has(w) && w !== "or" && w !== "and"));
-  if (new Set(low.match(/[\u0001-\u0006]/g)).size > 1 && said.some((w, i) => (w === "or" || w === "and") && !(things.has(said[i - 1] ?? "") && things.has(said[i + 1] ?? "")))) return { is: "words" };
+  if (new Set(low.match(/[\uE001-\uE006]/g)).size > 1 && said.some((w, i) => (w === "or" || w === "and") && !(things.has(said[i - 1] ?? "") && things.has(said[i + 1] ?? "")))) return { is: "words" };
   if (over !== undefined && kind !== "pay") return { is: "words" };
   if (who.people.length && kind !== "send" && kind !== "book") return { is: "words" };
   if (sites.length && kind !== "open" && kind !== "send" && kind !== "pay" && kind !== "change") return { is: "words" };
