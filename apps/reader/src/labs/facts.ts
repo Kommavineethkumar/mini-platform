@@ -3,6 +3,7 @@
 // or a deadline beside a date, a currency or a percent sign beside an amount, a label or an unmistakable shape for a phone
 // number. Numbers that could be section numbers, ids or versions are left alone. Pure: no DOM, no SDK; `today` is handed in.
 import type { ReadingModel } from "../reading/model";
+import { safeCell } from "./tables";
 import { breather, clipRound, partAt, sentenceAt, sentencesOf, unitsOf, type Unit, type WorkOptions } from "./units";
 
 export type FactKind = "dates" | "amounts" | "duties" | "contacts";
@@ -322,21 +323,16 @@ export async function findFacts(model: ReadingModel, today: number, opts: WorkOp
 
 // ---------------------------------------------------------------- taking it elsewhere
 
-/** One cell of a pasted table: on one line, and never a formula when a spreadsheet takes it in. Only a plain signed figure
- *  keeps its sign as it is: `+1-415-555-0133` would be worked out as a sum, and the text comes from a file anyone may have made. */
-const cell = (t: string): string => {
-  const one = t.replace(/[\t\r\n]+/g, " ").trim();
-  return /^[=@+-]/.test(one) && !/^[+-]\d[\d\s.,]*%?$/.test(one) ? `'${one}` : one;
-};
 const HEAD: Record<FactKind, [string, string]> = { dates: ["Date", "Note"], amounts: ["Amount", "Note"], duties: ["Who", "Duty"], contacts: ["Contact", "Kind"] };
 const pagesOf = (f: Fact) => f.places.map((p) => p.label).join(", ");
 const note = (f: Fact) => [f.tag, f.when].filter(Boolean).join(", ");
 
-/** Tab-separated rows with a heading row, which a spreadsheet pastes as a table. */
+/** Tab-separated rows with a heading row, which a spreadsheet pastes as a table, and never as a formula: the text comes from a
+ *  file anyone may have made. */
 export function factsTable(kind: FactKind, facts: readonly Fact[]): string {
   const [a, b] = HEAD[kind], hasNote = facts.some((f) => note(f));
   return [[a, ...(hasNote ? [b] : []), "Sentence", "Pages"], ...facts.map((f) => [f.value, ...(hasNote ? [note(f)] : []), f.sentence, pagesOf(f)])]
-    .map((r) => r.map(cell).join("\t")).join("\n");
+    .map((r) => r.map(safeCell).join("\t")).join("\n");
 }
 /** The same rows as a list for a note, no longer than `max`: rows that do not fit are counted at its end. */
 export function factsNote(kind: FactKind, facts: readonly Fact[], max = 20_000): string {

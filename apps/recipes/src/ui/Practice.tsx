@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, deviceTzOffset, resolveInputs } from "../core";
 import { type PracticeFate, type PracticeResult, type PracticeStep, practise, sameInputs } from "../practice";
 import { Mixed } from "../readable";
+import { afterError } from "../stepFail";
 import { api, explain } from "./api";
 import { ReadableValue } from "./Readable";
 import { useLab } from "./useLab";
@@ -33,6 +34,7 @@ export interface PracticeApi {
 /** `read` gives the inputs as typed right now; `blocked` says when a press must do nothing (a run going, a word being composed). */
 export function usePractice(recipe: Recipe, values: Record<string, string>, read: () => Record<string, string>, blocked: () => boolean): PracticeApi {
   const on = useLab("labsPractice");
+  const failRules = useLab("labsStepRetry");
   const [practice, setPractice] = useState<Practice | null>(null);
   const [running, setRunning] = useState(false);
   const going = useRef<AbortController | null>(null);
@@ -72,7 +74,7 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
     setPractice({ ...as, steps: [], result: null, error: null });
     const mine = () => going.current === c;
     practise(recipe, given, {
-      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain,
+      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, ...(failRules ? { failRules: afterError } : {}),
       list: () => api.actions(),
       // As this app, through the host's own checks: the same call the worker makes for this step in a real run.
       call: (action, input, signal) => mini.call(action, input, { signal }),
@@ -121,7 +123,7 @@ function StepRow({ s, n }: { s: PracticeStep; n: number }) {
       <div class="pr-head">
         {s.fate === "reading" ? <Spinner size={12} /> : <Icon name={fate.icon} size={12} />}
         <span class="pr-name"><span class="rc-sub">{n}.</span> <span title={s.action}>{s.name}</span></span>
-        <span class="pr-fate">{fate.word}</span>
+        <span class="pr-fate">{s.carried ? "Carries on" : fate.word}</span>
       </div>
       {s.why && s.fate !== "reading" && <div class="rc-sub">{s.why}</div>}
       {SENDS.has(s.fate) && (

@@ -18,3 +18,22 @@ export function pageOf(paragraphs: string[], pageNumber: number, extra: PageInpu
 }
 export const modelOf = (...pages: string[][]): ReadingModel => buildModel(pages.map((p, i) => pageOf(p, i + 1)));
 export const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
+
+/** A table's words as they stand on a page: `rows` of cells at `xs`, a line every `step`, each 10 high and 5 a letter. */
+export interface Laid { rows: readonly (readonly string[])[]; xs: readonly number[]; top?: number; step?: number; right?: readonly number[]; bold?: boolean }
+export const laid = ({ rows, xs, top = 100, step = 16, right = [], bold = false }: Laid) => rows.flatMap((r, i) => r.flatMap((text, k) => {
+  if (!text) return [];
+  const w = text.length * 5, at = xs[k] ?? 0, x0 = right.includes(k) ? at - w : at;
+  return [{ x0, x1: x0 + w, y: top + i * step, h: 10, text, ...(bold && i === 0 ? { bold } : {}) }];
+}));
+/** A PDF whose pages hold these words, as pdf.js gives them. */
+export function docOf(...pages: ReturnType<typeof laid>[]) {
+  const reads: number[] = [];
+  const getPage = async (n: number) => ({
+    pageNumber: n, rotate: 0,
+    getViewport: () => ({ width: 600, height: 800, scale: 1, rotation: 0, convertToViewportRectangle: ([a, b, c, d]: number[]) => [a, 800 - (b ?? 0), c, 800 - (d ?? 0)] }),
+    getTextContent: async () => { reads.push(n); return { items: (pages[n - 1] ?? []).map((p) => ({ str: p.text, transform: [p.h, 0, 0, p.h, p.x0, 800 - p.y], width: p.x1 - p.x0, dir: "ltr" })), styles: {} }; },
+    cleanup() {},
+  });
+  return { doc: { numPages: pages.length, getPage } as never, reads };
+}

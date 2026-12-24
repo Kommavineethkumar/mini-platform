@@ -1081,7 +1081,7 @@ button.mb-stat:hover {
   flex-direction: column;
   align-items: center;
   gap: var(--sp-1);
-  padding: var(--sp-2) 2px;
+  padding: var(--sp-2) var(--sp-05);
   border: 0;
   border-radius: var(--r-lg);
   background: none;

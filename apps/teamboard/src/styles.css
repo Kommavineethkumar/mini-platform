@@ -159,7 +159,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .opt.sm { font-size: var(--fs-meta); padding: 3px var(--sp-15); font-weight: var(--fw-medium); }
 button.opt { cursor: pointer; min-height: var(--hit-sm, 24px); justify-content: center; transition: box-shadow var(--t-swap, 0ms); }
 button.opt:hover:not(.on) { box-shadow: inset 0 0 0 1px var(--hue); }
-button.opt.on { font-weight: var(--fw-semibold); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
+button.opt.on { font-weight: var(--fw-semibold); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 var(--bw-md) var(--hue); }
 button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
@@ -220,7 +220,7 @@ select.inp.sm { padding-right: var(--sp-6); background-position: calc(100% - 12.
 .tpl-level { display: flex; flex-direction: column; gap: var(--sp-2); }
 .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-25); }
 .tpl { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); min-width: 0; }
-.tpl.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.tpl.sel { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); }
 .tpl-head { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); }
 .tpl-own { font-size: var(--fs-micro); padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, 5px); background: var(--fill2); color: var(--muted); }
 .tpl-desc { font-size: var(--fs-sm); color: var(--muted); line-height: 1.35; }
@@ -492,7 +492,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-today { position: absolute; top: 30px; bottom: 0; width: 1.5px; margin-left: -1px; background: var(--muted); pointer-events: none; z-index: 0; }
 .tl-pill { z-index: 1; position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: 0 0 0 1px var(--hair); }
 .tl-pill:hover { box-shadow: 0 0 0 1px var(--hair2); }
-.tl-pill.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.tl-pill.sel { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 .tl-pill.can-move { cursor: grab; }
 .tl-pill.dragging { cursor: grabbing; box-shadow: var(--pop-shadow); }
 /* The tints are washes: over the solid card colour, so the line for today and the week lines never run through a title. */

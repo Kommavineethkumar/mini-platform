@@ -13,6 +13,7 @@
 // opens the full card. Under "Requests wait for an answer" (labs.tidesnooze) it also offers Snooze, which only takes the
 // request's toast away for a while, as everywhere else; the row stays. While someone else may be looking (Glance-safe)
 // a row says only who is asking and offers Review. Nothing here answers, hides, snoozes or times a request by itself.
+import { agentAskerName } from "../state/requestLapsed";
 import type { ApprovalRequest } from "@mini/types";
 import { Button, Icon } from "@mini/kit";
 import { glanceRequest } from "../state/glanceSafe";
@@ -58,7 +59,7 @@ export function askerName(a: ApprovalRequest["actor"]): string {
   switch (a.kind) {
     case "user": return "You";
     case "app": return appName(a.appId);
-    case "agent": return `Agent (${appName(a.appId)})`;
+    case "agent": return agentAskerName(appName(a.appId));
     case "external": return a.name;
     default: return "Mini";
   }

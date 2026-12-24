@@ -121,7 +121,7 @@ describe("scrollbars", () => {
   });
   it("leaves the general rules without weight, so a box that hides its bar keeps it hidden", () => {
     expect(css).toContain(':where(:root[data-platform="linux"]) * { scrollbar-width: thin; }');
-    expect(tokens).toContain(':root:not([data-platform="mac"], [data-platform="linux"]) * { scrollbar-width: thin; }');
+    expect(tokens).toContain(':where(:root:not([data-platform="mac"])) * { scrollbar-width: thin; }');
     for (const line of css.split("\n").filter((l) => l.includes("*::-webkit-scrollbar"))) expect(line.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, "")).not.toMatch(/\[|:root/);
   });
 });

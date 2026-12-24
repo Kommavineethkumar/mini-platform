@@ -166,11 +166,11 @@ describe("a read that fails is not an empty list", () => {
     const held = h.section("runs", "Held trigger keys") as HTMLElement;
     const block = failedBlock(held, "held trigger keys");
     expect(block).toBeTruthy();
-    expect(text(held)).not.toContain("No keyed firing is waiting");
+    expect(text(held)).not.toContain("Nothing is stuck");
     broken.clear();
     await h.click(h.button("Retry", block as Element));
     expect(failedBlock(held, "held trigger keys")).toBeUndefined();
-    expect(text(held)).toContain("No keyed firing is waiting");
+    expect(text(held)).toContain("Nothing is stuck");
   });
 });
 
