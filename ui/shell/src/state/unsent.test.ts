@@ -53,7 +53,7 @@ it("reads back only what is whole and recent", () => {
 
 it("words one change and several", () => {
   expect(closedWords(1, "Chores")).toBe("1 change in Chores is not sent yet. It goes out when that work is open and you are online.");
-  expect(backWords(3, "Chores")).toBe("3 changes in Chores still wait to be sent. They go out when you open that work.");
+  expect(backWords(3, "Chores")).toBe("3 changes in Chores wait to be sent. Open that work to send them.");
 });
 
 describe("what is said", () => {

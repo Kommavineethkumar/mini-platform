@@ -1,5 +1,5 @@
-// Team changes that were still waiting to be sent when the last view of their app closed (docs/design/collaboration-framework.md,
-// "Working offline together"). An app keeps such changes itself and sends them when it is open; this only remembers how many there were,
+// Team changes that were still waiting to be sent when the last view of their app closed
+// (docs/design/collaborative-sdk-and-accessibility.md, `collab.status`). An app keeps such changes itself and sends them when it is open; this only remembers how many there were,
 // so they are not forgotten. It says so once when the view closes and once when that place's account is back online.
 //
 // On this device only (localStorage): app id, scope key, room name and a count. No words of a change, and nothing leaves the computer.
@@ -45,10 +45,9 @@ export function afterReport(list: readonly Unsent[], appId: string, scopeKey: st
 
 const changes = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
 export const countOf = (u: Unsent): number => Object.values(u.rooms).reduce((sum, n) => sum + n, 0);
-const go = (n: number) => (n === 1 ? "It goes" : "They go");
 /** "That work", not the app: an app can keep a room for each board or list, and only the open one sends. */
-export const closedWords = (n: number, app: string): string => `${changes(n)} in ${app} ${n === 1 ? "is" : "are"} not sent yet. ${go(n)} out when that work is open and you are online.`;
-export const backWords = (n: number, app: string): string => `${changes(n)} in ${app} still ${n === 1 ? "waits" : "wait"} to be sent. ${go(n)} out when you open that work.`;
+export const closedWords = (n: number, app: string): string => `${changes(n)} in ${app} ${n === 1 ? "is" : "are"} not sent yet. ${n === 1 ? "It goes" : "They go"} out when that work is open and you are online.`;
+export const backWords = (n: number, app: string): string => `${changes(n)} in ${app} ${n === 1 ? "waits" : "wait"} to be sent. Open that work to send ${n === 1 ? "it" : "them"}.`;
 
 function read(): Unsent[] {
   try { return parseUnsent(JSON.parse(localStorage.getItem(KEY) ?? "[]"), Date.now()); } catch { return []; }
