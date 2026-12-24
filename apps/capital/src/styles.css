@@ -374,4 +374,8 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
   article.dry-mark { outline-color: Highlight; }
 }
 
+/* A form's buttons side by side: the main one, then the way out. */
+.form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.other-days-all { margin-top: var(--sp-2); }
+
 .timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: middle; color: var(--muted); border: 1px solid currentColor; }
