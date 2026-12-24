@@ -47,6 +47,20 @@ It is there where Builder is open in a workspace or project, and nothing about i
    copy has and which one Asha shows.
 10. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
 
+### Asking for an app
+
+Under the apps shown, **Asked for in Garden** has what someone needs an app for and has not made.
+
+1. **Ask for an app** takes a sentence or two. Everyone there reads it, with who asked. Until someone asks, that button and one line
+   are all there is, and a viewer sees nothing.
+2. **I want this too** adds a teammate's name. What most people want comes first.
+3. **Make this** puts the words in the box above, with "Asha asked the team for this". The teammate reads them, changes what they like
+   and presses **Make it** as for any app of their own. Only then does the team read "Ben is making it". Two people may make the
+   same one. Closing the note first makes an app that has nothing to do with the ask.
+4. When Ben shows that app, the ask has **Try Keys**, and Asha finds it at the top of the list. The window where he shows it says who
+   waits for it.
+5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
+
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
 
@@ -55,6 +69,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | Part | Where |
 | --- | --- |
 | The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
+| What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
@@ -62,7 +77,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | Two people's changes in one page | `src/core/teamMerge.ts` |
 | Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
 
-- One room, `team-apps`, has a card for each app, the comments, the answers and the maker's ticks. A
+- One room, `team-apps`, has a card for each app, the comments, the answers, the maker's ticks and what is asked for. A
   suggested version is such a card too, with the app and the version that it started from. Each app's page is in a room of its own in
   pieces, because a page can be larger than one entry. The card names the pieces and what they add up to, so a page that is half
   there is never shown.
@@ -80,6 +95,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 
 ## Limits
 
+- An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
 - What a person has read is kept on each device, so an app can be new again on another one.
 - Showing needs a connection. A comment written offline waits on the device and says so.
 - The team has one version of each app at a time, and one suggested version from each copy.

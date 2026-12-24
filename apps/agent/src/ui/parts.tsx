@@ -13,11 +13,13 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
+import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
+import { ReplyWithTable, tableNamesSources } from "./CompareCard";
 import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
@@ -1340,9 +1342,9 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}>{live
-            ? <FlowingReply text={g.text} writing={run.status === "running" && i === groups.length - 1} />
+            ? <FlowingReply text={run.comparing ? withoutBlock(g.text, true) : g.text} writing={run.status === "running" && i === groups.length - 1} />
             // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
-            : <ZoomedReply text={g.text} />}</div>
+            : <ReplyWithTable run={run} text={run.comparing ? withoutBlock(g.text, false) : g.text} c={c} words={(t) => <ZoomedReply text={t} />} />}</div>
         ) : (
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
@@ -1390,7 +1392,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
-      {!compact && !isResearchReport(run, reply) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
