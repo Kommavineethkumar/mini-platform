@@ -730,7 +730,7 @@ button.bot-working-open:hover { background: var(--wash); }
    unsure, which tints it; the warning line says so in words too. */
 .halted-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-meta); }
 .halted-card.unsure { background: var(--warn-wash); }
-:is(.halted-warning, .halted-unsure) { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); }
+:is(.halted-warning, .halted-unsure) { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--warn-ink); }
 :is(.halted-warning, .halted-unsure) .halted-warn-icon { display: inline-flex; flex: none; margin-top: var(--sp-05); }
 .halted-head { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; }
 .halted-icon { display: inline-flex; color: var(--muted); flex: none; align-self: center; }
@@ -739,8 +739,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .halted-left { margin: 0; padding-left: var(--sp-4); }
 .halted-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; margin-top: var(--sp-05); }
 .halted-more { min-width: 0; }
+/* The card's marks share one column, so its lines start at one place. */
+:is(.halted-icon, .halted-warn-icon) { width: var(--sp-35); justify-content: center; }
 .halted-more[open] { flex: 1 1 100%; }
-.halted-toggle { width: fit-content; color: var(--muted); cursor: pointer; }
+.halted-toggle { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; color: var(--muted); cursor: pointer; list-style: none; }
+.halted-toggle::-webkit-details-marker { display: none; }
+.halted-chev { display: inline-flex; transition: transform var(--dur-fast) var(--ease); }
+.halted-more[open] > .halted-toggle .halted-chev { transform: rotate(90deg); }
 .halted-toggle:hover { color: var(--ink); }
 .halted-more-body { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); }
 .halted-more-body > .halted-acts { margin-top: 0; }
