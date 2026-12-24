@@ -38,6 +38,7 @@ import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./se
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
+import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSessionNote, type SessionNote } from "./sessionNoteLab";
@@ -444,7 +445,7 @@ export function App() {
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
-    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); },
+    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
@@ -452,9 +453,10 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
+      servers.current?.ended(id, exitCode);
       same.ended(id);
       repeat.current?.ended(id, exitCode);
       const run = cmdRunsRef.current[id], now = Date.now();
@@ -491,6 +493,8 @@ export function App() {
   const scripts = useRef<ScriptsLab | null>(null);
   /** Labs: Run again when you save (repeatLab.tsx). */
   const repeat = useRef<RepeatLab | null>(null);
+  /** The address a running command serves at, or the port it could not have (servers.tsx). */
+  const servers = useRef<Servers | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
   const sessionNote = useRef<SessionNote | null>(null);
@@ -1725,9 +1729,13 @@ export function App() {
   const team = useTeamShare({
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
+  const serving = useServers({
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+  });
+  servers.current = serving;
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide,
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide, offered: serving.offers,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
@@ -1760,11 +1768,12 @@ export function App() {
   sessionNote.current = noteLab;
   const actions = (
     <>
-      {repeats.pill(pill, showLast) ?? (pill && (
+      {repeats.pill(pill, showLast) ?? serving.pill(pill, showLast) ?? (pill && (
         <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`} onClick={showLast}>
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
       ))}
+      {serving.buttons}
       {say.button}
       {lists.button}
       {team.button}
@@ -1876,7 +1885,7 @@ export function App() {
         <h1 class="sr-only">Terminal</h1>
         {/* The screen is a picture to a screen reader until this is on. It is for the reader's own cursor, so Tab passes it. */}
         <button type="button" class="sr-only" tabIndex={-1} aria-pressed={reading} onClick={() => void mini.updateSettings({ screenReader: !reading }).catch(() => {})}>Let a screen reader read the terminal output</button>
-        <div class="sr-only" role="status">{cmdSaid}</div>
+        <div class="sr-only" role="status">{serving.said || cmdSaid}</div>
         {tabBar}
         {takenBanner
           ? (
@@ -1964,7 +1973,7 @@ export function App() {
           <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
             {inTabOrder(sessions ?? [], [...placeOf.keys()]).map((s) => {
               const at = placeOf.get(s.id);
-              const sub = subline(s, !!at?.front, at?.pane);
+              const sub = subline(s, !!at?.front, at?.pane, undefined, serving.at(s.id));
               return (
                 <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
                   <span class="dot" aria-hidden="true" />
