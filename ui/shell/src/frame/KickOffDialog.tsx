@@ -5,7 +5,7 @@ import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton, Te
 import type { CollabScope } from "@mini/types";
 import { aboutOf } from "../state/aboutStore";
 import { names } from "../state/firstDay";
-import { readTimes } from "../state/firstDayStore";
+import { readTimesAgain } from "../state/firstDayStore";
 import { AIM_MAX, MEET_MAX, cleanAim } from "../state/kickOff";
 import { closeKick, kickOff, kickSheet, readKick, undoKick, type KickRead } from "../state/kickOffStore";
 import { crewTimes, kickEvent } from "../state/kickOffTimes";
@@ -51,7 +51,7 @@ function Kick({ scope }: { scope: CollabScope }) {
     try {
       if (slot) {
         // The times were read when this opened: somebody may have taken this one since.
-        const now = { times: await readTimes(scope), now: read.now };
+        const now = { times: read.times ? await readTimesAgain(scope, read.times) : null, now: read.now };
         if (slot.start <= Date.now() || !timesIn(now)?.slots.some((s) => s.start === slot.start)) {
           if (live.current) { setRead({ ...read, times: now.times, now: Date.now() }); setStart(null); setError("That time is taken now. Choose another one."); setBusy(false); }
           return;

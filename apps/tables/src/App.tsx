@@ -23,8 +23,14 @@ import { useSaveFolder } from "./SaveFolder";
 import { useRows } from "./rows";
 import { openSource } from "./openSource";
 import { rowSource } from "./sourceFile";
+import { ShareTable } from "./ShareTable";
 import { Start } from "./Start";
+import { TeamTable } from "./TeamTable";
+import type { copyOf, Listed } from "./teamTables";
 import { TidyPanel } from "./Tidy";
+import { told } from "./told";
+import { roomWords, useTeam } from "./useTeamRoom";
+import { useTeamTables } from "./useTeamTables";
 import { AddMenu, WorkDialog } from "./Working";
 import { count, type Way } from "./words";
 
@@ -76,6 +82,13 @@ export function App() {
   const [tidying, setTidying] = useState<{ at?: number } | null>(null);
   /** A second table is being chosen, or stands beside this one (Bring.tsx). */
   const [bringing, setBringing] = useState<Bringing | null>(null);
+  /** Sharing is being asked about. */
+  const [sharing, setSharing] = useState(false);
+  const scope = useTeam(workspace), team = useTeamTables(scope);
+  /** The team's table that is open, and the workspace it is of. */
+  const [joined, setJoined] = useState<{ id: string; ws: string | undefined } | null>(null);
+  /** A copy of the team's table that waits for a name: without one it does not stay. */
+  const copyOfTeam = useRef<OpenFile | null>(null);
   /** How often Mini asked for the first step (`startWith: "first"`): the start screen shows it while nothing is open. */
   const [first, setFirst] = useState(0);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
@@ -91,7 +104,7 @@ export function App() {
   const unsaved = file ? desk.unsaved(file) : 0;
   const onBoards = useOnBoards(boardPath(file), workspace);
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
-  useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); }, [file?.id, file?.sheet]);
+  useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); setSharing(false); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
@@ -107,7 +120,7 @@ export function App() {
     try { await desk.openAt(path, at.sheet, at.ask); } catch (e) { problem(e); }
   };
   const openFiles = async (files: Iterable<File>) => { setFinding(false); for (const f of [...files].slice(0, MAX_DROP)) await desk.openComputer(f.name, reading(f)); };
-  const home = () => { setFinding(false); desk.show(null); comeBack(0); };
+  const home = () => { setFinding(false); setJoined(null); desk.show(null); comeBack(0); };
   /** False when the person is asked first: the changes are too many to keep for later. */
   const close = (f: OpenFile): boolean => {
     if (desk.wouldLose(f)) { desk.show(f); setClosing(f); return false; }
@@ -156,6 +169,19 @@ export function App() {
   const tryExample = async () => { setFinding(false); try { await desk.make(exampleTable(new Date())); if (!desk.view()?.asked) await asker.ask(EXAMPLE_QUESTION); } catch (e) { problem(e); } };
   const addColumn = async () => { const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
   const insertRow = async (row: number, below: boolean) => { const r = await desk.insertRow(row, below); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
+  const join = (id: string) => { setFinding(false); placeOf(workspaceNow()).desk.show(null); setJoined({ id, ws: workspaceNow() }); };
+  const copyTeam = async (from: ReturnType<typeof copyOf>) => {
+    try { const f = await desk.make(from); copyOfTeam.current = f; setNaming(f); } catch (e) { problem(e); }
+  };
+  const takeOff = async (t: Listed) => {
+    if (!team) return;
+    home();
+    try {
+      const back = await team.takeOff(t);
+      told("took it off", { key: t.id, title: t.name });
+      place.undo(`Took ${t.name} off`, () => { back().then(() => comeBack(0), (e) => mini.ui.toastError(`${roomWords(e)} The table was not put back.`)); });
+    } catch (e) { mini.ui.toastError(`${roomWords(e)} The table was not taken off.`); }
+  };
   /** Whether this file takes columns is asked before the person has chosen any. */
   const bring = async (what: Bringing) => { if (what === "compare" || await desk.takesColumns()) setBringing(what); };
   const startAsk = () => { askInput.current?.focus(); askInput.current?.select(); };
@@ -170,8 +196,8 @@ export function App() {
     return name ? { label: `Open ${name.length > 32 ? `${name.slice(0, 31)}…` : name}`, onOpen: () => void openSource(all.map((s) => s.place), place.disk).catch(problem) } : undefined;
   };
 
-  const now = useRef({ open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready });
-  now.current = { ...now.current, open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready };
+  const now = useRef({ open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready, join });
+  now.current = { ...now.current, open, given, begin, startPaste, home, startFind, startAsk, back, saveNow, undo: () => void desk.undo().then(go), redo: () => void desk.redo().then(go), desk, ready, join };
   useRows(desk, workspace, (path) => { const f = desk.find(path); return !f || close(f); });
 
   // ---- Mini ------------------------------------------------------------------------------------------------
@@ -179,6 +205,8 @@ export function App() {
     const offs = [
       listenToasts(),
       mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path, answerIn(params)); }),
+      // A teammate's link to a table, from Mini. Whether there is such a table is seen when the list is there.
+      mini.shared?.onOpen((key) => now.current.join(key)),
       mini.on("context", () => { for (const p of everyPlace()) p.desk.flush(); setWorkspace(workspaceNow()); }),
       mini.on("lifecycle", ({ state }) => {
         if (state !== "active") { for (const p of everyPlace()) p.desk.flush(); return; }
@@ -205,7 +233,7 @@ export function App() {
     ];
     const gone = () => { for (const p of everyPlace()) p.desk.flush(); };
     window.addEventListener("pagehide", gone);
-    return () => { for (const off of offs) off(); window.removeEventListener("pagehide", gone); };
+    return () => { for (const off of offs) off?.(); window.removeEventListener("pagehide", gone); };
   }, []);
 
   // The file on disk is followed while it is in front: another app may save it.
@@ -217,7 +245,9 @@ export function App() {
     return () => { live = false; off?.(); };
   }, [watched, desk]);
 
-  useEffect(() => { mini.ui.setTitle(file ? `${file.name}${unsaved ? " •" : ""}` : "Tables", file?.path ? folderOf(file.path) || undefined : undefined); }, [file?.name, file?.path, unsaved > 0]);
+  // The team's table that is on screen: a file that comes to the front stands before it.
+  const wantedTable = !file && joined && joined.ws === workspace ? joined : null, teamTable = wantedTable ? team?.tables?.find((t) => t.id === wantedTable.id) : undefined;
+  useEffect(() => { mini.ui.setTitle(file ? `${file.name}${unsaved ? " •" : ""}` : teamTable?.name ?? "Tables", file?.path ? folderOf(file.path) || undefined : teamTable ? team?.place : undefined); }, [file?.name, file?.path, unsaved > 0, teamTable?.name, team?.place]);
 
   // ---- keys ------------------------------------------------------------------------------------------------
   useEffect(() => {
@@ -288,17 +318,25 @@ export function App() {
     return null;
   };
 
+  if (teamTable && team && scope) return (
+    <div ref={root} class="tables" {...drop}>
+      <TeamTable key={`${scope.key}\n${teamTable.id}`} scope={scope} team={team} table={teamTable} onHome={home} onCopy={(from) => void copyTeam(from)} onTakeOff={(t) => void takeOff(t)} say={{ toast: (t) => mini.ui.toast(t), undo: place.undo }} />
+      {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
+    </div>
+  );
+
   return (
     <div ref={root} class="tables" {...drop}>
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} onBoards={onBoards} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} onBring={(what) => void bring(what)} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} shareWith={team?.mayWrite && !file.made?.example ? team.place : undefined} onShare={() => setSharing(true)} onBring={(what) => void bring(what)} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
       <main class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
-        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} />
+        {wantedTable ? <Gone waiting={!!team && !team.tables && !team.unreachable} place={team?.place} onHome={home} />
+          : !file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} team={team} onTeam={(t) => join(t.id)} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
@@ -326,7 +364,8 @@ export function App() {
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => requestAnimationFrame(() => grid.current?.show(c))} />}
       {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
-      {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
+      {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => { const f = copyOfTeam.current; copyOfTeam.current = null; setNaming(null); if (f && desk.files.includes(f)) { desk.close(f, { quiet: true, drop: true }); desk.show(null); } }} save={(name) => desk.saveMade(name, naming)} />}
+      {sharing && ready && file && view && team && <ShareTable file={file} view={view} team={team} onClose={() => setSharing(false)} onDone={({ id, table }) => { told("shared it", { key: id, title: table.name }); mini.ui.toast(`Shared with ${team.place}`); join(id); }} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
       {file?.refused && <RefusedDialog file={file} canCopy={file.refused.copy && !gate.closed} onCopy={() => void desk.copyAsCsv(file)} onClose={() => desk.understood()} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
@@ -337,6 +376,13 @@ export function App() {
 
 /** A workbook is read through before a row may go. Only a long one takes long enough to say so. */
 function Checking() { return useDelayed(true, 400) ? <Banner layout="bleed" tone="info" role="status">Looking through the workbook for formulas and charts that use these cells…</Banner> : null; }
+
+/** A table of the team that was asked for and is not on screen: on its way, or not there. */
+function Gone({ waiting, place, onHome }: { waiting: boolean; place?: string; onHome: () => void }) {
+  const slow = useDelayed(true, 250);
+  if (waiting) return slow ? <div class="center" role="status"><Spinner size={18} label="" /><p>Opening the table…</p></div> : null;
+  return <div class="center" role="status"><Icon name="grid" size={22} /><p>{place ? `This table is not in ${place} any more. Somebody may have taken it off.` : "This table belongs to a team, and it cannot be reached from here."}</p><Button kind="primary" onClick={onHome}>All tables</Button></div>;
+}
 
 function Opening({ file, onStop }: { file: OpenFile; onStop: () => void }) {
   // A small file is there before the words could be read.
