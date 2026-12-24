@@ -46,7 +46,10 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       const half = hr.width / 2 - islW / 2 - 55;
       const leftOff = left ? left.getBoundingClientRect().left - hr.left : 120;
       const rightOther = right ? right.getBoundingClientRect().width - (mine ? mine.getBoundingClientRect().width : 0) : 220;
-      const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10) };
+      // Windows: the window buttons end the band (WindowCaption.tsx), one band gap after the group.
+      const caption = h.querySelector<HTMLElement>(".win-room");
+      const buttons = caption ? caption.getBoundingClientRect().width + 6 : 0;
+      const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10 - buttons) };
       setRoom((p) => (Math.abs(p.left - next.left) < 2 && Math.abs(p.right - next.right) < 2 ? p : next));
     };
     measure();

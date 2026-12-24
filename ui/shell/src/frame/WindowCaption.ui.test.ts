@@ -3,10 +3,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
+import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { receiveFullScreen, resetFullScreenForTest } from "../state/fullScreen";
 import { sizeSaysMaximized, windowMenuAt } from "../state/windowState";
+import { useBandRooms } from "./BrowserBand";
 import { FRAMES } from "./frames/registry";
 import { BootDrag, WindowCaption } from "./WindowCaption";
 
@@ -121,6 +123,23 @@ describe("the window buttons on Windows", () => {
       expect(document.documentElement.hasAttribute("data-win-caption")).toBe(false);
       act(() => { render(null, root); });
     }
+  });
+});
+
+describe("the band beside the window buttons", () => {
+  it("does not count their room as free for the Browser's controls", () => {
+    const box = (width: number, left = 0) => ({ width, left, right: left + width, top: 0, bottom: 48, height: 48, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const rects: Record<string, DOMRect> = { "topband": box(1000), "tb-right": box(200, 660), "bb-left": box(200, 40), "win-room": box(135, 865) };
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return rects[this.className] ?? box(0); });
+    const Band = ({ win }: { win: boolean }) => {
+      const ref = useRef<HTMLElement>(null);
+      const room = useBandRooms(ref, true);
+      return h("header", { ref, class: "topband", "data-right": String(room.right) }, h("div", { class: "bb-left" }), h("div", { class: "tb-right" }), win ? h("div", { class: "win-room" }) : null);
+    };
+    const right = (win: boolean) => { act(() => { render(h(Band, { win }), root); }); const n = Number(root.querySelector(".topband")?.getAttribute("data-right")); act(() => { render(null, root); }); return n; };
+    const free = right(false);
+    expect(right(true)).toBe(free - 141);
+    spy.mockRestore();
   });
 });
 
