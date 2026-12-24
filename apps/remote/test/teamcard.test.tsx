@@ -174,4 +174,13 @@ describe("the cards", () => {
     expect(sent.map((w) => [w.item, w.press])).toEqual([["t-3", "good"], ["t-4", "back"], ["t-5", "nod"]]);
     expect(sent.map((w) => parseTeamWire(w)?.press)).toEqual(["good", "back", "nod"]);
   });
+  it("says who is done with what, to open or to put away", async () => {
+    const done: TeamEntry = { id: "t-6", kind: "done", who: "Ben", title: "Guest list", app: "Notes", at: Date.now() - 60_000 };
+    expect(parseTeamDigest(digest([done]))).toEqual(digest([done]));
+    await show(digest([done]));
+    expect(root.querySelector("article")?.getAttribute("aria-label")).toBe("Ben is done with this: Guest list in Notes");
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open on computer", "OK"]);
+    await act(async () => { button("OK").click(); });
+    expect(sent).toEqual([{ team: 1, item: "t-6", press: "later", cmd: "c1" }]);
+  });
 });
