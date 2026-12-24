@@ -80,7 +80,7 @@ const NAMES: Record<Field, readonly string[]> = {
   name: ["name", "bill", "bill name", "subscription", "subscription name", "service", "payee", "merchant", "vendor", "provider", "company", "title", "item", "description", "what"],
   amount: ["amount", "price", "cost", "amount due", "monthly cost", "payment amount", "charge", "fee", "payment", "value", "total"],
   due: ["next payment", "next payment date", "next billing date", "next bill date", "next bill", "next due date", "next due", "due date", "due day", "due", "renewal date", "next renewal", "renews on", "renewal", "billing date", "billing day", "payment date", "payment day", "day of month", "date", "day", "first payment", "start date"],
-  often: ["how often", "frequency", "billing cycle", "billing frequency", "payment frequency", "billing period", "cycle", "recurrence", "repeats", "repeat", "interval", "period", "schedule", "every"],
+  often: ["how often", "often", "frequency", "billing cycle", "billing frequency", "payment frequency", "billing period", "cycle", "recurrence", "repeats", "repeat", "interval", "period", "schedule", "every"],
 };
 const MORE = {
   currency: ["currency", "currency code", "ccy"], last: ["last day of month"], kind: ["kind", "category", "type"], varies: ["changes each time"], manual: ["i pay it myself"],

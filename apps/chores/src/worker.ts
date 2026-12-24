@@ -5,6 +5,7 @@ import {
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget } from "./glances";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -15,7 +16,7 @@ export interface ChoreList { today: string; summary: string; due: number; soon: 
 interface Which { id?: string; name?: string }
 type AddInput = ChoreFields & { lastDone?: string };
 
-export type Actions = {
+export type Actions = FileActions & {
   "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
   "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
   "chores.done.v1": { input: Which & { date?: string; note?: string }; output: Changed & { date: string; already: boolean } };
@@ -223,6 +224,8 @@ export default defineWorker<Actions>({
     const day = today();
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
   },
+
+  ...fileActions({ readAll, newId, key: KEY }),
 
   async "chores.widget.due.v1"(_input, ctx) {
     const day = today();
