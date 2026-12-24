@@ -271,3 +271,14 @@ it("holds 5,000 people without drawing them all", async () => {
   expect(calls("people.remove.v1")[0]?.ids).toHaveLength(5000);
   expect(button("Add someone")).toBeTruthy();
 }, 30_000);
+
+it("brings text sent from another app into sight, also when the Add page waits behind the selection", async () => {
+  await mount(App, some());
+  await press("Add someone");
+  await click("Mei Chen", { metaKey: true });
+  expect(title()).toBe("1 person selected");
+  await tell("intent", { intent: "share.text", data: { text: "Ravi Menon, ravi@example.com" }, from: "dev.mini.browser" });
+  expect(title()).toBe("Add someone");
+  expect(picked()).toEqual([]);
+  expect(field("Type what you know, or paste an email signature").value).toBe("Ravi Menon, ravi@example.com");
+});

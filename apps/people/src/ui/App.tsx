@@ -154,6 +154,7 @@ export function App() {
   const cameFrom = useRef<HTMLElement | null>(null);
   const open = (to: Place) => {
     picks.end();
+    setShowing(null);
     if (now.current.place.at === "none" || now.current.place.at === "person") cameFrom.current = document.activeElement as HTMLElement | null;
     setPlace(to);
   };
@@ -189,7 +190,7 @@ export function App() {
       ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions } : {}) }]);
   };
   const sent = useArrivals({
-    ready: ready && people !== null, onAdd: place.at === "add", held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding,
+    ready: ready && people !== null, onAdd: place.at === "add" && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding,
     openAdd: () => open({ at: "add" }), openFile: (fileName, read) => open({ at: "import", fileName, read, plan: planImport(read.drafts, now.current.people) }),
     warn: (text) => say(text, { kind: "warn" }), startedOver: (undone) => say("Started over with the new text", { actions: [{ label: "Undo", run: undone }] }),
   });
