@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.45.0",
+    "version": "1.46.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -529,7 +529,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.47.0",
+    "version": "0.48.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -583,7 +583,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -663,7 +663,7 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
       "storage.kv": {},
       "vault": {}
