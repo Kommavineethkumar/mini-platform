@@ -29,6 +29,7 @@ import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
+import { RunPreview } from "./Porthole";
 import { FindInChat } from "./FindInChat";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
@@ -1098,6 +1099,8 @@ export function Chat({ c }: { c: Controller }) {
                   <Skeleton key={it.id} width="50%" />
                 ),
               )}
+              {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
+              {!scrubbing && <RunPreview c={c} s={s} scroller={scroller} />}
               {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
                 <WorktreeDoneCard key={`${conv.id}:${currentRun.id}`} c={c} conv={conv} run={currentRun} running={!!s.sessions[conv.id]?.running} />
               )}

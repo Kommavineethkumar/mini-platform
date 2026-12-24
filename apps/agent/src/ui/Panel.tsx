@@ -3,7 +3,7 @@
 // bots and recent chats without opening the full Agent.
 import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
 import { Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -23,6 +23,7 @@ import { inShell } from "./common";
 import { useFollowLatest } from "./panel/follow";
 import { runEnded } from "./panel/Results";
 import { PanelThread } from "./panel/Thread";
+import { RunPreview } from "./Porthole";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
 import { relayPlaneDrag } from "./planeDrag";
@@ -195,6 +196,9 @@ export function Panel({ c }: { c: Controller }) {
   const heldChild = childRequest(s, run);
   const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}:${heldChild ? heldChild.step.id : ""}`;
   const follow = useFollowLatest({ chat, tick, live: run?.status === "running" });
+  const box = useRef<HTMLDivElement | null>(null);
+  const thread = useCallback((node: HTMLDivElement | null) => { box.current = node; follow.attach(node); }, [follow.attach]);
+  const threadBox = useCallback(() => box.current, []);
   const jump = (e: MouseEvent) => {
     // The button goes away once pressed: a keyboard press hands focus to the composer instead of losing it.
     const held = e.currentTarget instanceof HTMLElement && e.currentTarget.contains(document.activeElement);
@@ -231,14 +235,17 @@ export function Panel({ c }: { c: Controller }) {
         )}
         {merged && <IconButton icon="x" label="Close agent panel" onClick={() => c.mini.ui.close()} />}
       </header>
-      <div class="ag-scroll" ref={follow.attach} data-mini-region="thread" data-mini-region-label="Conversation">
+      <div class="ag-scroll" ref={thread} data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">
           {noModels && !run ? (
             <NoModels c={c} />
           ) : !run && !s.conv?.items.length ? (
             <Empty icon="agent" title={s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
           ) : (
-            <PanelThread c={c} s={s} run={run} />
+            <>
+              <PanelThread c={c} s={s} run={run} />
+              <RunPreview c={c} s={s} scroller={threadBox} />
+            </>
           )}
         </div>
       </div>

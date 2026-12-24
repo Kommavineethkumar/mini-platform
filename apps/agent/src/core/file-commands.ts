@@ -100,7 +100,7 @@ export async function loadFileCommands(p: AgentPlatform, context: { mode: Mode; 
         }
       }
     } catch (e) {
-      if (!/not found|does not exist|no such file|no longer exists|not an accessible folder/i.test(String(e))) warnings.push(`Project commands: ${String(e)}`);
+      if (!/not found|does not exist|no such file|no longer exists|not an accessible folder|no folder is available for this app/i.test(String(e))) warnings.push(`Project commands: ${String(e)}`);
     }
   }
   return { commands: [...commands.values()], warnings };

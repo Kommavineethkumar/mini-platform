@@ -561,8 +561,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "porthole",
     name: "Porthole",
-    sentence: "A card for each Agent run: its plan ticking off, a small window onto the page or app it is working in, where it has been, and a Stop that halts it.",
-    where: "Agent, over the message box",
+    sentence: "The live preview in the chat follows an Agent run through every app it opens, keeps the places it has been, and stays a while after the run ends.",
+    where: "Agent, in the chat with the run",
     switch: { kind: "app", app: AGENT_APP, key: "labsPorthole" },
   },
   // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening

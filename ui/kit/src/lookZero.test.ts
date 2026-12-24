@@ -89,6 +89,8 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){.inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03)}}",
   // The light button rings the same way, as token values: a whole pixel about a third lighter below a 2x screen.
   "@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}",
+  // And every card, menu, dialog and window edge.
+  "@media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 2px rgba(0,0,0,.05);--card-lift:0 0 0 1px rgba(0,0,0,.065),0 1px 2px rgba(0,0,0,.05),0 2px 10px rgba(0,0,0,.10);--pop-shadow:0 0 0 1px rgba(0,0,0,.09),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);--win-shadow:0 0 0 1px rgba(0,0,0,.09),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);--canvas-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 3px rgba(0,0,0,.06);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}",
   // The setup card's step buttons share one width, so a short label lines up with the rest.
   ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.

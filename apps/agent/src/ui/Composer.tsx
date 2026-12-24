@@ -42,8 +42,7 @@ import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
-import { PortholeCard, usePorthole } from "./Porthole";
-import { BrowserPeek } from "./BrowserPeek";
+import { previewRun, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
@@ -1140,7 +1139,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
   const look = useLook();
   const mic = dictationOffered(look, shades, recognitionCtor());
-  // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
+  // Labs: Porthole (off by default): the live preview in the chat says what the run is doing in its app (Porthole.tsx).
   const porthole = usePorthole(c);
   const pre = s.prefill;
   const convId = s.conv?.id;
@@ -1757,9 +1756,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />} /> : <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />}
-      {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
-      {!porthole && <BrowserPeek c={c} s={s} />}
+      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -1889,7 +1886,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
-          {shades && <NowStrip c={c} s={s} quiet={porthole} />}
+          {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
             <span class="composer-tagline" title={`Agent: ${hero.tagline}`} style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>Agent:</b> <span class="k">{hero.tagline}</span></span>
