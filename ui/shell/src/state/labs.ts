@@ -2061,8 +2061,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "notecomments",
     name: "Comments on the text",
-    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
-    where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
+    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. Or suggest a change: write other words, and a teammate accepts them into the note or declines. A teammate you name is told in their inbox, and so are you when somebody decides on your suggestion. A comment stays with its words as the text changes, and is kept when they are removed.",
+    where: "Open note of a team: choose words and press \"Comment\" or \"Suggest a change\", or More, \"Comments on the text\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
   },
   {

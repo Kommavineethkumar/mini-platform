@@ -351,7 +351,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
   noteparts: "Put a long note in order by its headings, or make one part its own note.",
   noteformat: "Make words bold, a link, a list or a heading without typing marks.",
-  notecomments: "Comment on words in a shared note, and see what your team said about them.",
+  notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
