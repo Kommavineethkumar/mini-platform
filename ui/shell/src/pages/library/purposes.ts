@@ -19,7 +19,7 @@ const OWN: Readonly<Record<string, readonly Purpose[]>> = {
   belongings: ["life"], chores: ["life"], cookbook: ["life"], flashcards: ["life"], habits: ["life"], keepintouch: ["life"], trips: ["life"],
   bills: ["money", "life"], sharedcosts: ["money", "life"], spending: ["money", "life"],
   browser: ["work", "life"], canvas: ["work"], capital: ["work"], checkin: ["work"], creative: ["work"], files: ["work"], focus: ["work", "life"], notes: ["work", "life"],
-  portal: ["work"], reader: ["work", "life"], schedule: ["work"], teamboard: ["work"], vault: ["work", "life"],
+  portal: ["work"], reader: ["work", "life"], schedule: ["work"], tables: ["work"], teamboard: ["work"], vault: ["work", "life"],
   builder: ["build"], editor: ["build"], moldable: ["build"], terminal: ["build"],
   agent: ["mini"], dashboard: ["mini"], island: ["mini"], platform: ["mini"], recipes: ["mini"], remote: ["mini"], sysmon: ["mini"], voice: ["mini"],
 };

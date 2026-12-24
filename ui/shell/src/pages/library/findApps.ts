@@ -31,6 +31,7 @@ const HELPS: Readonly<Record<string, readonly string[]>> = {
   sharedcosts: ["splitting bills", "roommates", "flatmates", "group trips", "debts", "money"],
   spending: ["budget", "expenses", "money", "groceries", "savings"],
   sysmon: ["performance", "slow computer", "battery"],
+  tables: ["spreadsheet", "excel", "csv", "figures", "totals"],
   teamboard: ["to-do list", "projects", "kanban", "tickets"],
   terminal: ["command line", "shell", "ssh"],
   trips: ["travel", "flights", "hotels", "holiday", "vacation", "packing list", "itinerary"],
