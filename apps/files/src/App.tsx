@@ -24,7 +24,7 @@ import { comparisonShown } from "./comparisonShown";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
-import { askRow, editorRow, terminalRow } from "./handoff/rows";
+import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
 import { focusFell } from "./focus";
@@ -1763,7 +1763,7 @@ export function App() {
       if ("blocked" in entry && entry.blocked) return [[copyRow]];
       const busyNow = savingFile || renamingFile.current || itemPending;
       return [
-        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), copyRow],
+        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current)), copyRow],
         [{ key: "rename", label: "Rename", icon: "edit", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
           ...(entry.kind === "dir" ? [] : shelf.rows(entry.path)),
           { key: "trash", label: "Move to Trash", icon: "trash", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
@@ -2031,7 +2031,7 @@ export function App() {
     ]];
     // All of it while it fits; else the rarer ones wait behind "More…".
     const all = groups([copyName], [duplicate]);
-    const run = runOnRows("file", file, runOnHost);
+    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost)];
     return roomFor(0, all, run.length > 0) ? { groups: all, extra: run } : { groups: groups([], []), extra: [copyName, duplicate, ...run] };
   };
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {

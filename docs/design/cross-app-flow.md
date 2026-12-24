@@ -147,6 +147,12 @@ private tabs out before it builds anything.
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
+### Send a contacts file
+
+| Exit (file) | What is sent | To whom | What is left out | Test |
+|---|---|---|---|---|
+| Files `apps/files/src/handoff/rows.ts` `contactsRow` ("Send to another app…" on a `.vcf` or `.csv` file, in its row's menu and its More menu) | the `share.file` intent, exactly `{ name, mime, base64 }`, at most 2 MB, read from the saved file on the press | the app the person picks in Mini's chooser; People declares it (view `main`) and shows the look before an import | where the file is, and edits not saved yet (Files says so). Not offered on any other kind of file or on one Files keeps closed | `apps/files/test/handoff.ui.test.tsx`, `apps/people/test/handed.ui.test.tsx` |
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each
