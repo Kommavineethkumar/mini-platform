@@ -9,7 +9,7 @@
 .pf-files .mini-check > span:last-child { min-width: 0; }
 .pf-name { overflow-wrap: anywhere; }
 .pf-sub { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.pf-trouble { display: block; color: var(--warn); }
+.pf-trouble { display: block; color: var(--warn-ink); }
 .pf-left { margin-top: var(--sp-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
 .pf-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .pf-list + .pf-note { margin-top: var(--sp-4); }
