@@ -547,9 +547,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .plan-now { position: absolute; top: calc(var(--a) * 1%); right: 0; left: -4px; border-top: 2px solid var(--danger); }
 /* What a planned block offers where it is shown: on its card, in its Agenda row and in its dialog. */
 .planned-now { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.planned-now ul { margin: 0; padding: 0; list-style: none; }
-.planned-now li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
-.planned-now li .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planned-things { margin: 0; padding: 0; list-style: none; }
+.planned-thing { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.planned-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .planned-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); }
 .planned-said { color: var(--muted); font-size: var(--fs-sm); }
 /* Empty, it stays in the page so that what appears in it is announced, and takes no room. */
@@ -567,7 +567,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .plan-hour:nth-last-child(2) b { transform: translateX(-100%); }
   .plan-hour.few b { display: none; }
   .plan-ev { top: calc(var(--lane) * 100% / var(--lanes)); left: calc(var(--a) * 1%); width: calc((var(--b) - var(--a)) * 1% - 1px); height: calc(100% / var(--lanes) - 1px); min-height: 0; min-width: 3px; padding: 0; border-left-width: 2px; }
-  .plan-ev b, .plan-ev.one b { display: none; }
+  .plan-ev:is(*, .one) b { display: none; }
   .plan-gone { right: auto; bottom: 0; width: calc(var(--b) * 1%); height: auto; }
   .plan-now { top: -2px; right: auto; bottom: 0; left: calc(var(--a) * 1%); border-top: 0; border-left: 2px solid var(--danger); }
   .plan-row { flex-wrap: wrap; }

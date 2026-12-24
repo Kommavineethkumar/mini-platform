@@ -81,8 +81,8 @@ export function PlannedNow({ items, value, now, focusHere, list, onError }: {
 
   return (
     <div class={`planned-now${list ? " full" : ""}`}>
-      {list && !only && <ul>
-        {items.map((i) => <li key={`${i.source}:${i.id}`}><span class="t" title={i.title}>{i.title}</span>
+      {list && !only && <ul class="planned-things">
+        {items.map((i) => <li class="planned-thing" key={`${i.source}:${i.id}`}><span class="planned-title" title={i.title}>{i.title}</span>
           <Button size="sm" kind="ghost" label={`${word(i)}: ${i.title}`} onClick={() => open(i)}>{word(i)}</Button></li>)}
       </ul>}
       <div class="planned-acts">
