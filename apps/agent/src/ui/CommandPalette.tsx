@@ -10,7 +10,7 @@ import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
-import { INTERACTION_MODES, type Mode } from "../core/types";
+import type { Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
@@ -42,7 +42,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+k", label: "Open the command palette", group: "Workspace" },
   { keys: "mod+/", label: "Show keyboard shortcuts", group: "Workspace" },
   { keys: "mod+i", label: "Show or hide details", group: "Workspace" },
-  { keys: "mod+shift+b", label: "Open Bot Studio", group: "Workspace" },
+  { keys: "mod+shift+b", label: "Open bot settings", group: "Workspace" },
   { keys: "mod+shift+m", label: "Open memory", group: "Workspace" },
   { keys: "mod+shift+y", label: "Switch between Work, Plan and Review", group: "Workspace" },
   { keys: "mod+shift+e", label: "Copy this chat as Markdown", group: "Workspace" },
@@ -77,8 +77,8 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Message box" },
 ];
 
-const IMODE_LABEL = { act: "Act", plan: "Plan", review: "Review" } as const;
-const IMODE_ICON = { act: "play", plan: "list", review: "eye" } as const;
+const IMODE_LABEL = { plan: "Plan", review: "Review" } as const;
+const IMODE_ICON = { plan: "list", review: "eye" } as const;
 const MODE_LABEL: Record<Mode, string> = { ask: "Ask", full: "Full", read: "Read" };
 const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"]];
 
@@ -140,9 +140,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   const preset = chatModeOf(s.interactionMode, s.mode);
   for (const m of CHAT_MODES) {
-    out.push({ id: `chatmode.${m}`, label: `Switch to ${CHAT_MODE_INFO[m].label}`, group: "Mode", icon: CHAT_MODE_INFO[m].icon, sub: preset === m ? "Current" : undefined, words: `mode ${CHAT_MODE_INFO[m].sub.toLowerCase()}`, run: () => c.setChatMode(m) });
+    out.push({ id: `chatmode.${m}`, label: `Switch to ${CHAT_MODE_INFO[m].label}`, group: "Mode", icon: CHAT_MODE_INFO[m].icon, sub: preset === m ? "Current" : undefined, words: `${m === "work" ? "act " : ""}mode ${CHAT_MODE_INFO[m].sub.toLowerCase()}`, run: () => c.setChatMode(m) });
   }
-  for (const m of INTERACTION_MODES) {
+  // Carrying the request out is Work (or Chat, or Vibe) above, as the message box names it.
+  for (const m of ["plan", "review"] as const) {
     out.push({ id: `imode.${m}`, label: `Switch to ${IMODE_LABEL[m]}`, group: "Mode", icon: IMODE_ICON[m], sub: s.interactionMode === m ? "Current" : undefined, words: "interaction mode", run: () => c.setInteractionMode(m) });
   }
   for (const m of ["ask", "full", "read"] as Mode[]) {
@@ -182,7 +183,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (conv.pinned) out.push({ id: "chat.spot", label: "Remember this spot", group: "This chat", icon: "pin", words: "place bookmark where I was", run: () => keepSpot(c, conv.id).then(() => c.mini.ui.toast(`Mini will bring you back to this message in ${conv.title || "this chat"}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     // More places in one chat: another place where you are reading, once the first spot is kept (the chat's sidebar row lists it).
     if (conv.pinned) out.push({ id: "chat.place.more", label: "Keep another place in this chat", group: "This chat", icon: "pin", words: "place bookmark second spot", run: () => keepMore(c, conv.id).then(({ name }) => c.mini.ui.toast(`Mini will bring you back here too, as ${name}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
-    if (conv.bot) out.push({ id: "bot.studio", label: `Open Bot Studio for ${conv.title}`, group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
+    if (conv.bot) out.push({ id: "bot.studio", label: `Open settings for ${conv.title}`, words: "bot studio", group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
     for (const b of conv.branches ?? []) {
       if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to branch: ${b.label}`, group: "This chat", icon: "branch", run: () => c.switchChatBranch(b.id) });
     }
