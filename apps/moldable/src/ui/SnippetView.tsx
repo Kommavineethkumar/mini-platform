@@ -26,7 +26,7 @@ interface Props {
   /** Examples this snippet defined. */
   examples: ExampleRow[];
   /** What the person may do to it. Left out where the page may only be read. */
-  edits?: { write(source: string, from: string): void; move(by: -1 | 1): void; duplicate(): void; remove(): void };
+  edits?: { write(source: string, from: string): void; move(by: -1 | 1): void; duplicate(): void; remove(): void; /** What its question asks. */ changeQuestion(): void };
   onRun(): void;
   session: Session;
   onInspect: Inspect;
@@ -82,6 +82,7 @@ export function SnippetView(p: Props) {
                   {canDown && <MenuItem icon="down" onClick={() => { close(); edits.move(1); }}>Move down</MenuItem>}
                   {/* Two of one name would leave scripts with neither. */}
                   {!p.asks && <MenuItem icon="copy" onClick={() => { close(); edits.duplicate(); }}>Duplicate</MenuItem>}
+                  {p.asks && <MenuItem icon="edit" onClick={() => { close(); edits.changeQuestion(); }}>Change the question…</MenuItem>}
                   <MenuSep />
                   <MenuItem icon="trash" danger onClick={() => { close(); edits.remove(); }}>{p.asks ? "Delete question" : "Delete snippet"}</MenuItem>
                 </>
