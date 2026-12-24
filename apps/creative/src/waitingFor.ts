@@ -50,7 +50,8 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 function lastThere(entries: readonly Entry<Item>[], me: string, looked: number | null): number | null {
   let at = looked;
   for (const { value } of entries) {
-    if (!("by" in value) || value.by?.id !== me) continue;
+    // Someone's action brought in from last time carries their name, but they may not have been here yet.
+    if (!("by" in value) || value.by?.id !== me || (value.t === "card" && value.last)) continue;
     const wrote = Math.max(value.at, value.t === "answer" ? value.edited ?? 0 : 0);
     if (at === null || wrote > at) at = wrote;
   }

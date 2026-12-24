@@ -7,7 +7,7 @@
 import { peerHue, peerInitials } from "@mini/kit";
 import { onDevice } from "./kept";
 import { hashOf } from "./lightUp";
-import type { Board, Entry, Item } from "./model";
+import { wroteHere, type Board, type Entry, type Item } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const CATCH_UP_SETTING = "labsCatchUp";
@@ -60,8 +60,8 @@ export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: str
   for (const e of entries) {
     const v = e.value;
     if (v.t === "card") {
-      // A card an app wrote counts as new, but names nobody.
-      if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); if (v.by) who.push({ name: v.by.name, at: v.at }); }
+      // A card an app wrote, or one brought in from last time, counts as new but names nobody.
+      if (v.at > since && v.by?.id !== me && onBoard.has(e.id)) { cards.add(e.id); const by = wroteHere(v); if (by) who.push({ name: by.name, at: v.at }); }
     } else if (v.t === "vote" && !veiled) {
       if (v.at > since && v.by.id !== me && onBoard.has(v.card)) {
         votes.set(v.card, (votes.get(v.card) ?? 0) + 1);

@@ -133,7 +133,15 @@ export interface Card {
   fromApp?: FromApp;
   /** A card about a part (Trail, Labs; aboutPart.ts): the part of the app's screen it is about, the app's own words only. */
   about?: CardAbout;
+  /** Carry on from last time (lastTime.ts): brought in from an earlier session, and the day it was agreed there. */
+  last?: { at: number };
+  /** An action of an earlier session: the session it was brought into; null once that was taken back. */
+  taken?: { session: string } | null;
 }
+/** Carry on from last time (lastTime.ts): the one entry that says a session's actions from `session`, held at `at`, were brought in here. */
+export interface LastMark { t: "last"; session: string; at: number; cards: number }
+/** The one place in a session that holds it, so two people pressing at once bring the actions in once. */
+export const LAST_ID = "last";
 /** The part of a Builder app's screen a card is about: its kind and its words, as the kept screen has them. Nothing else. */
 export interface CardAbout { k: ScreenWords[number]["k"]; t: string }
 /** The apps that may write a card of their own into a session. */
@@ -147,9 +155,18 @@ export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
 export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
 export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
+/** Who wrote a card in this very session: nobody, for one an app wrote or one brought in from last time. */
+export const wroteHere = (c: Pick<Card, "by" | "last">): Person | undefined => (c.last ? undefined : c.by);
 /** App origin shared on the card; no person or voter identity belongs in this label. */
 export const appCardSource = (c: Pick<Card, "fromApp">): string | undefined =>
   c.fromApp ? `${c.fromApp.ask ? "Question from" : "From"} ${CARD_APP_NAME[c.fromApp.app]}` : undefined;
+/** The day in "Last time, on 17 December" and "From 17 December", with its year only when that is not this one. */
+export function lastDay(at: number, now = Date.now(), locale?: string): string {
+  const year = new Date(at).getFullYear() !== new Date(now).getFullYear();
+  return dateText(at, { day: "numeric", month: "long", ...(year ? { year: "numeric" as const } : {}) }, locale);
+}
+/** Where a card came from when it was not written in this session: "From Builder", "From 17 December". */
+export const cardOrigin = (c: Pick<Card, "fromApp" | "last">): string | undefined => appCardSource(c) ?? (c.last ? `From ${lastDay(c.last.at)}` : undefined);
 /**
  * Keeping the session in step (Trail, Labs): what a session was last told of a Builder app, kept in the session's own room under
  * `appOutlineId(app)`, text only: the app as Builder last described it (its name and its headings, buttons and fields),
@@ -226,7 +243,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | LastMark;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -264,6 +281,7 @@ export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
   if (x.t === "outline") return isAppOutline(x) ? null : "What the app said of itself cannot be read.";
   if (x.t === "sketch") return isSketchEntry(x) ? null : "The sketch from the board cannot be read.";
+  if (x.t === "last") return isLastMark(x) ? null : "What was brought in from last time cannot be read.";
   // A card an app wrote names the app and no person; every other item names who wrote it.
   if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
     if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
@@ -294,8 +312,15 @@ export function itemProblem(x: unknown): string | null {
   if (x.changed !== undefined && x.changed !== null && !isChangedMark(x.changed)) return "The card's Builder mark cannot be read.";
   // A card about a part is a person's card: an app's own card is about the whole app.
   if (x.about !== undefined && (x.fromApp !== undefined || !isCardAbout(x.about))) return "The part of the app this card is about cannot be read.";
+  if (x.last !== undefined && !(isRecord(x.last) && Object.keys(x.last).length === 1 && isTime(x.last.at))) return "The day this card is from cannot be read.";
+  if (x.taken !== undefined && x.taken !== null && !(isRecord(x.taken) && Object.keys(x.taken).length === 1 && isSessionId(x.taken.session))) return "The session this card was brought into cannot be read.";
   return null;
 }
+
+const isSessionId = (s: unknown): s is string => typeof s === "string" && SESSION_ID.test(s);
+/** What was brought in from last time, read strictly: its own keys only, and no person. */
+const isLastMark = (x: Record<string, unknown>): boolean =>
+  Object.keys(x).length === 4 && isSessionId(x.session) && isTime(x.at) && Number.isSafeInteger(x.cards) && (x.cards as number) > 0;
 
 /** A part a card is about, read strictly: exactly `{ k, t }`, a known kind and words on one line of at most 60. */
 export function isCardAbout(a: unknown): a is CardAbout {
@@ -372,6 +397,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (outline && id !== appOutlineId((value as AppOutline).app)) return "What an app said of itself has its own place in a session.";
   // A sketch from a board lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "sketch") !== (id === SKETCH_ID)) return id === SKETCH_ID ? "This place holds the sketch from the board." : "The sketch from the board has its own place in a session.";
+  // What was brought in from last time lives under its own id, and that id holds nothing else.
+  if (((value as { t?: unknown }).t === "last") !== (id === LAST_ID)) return id === LAST_ID ? "This place holds what was brought in from last time." : "What was brought in from last time has its own place in a session.";
   // A writing round lives under its own id, and that id holds nothing else.
   if (((value as { t?: unknown }).t === "round") !== (id === ROUND_ID)) return id === ROUND_ID ? "This place holds the writing round." : "The writing round has its own place in a session.";
   // The helper lives under its own id, and its notes under theirs.
@@ -460,7 +487,7 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
 export const SEARCH_FROM = 8;
 
 /** Text folded for matching: lower case, accents and extra spaces gone, so "Cafe" finds "Café". */
-function fold(text: string): string {
+export function fold(text: string): string {
   let f = folded.get(text);
   if (f === undefined) {
     f = text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
@@ -605,7 +632,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.votes, c.mine ? 1 : 0, c.place ?? "", ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.taken?.session ?? "", c.votes, c.mine ? 1 : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -784,7 +811,7 @@ export interface Recap {
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
 const byVotesThenPlace = (a: CardView, b: CardView) => b.votes - a.votes || byPlace(a, b);
 const recapCard = (c: CardView, lane: string, answers = NO_ANSWERS): RecapCard => {
-  const origin = appCardSource(c.card), said = answers(c.id);
+  const origin = cardOrigin(c.card), said = answers(c.id);
   return {
     id: c.id, text: oneLine(c.card.text), lane, votes: c.votes,
     ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(origin ? { origin } : {}), ...(said.length ? { answers: [...said] } : {}),

@@ -15,7 +15,8 @@ export const NOTE_CUT = "The rest of the cards are in the session in Creative.";
 
 /** The lane that is a list of actions by itself. */
 const ACTIONS_LANE = "actions";
-const toDo = (lane: Lane, c: CardView) => isTask(lane, c.card);
+/** Whether a card is an action still to do: any card of a list of actions, and one labelled Action anywhere but in Done. */
+export const toDo = (lane: Lane, c: CardView) => isTask(lane, c.card);
 
 /** An action as a checklist row, saying the lane it was written in and its votes: "- [ ] Book the venue (Decided, 2 votes)". */
 function actionLine(lane: Lane, c: CardView): string {

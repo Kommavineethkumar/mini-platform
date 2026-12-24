@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.29.0",
+    "version": "1.30.0",
     "sha256": "df647a31c0508fd21288fb5dba142e9980a484b655d9f9b8868e517fcb11dd60",
     "size": 1731269,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.29.0",
+      "version": "1.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10949,14 +10949,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.25.0",
+    "version": "1.26.0",
     "sha256": "f33a03f8bdc11d415af91967a0fd6399ae6f6fbc1cbff0ce3c848deb2e8c40e5",
     "size": 840946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.25.0",
+      "version": "1.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15159,14 +15159,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "sha256": "2f7c9cbb0d3e866fc7af46f149194d5853698b484cfa157dfdc56e68acf6798a",
     "size": 840370,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.6.0",
+      "version": "1.6.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17617,14 +17617,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "sha256": "09c2a3a490428ea2a85a7eb9698a199dc20a283dc31563aaeafc6b3c38ab2e8d",
     "size": 192349,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22972,14 +22972,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.10.0",
+    "version": "0.12.0",
     "sha256": "6b5cd0fbe35a5de9ecab778089391522ab9d2f143991156aa1f30a4f10318343",
     "size": 375830,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.10.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

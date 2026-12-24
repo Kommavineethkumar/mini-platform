@@ -563,13 +563,13 @@ describe("5 · Command palette and shortcuts", () => {
     expect(labels()).toEqual([]);
     expect(dlg.textContent).toContain("Nothing matches “zzzz”.");
     await type(box, "switch");
-    expect(labels().slice(0, 6)).toEqual(["Switch to Chat", "Switch to Work", "Switch to Vibe", "Switch to Act", "Switch to Plan", "Switch to Review"]);
+    expect(labels().slice(0, 5)).toEqual(["Switch to Chat", "Switch to Work", "Switch to Vibe", "Switch to Plan", "Switch to Review"]);
     await type(box, "interaction");
-    expect(labels()).toEqual(["Switch to Act", "Switch to Plan", "Switch to Review"]);
+    expect(labels()).toEqual(["Switch to Plan", "Switch to Review"]);
     await key(box, "ArrowDown");
-    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Plan");
+    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Review");
     await key(box, "Enter");
-    expect(c.state.interactionMode).toBe("plan");
+    expect(c.state.interactionMode).toBe("review");
     expect(c.state.paletteOpen).toBe(false);
     expect(root.querySelector(".ag-palette")).toBeNull();
   });
@@ -595,7 +595,6 @@ describe("5 · Command palette and shortcuts", () => {
     await type(box, "interaction");
     const review = [...root.querySelectorAll<HTMLButtonElement>(".ag-palette-item")].find(b => b.textContent?.includes("Switch to Review")) as HTMLButtonElement;
     await act(() => {
-      fire("ArrowDown");
       fire("ArrowDown", true);
       fire("Enter", true);
       fire("Enter");
@@ -994,7 +993,7 @@ describe("6 · Inspector", () => {
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
     expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Changes", "Files", "Context", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
-    await click(btn("Open Bot Studio", root));
+    await click(btn("Open bot settings", root));
     expect(c.state.studioOpen).toBe(true);
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     await act(() => { c.toggleInspector(false); render(<Inspector c={c} s={c.state} />, root); });
