@@ -1024,7 +1024,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--fs-sm); }
 .creative-app .warm-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05, 2px) var(--sp-2); border-radius: var(--r-pill, 999px); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-meta); }
 .creative-app .warm.on .warm-badge > :first-child { animation: creative-warm-glint calc(var(--dur-slow) * 6) var(--ease-in-out, ease-in-out) infinite; }
-.creative-app .warm-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--accent); }
+.creative-app .warm-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--accent-text); }
 .creative-app .warm.last .warm-clock { color: var(--warn-ink); animation: creative-warm-tick var(--dur-slow) var(--ease) infinite alternate; }
 .creative-app .warm-ask { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); color: var(--ink); text-wrap: balance; }
 .creative-app .warm-you { margin: 0; font-size: var(--fs-sm); min-height: 1.4em; }
@@ -1043,9 +1043,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm-side:disabled { cursor: default; }
 .creative-app .warm-side-word { font-size: var(--fs-lg); font-weight: var(--fw-semibold); text-align: center; }
 .creative-app .warm-side-n, .creative-app .warm-opt-n { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
-.creative-app .warm-side-n { font-size: var(--fs-head); color: var(--accent); }
+.creative-app .warm-side-n { font-size: var(--fs-head); color: var(--accent-text); }
 .creative-app .warm-side.mine, .creative-app .warm-opt.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--raised2)); box-shadow: 0 0 0 1px var(--accent) inset; }
-.creative-app .warm-side.mine::after, .creative-app .warm-opt.mine::after { content: "✓"; position: absolute; top: var(--sp-1); right: var(--sp-2); font-size: var(--fs-meta); color: var(--accent); }
+.creative-app .warm-side.mine::after, .creative-app .warm-opt.mine::after { content: "✓"; position: absolute; top: var(--sp-1); right: var(--sp-2); font-size: var(--fs-meta); color: var(--accent-text); }
 .creative-app .warm-side.won, .creative-app .warm-opt.won { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset, var(--hover-shadow); animation: creative-warm-win calc(var(--dur-slow) * 2) var(--ease-pop, var(--ease)) both; }
 .creative-app .warm-rope { position: relative; height: 18px; margin: 0 var(--sp-3); }
 .creative-app .warm-rope::before { content: ""; position: absolute; inset: 50% 0 auto; height: 3px; translate: 0 -50%; border-radius: var(--r-pill, 999px); background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, var(--line)) 0 6px, color-mix(in srgb, var(--accent) 20%, var(--line)) 6px 9px); }
@@ -1062,7 +1062,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm-opt.won .warm-bar { background: color-mix(in srgb, var(--ok) 22%, transparent); }
 .creative-app .warm-opt-word { flex: 1; min-width: 0; font-weight: var(--fw-medium, 500); }
 .creative-app .warm-opt.mine::after { content: none; }
-.creative-app .warm-opt.mine .warm-opt-word::after { content: " ✓"; color: var(--accent); }
+.creative-app .warm-opt.mine .warm-opt-word::after { content: " ✓"; color: var(--accent-text); }
 
 /* One word: say it, and watch the room's words gather; a word said again grows. */
 .creative-app .warm-say { display: flex; gap: var(--sp-2); }
@@ -1083,7 +1083,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm-problem { margin: 0; font-size: var(--fs-sm); color: var(--danger); }
 
 /* Over: the result goes on the board, and a copy of it drops towards the board. */
-.creative-app .warm-landed { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); color: var(--ok); animation: creative-fade var(--dur-base) var(--ease) both; }
+.creative-app .warm-landed { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); color: var(--ok-ink); animation: creative-fade var(--dur-base) var(--ease) both; }
 .creative-app .warm-fly { position: absolute; left: 50%; bottom: var(--sp-2); display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 60%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--raised2); box-shadow: var(--pop-shadow); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; animation: creative-warm-fly calc(var(--dur-slow) * 2.5) var(--ease-in-out, ease-in-out) both; }
 
 /* Idea sprint: one meter the room fills together, a dot in its writer's colour for each idea; reaching the goal glows. */
@@ -1094,12 +1094,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm-goal-dots { position: absolute; inset: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); overflow: hidden; }
 .creative-app .warm-dot { flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--peer, var(--accent)); outline: 1px solid var(--raised); animation: creative-warm-dot var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 .creative-app .warm-goal-text { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
-.creative-app .warm-goal-n { display: inline-block; font-size: var(--fs-head); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; color: var(--accent); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
-.creative-app .warm-goal.reached + .warm-goal-text .warm-goal-n { color: var(--ok); }
+.creative-app .warm-goal-n { display: inline-block; font-size: var(--fs-head); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; color: var(--accent-text); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
+.creative-app .warm-goal.reached + .warm-goal-text .warm-goal-n { color: var(--ok-ink); }
 .creative-app .warm-tally { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--ink2); }
 .creative-app .warm-tally li { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .creative-app .warm-tally li.mine { color: var(--ink); font-weight: var(--fw-semibold); }
-.creative-app .warm-tally-n { display: inline-block; font-variant-numeric: tabular-nums; color: var(--accent); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
+.creative-app .warm-tally-n { display: inline-block; font-variant-numeric: tabular-nums; color: var(--accent-text); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
 
 /* Pass the pen: the faces in turn, the pen sliding from one to the next, and the lines growing into one piece. */
 .creative-app .warm-turns { --face: 22px; --gap: var(--sp-2); position: relative; display: flex; flex-wrap: nowrap; gap: var(--gap); margin: 0; padding: var(--sp-3) 0 0; list-style: none; overflow-x: auto; }
@@ -1128,7 +1128,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .warm.folded { gap: var(--sp-1); padding-bottom: var(--sp-2); }
 .creative-app .warm.folded .warm-fold { grid-template-rows: 0fr; opacity: 0; }
 .creative-app .warm-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); color: var(--ink); animation: creative-fade var(--dur-base) var(--ease) both; }
-.creative-app .warm-summary > :first-child { align-self: center; color: var(--ok); }
+.creative-app .warm-summary > :first-child { align-self: center; color: var(--ok-ink); }
 .creative-app .warm-summary-text { flex: 1 1 16em; min-width: 0; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .warm-summary-where { font-size: var(--fs-meta); }
 
