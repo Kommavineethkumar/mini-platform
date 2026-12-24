@@ -2094,7 +2094,7 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 }
 
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
+    let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
     let pinned = match view_authority(&c)? {
         Some(view) => {
