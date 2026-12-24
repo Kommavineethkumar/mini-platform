@@ -58,6 +58,13 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
+## Remote and the phone
+
+| Exit (file) | Entry points | What is sent | To | Left out | Tests |
+|---|---|---|---|---|---|
+| `apps/remote/src/tophone.ts` `readShare`, held by `ui/shell/src/state/toPhoneStore.ts` | any app's "Send to…" (`share.url`, `share.text`), when the person picks Send to my phone | a link's address and title, or a text's title and words (4,000 characters), the sending app's name, when | phones paired with Remote at full or read only access (CONTRACT "Send to my phone") | a page's excerpt, the sending app's id, `back`, any other key; a link that is not http(s) or carries a user name | `apps/remote/test/tophone.test.ts`, `tophone.ui.test.tsx`; `ui/shell/src/state/toPhoneStore.ui.test.ts`; `tools/e2e/send-to-phone.e2e.mjs` |
+| `apps/remote/src/sayland.ts` `toCaptureWire` (Labs, `labs.sayland`), from the phone | the phone's Capture tab | a thought of at most 400 characters, or one http(s) address | this computer: a line in Notes, a draft in the Agent, or, for an address when the person pressed Open on your computer, a tab in the Browser (`saylandStore.ts`) | nothing is sent to anyone or run | `apps/remote/test/sayland.test.ts`, `capture.test.tsx`; `ui/shell/src/state/saylandStore.ui.test.ts` |
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each
