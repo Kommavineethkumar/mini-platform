@@ -11,7 +11,7 @@ import type { Session } from "./session";
 const me = "user:amy" as Address;
 const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes";
 const world = vi.hoisted(() => ({
-  convs: [] as any[], names: {} as Record<string, unknown>, apps: [] as unknown, opened: [] as unknown[], created: [] as unknown[], reads: [] as unknown[],
+  convs: [] as { id: string }[], names: {} as Record<string, unknown>, apps: [] as unknown, opened: [] as unknown[], created: [] as unknown[], reads: [] as unknown[],
   narrow: false,
 }));
 
@@ -22,7 +22,7 @@ vi.mock("./portal", async (orig) => ({
   discussedItems: async (...a: unknown[]) => { world.reads.push(a); return { head: 1, entries: world.names }; },
 }));
 vi.mock("./host", async (orig) => {
-  const messages: any = {
+  const messages: Record<string, unknown> = {
     conversations: async () => world.convs.map((c) => ({ ...c })),
     get: async (id: string) => ({ ...world.convs.find((c) => c.id === id), names: { "user:amy": "Amy", "user:bea": "Bea Lund" } }),
     create: async (o: unknown) => { world.created.push(o); throw new Error("not in this test"); },
