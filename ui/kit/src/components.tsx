@@ -411,6 +411,12 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
   );
 }
 
+/** A group of fields under one name: a `<fieldset>` with its `<legend>` and no box. In a flex column WebKit counts a plain legend's height twice
+ *  and leaves that much empty room under the group; `.mini-fieldset` (controls.css) takes the legend out of that sum. */
+export function Fieldset({ legend, children, disabled, class: extra }: { legend: ComponentChildren; children?: ComponentChildren; disabled?: boolean; class?: string }) {
+  return <fieldset class={extra ? `mini-fieldset ${extra}` : "mini-fieldset"} disabled={disabled}><legend class="lbl">{legend}</legend><div class="mini-fieldset-in">{children}</div></fieldset>;
+}
+
 export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean; invalid?: boolean; resizable?: boolean; error?: string; describedBy?: string; required?: boolean }) {
   const id = useFieldId();
   return (
@@ -1515,4 +1521,9 @@ export function ago(ms: number, now = Date.now()): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 172800) return "Yesterday";
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+/** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
+export function agoInline(ms: number, now = Date.now()): string {
+  const s = ago(ms, now);
+  return s === "Just now" || s === "Yesterday" ? s.toLowerCase() : s;
 }
