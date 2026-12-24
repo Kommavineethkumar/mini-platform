@@ -392,9 +392,9 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
     const clamp = (x: number) => Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, x));
     control = (
       <span class="stepper">
-        <button type="button" aria-label={`Decrease ${f.title}`} onClick={() => onSet(clamp(n - step))}>−</button>
+        <button type="button" aria-label={`Decrease ${f.title}`} onClick={() => onSet(clamp(n - step))}><Icon name="minus" size={14} /></button>
         <span class="num">{Number.isFinite(n) ? n : "—"}</span>
-        <button type="button" aria-label={`Increase ${f.title}`} onClick={() => onSet(clamp(n + step))}>+</button>
+        <button type="button" aria-label={`Increase ${f.title}`} onClick={() => onSet(clamp(n + step))}><Icon name="plus" size={14} /></button>
       </span>
     );
   } else {

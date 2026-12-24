@@ -112,12 +112,12 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
       <li key={id} class={`bd-cap${on ? " on" : ""}`}>
         <div class="cap-h">
           <span class="txt">
-            <b>{r.sentence}</b>
-            <span class="muted mono">{id}</span>
+            <span class="bd-cap-title"><b>{r.title}</b> <span class="muted mono">{id}</span></span>
+            <span class="muted">{r.sentence}</span>
           </span>
           {AUTO_GRANTED.includes(id) && <Pill>Always allowed</Pill>}
           {r.sensitive && on && <Pill kind="warn">Look closely</Pill>}
-          <Toggle on={on} label={`Ask for ${id}`} onChange={(v) => set(toggleCapability(draft, id, v))} />
+          <Toggle on={on} label={`Ask for ${r.title}`} onChange={(v) => set(toggleCapability(draft, id, v))} />
         </div>
         {c && (
           <div class="cap-b">

@@ -14,7 +14,7 @@ const SNOOZE = "browser.page.snooze.v1", UNDO = "browser.page.snooze.undo.v1", L
 const WATCH = "browser.watch.create.v1", PLAN = "browser.watch.plan.v1";
 const WATCHER = [
   { id: WATCH, appId: "dev.mini.browser", appName: "Browser", title: "Watch a page", sideEffect: "external", input: { type: "object", required: ["url"], properties: { url: { type: "string" } } } },
-  { id: PLAN, appId: "dev.mini.browser", appName: "Browser", title: "Say what a page watch would look for", sideEffect: "none", input: { type: "object", properties: {} } },
+  { id: PLAN, appId: "dev.mini.browser", appName: "Browser", title: "Say what Mini would look for on a page", sideEffect: "none", input: { type: "object", properties: {} } },
 ];
 let watcher = false;
 let answer: Record<string, unknown> = {};

@@ -9,6 +9,7 @@ import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
 import { planForPeople } from "../core/app/planread";
+import { problemWords } from "../core/app/problemWords";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
 import { type BuildStep, plainFailure } from "./BuildProgress";
@@ -316,7 +317,7 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
       <PlanView plan={turn.plan} />
       {failed && (
         <div class="bd-turn-problem">
-          <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
+          <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span title={problem}>{problem ? `Something's still wrong: ${problemWords({ message: problem })}` : "Something's still wrong."}</span></p>
           <div class="bd-turn-foot">
             {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
             {onUndo && <Button kind="ghost" size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}

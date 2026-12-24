@@ -1,7 +1,7 @@
 // "Your team" on the paired phone (docs/design/collaboration-framework.md, "Who is here"), the shell's part: who is here and what they
 // say or show (state/peopleHere.ts, state/teamStatus.ts), who else is there once the phone asked, and a direct message to one of them. One who
 // is here can also be asked to look at the shared item in front (state/joinMe.ts), by the same rules as in the list of who is here,
-// and what they show they have open can be opened on the computer.
+// and what they show they have open can be opened on the computer, or followed (state/peopleHere.ts).
 // Published in this shell's Remote state (state/remoteSync.ts). The phone's part is apps/remote/src/mates.ts and ui/Mates.tsx.
 //
 // A message goes the way one from Portal's Messages does, with the person's own rights. A press counts only for the place the phone was
@@ -14,8 +14,8 @@ import { lockedNow } from "./audience";
 import { activeTeamScope } from "./itemDiscussions";
 import { askShowsMore, askToJoin, askedPeople, canAsk, joinClock, joinItem } from "./joinMe";
 import { answersSay, askedNote } from "./joinMeLogic";
-import { goToPerson, peopleHere } from "./peopleHere";
-import { isAt, placeOf, type Person } from "./peopleHereLogic";
+import { follow, following, goToPerson, peopleHere, stopFollowing } from "./peopleHere";
+import { followSays, isAt, placeOf, type Person } from "./peopleHereLogic";
 import { awayWithStatus, statusClock, statusOf } from "./teamStatus";
 import { statusWords } from "./teamStatusLogic";
 import { askable } from "./whoToAskStore";
@@ -66,13 +66,13 @@ const heard = computed(() => answersSay(peopleHere.value.flatMap((p) => { const 
 export const phoneMatesDigest = computed<MatesDigest | null>(() => {
   const scope = activeTeamScope.value;
   if (!scope?.self || lockedNow.value) return null;
-  const all = listed.value, got = everyone.value?.key === scope.key ? everyone.value : null;
+  const all = listed.value, led = following.value && all.slice(0, MATES_MAX).find((p) => p.user === following.value?.id), got = everyone.value?.key === scope.key ? everyone.value : null;
   return {
     v: 1, place: idFor(scope.key), where: scope.label[scope.kind === "project" ? "project" : "workspace"] ?? "",
     people: all.slice(0, MATES_MAX).map(({ user: _, ...mate }) => mate),
     read: !got ? "some" : got.whole && all.length <= MATES_MAX ? "all" : "part",
     last: pressed.value?.key === scope.key ? pressed.value.last : null,
-    ...(inFront.value ? { item: inFront.value } : {}), ...(heard.value ? { heard: heard.value } : {}),
+    ...(inFront.value ? { item: inFront.value } : {}), ...(heard.value ? { heard: heard.value } : {}), ...(led ? { follows: led.id } : {}),
   };
 });
 
@@ -109,6 +109,19 @@ function goTo(scope: CollabScope, to: Listed, itemId: string): Omit<MatesLast, "
   return goToPerson(p) ? { ok: true, say: `${title} is open on your computer.` } : { ok: false, say: `${title} could not be opened on your computer.` };
 }
 
+/** Have the computer go where one of them goes, as "Follow" in the list of who is here does. */
+function followThem(to: Listed): Omit<MatesLast, "cmd"> {
+  const p = peopleHere.peek().find((x) => x.id === to.user);
+  if (!p) return { ok: false, say: `Not followed. ${to.name} is not here now.` };
+  follow(p);
+  return { ok: true, say: followSays(p) };
+}
+function stop(): Omit<MatesLast, "cmd"> {
+  const was = following.peek();
+  stopFollowing();
+  return { ok: true, say: was ? `Your computer no longer follows ${was.name}.` : "Your computer follows nobody now." };
+}
+
 async function act(scope: CollabScope, w: MatesWire): Promise<Omit<MatesLast, "cmd">> {
   if (w.place !== idFor(scope.key)) return { ok: false, say: "Another workspace is open on your computer now. Check who it goes to, and try again." };
   if (w.press === "look") {
@@ -116,9 +129,11 @@ async function act(scope: CollabScope, w: MatesWire): Promise<Omit<MatesLast, "c
     everyone.value = { key: scope.key, whole, people: people.map((p) => ({ id: p.userId, name: p.name })) };
     return { ok: true, say: "" };
   }
+  if (w.press === "stop") return stop();
   const to = listed.peek().find((p) => p.id === w.to);
-  if (!to) return { ok: false, say: `${w.press === "ask" ? "Not asked" : w.press === "go" ? "Not opened" : "Not sent"}. They are no longer in this list.` };
+  if (!to) return { ok: false, say: `${w.press === "ask" ? "Not asked" : w.press === "go" ? "Not opened" : w.press === "follow" ? "Not followed" : "Not sent"}. They are no longer in this list.` };
   if (w.press === "go") return goTo(scope, to, w.item);
+  if (w.press === "follow") return followThem(to);
   return w.press === "write" ? write(scope, to, w.text, w.cmd) : askTo(to, w.item);
 }
 

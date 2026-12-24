@@ -18,7 +18,7 @@ import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, BROWSER_APP, entryHint, layerOpen, paneKind, SplitButton, TabCloseButton, useDismissLayer, useFrameLists, useHostedBand } from "../shared";
+import { appStatusLabel, BROWSER_APP, entryHint, layerOpen, paneKind, RowRun, SplitButton, TabCloseButton, useDismissLayer, useFrameLists, useHostedBand } from "../shared";
 import { HOVER_DELAY, SHELF_CLOSED, reduceShelf, shelfShown, type ShelfEvent } from "./shelf";
 /** Only a mouse opens the shelf by resting; never touch or a pen. */
 const RESTING = "(hover: hover) and (pointer: fine)";
@@ -33,6 +33,7 @@ function Pill({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e
       <button type="button" class="is-hit" data-pick="" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="is-pd" aria-hidden="true" />
         <span>{e.title}</span>
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="is-x" size={12} stroke={2.4} />
     </li>
