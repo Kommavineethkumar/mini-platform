@@ -242,13 +242,25 @@ describe("dragging a card to another lane", () => {
   });
 });
 
-it("lets go of the words a press picked out as the card is lifted, and keeps words picked out otherwise", async () => {
+it("picks out no words with a press that may become a drag, and leaves a double-click to pick one", async () => {
   await open(board());
-  const c = card("First idea"), words = document.getSelection();
-  words?.selectAllChildren(c.querySelector(".card-text") as Element);
-  await press(c);
-  expect(String(words)).toBe("First idea");
-  await fire(c, "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } });
+  const c = card("First idea"), words = document.getSelection(), text = c.querySelector(".card-text") as Element;
+  const down = async (detail: number) => { await press(text); await fire(text, "mousedown", { button: 0, detail }); };
+  words?.selectAllChildren(text);
+  await down(1);
   expect(words?.rangeCount).toBe(0);
+  expect(c.hasAttribute("data-pressed")).toBe(true);
+  await fire(c, "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } });
   await fire(c, "dragend");
+  expect(c.hasAttribute("data-pressed")).toBe(false);
+  await down(1);
+  await fire(text, "mouseup");
+  words?.selectAllChildren(text);
+  await down(2);
+  expect(c.hasAttribute("data-pressed")).toBe(false);
+  expect(String(words)).toBe("First idea");
+  // Its buttons are pressed, not dragged by.
+  await press(c.querySelector("button") as Element);
+  await fire(c.querySelector("button") as Element, "mousedown", { button: 0, detail: 1 });
+  expect(c.hasAttribute("data-pressed")).toBe(false);
 });
