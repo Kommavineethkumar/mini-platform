@@ -142,6 +142,8 @@ windows = { version = "0.62", features = [
   "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_Console",
+  # Battery saver, under which the notification-area icon stays still (GetSystemPowerStatus)
+  "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",

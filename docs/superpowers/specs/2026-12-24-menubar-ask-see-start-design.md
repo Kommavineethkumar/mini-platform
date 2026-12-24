@@ -45,7 +45,7 @@ A press can take the keyboard from the window before it is reported (a click on 
 
 ## Keeping it open
 
-A press on the head sends `menubar.drag` and then the window op `startDrag` (`pages/menubar/tearOff.tsx`). The desktop knows where it last put the window: more than 8 points away during a drag, the person has torn it off (D131), and `menubarShown` says `kept: true`. More › Keep this window open (`menubar.keep`) does the same without a drag, for the keyboard. Kept, its top stays where the person put it while its height follows its content. `menubar.close` puts it back on the icon.
+A press on the head sends `menubar.drag` and then the window op `startDrag` (`pages/menubar/tearOff.tsx`). The desktop knows where it last put the window: more than 8 points away during a drag, the person has torn it off (D131), and `menubarShown` says `kept: true`. More › Keep this window open (`menubar.keep`) does the same without a drag, for the keyboard. Kept, its top stays where the person put it while its height follows its content. `menubar.close` puts it back on the icon. With the lab `labs.unfold` on, a window that hangs from its icon comes out of it: `menubarShown` carries `unfold` and the page answers `menubar.unfolded` (`docs/design/menubar-motion.md`).
 
 ## What you copied, with a message (D122)
 

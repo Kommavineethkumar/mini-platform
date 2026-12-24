@@ -483,6 +483,10 @@ pub enum ShellIpc {
     MenubarDrag,
     /// `{type:"menubar.keep"}`: keep the window open where it is until it is closed.
     MenubarKeep,
+    /// `{type:"menubar.unfolding"}`: the page has drawn the first frames of its opening, so the window may be seen.
+    MenubarUnfolding,
+    /// `{type:"menubar.unfolded"}`: the warm glass the window opens with covers it, so what the desktop draws under the page can show.
+    MenubarUnfolded,
     /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
     MenubarSize { height: f64 },
     /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
@@ -584,6 +588,8 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarToggle
         | ShellIpc::MenubarDrag
         | ShellIpc::MenubarKeep
+        | ShellIpc::MenubarUnfolding
+        | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
         | ShellIpc::MenubarAction { .. }
@@ -646,6 +652,8 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarToggle => "menubar.toggle",
         ShellIpc::MenubarDrag => "menubar.drag",
         ShellIpc::MenubarKeep => "menubar.keep",
+        ShellIpc::MenubarUnfolding => "menubar.unfolding",
+        ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarAction { .. } => "menubar.action",
@@ -1206,6 +1214,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
         Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
         Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
+        Some("menubar.unfolding") => Ok(ShellIpc::MenubarUnfolding),
+        Some("menubar.unfolded") => Ok(ShellIpc::MenubarUnfolded),
         Some("menubar.size") => {
             let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
             Ok(ShellIpc::MenubarSize { height })
@@ -1901,6 +1911,8 @@ mod tests {
         assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
         assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
         assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
+        assert_eq!(parse(r#"{"type":"menubar.unfolding"}"#).unwrap(), ShellIpc::MenubarUnfolding);
+        assert_eq!(parse(r#"{"type":"menubar.unfolded"}"#).unwrap(), ShellIpc::MenubarUnfolded);
         assert_eq!(
             parse(r#"{"type":"menubar.size","height":412.5}"#).unwrap(),
             ShellIpc::MenubarSize { height: 412.5 }
@@ -2099,6 +2111,8 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarUnfolding,
+            ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
@@ -2222,6 +2236,8 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarUnfolding,
+            ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },

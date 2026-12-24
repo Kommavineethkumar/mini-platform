@@ -869,6 +869,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     }
 
     let mut bgrt = BgRuntime::new(proxy.clone(), bg_handle.clone(), facts.clone(), initial);
+    bgrt.set_motion(crate::unfold_dock::Pref::load(&profile));
     if desktop_services {
         // Fledge: while a standalone app is open, closing or quitting Mini keeps its engine; the watcher says when the last
         // one has gone.
@@ -1052,6 +1053,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Unfold(pref)) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 pref.save_with(&profile, native.saver());
+                                native.set_unfold(pref);
+                                bgrt.set_motion(pref);
                             }
                         }
                         // The same, and play the opening now (the switch was just turned on): on macOS from the Dock
@@ -1059,6 +1062,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::UnfoldPlay(pref)) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 pref.save_with(&profile, native.saver());
+                                native.set_unfold(pref);
+                                bgrt.set_motion(pref);
                                 #[cfg(target_os = "macos")]
                                 let flew = opening.is_none()
                                     && native.window_rc(&win).is_some_and(|w| match crate::unfold_dock_mac::Overlay::replay(pref, &w) {
@@ -1299,8 +1304,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::MenubarClose => native.put_back_menubar(),
                         ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(),
                         ShellIpc::MenubarKeep if win == MENUBAR_WINDOW => native.keep_menubar(),
-                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
-                        ShellIpc::MenubarToggle => native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())),
+                        ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
+                        ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarToggle => {
+                            if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
+                                bgrt.icon_opened();
+                            }
+                        }
                         ShellIpc::MenubarReady => native.push_menubar_state(),
                         ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(target, height),
                         ShellIpc::MenubarSize { .. } => tracing::debug!(%win, "a menu bar size from a window that is not the menu bar's"),
@@ -1431,8 +1442,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 }
                             } else if name == MENUBAR_WINDOW {
                                 // Handled here, so it answers while the main window is hidden and from any app.
-                                if phase == "down" {
-                                    native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect()));
+                                if phase == "down" && native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
+                                    bgrt.icon_opened();
                                 }
                             } else {
                                 native.run_in_shell(&scripts::shortcut_script(&name, phase));
@@ -1621,7 +1632,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
                 TrayCommand::Open => bgrt.open(&native, target),
-                TrayCommand::MenuBar => native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())),
+                TrayCommand::MenuBar => {
+                    if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
+                        bgrt.icon_opened();
+                    }
+                }
                 TrayCommand::Settings => {
                     bgrt.open(&native, target);
                     let _ = proxy.send_event(UserEvent::Menu(MenuAction::Settings));
@@ -1646,7 +1661,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             #[cfg(target_os = "linux")]
             Event::UserEvent(UserEvent::TrayHost) => bgrt.tray_host_changed(),
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
-                native.toggle_menubar(target, MenubarAsk::Icon((x, y, w, h)));
+                if native.toggle_menubar(target, MenubarAsk::Icon((x, y, w, h))) {
+                    bgrt.icon_opened();
+                }
             }
             Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
@@ -1890,6 +1907,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             native.tick_occlusion();
         }
         let next_clipboard = native.tick_clipboard(now);
+        // The menu bar icon's next picture, while it moves, and the menu bar window coming out of it.
+        let next_icon = bgrt.tick_icon(now);
+        let next_menubar = native.tick_menubar(now);
         // The person let go of a window near another one: its shell starts the attach countdown.
         if magnet_state.waiting_for_release() {
             push_magnet(&native, magnet_state.tick(Current::mouse_released(), now));
@@ -1936,6 +1956,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 magnet_state.waiting_for_release().then(|| now + magnet::POLL),
                 pending_sends.next_deadline(),
                 next_clipboard,
+                next_icon,
+                next_menubar,
                 reveal.as_ref().map(|(_, r)| r.deadline()),
                 opening_deadline,
             ];

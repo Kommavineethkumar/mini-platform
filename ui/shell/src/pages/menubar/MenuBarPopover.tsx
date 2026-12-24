@@ -20,6 +20,7 @@ import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, Work
 import type { MiniMood } from "./MiniFace";
 import { CloseKept, isKept, KeepOpenItem, useHeadDrag } from "./tearOff";
 import { Face, WhoName } from "./Who";
+import { useMenubarUnfold } from "./unfold";
 import "./menubar.css";
 
 /** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
@@ -185,6 +186,7 @@ export function MenuBarPopover() {
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
   useHeadDrag(root);
+  const unfold = useMenubarUnfold(root);
 
   const kept = model?.keep;
   useEffect(() => {
@@ -301,8 +303,9 @@ export function MenuBarPopover() {
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (
-    // `is-open` is on only while the window is up, so the open motion plays again each time it appears.
-    <div class={`mb-pop${shown ? " is-open" : ""}`} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label="Mini" ref={root}>
+    <>
+    {/* `is-open` is on only while the window is up, so the open motion plays again each time it appears. */}
+    <div class={`mb-pop${shown ? " is-open" : ""}`} data-unfold={unfold.phase} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label="Mini" ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       {inChat ? (
         // The conversation has Mini on top, looking at the person: what it does while it works is said by its face and the line under it.
@@ -410,5 +413,7 @@ export function MenuBarPopover() {
         </>
       )}
     </div>
+    {unfold.layer}
+    </>
   );
 }
