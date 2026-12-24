@@ -55,6 +55,7 @@ import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
+import { useFrontLink } from "./frontLink";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
 import { moveKeys, moveSet, renameProblem } from "./rename";
 import { RenameDialog } from "./RenameDialog";
@@ -2456,6 +2457,8 @@ export function App() {
   useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
   // Gravity (gravityFront.ts): tell the shell what the open file links to, so tabs that sank and are cited in it can be offered back.
   useGravityFront(tab ?? null, () => (tab ? stateOf(tab.path)?.doc.toString() ?? "" : ""), `${rev}:${tab?.dirty ? 1 : 0}:${tab?.mtime ?? 0}`, gravityLab);
+  // From your work (frontLink.ts): while the Agent's Add menu is open, tell it which file is in front and where, never its text.
+  useFrontLink(tab, cursor, sel);
   // The bar knows the pane: a dry run of a write, an open or the bar's Undo of a write, drawn from what the view already
   // holds and, for the Undo, the copies the Editor keeps for it, read from its own storage (BarDryRun.tsx).
   const keptSource = useMemo<KeptSource>(() => ({

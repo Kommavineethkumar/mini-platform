@@ -56,7 +56,11 @@ import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
 import { keyOf, whileAny } from "./motion";
+import { type FileHit, pathLike, placeQuery, useFileMentions } from "./yourwork/files";
+import { readPlace } from "./yourwork/place";
 
+/** What the person is working on, in the Add menu: loads the first time that opens. */
+const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then((m) => m.FromYourWork));
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
 
@@ -72,9 +76,9 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
     const edge = 8;
     const over = r.right - (window.innerWidth - edge);
     const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
-    // As tall as the space over its button allows, so the last rows are not below a fold when there is room for them.
-    const top = opener.current?.getBoundingClientRect().top;
-    if (!below && top) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(top - LIST_MARGIN)))}px`;
+    // As tall as the space over (or under) its button allows, so the last rows are not below a fold when there is room for them.
+    const box = opener.current?.getBoundingClientRect(), space = below ? window.innerHeight - (box?.bottom ?? 0) : box?.top;
+    if (box?.top && space) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(space - LIST_MARGIN)))}px`;
     if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
   }, []);
   useEffect(() => {
@@ -707,7 +711,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 // ---------------------------------------------------------------- @ mentions
 
 /** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick }
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick; /** `@cart.ts:12`: the line that goes along with the file. */ line?: number }
 
 /** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
 function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
@@ -732,9 +736,10 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
  * most three of the rows left over, and is not offered again once it is a chip. A page the person visited or bookmarked (`pages`,
  * from two typed letters or `@history:`) comes between the tabs and the chats, two of the rows left over, or all of them for
  * `@history:`. A note (`notes`, from two typed letters of its title or `@note:`) sits with them, two of the rows left over, or
- * all of them for `@note:`; the list never holds more than eight rows.
+ * all of them for `@note:`; the list never holds more than eight rows. Workspace files (`files`, found by their name) follow the bots
+ * and skills, at most three; they come first, up to six, when what is typed can only be a file (`@cart.ts`, `@file:cart`).
  */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = []): MentionItem[] {
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = [], files: readonly FileHit[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -750,12 +755,15 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   if (explicit && m.kind === "memory") {
     for (const it of s.memory?.items ?? []) if (it.text.toLowerCase().includes(q)) out.push({ kind: "memory", id: it.id, label: it.text.length > 60 ? `${it.text.slice(0, 59)}…` : it.text, sub: "Memory", icon: "note" });
   }
-  if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
+  const { path, line } = placeQuery(m.query), onlyFile = m.kind === "file" || (!explicit && line !== undefined && pathLike(path));
+  const canFile = sources.some((x) => x.needsPath), at = line ? { line } : {};
+  const named: MentionItem[] = canFile && want("file") ? files.slice(0, onlyFile ? 6 : 3).map((f) => ({ kind: "file", id: f.path, label: `${f.name}${line ? `:${line}` : ""}`, sub: f.sub, icon: "file", ...at })) : [];
+  if (onlyFile && path && canFile && !named.length) out.push({ kind: "file", id: path, label: m.query, sub: "Attach this file", icon: "file", ...at });
   const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
   const open: MentionItem[] = want("tab")
     ? [...tabGroupItems(tabs, attached, q), ...tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.profile ? `${t.host} · ${t.profile}` : t.host, icon: "window" } as MentionItem))]
     : [];
-  const shown = open.slice(0, Math.max(3, 8 - out.length));
+  const shown = open.slice(0, Math.max(3, 8 - out.length - named.length)).slice(0, 8 - named.length);
   const chips = new Set((s.attachments ?? []).filter((a) => a.kind === "chat" && a.refId).map((a) => a.refId));
   const chats: MentionItem[] = want("chat") && (explicit || q.length >= 2)
     ? (s.convs ?? [])
@@ -767,7 +775,9 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   const visited: MentionItem[] = want("history") && (explicit || q.length >= 2)
     ? suggestPages(pages, q, { open: tabs, attached: links }).map((p) => ({ kind: "history", id: p.key, label: p.title, page: p, sub: p.from === "bookmark" ? `Bookmark · ${p.host}` : `Visited ${dayLabel(p.at)} · ${p.host}`, icon: p.from === "bookmark" ? "bookmark" : "globe" }))
     : [];
-  const others = out.slice(0, 8 - shown.length);
+  const kinds = out.slice(0, 8 - shown.length - named.length), byStart = (it: MentionItem) => it.label.toLowerCase().startsWith(q);
+  // A file whose name starts with the word comes before a skill that only has it somewhere inside ("@ca": cart.ts, then recap).
+  const others = onlyFile ? [...named, ...kinds] : named.length ? [...kinds.filter(byStart), ...named, ...kinds.filter((it) => !byStart(it))] : kinds;
   const held = new Set((s.attachments ?? []).map((a) => a.refId));
   const noted: MentionItem[] = want("note") && (explicit || q.length >= 2) ? suggestNotes(notes, q, held, explicit).map((n) => ({ kind: "note", id: n.id, label: n.title, sub: "Note", icon: "note" })) : [];
   const free = Math.max(0, 8 - others.length - shown.length);
@@ -807,7 +817,8 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
 type AddView = "main" | "files" | "context" | "image";
 
 /**
- * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds.
+ * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
+ * errors in Terminal, what changed since the last commit and the file in front in the Editor, each only while it is there.
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
@@ -889,6 +900,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   else { close(); onPickImages(); }
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
+                {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1675,6 +1687,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return () => { stale = true; clearTimeout(t); };
   }, [wantPages, queryTerm, visited, c, convId]);
   const found = useNoteMentions(c, mentionOpen >= 0 && (at?.kind === "note" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, at?.kind === "note");
+  const inWork = useFileMentions(c, mentionOpen >= 0 && sources.some((x) => x.needsPath) && (at?.kind === "file" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, at);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);
@@ -1682,9 +1695,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const t = setTimeout(() => setTabSlow(true), 3000);
     return () => clearTimeout(t);
   }, [tabReading]);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes) : [];
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes, inWork.files) : [];
   // An empty list is explained once the visited-page answer is in, so "still looking" is never shown as "nothing".
-  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
+  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
@@ -1717,7 +1730,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         c.saveDraft(convId, typed);
       });
     }
-    else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
+    else if (it.kind === "file") {
+      const src = sources.find((x) => x.needsPath), line = it.line;
+      if (line) void c.attachRead("file", () => readPlace(c, { path: it.id, line, from: "typed" }));
+      else if (src) void c.attach(src, it.id);
+    }
     // A tab is read only now, by its id, as a page; a group's row reads each of its tabs the same way.
     else if (it.kind === "tab") {
       const src = sources.find((x) => x.kind === "page");

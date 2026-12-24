@@ -283,9 +283,9 @@ count comes back.
 
 ## `coding.lastrun`: a frame link for the errors of the last run
 
-Status: v1.0, 2026-12, part of "Errors from your last run, in the code" (Labs). The shapes and parsers are `@mini/sdk/last-run`
-(`sdk/js/src/lastRun.ts`). Terminal provides it, the Editor consumes it, `optional`, only while its switch `labsRunErrors` is on;
-Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
+Status: v1.1, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
+parsers are `@mini/sdk/last-run` (`sdk/js/src/lastRun.ts`). Terminal provides it. The Editor consumes it, `optional`, only while its
+switch `labsRunErrors` is on; the Agent, `optional`, only while its Add menu is open. Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
 reads nothing and loads nothing, and the state it leaves behind is `{ v: 1, run: null }`.
 The state is one run: the last command, of all sessions of that view, that failed and named places in files, and what came of it
 when the same command ran again (running, fewer errors left, passed). A finished check of `tsc -w` counts as a run when the errors
@@ -297,7 +297,22 @@ person's own press, and a link call is an app's word. The provider brings that s
 prompt, only when the shell is connected, idle, at an empty prompt and in the folder the command ran in; the person presses Enter.
 The answer is `{ ok: true }` or `{ ok: false, say }` with the reason in plain words. No provider, `down` or a timeout: the marks of
 the run that is known stay, and the list does not offer it.
+1.1 adds a second call, `read` with `{ id }`, answered only to the Agent, which asks for `^1.1.0` and calls it when the person presses
+"Last errors in Terminal". The answer is `{ ok: true, title, text, ran? }`, the very attachment of Terminal's "Ask the Agent about it"
+(`askLastIntent`: secrets covered, at most 40,000 characters), or `{ ok: false, say }`. `again` stays the Editor's alone. For a run that
+runs again or watches, and when no answer comes, the Agent uses the places the state names and says that the full output is not there.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
+
+## `editor.front`: a frame link for the file in front in the Editor
+
+Status: v1.0, 2026-12, part of "From your work" in the Agent's Add menu. The shape and parser are `@mini/sdk/editor-front`
+(`sdk/js/src/editorFront.ts`). The Editor provides it (`apps/editor/src/frontLink.ts`), the Agent consumes it, `optional`, only while
+its Add menu is open; the Editor refuses any other consumer and tells nothing while nobody asks.
+The state is `{ v: 1, file }`, `file` exactly `{ path, name, line, selection?: { from, to }, unsaved? }` or `null`. `path` is relative to
+the workspace folder. It holds none of the file's words: the Agent reads the saved file with `editor.read.v1` when the person presses, and
+says so when there are edits that are not saved. `null` for a draft, a file from outside the folder, one that is not text and one that may
+hold passwords or keys by its path (`maySecret`; the Agent checks that again). No calls. With two Editor panes the shell picks one.
+The mixed test is in `ui/shell/src/state/lastRunMixed.test.ts`.
 
 ## `work.cards`: a frame link for the cards a session has now
 
