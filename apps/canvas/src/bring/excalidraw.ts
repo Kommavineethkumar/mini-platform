@@ -93,7 +93,7 @@ export function readExcalidraw(v: unknown): ReadBoard {
       if (!pts.length) continue;
       const first = pts[0], last = pts.at(-1), closed = !!first && !!last && pts.length > 2 && Math.hypot(first.x - last.x, first.y - last.y) < 1;
       const fill = closed ? plainColour(own(e, "backgroundColor"), "") : "";
-      strokes.push({ points: pts.map((p) => ({ x: p.x - place.x, y: p.y - place.y })), colour: plainColour(own(e, "strokeColor"), "#1e1e1e"), width: num(own(e, "strokeWidth"), 1) * (type === "freedraw" ? 2 : 1), parent: place.parent, ...(fill ? { fill } : {}) });
+      strokes.push({ points: pts.map((p) => ({ x: p.x - place.x, y: p.y - place.y })), colour: plainColour(own(e, "strokeColor"), "#1e1e1e"), width: num(own(e, "strokeWidth"), 1) * (type === "freedraw" ? 2 : 1), parent: place.parent, ...(fill ? { fill } : {}) }); // style-ok: the ink Excalidraw draws in when a file names none
       continue;
     }
     const bound = inside.get(key), fill = fillFor(own(e, "backgroundColor"), "none"), edge = fillFor(own(e, "strokeColor"), "neutral");

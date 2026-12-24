@@ -104,9 +104,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     await mine("Tidy up", {});
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 864e5 });
     try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); }
-    const seenTo = (await readRules(scope)).runs.filter((r) => r.late);
+    const seenTo = (await readRules(scope)).runs.filter((r) => r.day === "late");
     expect(seenTo.map((r) => [r.item.title, r.who.id, r.steps.map((x) => x.words)])).toEqual([["Send the draft", ben.id, ["Added the label Late"]]]);
     expect(JSON.stringify(((await asha.call("GET", `/portal/${asha.account}/tasks/${late}`)) as { task: { labels: string[] } }).task.labels)).toBe('["client","Late"]');
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+    // The day before one is due, a rule for that sees to it, and to nothing else.
+    await keepRule(scope, { when: { on: "soon" }, does: [{ do: "say", text: "Is anything in the way?" }] }, null);
+    await mine("Book the room", { due: day2(new Date(Date.now() + 2 * 864e5)) });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 864e5 });
+    try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "soon").map((r) => [r.item.title, r.who.id, r.steps[0]?.ok])).toEqual([["Book the room", ben.id, true]]);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.
