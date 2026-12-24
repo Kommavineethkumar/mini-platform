@@ -17,7 +17,8 @@ type Status = "live" | "offline" | "closed";
 
 export function makeSpace() {
   const docs = new Map<string, Map<string, Raw>>(), windows = new Set<() => void>();
-  let seq = 0, refuse: string | null = null;
+  let seq = 0, refuse: string | null = null, dropped = false;
+  const waiting: (() => void)[] = [];
   const doc = (key: string) => { const d = docs.get(key) ?? new Map<string, Raw>(); docs.set(key, d); return d; };
   const tell = () => { for (const w of [...windows]) w(); };
   const write = (key: string, by: string, ops: Op[]) => {
@@ -47,12 +48,15 @@ export function makeSpace() {
         const fire = (e: string) => { for (const cb of [...subs.get(e) ?? []]) cb(); };
         const heard = () => { if (status === "live") fire("change"); };
         windows.add(heard);
-        const batch = async (ops: Op[]) => {
+        const batch = async (ops: Op[], o?: { onApplied?(index: number, seq: number): void }) => {
           await Promise.resolve();
           if (!at.capabilities.canWrite) throw Object.assign(new Error("read only"), { code: "x", collabCode: "collab_forbidden" });
           if (refuse) throw Object.assign(new Error("refused"), { code: "x", collabCode: refuse });
-          batches.push({ by: me, ops });
-          write(key, me, ops);
+          const send = () => { batches.push({ by: me, ops }); write(key, me, ops); };
+          // As the SDK does: a write that finds no connection is kept, and goes out when it is back.
+          if (dropped) { waiting.push(send); return; }
+          send();
+          ops.forEach((_, i) => { o?.onApplied?.(i, seq); });
         };
         const room = {
           name, scope: at, readOnly: !at.capabilities.canWrite,
@@ -68,7 +72,7 @@ export function makeSpace() {
       },
     };
   }
-  return { collab, opened, batches, write, entries: (key = KEY) => [...doc(key).values()], refuse: (code: string | null) => { refuse = code; } };
+  return { collab, opened, batches, write, entries: (key = KEY) => [...doc(key).values()], refuse: (code: string | null) => { refuse = code; }, drop: (on: boolean) => { dropped = on; if (!on) for (const send of waiting.splice(0)) send(); } };
 }
 const turned = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v);
 
