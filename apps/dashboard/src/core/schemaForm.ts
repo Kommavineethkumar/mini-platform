@@ -20,7 +20,7 @@ const constOptions = (s: JsonSchema): string[] | undefined => {
 
 export function fieldsOf(schema: JsonSchema | undefined | null): Field[] {
   const props = schema && typeof schema === "object" && schema.properties && typeof schema.properties === "object" ? schema.properties : {};
-  const required = new Set(Array.isArray(schema?.required) ? schema!.required : []);
+  const required = new Set(Array.isArray(schema?.required) ? schema.required : []);
   const out: Field[] = [];
   for (const [key, raw] of Object.entries(props)) {
     const s: JsonSchema = raw && typeof raw === "object" ? raw : {};

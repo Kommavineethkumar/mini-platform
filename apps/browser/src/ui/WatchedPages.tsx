@@ -9,7 +9,7 @@ import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, type Watch
 import { troubleOf, type Fix } from "../watch/core/trouble";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
-import { askWatch, checkNow, followWatch, hasLog, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { askWatch, checkNow, followWatch, hasLog, HISTORY_LABEL, historyShown, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
 import { loadWatchOffers, setWatchOffersOn, watchOffersOn } from "../watchOffer";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
@@ -19,6 +19,7 @@ import { signedWatches } from "../signedWatch";
 import { openSigned } from "../signedWatchRun";
 import { SignedRows, foundIn } from "./SignedWatch";
 import { VisitedChanges } from "./VisitedChanges";
+import { WatchHistory } from "./WatchHistory";
 import { WatchLog } from "./WatchLog";
 import "./ReadLater.css";
 import "./Watch.css";
@@ -80,6 +81,10 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const [kept, setKept] = useState(false), [log, setLog] = useState<string | null>(null);
   const menuId = menu?.id ?? null, logRow = log ? all.find((w) => w.id === log) : undefined;
   useEffect(() => { setKept(false); if (!menuId) return; let live = true; void hasLog(menuId).then((yes) => { if (live) setKept(yes); }); return () => { live = false; }; }, [menuId]);
+  // How one of them has changed takes the place of the list, and gives it back where it was.
+  const history = historyShown.value, historyRow = history ? all.find((w) => w.id === history) : undefined;
+  useEffect(() => () => { historyShown.value = null; }, []);
+  const leaveHistory = () => { const id = history; historyShown.value = null; requestAnimationFrame(() => { (links().find((el) => el.dataset.watch === id) ?? heading.current)?.focus(); }); };
   const pick = (run: () => unknown) => () => { closeMenu(); run(); };
 
   // A press can move a row to another group, or take it off: the keyboard goes along with it, else to the row now in its place.
@@ -109,6 +114,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const add = <Button kind="primary" size="sm" icon="plus" onClick={() => askWatch({ url: "" })}>Watch a page</Button>;
   const pageActs = on.length > 1 || paused.length > 1 || over.length > 0, offers = watchOffersOn.value;
   const offer = async () => { if (!(await setWatchOffersOn(!offers))) mini.ui.toastError("That couldn’t be saved. Try again."); };
+  if (historyRow) return <div class="int"><div class="int-in rl-page wp-page" data-testid="watched-history"><WatchHistory key={historyRow.id} watch={historyRow} onBack={leaveHistory} /></div></div>;
   return (
     <div class="int"><div ref={page} class="int-in rl-page wp-page" data-testid="watched-pages">
       <PageHead icon="eye" title={<span ref={heading} tabIndex={-1}>{WATCHED_LABEL}</span>} count={on.length || undefined}
@@ -133,6 +139,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>{menuRow.table ? "Table in Tables…" : "Edit…"}</MenuItem>}
+          <MenuItem icon="history" onClick={() => { const { id } = menuRow; setMenu(null); historyShown.value = id; }}>{HISTORY_LABEL}</MenuItem>
           {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}

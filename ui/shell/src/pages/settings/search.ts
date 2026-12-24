@@ -182,7 +182,7 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
     }
     // A nav word that names no row ("history") only says why the section is here, so it is not shown as if it were a setting.
     const navOnly = best.match && !(s.keywords ?? SECTION_KEYWORDS[s.value] ?? []).includes(best.match) && !ROW_IDS[s.value]?.[best.match.toLowerCase()];
-    if (best.score > 0) out.push({ value: s.value, label: s.label, icon: s.icon, match: best.match && !navOnly ? NAME_NOW.get(best.match) ?? best.match : undefined, ...(best.match && ROW_IDS[s.value]?.[best.match.toLowerCase()] ? { row: ROW_IDS[s.value]![best.match.toLowerCase()] } : {}), score: best.score });
+    if (best.score > 0) out.push({ value: s.value, label: s.label, icon: s.icon, match: best.match && !navOnly ? NAME_NOW.get(best.match) ?? best.match : undefined, ...(best.match && ROW_IDS[s.value]?.[best.match.toLowerCase()] ? { row: ROW_IDS[s.value][best.match.toLowerCase()] } : {}), score: best.score });
   }
   // As good as each other: the one with the fewest words beyond the typed ones first ("Remote access" before "Remote access button").
   return out.sort((a, b) => b.score - a.score || (a.match && b.match ? a.match.length - b.match.length : 0));

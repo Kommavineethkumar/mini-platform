@@ -47,7 +47,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "r") return "history";
   // Move between split panes by direction: Cmd+Option+arrows on macOS, Alt+Shift+arrows elsewhere.
   const arrows: Record<string, Shortcut> = { arrowleft: "focusLeft", arrowright: "focusRight", arrowup: "focusUp", arrowdown: "focusDown" };
-  if (arrows[k] && (os === "mac" ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey)) return arrows[k]!;
+  if (arrows[k] && (os === "mac" ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey)) return arrows[k];
   if (e.altKey) return null;
   // Ctrl+PageDown / Ctrl+PageUp switch tabs off macOS (as in browsers and most terminals); the shell has no use for them.
   if (os !== "mac" && e.ctrlKey && !e.shiftKey && !e.metaKey && (k === "pagedown" || k === "pageup")) return k === "pagedown" ? "nextTab" : "prevTab";

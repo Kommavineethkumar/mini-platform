@@ -29,7 +29,7 @@ export function BlockedPill({ task }: { task: Pick<Task, "blocked" | "blockedBy"
   const open = openBlockers(task);
   // names what it waits on, so "why can't this start?" is answered on the card itself (hidden blockers stay unnamed)
   const why = open.length ? `Waiting on: ${open.map((b) => b.title).join(", ")}` : "Waiting on work you cannot see";
-  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock"><span class="ell">{open.length === 1 ? `Blocked by ${clip(open[0]!.title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</span></Pill></span>;
+  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock"><span class="ell">{open.length === 1 ? `Blocked by ${clip(open[0].title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</span></Pill></span>;
 }
 
 /** "High risk" on a card, and where its approval stands. Low and medium risk draw nothing: only the exception is worth a pill. */

@@ -59,7 +59,7 @@ describe("which values are washable (Labs: Stain, the wash)", () => {
     const host = stainForHost(f);
     const k: KnownRecipients = { members: [{ name: "Priya Shah", address: "priya@acme.example" }], membersOf: "Acme" };
     expect(viewStain(f, undefined, k, "s1").items[0]).toMatchObject({ state: "washable", line: "From harbourferries.example, and in your workspace Acme as Priya Shah." });
-    const rec = washValue(undefined, stainItems(f)[0]!, k, 1)!;
+    const rec = washValue(undefined, stainItems(f)[0], k, 1)!;
     expect(viewStain(f, rec, k, "s1").items[0]).toMatchObject({ state: "washed", source: "member", line: "Washed by you: it is a member of your team workspace." });
     expect(stainForHost(f)).toEqual(host);
   });
@@ -106,7 +106,7 @@ describe("the wash and Vouch on a run (Labs: Stain)", () => {
     expect(v0.items[0]).toMatchObject({ state: "washable", source: "typed", line: "From harbourferries.example, and in your own message." });
     expect(v0.clean).toBe(false);
 
-    const rec = washValue(undefined, v0.items[0]!, known, 1_000)!;
+    const rec = washValue(undefined, v0.items[0], known, 1_000)!;
     expect(rec.entries).toEqual([{ key: "refunds@harbourferries-claims.example", value: "refunds@harbourferries-claims.example", origin: "harbourferries.example", how: "wash", source: "typed", at: 1_000, until: 1_000 + WASH_KEEP_MS }]);
     const v1 = viewStain(f, rec, known, "step1");
     expect(v1.items[0]).toMatchObject({ state: "washed", line: "Washed by you: it is in your own message." });
@@ -114,34 +114,34 @@ describe("the wash and Vouch on a run (Labs: Stain)", () => {
     expect(v1.line).toBe("Every marked value is washed or vouched for. Mini still asks, and only a one-time yes is possible.");
     // the next call in the run that carries the same value is shown as washed, whatever case it is written in
     const next = flagFor({ to: "Refunds@HarbourFerries-Claims.example", subject: "Change" });
-    expect(viewStain(next, rec, known, "step2").items[0]!.state).toBe("washed");
+    expect(viewStain(next, rec, known, "step2").items[0].state).toBe("washed");
 
     const undone = unwashValue(rec, "refunds@harbourferries-claims.example", "step1");
-    expect(viewStain(f, undone, known, "step1").items[0]!.state).toBe("washable");
+    expect(viewStain(f, undone, known, "step1").items[0].state).toBe("washable");
   });
 
   it("refuses to wash a value the person does not already trust", () => {
     const f = flagFor({ to: "press@harbourferries.example" });
-    expect(viewStain(f, undefined, known, "s").items[0]!.state).toBe("stained");
-    expect(washValue(undefined, stainItems(f)[0]!, known, 1)).toBeUndefined();
+    expect(viewStain(f, undefined, known, "s").items[0].state).toBe("stained");
+    expect(washValue(undefined, stainItems(f)[0], known, 1)).toBeUndefined();
   });
 
   it("a vouch covers this one send only; other copies stay marked", () => {
     const f = flagFor({ to: "press@harbourferries.example" });
-    const rec = vouchValue(undefined, stainItems(f)[0]!, "step1", "checked", 5)!;
+    const rec = vouchValue(undefined, stainItems(f)[0], "step1", "checked", 5)!;
     expect(viewStain(f, rec, {}, "step1").items[0]).toMatchObject({ state: "vouched", said: "checked", line: "You vouched for this send only: you checked it." });
-    expect(viewStain(f, rec, {}, "step2").items[0]!.state).toBe("stained");
-    expect(viewStain(f, unwashValue(rec, "press@harbourferries.example", "step1"), {}, "step1").items[0]!.state).toBe("stained");
+    expect(viewStain(f, rec, {}, "step2").items[0].state).toBe("stained");
+    expect(viewStain(f, unwashValue(rec, "press@harbourferries.example", "step1"), {}, "step1").items[0].state).toBe("stained");
     // undoing a vouch on one step leaves a vouch on another
-    const two = vouchValue(rec, stainItems(f)[0]!, "step2", "wrote", 6)!;
-    expect(viewStain(f, unwashValue(two, "press@harbourferries.example", "step1"), {}, "step2").items[0]!.state).toBe("vouched");
+    const two = vouchValue(rec, stainItems(f)[0], "step2", "wrote", 6)!;
+    expect(viewStain(f, unwashValue(two, "press@harbourferries.example", "step1"), {}, "step2").items[0].state).toBe("vouched");
   });
 
   it("never changes the call's stain, so the host still asks with only Allow once and Don't allow", () => {
     const f = flagFor({ to: ["refunds@harbourferries-claims.example"] });
     const before = JSON.stringify(f);
     const host = stainForHost(f);
-    const rec = washValue(undefined, stainItems(f)[0]!, known, 1)!;
+    const rec = washValue(undefined, stainItems(f)[0], known, 1)!;
     viewStain(f, rec, known, "step1");
     expect(JSON.stringify(f)).toBe(before);
     expect(stainForHost(f)).toEqual(host);
@@ -152,7 +152,7 @@ describe("the wash and Vouch on a run (Labs: Stain)", () => {
     let rec: WashRecord | undefined;
     for (let i = 0; i < MAX_WASHES + 5; i++) rec = vouchValue(rec, { value: `v${i}@x.example`, origin: "a.example" }, "s", "checked", i);
     expect(rec!.entries).toHaveLength(MAX_WASHES);
-    expect(rec!.entries[0]!.value).toBe("v5@x.example");
+    expect(rec!.entries[0].value).toBe("v5@x.example");
     const runs = { sub: { id: "sub", parentRunId: "lead" }, lead: { id: "lead" } } as Record<string, Pick<Run, "id" | "parentRunId">>;
     expect(rootRunId("sub", runs)).toBe("lead");
     expect(rootRunId("lead", runs)).toBe("lead");

@@ -116,7 +116,7 @@ describe("bindings and dispatch", () => {
       const reserved = new Set(reservedChords(os).map((r) => r.chord));
       expect(hyper.filter((h) => reserved.has(h!))).toEqual([]);
       // Zoom out to the desk's key is nobody else's: not the system's, the Browser's or text editing's.
-      expect(reserved.has(canonical(DEFAULT_KEYS["zoomout.toggle"]!, os)!)).toBe(false);
+      expect(reserved.has(canonical(DEFAULT_KEYS["zoomout.toggle"], os)!)).toBe(false);
       // Standing in the Commons' key likewise: nobody else's, and no other default's.
       const commons = canonical(DEFAULT_KEYS["commons.toggle"] ?? "", os);
       expect(commons).toBe("Mod+Shift+H");

@@ -92,12 +92,12 @@ describe("the crossing list", () => {
     let log: Crossing[] = [x("other", "c2")];
     for (let i = 0; i < CROSSINGS_KEPT + 3; i++) log = addCrossing(log, x(`x${i}`));
     expect(log.filter((k) => k.cable === "c1")).toHaveLength(CROSSINGS_KEPT);
-    expect(log[0]!.id).toBe("other");
+    expect(log[0].id).toBe("other");
     expect(log.some((k) => k.id === "x0")).toBe(false);
   });
   it("marks one crossing", () => {
     expect(markCrossing([x("a"), x("b")], "b", "undone").map((k) => k.state)).toEqual(["landed", "undone"]);
-    expect(markCrossing([x("a")], "a", "landed", "why")[0]!.note).toBe("why");
+    expect(markCrossing([x("a")], "a", "landed", "why")[0].note).toBe("why");
   });
 });
 

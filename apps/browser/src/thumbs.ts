@@ -189,7 +189,7 @@ export function setThumb(tabId: string, dataUrl: string) {
   const cur = thumbs.value;
   const keys = Object.keys(cur).filter((k) => k !== tabId);
   const keep = keys.slice(-(KEEP - 1));
-  thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]!])), [tabId]: dataUrl };
+  thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]])), [tabId]: dataUrl };
   const workspace = mini.context?.workspace;
   if (!saveTimer) saveTimer = setTimeout(() => {
     saveTimer = null;

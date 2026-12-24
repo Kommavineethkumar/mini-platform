@@ -75,7 +75,7 @@ it("limits healthy stream polling while recovering missed snapshots", async () =
   const f = fixture(200, { EventSource: FakeEvents, document });
   const stop = f.source.start(f.listener);
   await vi.advanceTimersByTimeAsync(0);
-  FakeEvents.instances[0]!.open();
+  FakeEvents.instances[0].open();
   await vi.advanceTimersByTimeAsync(0);
   const initial = f.fetch.mock.calls.length;
   const missed = snapshot({}, { activeAppId: "missed-update" });
@@ -93,7 +93,7 @@ it("suspends in the background and resyncs and reconnects on return", async () =
   const f = fixture(200, { EventSource: FakeEvents, document });
   const stop = f.source.start(f.listener);
   await vi.advanceTimersByTimeAsync(0);
-  const first = FakeEvents.instances[0]!;
+  const first = FakeEvents.instances[0];
   first.open();
   await vi.advanceTimersByTimeAsync(0);
   visibility = "hidden";
@@ -122,7 +122,7 @@ it("reconnects after stream errors and ignores stale HTTP snapshots", async () =
   const f = fixture(200, { EventSource: FakeEvents, document });
   const stop = f.source.start(f.listener);
   await vi.advanceTimersByTimeAsync(0);
-  const first = FakeEvents.instances[0]!;
+  const first = FakeEvents.instances[0];
   let resolveOld!: (response: Response) => void;
   f.fetch.mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveOld = resolve; }));
   first.open();
@@ -143,7 +143,7 @@ it("reconnects when reconciliation detects a failed connection", async () => {
   const f = fixture(200, { EventSource: FakeEvents, document });
   const stop = f.source.start(f.listener);
   await vi.advanceTimersByTimeAsync(0);
-  const first = FakeEvents.instances[0]!;
+  const first = FakeEvents.instances[0];
   first.open();
   await vi.advanceTimersByTimeAsync(0);
   f.fetch.mockRejectedValueOnce(new Error("network down"));

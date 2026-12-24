@@ -18,7 +18,8 @@ export function teamRooms({ project = false } = {}) {
     /** The entries of a room that are there now, as the server keeps them. */
     held: (name: string): { id: string; value: unknown; by: string }[] => Object.entries(rooms.get(name)?.entries ?? {}).filter(([, e]) => !e.tomb).map(([id, e]) => ({ id, value: e.value, by: e.by })),
     names: () => [...rooms].filter(([, r]) => Object.values(r.entries).some((e) => !e.tomb)).map(([n]) => n).sort(),
-    everything: () => JSON.stringify([...rooms].map(([n, r]) => [n, r.entries])),
+    /** Every room that ever held something, with all of it. Opening one writes nothing. */
+    everything: () => JSON.stringify([...rooms].filter(([, r]) => Object.keys(r.entries).length).map(([n, r]) => [n, r.entries])),
     /** A write as the server takes it from anyone, with anything in it. */
     put(name: string, id: string, value: unknown, by: string) { const r = roomAt(name); r.set(id, value); r.entries[id].by = by; lagged(); },
     lagged,

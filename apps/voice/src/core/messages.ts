@@ -65,7 +65,7 @@ function cap(list: VoiceMessage[]): VoiceMessage[] {
   const sorted = [...list].sort((a, b) => b.at - a.at);
   while (sorted.length > MESSAGES_MAX) {
     let i = sorted.length - 1;
-    while (i >= 0 && (sorted[i]!.state === "waiting" || sorted[i]!.state === "sending")) i--;
+    while (i >= 0 && (sorted[i].state === "waiting" || sorted[i].state === "sending")) i--;
     sorted.splice(i < 0 ? sorted.length - 1 : i, 1);
   }
   return sorted;
