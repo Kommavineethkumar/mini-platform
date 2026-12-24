@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, Spinner } from "@mini/kit";
-import { findPage, newPage, type Page } from "../core/notebook";
+import { findPage, newPage, untitled, type Page } from "../core/notebook";
 import { PageBook } from "../pageBook";
 import type { SurfaceProps } from "../services";
 import { useFocusAfter } from "./hooks";
@@ -83,13 +83,13 @@ export function Notebook(p: SurfaceProps) {
     return (
       <div class="sf sf-center">
         <Empty icon="book" title="No pages yet. Create one or load the sample."
-          action={<><Button kind="primary" icon="plus" onClick={() => add(newPage("Untitled"))}>New page</Button><Button onClick={async () => { await loadSample(); await load(); }}>Load sample notebook</Button></>} />
+          action={<><Button kind="primary" icon="plus" onClick={() => add(newPage(untitled(pages)))}>New page</Button><Button onClick={async () => { await loadSample(); await load(); }}>Load sample notebook</Button></>} />
       </div>
     );
   }
   return (
     <div ref={root} class="sf sf-nb">
-      <PageList pages={pages} selectedId={page?.id} query={query} onQuery={setQuery} onSelect={select} onNew={() => add(newPage("Untitled"))} />
+      <PageList pages={pages} selectedId={page?.id} query={query} onQuery={setQuery} onSelect={select} onNew={() => add(newPage(untitled(pages)))} />
       <main class="sf-main">
         {missing && (
           <Banner tone="warn" layout="bleed" role="alert" action={<>

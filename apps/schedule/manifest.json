@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -520,6 +520,20 @@
       "type": "boolean",
       "title": "Labs: End a little early",
       "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsShareFree",
+      "type": "boolean",
+      "title": "Labs: Share when you are free",
+      "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsEveryonesDay",
+      "type": "boolean",
+      "title": "Labs: Everyone's day",
+      "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule count; other calendars are not visible to it. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

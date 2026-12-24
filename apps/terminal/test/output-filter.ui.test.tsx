@@ -11,7 +11,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
 const { LiveSession } = await import("../src/live");
 const { PtyLink } = await import("../src/ptylink");
 const { DEFAULTS } = await import("../src/settings");
-const { OutputFilter } = await import("../src/OutputFilter");
+const { OutputFilter } = await import("../src/OutputFilterPanel");
 type Socket = import("../src/ptylink").LinkSocket;
 
 class FakeWs implements Socket {

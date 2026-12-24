@@ -49,7 +49,7 @@ await run("journal", s, [
     console.log("      journal storage keys while off:", JSON.stringify(stored));
   }],
   ["turn on, pick Journal layout, diary lines appear after moving through panes", async () => {
-    await setLab(page, "Journal", true);
+    await setLab(page, "A diary of your day", true);
     await page.keyboard.press("Escape");
     const items = await menuItems();
     console.log("      menu while on:", JSON.stringify(items));
@@ -122,7 +122,7 @@ await run("journal", s, [
     assert(!t.filter((x) => !stale.includes(x)).some((x) => /^Reopened/.test(x)), "claimed Reopened for an app that is gone");
   }],
   ["receipt: Journal line count is true, Forget empties it and the diary", async () => {
-    await setLab(page, "Journal", true);
+    await setLab(page, "A diary of your day", true);
     await openSettingsTab(page, "Privacy and security", "Privacy and data");
     await page.locator("[data-line]").first().waitFor();
     const read = () => page.evaluate(() => ({
@@ -160,7 +160,7 @@ await run("journal", s, [
   }],
   ["flag off while Journal is selected falls back to a normal layout", async () => {
     await openLabs(page);
-    await setLab(page, "Journal", false);
+    await setLab(page, "A diary of your day", false);
     await page.waitForTimeout(500);
     await shot(page, "journal-flag-off-selected");
     const shown = await journalShown();
