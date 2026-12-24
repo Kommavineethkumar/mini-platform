@@ -39,6 +39,8 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
+import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickRange, togglePick, type Picks } from "./picked";
+import { PickedBar } from "./PickedBar";
 import { unsentKey, type CardDraft } from "./unfinished";
 import { onDevice } from "./kept";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
@@ -114,6 +116,7 @@ const EDIT_FAILED = "The card was not changed";
 const EDIT_UNDO_FAILED = "The card was not put back as it was";
 /** Undo of an edit, when someone has changed the words or deleted the card meanwhile: their change stays. */
 export const EDIT_PASSED = "Someone changed this card after your edit, so it stays as it is.";
+const PUT_BACK_FAILED = "The cards could not be put back";
 const LABEL_FAILED = "The label was not changed";
 const LABEL_UNDO_FAILED = "The label was not put back";
 /** Undo of a label, when someone has changed the card's label or deleted the card meanwhile: their change stays. */
@@ -208,6 +211,15 @@ interface CardActions {
   /** Copies the card's words. Settles true once they are on the clipboard; the board says why when they are not. */
   copy(c: CardView): Promise<boolean>;
   remove(c: CardView): void;
+  /** Selects the card, or lets it go; `range`: with every card between it and the last one pressed in its lane. */
+  pick(c: CardView, range: boolean): void;
+  /** Whether any card is selected, so a plain press on another one selects it too. */
+  picking(): boolean;
+  /** The same steps for every selected card, each as one step that Undo takes back. */
+  moveMany(lane: string): void;
+  labelMany(label: Label | null): void;
+  removeMany(): void;
+  copyMany(): Promise<boolean>;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
   /** Card stacks (Labs): puts the card (and any stack under it) into the stack `onto` is in, or under `onto`. */
@@ -228,7 +240,7 @@ interface CardActions {
 type LaneOption = { value: string; label: string };
 
 /** The plain words for the card keys: on the card's own tooltip, and in the line under the board. */
-export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane";
+export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane";
 const READ_KEYS = "Arrow keys move between cards";
 const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
 
@@ -338,6 +350,8 @@ interface CardProps {
   view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions;
   /** Dragging this card starts (a view) or ends (null); not given where cards cannot be dragged. */
   onDrag?: (c: CardView | null) => void;
+  /** Selected, with others or alone (picked.ts). */
+  picked?: boolean;
   /** This card is the one being dragged. */
   dragged?: boolean;
   /** The lane's clear leader by votes (see topOf). */
@@ -399,7 +413,7 @@ const stackClaims = new WeakSet<Event>();
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, picked = false, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse, reactions, meId = "", stackMore = 0, stackVotes = 0, stackOpen = false, tucked = false, stackChoices: choicesFor, stackable = false, onStackToggle, onStackDrop, stackName, turn }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -497,7 +511,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     }
     stopEdit();
   };
-  const copyWords = () => { void act.copy(view).then((ok) => { if (ok) tell("Copied"); }); };
+  const copyWords = () => { void (picked ? act.copyMany() : act.copy(view)).then((ok) => { if (ok) tell("Copied"); }); };
   const votes = veiled ? "votes hidden" : view.votes === 1 ? "1 vote" : `${view.votes} votes`;
   // A vote this person has not given, with no votes left: still pressable, so it can say why, but not offered as a press.
   const held = spent !== undefined && !view.mine && !readonly;
@@ -584,17 +598,29 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const next = cardStep(self, e.key);
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
-    if (readonly || e.repeat) return;
     const k = e.key.toLowerCase();
+    if (k === KEYS.pick && !e.repeat) { e.preventDefault(); act.pick(view, e.shiftKey); return; }
+    if (readonly || e.repeat) return;
     if (k === KEYS.vote) { e.preventDefault(); act.vote(view, true); }
     else if (k === KEYS.edit) { e.preventDefault(); startEdit(); }
-    else if (k === KEYS.label) { e.preventDefault(); act.label(view, nextLabel(card.label)); }
+    else if (k === KEYS.label) { e.preventDefault(); const next = nextLabel(card.label); if (picked) act.labelMany(next); else act.label(view, next); }
     else if (k === KEYS.answer) { if (startAnswer(self)) e.preventDefault(); }
-    else if (DELETE_KEYS.includes(e.key)) { e.preventDefault(); act.remove(view); }
+    else if (DELETE_KEYS.includes(e.key)) { e.preventDefault(); if (picked) act.removeMany(); else act.remove(view); }
     else {
       const to = laneOptions[laneOfKey(e.key, laneOptions.length) ?? -1];
-      if (to) { e.preventDefault(); act.move(view, to.value); }
+      if (to) { e.preventDefault(); if (picked) act.moveMany(to.value); else act.move(view, to.value); }
     }
+  };
+  // Shift, Ctrl or Command and a press select the card; once any is selected, a plain press does too, for a finger. Never from
+  // its buttons or a field, and never in place of words someone has just selected in it.
+  const picks = (e: MouseEvent) => draft === null && naming === null && grabbable(e.target, e.currentTarget as HTMLElement, "mouse");
+  const onPress = (e: MouseEvent) => {
+    if (e.defaultPrevented || !picks(e)) return;
+    const asked = e.shiftKey || modPressed(e);
+    if (!asked && (!act.picking() || (getSelection()?.toString() ?? "") !== "")) return;
+    e.preventDefault();
+    act.pick(view, e.shiftKey);
+    el.current?.focus();
   };
   // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
   const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null && naming === null;
@@ -640,11 +666,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
+      ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}${picked ? " picked" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
-      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? "" : " V E L 1 2 3 Delete"}`}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""}${readonly ? " X" : " X V E L 1 2 3 Delete"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
+      onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ }} onClick={onPress}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
@@ -728,6 +755,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {card.fromApp
           ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
           : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
+        {picked && <span class="picked-mark"><Icon name="check" size={12} />Selected</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
@@ -809,8 +837,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
           <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
-          {/* With Card stacks (Labs) on, the menu is at its ten rows already: the key still copies. */}
+          {/* With Card stacks (Labs) on, the menu is at its ten rows already: the keys still copy and select. */}
           {!choicesFor && <MenuItem icon="copy" shortcut={keyLabel(COPY_KEYS)} onClick={pick(copyWords)}>Copy</MenuItem>}
+          {!choicesFor && <MenuItem icon="check" shortcut={KEYS.pick.toUpperCase()} onClick={pick(() => act.pick(view, false))}>{picked ? "Unselect" : "Select"}</MenuItem>}
           <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
@@ -878,6 +907,8 @@ interface LaneProps {
   hues?: ReadonlyMap<string, number>;
   /** Catch up (Labs): each marked card's words, and the card the walk has just reached. */
   marks?: ReadonlyMap<string, string>;
+  /** The cards selected on this screen; left out while there is none. */
+  picked?: ReadonlySet<string>;
   /** Card reactions (Labs): each card's reactions, by card id; left out while the lab is off. */
   reacts?: ReadonlyMap<string, readonly ReactionView[]>;
   meId?: string;
@@ -905,7 +936,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every, picked }: LaneProps) {
   const keptAt = unsentKey(session, view.lane.id);
   const [text, setText] = useState(() => unsent?.get(keptAt) ?? "");
   useLayoutEffect(() => {
@@ -1151,7 +1182,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
               top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
-              onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
+              onDrag={readonly ? undefined : onDrag} picked={picked?.has(c.id)} dragged={drag?.id === c.id} away={away.get(c.id)}
               veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
               mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
               reactions={reacts ? reacts.get(c.id) ?? NO_REACTS : undefined} meId={meId}
@@ -2431,6 +2462,42 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const t = setTimeout(() => setNudge(0), RECAP_SAID_MS);
     return () => clearTimeout(t);
   }, [nudge]);
+  // Several cards at once (picked.ts, PickedBar.tsx): the ones selected here, and those of them on the board as it is shown.
+  const [picks, setPicks] = useState<Picks>(NO_PICKS);
+  const pickedNow = useRef<readonly CardView[]>([]);
+  const lanesOnScreen = useRef<() => readonly LaneView[]>(() => []);
+  /** One change made to several cards, said and taken back as one step. A card someone has changed in the same way since stays. */
+  const changeMany = useCallback(<K extends "lane" | "label">(going: readonly CardView[], field: K, to: Card[K], words: { done: string; undone: string; failure: string; undoFailure: string }, outOf: readonly { id: string; value: Item }[] = []) => {
+    const r = ctxRef.current.room, first = pickedNow.current[0];
+    if (!r || r.readOnly || !first || going.length === 0) return;
+    labelRun.current = null;
+    setSaid("");
+    const offered = offerUndo(r, {
+      text: words.done, items: [], said: true,
+      restore: async () => {
+        let stayed = 0;
+        const back = going.flatMap((c) => {
+          const now = r.get(c.id)?.value;
+          if (now?.t !== "card" || (now[field] ?? null) !== (to ?? null)) { stayed++; return []; }
+          return [patchCard({ ...c, card: now }, { [field]: c.card[field] ?? null }, words.undoFailure)];
+        });
+        if (stayed > 0) setNotice({ text: pickedStay(stayed), tone: "ok" });
+        if (back.length === 0) return false;
+        followFocus.current = { id: first.id, sure: true };
+        setSaid("");
+        const ok = (await Promise.all(back)).includes(true);
+        const loose = outOf.filter((e) => r.get(e.id) === undefined);
+        if (loose.length > 0) await r.batch(loose.map((e) => ({ op: "set" as const, id: e.id, value: e.value })));
+        if (ok) setSaid(words.undone);
+        return ok;
+      },
+    });
+    setNotice((n) => (n?.tone === "ok" || n?.what === words.failure ? null : n));
+    void Promise.all(going.map((c) => patchCard(c, { [field]: to }, words.failure))).then((ok) => {
+      if (ok.includes(true)) setSaid(words.done); else if (offered()) dropUndo();
+    });
+    if (outOf.length > 0) track(r.batch(outOf.map((e) => ({ op: "del" as const, id: e.id })))).catch(failed(STACK_FAILED));
+  }, [offerUndo, dropUndo, patchCard, track, failed]);
   const act = useMemo<CardActions>(() => ({
     vote(c, say) {
       const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
@@ -2560,6 +2627,50 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
     },
     copy: (c) => copyCardNow.current(c),
+    pick(c, range) { setPicks((p) => (range ? pickRange(p, c.id, lanesOnScreen.current()) : togglePick(p, c.id))); },
+    picking: () => pickedNow.current.length > 0,
+    copyMany: () => copyPickedNow.current(),
+    moveMany(lane) {
+      const r = ctxRef.current.room, to = laneTitles.current.find((o) => o.value === lane)?.label;
+      const moving = pickedNow.current.filter((c) => laneOf(c.card, ctxRef.current.kind).id !== lane);
+      if (!r || !to || moving.length === 0) return;
+      // Card stacks (Labs): a stack goes with its top card, and a card moved without its top card leaves the stack.
+      const st = stacksNow.current;
+      const going = new Map([...moving, ...moving.flatMap((c) => (st.piles.get(c.id) ?? []).flatMap((id) => cardsNow.current.get(id) ?? []))].map((c) => [c.id, c] as const));
+      const outOf = moving.flatMap((c) => { const top = st.under.get(c.id), row = top !== undefined && !going.has(top) ? r.get(stackId(c.id)) : undefined; return row ? [{ id: row.id, value: row.value }] : []; });
+      changeMany([...going.values()].filter((c) => c.card.lane !== lane), "lane", lane, {
+        done: `${cardsText(moving.length)} moved to ${to}`, undone: `${cardsText(moving.length)} moved back`, failure: MOVE_FAILED, undoFailure: UNDO_FAILED,
+      }, outOf);
+    },
+    labelMany(label) {
+      const going = pickedNow.current.filter((c) => (c.card.label ?? null) !== label);
+      const of = cardsText(going.length);
+      changeMany(going, "label", label, {
+        done: label ? `${of} labelled as ${LABEL_TEXT[label]}` : `Label taken off ${of}`, undone: `Labels put back on ${of}`, failure: LABEL_FAILED, undoFailure: LABEL_UNDO_FAILED,
+      });
+    },
+    removeMany() {
+      const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current, picked = pickedNow.current, first = picked[0];
+      if (!r || r.readOnly || !first) return;
+      if (cs && picked.some((c) => c.id === sp)) host(lv?.spotlight(null));
+      const ids = new Set(picked.flatMap((c) => removalOf(entries, c.id).map((o) => o.id)));
+      const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value }));
+      const offered = offerUndo(r, {
+        text: `${cardsText(picked.length)} deleted`, items: [], failed: PUT_BACK_FAILED,
+        restore: async () => {
+          const missing = gone.filter((e) => r.get(e.id) === undefined);
+          if (missing.length === 0) return false;
+          setSaid("");
+          await r.batch(missing.map((e) => ({ op: "set" as const, id: e.id, value: e.value })));
+          followFocus.current = { id: first.id, sure: true };
+          setSaid(`${cardsText(picked.length)} put back`);
+          return true;
+        },
+      });
+      setPicks(NO_PICKS);
+      setNotice((n) => (n?.tone === "ok" || n?.what === DELETE_FAILED ? null : n));
+      track(r.batch([...ids].map((id) => ({ op: "del" as const, id })))).catch((e: unknown) => { if (offered()) dropUndo(); failed(DELETE_FAILED)(e); });
+    },
     app(c) { void handoffNow.current.makeApp(c); },
     stack(c, onto) {
       const { room: r, me: self } = ctxRef.current;
@@ -2645,7 +2756,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session]);
+  }), [failed, retried, host, patchCard, changeMany, track, offerUndo, dropUndo, keepUnsaved, unsaved, opening.session]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -2658,7 +2769,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const d = draggingRef.current;
     setDragging(null);
     const c = d ? cardsRef.current.get(d.id) : undefined;
-    if (c && dropsOn(d, lane, ctxRef.current.room?.readOnly ?? true)) act.move(c, lane);
+    if (!c || !dropsOn(d, lane, ctxRef.current.room?.readOnly ?? true)) return;
+    // One of several selected cards: they all go.
+    if (pickedNow.current.length > 1 && pickedNow.current.some((p) => p.id === c.id)) act.moveMany(lane); else act.move(c, lane);
   }, [act]);
   // Card stacks (Labs): a card dropped on the middle of another goes into a stack with it.
   const onStackDrop = useCallback((onto: CardView) => {
@@ -2834,6 +2947,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setSaid("");
     const ok = await copyOutline(() => c.card.text);
     if (ok) { setNotice((n) => (n?.what === COPY_CARD_FAILED ? null : n)); setSaid(`Copied ${oneLine(c.card.text, 40)}`); }
+    else if (ok === false) setNotice({ tone: "error", what: COPY_CARD_FAILED, text: `${COPY_CARD_FAILED}: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.` });
+    return ok === true;
+  };
+  // The selected cards as a list, one line each.
+  const copyPickedNow = useRef<() => Promise<boolean>>(async () => false);
+  copyPickedNow.current = async () => {
+    const picked = pickedNow.current, [only] = picked;
+    if (!only) return false;
+    if (picked.length === 1) return copyCardNow.current(only);
+    setSaid("");
+    const ok = await copyOutline(() => pickedText(picked));
+    if (ok) { setNotice((n) => (n?.what === COPY_CARD_FAILED ? null : n)); setSaid(`Copied ${cardsText(picked.length)}`); }
     else if (ok === false) setNotice({ tone: "error", what: COPY_CARD_FAILED, text: `${COPY_CARD_FAILED}: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.` });
     return ok === true;
   };
@@ -3197,6 +3322,24 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // While someone looks for a card, each lane holds the ones that match, and any being edited here, so a draft stays open.
   const lanesFound = useMemo(() => !found ? lanesShown.lanes
     : lanesShown.lanes.map((l): LaneView => ({ lane: l.lane, cards: l.cards.filter((c) => found.has(c.id) || edits.current.has(c.id)) })), [lanesShown, found]);
+  // The cards selected here, of those on screen: one a search hides or a closed stack covers is not acted on.
+  lanesOnScreen.current = () => (found || !stacks ? lanesFound : lanesFound.map((l) => ({ lane: l.lane, cards: [...laneWithStacks(l.cards, stacks, openStacks)] })));
+  const picked = useMemo(() => (loading ? [] : pickedCards(picks, lanesOnScreen.current())), [picks, lanesFound, stacks, openStacks, found, loading]);
+  pickedNow.current = picked;
+  const pickedIds = useMemo(() => (picked.length > 0 ? new Set(picked.map((c) => c.id)) : undefined), [picked]);
+  useEffect(() => { if (picks.ids.size > 0) setSaid(pickedSaid(pickedNow.current.length)); }, [picks]);
+  const unpick = useCallback(() => { setPicks(NO_PICKS); setSaid("Nothing is selected"); }, []);
+  const picking = picked.length > 0;
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || typingIn(e.target) || draggingRef.current || overlayOpen()) return;
+      e.preventDefault();
+      unpick();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [picking, unpick]);
   // Enter in the search goes to the first card found; with one lane at a time, to the first lane that has one if this has none.
   const goToFound = () => {
     const first = lanesFound.findIndex((l) => l.cards.length > 0);
@@ -3572,7 +3715,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
-                marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
+                marks={marks} pulse={pulse} picked={pickedIds} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 every={found ? lanesShown.lanes[i]?.cards : undefined}
                 stacks={found ? undefined : stacks} stackNames={stackNames} openStacks={openStacks} onStackToggle={onStackToggle} onStackDrop={stacks && !touchOnly ? onStackDrop : undefined}
                 veiled={veiled} spent={spent} revealing={revealing}
@@ -3586,6 +3729,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {room && !loading && occasion && <OccasionLights occasion={occasion} here={hereIds} hues={hereHues} />}
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
+          {picking && (
+            <PickedBar count={picked.length} lanes={laneOptions} readonly={rs.readOnly} onMove={act.moveMany} onLabel={act.labelMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
+          )}
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
           {thumbLab && narrow && !loading && room && (

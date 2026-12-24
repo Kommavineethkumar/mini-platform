@@ -22,6 +22,7 @@ export const KEYS = {
   label: "l",
   /** On a card that asks something. */
   answer: "a",
+  pick: "x",
 } as const;
 
 /** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
@@ -69,6 +70,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ["Up", "Down"], what: "Previous or next card in the lane" },
       { keys: ["Left", "Right"], what: "Nearest card in the next lane" },
       { keys: [COPY_KEYS], what: "Copy the words of the card" },
+      { keys: [shown(KEYS.pick)], what: "Select the card, or let it go; the keys below then act on every selected card" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
@@ -90,7 +92,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["F2"], what: "Rename the session, on its title", writes: true },
       { keys: ["Left", "Right", "Home", "End"], what: "Show another lane, on the lane tabs of a narrow window" },
-      { keys: ["Escape"], what: "Put back a card being dragged, close Full view or leave People" },
+      { keys: ["Escape"], what: "Let go of the selected cards, put back a card being dragged, close Full view or leave People" },
     ],
   },
 ];
