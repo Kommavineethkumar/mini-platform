@@ -13,6 +13,7 @@ import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, type LayerFlag } from "./layerFlags";
+import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
 import { TIDY_UP_KEY } from "./Tidy";
 import { OpenLock, ToolIcon } from "./toolIcons";
 
@@ -53,6 +54,8 @@ export interface ContextActs {
   unframe(): void;
   /** Make the selected shapes another kind. */
   reshape(kind: ReshapeKind): void;
+  /** Draw the words of the selected shapes at this size. */
+  textSize(size: SizeChoice): void;
   /** Put a sticky note or a text box where the menu was opened, open for typing. */
   add(kind: "sticky" | "text"): void;
   selectAll(): void;
@@ -105,6 +108,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     label: "Change shape…", run: () => {},
     choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
   }] : [];
+  const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
+  const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
   const steps: ContextRow[] = [
     { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
@@ -121,7 +126,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
   return { more: [
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
-    ...under("Change", ...change, ...flags),
+    ...under("Change", ...change, ...sizes, ...flags),
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...(o.task ? [link] : []), ...task, ...time),
   ], groups: [

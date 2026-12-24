@@ -109,7 +109,7 @@ const chooseMore = async (row: string) => { await choose("Selected shapes", "Mor
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "textSize", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame", fill: "ok", stroke: "ok" })], [L, connector()]] as [ShapeId, Shape][]);
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
@@ -299,6 +299,32 @@ describe("a right-click on the board", () => {
     expect(label()).toContain("1 selected");
   });
 
+  it("makes the words of everything selected large from More…, in one step that one Undo takes back", async () => {
+    await mount();
+    await key("a", { ctrlKey: true });
+    await rightClick(250, 50);
+    await choose("Selected shapes", "More…");
+    await choose("Selected shapes", "Text size…");
+    expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Normal"]);
+    await choose("Selected shapes", "Large");
+    const sizes = async () => [...(await shapes()).values()].map((s) => s.textSize);
+    // The one without words has nothing to draw larger.
+    await vi.waitFor(async () => expect(await sizes()).toEqual([undefined, "large"]));
+    expect(label()).toContain("2 selected");
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => expect(await sizes()).toEqual([undefined, undefined]));
+  });
+
+  it("types in large words at their size", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:2", value: rect({ x: 200, text: "Second", textSize: "large" }) }]);
+    r.close();
+    await mount();
+    await rightClick(250, 50);
+    await choose("Selected shapes", "Edit text");
+    expect(el.querySelector<HTMLTextAreaElement>("textarea.text-edit")?.style.fontSize).toBe("24px");
+  });
+
   it("picks every shape of a kind from More…, and leaves the row out when they all are", async () => {
     await mount();
     await rightClick(50, 50);
@@ -314,7 +340,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
-    expect(labels("Selected shapes")).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Lock in place", "Hide", "Select all rectangles", "Select all in this colour", "Zoom to selection", "Add to a task…"]);
+    expect(labels("Selected shapes")).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select all rectangles", "Select all in this colour", "Zoom to selection", "Add to a task…"]);
     expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["Arrange", "Change", "Find", "Share and plan"]);
     const rows = menuRows("Selected shapes");
     expect(document.activeElement).toBe(rows[0]);
