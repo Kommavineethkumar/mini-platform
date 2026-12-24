@@ -88,7 +88,7 @@ const FOCUS_TRIES = 30;
 
 /**
  * What was asked lately. Each row has one quiet More button with Replay answer (Mini's
- * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
+ * answer, spoken again through the same path as any reply, `say`), Copy, Keep in Notes, Send to… and Stop this session (only on the session that is
  * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
  *
  * A row is sent the first part of what was said; `wordsOf` gives all of it, for Copy, Keep and Fix. `fix` sends corrected words.
@@ -96,7 +96,7 @@ const FOCUS_TRIES = 30;
  * listens and goes on in it, so nothing has to be explained again.
  * `onRemove` takes a row out, here and from what is kept, with Undo where it was; both answer whether it worked.
  */
-export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsOf, fix, onRemove, onPutBack, chats, onOpenChat, onMore, onKeepFix, often, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; wordsOf?: (id: string) => Promise<string>; fix?: { who: string; send: (text: string) => Promise<AskResult | undefined> }; onRemove?: (row: { id: string; at: number }) => Promise<boolean>; onPutBack?: () => Promise<boolean>; chats?: Chats; onOpenChat?: (chat: string) => void; onMore?: (id: string) => Promise<AskResult | undefined>; /** Keeps a correction for next time. Without it none is offered. */ onKeepFix?: (fix: WordFix) => Promise<boolean>; /** Keeps a request under Ask often (ui/Often.tsx). Without it none can be kept. */ often?: Often; empty?: boolean }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend, wordsOf, fix, onRemove, onPutBack, chats, onOpenChat, onMore, onKeepFix, often, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; /** "Send to…": this row's words and its answer. */ onSend?: (row: { id: string; text: string; reply: string }) => void; wordsOf?: (id: string) => Promise<string>; fix?: { who: string; send: (text: string) => Promise<AskResult | undefined> }; onRemove?: (row: { id: string; at: number }) => Promise<boolean>; onPutBack?: () => Promise<boolean>; chats?: Chats; onOpenChat?: (chat: string) => void; onMore?: (id: string) => Promise<AskResult | undefined>; /** Keeps a correction for next time. Without it none is offered. */ onKeepFix?: (fix: WordFix) => Promise<boolean>; /** Keeps a request under Ask often (ui/Often.tsx). Without it none can be kept. */ often?: Often; empty?: boolean }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** The answers opened up: a row shows two lines of one until then. `cut` is whether the open menu's row has more to show. */
@@ -168,6 +168,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
         {rows.map((h, i) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;
           const copyIt = onCopy && h.text.trim() ? onCopy : null;
+          const send = onSend && h.text.trim() ? onSend : null;
           const open = h.id === openId;
           const shown = menu?.id === h.id;
           const fixIt = fix && h.text.trim() ? fix : null;
@@ -187,7 +188,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
               <div class="meta">
                 {pill(h.agent)}<span class="faint num"><span title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="hist-words"> · {wordsLabel(h.text)}</span>}</span><span style={{ flex: 1 }} />
                 {moreHere && <Button size="sm" kind="ghost" class="ask-more" icon="mic" label={`Ask more about “${h.text}”`} onClick={() => void askMore(h.id)}>{MORE_LABEL}</Button>}
-                {(h.reply || keep || copyIt || fixIt || onRemove || open) && (
+                {(h.reply || keep || copyIt || send || fixIt || onRemove || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
                       onClick={(e) => { const b = e.currentTarget as HTMLElement, r = b.getBoundingClientRect(), a = b.closest("li")?.querySelector(".a"); setCut(!!a && a.scrollHeight > a.clientHeight + 1); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); void wordsOf?.(h.id).then((text) => setSaid({ id: h.id, text }), () => { /* the row's own words stand */ }); }} />
@@ -204,7 +205,8 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
                   {fixIt && !inBox && <MenuItem icon="edit" onClick={pick(() => void startFixing(h.id, h.text))}>{FIX_LABEL}</MenuItem>}
                   {often && h.text.trim() && !cutShort && !hasOften(often.list, words) && <MenuItem icon="star" onClick={pick(() => void keepOften(often, words))}>{OFTEN_LABEL}</MenuItem>}
                   {keep && <MenuItem icon="note" onClick={pick(() => keep(words))}>{KEEP_LABEL}</MenuItem>}
-                  {(open || onRemove) && (h.reply || keep || copyIt || fixIt) && <MenuSep />}
+                  {send && <MenuItem icon="send" onClick={pick(() => send(h))}>Send to…</MenuItem>}
+                  {(open || onRemove) && (h.reply || keep || copyIt || send || fixIt) && <MenuSep />}
                   {onRemove && <MenuItem icon="trash" onClick={pick(() => void remove(h))}>{REMOVE_LABEL}</MenuItem>}
                   {open && <MenuItem icon="stop" onClick={pick(() => void stop())}>Stop this session</MenuItem>}
                 </Popover>

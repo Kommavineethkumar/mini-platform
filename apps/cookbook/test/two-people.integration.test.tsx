@@ -106,7 +106,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
   try {
     await t.of("Asha").action("cookbook.dish.add.v1", { name: "Dal", serves: 4, ingredients: ["200 g lentils"], steps: ["Cook the lentils."], notes: "Mum's way" });
     await t.of("Asha").action("cookbook.dish.add.v1", { name: "Soup", serves: 2 });
-    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("Shared"); return { mini, ...page }; };
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("Studio"); return { mini, ...page }; };
     const inDialog = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>("[role=dialog] :is(button, input)")].find((e) => ((e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").startsWith(name) && !(e as HTMLButtonElement).disabled))).click(); };
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     await vic.says("Nothing is in it yet.");

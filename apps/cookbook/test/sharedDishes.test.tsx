@@ -48,7 +48,7 @@ const dish = (id: string, more = {}, by = "Asha"): Promise<void> => put("dishes"
 const wish = (id: string, who: string): Promise<void> => put("dishes", wishKey(id, who.toLowerCase()), { name: who }, who.toLowerCase());
 const rows = (): string[] => [...document.querySelectorAll("[data-dish]")].map((r) => { const at = r.querySelector(".wished"); return [r.querySelector(".words")?.textContent, [...(at?.childNodes ?? [])].filter((n) => !(n as Element).classList?.contains("faces")).map((n) => n.textContent).join("")].filter(Boolean).join(": "); });
 const own = async (): Promise<string[]> => (await run<{ dishes: { name: string }[] }>("cookbook.dishes.search.v1", {})).dishes.map((d) => d.name);
-async function open(side?: "Yours" | "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); if (side) await press(side); }
+async function open(side?: "Yours" | "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); if (side) await press(side === "Shared" ? "Flat 4" : side); }
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
@@ -62,7 +62,7 @@ describe("whose dishes", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("cookbook.dish.add.v1", dal);
     await open();
-    expect(has("Shared")).toBe(false);
+    expect(has("Flat 4")).toBe(false);
     await press("More for Dal");
     expect(has("Share with the team")).toBe(false);
     expect(team.state.opened).toEqual([]);
@@ -149,7 +149,7 @@ describe("saying what one would like", () => {
   });
   it("puts it first for whoever plans the shared week, and is met once it is planned", async () => {
     await run("cookbook.dish.add.v1", { name: "Apple pie" }); await dish("a1"); await dish("a2", { name: "Beans" }); await wish("a1", "Asha");
-    await open(); await press("This week"); await press("Shared"); await press("Plan something for tomorrow");
+    await open(); await press("This week"); await press("Flat 4"); await press("Plan something for tomorrow");
     expect([...document.querySelectorAll("[role=option] .words")].map((e) => e.textContent)).toEqual(["Dal", "Beans", "Apple pie"]);
     await press("Dal");
     expect(text()).not.toContain("sees this dish as it is now");
@@ -166,7 +166,7 @@ describe("saying what one would like", () => {
     const id = team.all("dishes")[0]?.id.slice(2) ?? "";
     await wish(id, "Asha");
     await press("Yours"); await press("More for Dal"); await press("Plan for a day"); await press("Shared week"); await press("Add to plan");
-    await press("Shared");
+    await press("Flat 4");
     expect(rows()).toEqual(["Dal: Planned for today"]);
   });
 });

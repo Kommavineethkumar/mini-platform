@@ -46,7 +46,7 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
   const note = onShared ? notice(shared) : "";
   return (
     <>
-      {shared && <SideSwitch label="Whose dishes" side={side} onSide={onSide} />}
+      {shared && <SideSwitch label="Whose dishes" place={shared.place} side={side} onSide={onSide} />}
       {!onShared ? yours
         : !shared.dishes ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared dishes show here once it can. Your own are under Yours." />
