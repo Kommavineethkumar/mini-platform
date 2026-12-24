@@ -74,7 +74,7 @@ function Away({ scope }: { scope: CollabScope }) {
         <div class="going-away-due">
           <p>{dueWords(due.length)}{known ? `. ${known.name} sees ${due.length === 1 ? "it" : "them"}, and ${due.length === 1 ? "it stays" : "they stay"} yours.` : "."}</p>
           <ul>{due.slice(0, SHOWN).map((t) => <li key={t.id}>{t.title}{t.project && <small> · {t.project.name}</small>}</li>)}{due.length > SHOWN && <li>and {due.length - SHOWN} more</li>}</ul>
-          {canHand.value && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { closeAway(); openHand(); }}>Hand over your work instead…</Button>}
+          {canHand.value && <Button class="flush" size="sm" kind="ghost" disabled={busy} onClick={() => { closeAway(); openHand(); }}>Hand over your work instead…</Button>}
         </div>
       )}
       {end && !!words.trim() && <p class="going-away-seen">Teammates read: “{statusSays(scope.self?.name || "You", { text: words.trim(), ...end, ...(known ? { cover: known } : {}) }, now)}”</p>}
