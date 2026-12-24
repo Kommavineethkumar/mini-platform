@@ -1,12 +1,14 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
+import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRename, undoRestore, undoResume, undoStart } from "./undo";
 import { digestText } from "./digestText";
+import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
+import { focusWidget } from "./widget";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -173,6 +175,18 @@ async function extend(i: Input, c: WorkerCtx) {
  }
  return { session: next, undo: toEnd ? undoEnd(next, s.endsAt, c.context.workspace) : undoExtend(next, minutes as number, c.context.workspace) };
 }
+/** Say what the block that is on is about, or change it. Only its name moves: the time, the length and any linked task stay. */
+async function rename(i: Input, c: WorkerCtx) {
+ guard(i,c);
+ if (typeof i.title !== "string") throw Object.assign(new Error("Say what the block is about."), { code: "invalid_input" });
+ const target = { ...i, expectedWorkspace: c.context.workspace };
+ const {session: s, settled}=await settle(c, i.expectedTimer);
+ if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ requireTimer(s, i.expectedTimer);
+ const next: Session = { ...s, title: cleanTitle(i.title) };
+ await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
+ return { session: next, undo: undoRename(next, s.title, c.context.workspace) };
+}
 async function alarm(i: Input, c: WorkerCtx) {
  const s=await get<Session>(c,"focus.session");
  // A resumed block keeps its start identity but gets a new deadline. Only its current alarm should act.
@@ -241,6 +255,7 @@ export default defineWorker<Actions>({
  async "focus.session.cancel.v1"(i,c) { return update(i,c,"cancel"); },
  async "focus.session.restore.v1"(i,c) { return restore(i,c); },
  async "focus.session.extend.v1"(i,c) { return extend(i,c); },
+ async "focus.session.rename.v1"(i,c) { return rename(i,c); },
  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
@@ -273,10 +288,15 @@ export default defineWorker<Actions>({
    return { presets: i.presets };
  },
  async "focus.widget.active.v1"(_i,c) {
-   const s=await status(c,false), min=Math.ceil(s.remainingSeconds/60), base={title:"Focus",private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})};
-   // `markdown` beside `empty`: Recipes and the Dashboard's briefing read these words.
-   if (s.status === "idle") return {...base,kind:"empty",markdown:"Focus · Idle",empty:{text:"No focus block is running."},glance:{text:"Idle",icon:"clock"}};
-   return {...base,kind:"markdown",markdown:`Focus · ${min}m left`,glance:{text:s.status === "paused" ? `Paused, ${min} min left` : `${min} min left`,icon:"clock"}};
+   const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
+   return {
+     ...focusWidget({
+       status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, plannedMin:s.session?.durationMin ?? 0,
+       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
+       presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace,
+     }),
+     ...(s.lastDigest?{lastDigest:s.lastDigest}:{}),
+   };
  },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },

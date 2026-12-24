@@ -8,6 +8,7 @@ body { overflow: hidden; background: var(--ground); }
 :where(.page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
 .page ul, .cats, .left { list-style: none; }
 .grow { flex: 1; }
+.figure { white-space: nowrap; }
 .waiting { display: grid; gap: var(--sp-4); }
 
 /* ---------------------------------------------------------------- the entry line */

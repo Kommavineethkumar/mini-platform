@@ -35,6 +35,10 @@ function page() {
   return { w, posts, entries };
 }
 
+/** page-peek.js as the desktop installs it (crates/mini-desktop/src/native/pages.rs): `keys` are the run keys the person has moved. */
+const peek = (keys = []) => fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8')
+  .replace('__MINI_NONCE__', 'n1').replace('__MINI_PAGE_KEYS__', JSON.stringify(keys)).replace('__MINI_PAGE_KEYS_EVENT__', 'keys-1');
+
 test('log entries are buffered: no post per event, one batched post later', async () => {
   const { w, posts, entries } = page();
   for (let i = 0; i < 5; i++) w.console.log('line', i);
@@ -116,7 +120,7 @@ test('the DOM-change forward is there when no log is wanted, and absent in sub-f
 
 test('Peek takes trusted Shift-clicks on web links only and leaves Escape available to the page', () => {
   const { w, posts } = page();
-  w.eval(fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8').replace('__MINI_NONCE__', 'n1'));
+  w.eval(peek());
   w.document.body.innerHTML = '<a href="/item"><span>Details</span></a>';
   const link = w.document.querySelector('a');
   const target = link.firstElementChild;
@@ -160,7 +164,7 @@ test('Peek takes trusted Shift-clicks on web links only and leaves Escape availa
 
 test('a page names the shell\'s lab keys by the physical key with Ctrl and Shift, and keeps a key it took', () => {
   const { w, posts } = page();
-  w.eval(fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8').replace('__MINI_NONCE__', 'n1'));
+  w.eval(peek());
   const press = (code, mods = {}) => {
     const e = new w.KeyboardEvent('keydown', { key: code.slice(3), code, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, ...mods });
     Object.defineProperty(e, 'isTrusted', { value: true });
@@ -174,5 +178,31 @@ test('a page names the shell\'s lab keys by the physical key with Ctrl and Shift
   w.document.body.addEventListener('keydown', (e) => e.preventDefault());
   press('KeyD');
   assert.equal(posts.length, named.length);
+  w.happyDOM.abort();
+});
+
+test('a page names a run key the person moved, the one it was made with or told of since, and no other press', () => {
+  const { w, posts } = page();
+  const chord = (key, code) => ({ key, code, ctrl: true, alt: true, shift: false, meta: false });
+  w.eval(peek([chord('Mod+Alt+Y', 'KeyY')]));
+  const press = (code, mods = {}) => {
+    const e = new w.KeyboardEvent('keydown', { code, ctrlKey: true, altKey: true, bubbles: true, cancelable: true, ...mods });
+    Object.defineProperty(e, 'isTrusted', { value: true });
+    w.document.body.dispatchEvent(e);
+  };
+  const named = () => posts.splice(0).map((p) => p.b[0]);
+  press('KeyY');
+  assert.deepEqual(named(), [{ k: 'shellChord', key: 'Mod+Alt+Y' }]);
+  press('KeyY', { shiftKey: true }); press('KeyY', { altKey: false }); press('KeyU');
+  assert.deepEqual(named(), []);
+  // The default key still goes by its own name; a key moved while the page is open replaces the one before.
+  press('Backquote', { altKey: false, shiftKey: true });
+  assert.deepEqual(named(), [{ k: 'shellRun', key: 'Ctrl+Shift+`' }]);
+  w.dispatchEvent(new w.CustomEvent('keys-1', { detail: [chord('Mod+Alt+U', 'KeyU')] }));
+  press('KeyY'); press('KeyU');
+  assert.deepEqual(named(), [{ k: 'shellChord', key: 'Mod+Alt+U' }]);
+  w.document.body.addEventListener('keydown', (e) => e.preventDefault());
+  press('KeyU');
+  assert.deepEqual(named(), []);
   w.happyDOM.abort();
 });

@@ -1,6 +1,8 @@
 // Pins as places in Notes, the view's half (place.ts holds the rules): read where the person is in the open note, and put
 // them back at a resolved spot. Only ever run from the person's press (pinning, "Remember this spot", opening a place).
 
+import { carrier } from "./mergeNotes";
+
 /** Offset of the first character of 0-based `line`. */
 export function lineStart(text: string, line: number): number {
   let at = 0;
@@ -93,6 +95,33 @@ export function caretBox(ta: HTMLTextAreaElement, pos: number, end = pos): { lef
   m.remove();
   const top = box.top + ta.clientTop + glyph.top - ta.scrollTop;
   return { left: box.left + ta.clientLeft + glyph.left - ta.scrollLeft, top, bottom: top + glyph.height };
+}
+
+/**
+ * Put `text`, the same note with someone else's edits in it, in the text box: the caret and the selection stay with the
+ * words they were at, and so does what is on screen, however much was added above it. It takes no focus.
+ */
+export function swapText(ta: HTMLTextAreaElement | null, text: string): void {
+  if (!ta?.isConnected || ta.value === text) return;
+  const was = ta.value, to = carrier(was, text);
+  const { selectionStart: s, selectionEnd: e, selectionDirection: way, scrollTop: top } = ta;
+  const typing = document.activeElement === ta;
+  // What must not move on screen: the line being typed in, if it is in view, else the line at the top.
+  const seen = (pos: number) => { const y = caretTop(ta, pos); return y >= top && y <= top + ta.clientHeight ? y : null; };
+  const line = top > 0 ? topLine(ta, null) : 0;
+  const caretAt = typing ? seen(s) : null;
+  const pos = caretAt !== null ? s : top > 0 ? lineStart(was, line === "end" ? lineOf(was, was.length) : line) : null;
+  const y = caretAt ?? (pos === null ? 0 : caretTop(ta, pos));
+  ta.value = text;
+  ta.setSelectionRange(to(s), to(e), way);
+  ta.scrollTop = pos === null ? top : Math.max(0, top + caretTop(ta, to(pos)) - y);
+}
+
+/** Scroll the text box only as far as it takes to see the character at `pos`. */
+export function keepInView(ta: HTMLTextAreaElement, pos: number): void {
+  const y = caretTop(ta, pos), line = lineHeight(ta);
+  if (y < ta.scrollTop) ta.scrollTop = y;
+  else if (y + line > ta.scrollTop + ta.clientHeight) ta.scrollTop = y + line - ta.clientHeight;
 }
 
 /** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */
