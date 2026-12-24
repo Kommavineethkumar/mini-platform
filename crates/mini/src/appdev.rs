@@ -232,6 +232,8 @@ pub struct NewApp {
     pub pack_type: Option<String>,
     /// Services only (`--script`): one plain `worker.js` and a manifest, nothing to install or build.
     pub script: bool,
+    /// `react-python`: an app that brings its own server (template `app-<stack>`), built with no Mini checkout.
+    pub stack: Option<String>,
     /// A project outside the Mini repository (`--sdk`): the folder `node tools/pack-sdk.mjs --out DIR` wrote.
     pub sdk: Option<PathBuf>,
 }
@@ -480,7 +482,17 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
     if target.exists() {
         bail!("{} already exists; pick another name.", target.display());
     }
-    let template = if app.script { string_of(&kc["script"], "dir") } else { string_of(kc, "dir") };
+    let stack_dir = match (&app.stack, kind) {
+        (None, _) => None,
+        (Some(s), AppKind::App) if s == "react-python" && app.surfaces.is_empty() => Some(format!("app-{s}")),
+        (Some(s), AppKind::App) if s != "react-python" => bail!("unknown stack \"{s}\": use react-python."),
+        (Some(_), _) => bail!("--stack only applies to an app, without --surfaces."),
+    };
+    let template = match &stack_dir {
+        Some(d) => d.as_str(),
+        None if app.script => string_of(&kc["script"], "dir"),
+        None => string_of(kc, "dir"),
+    };
     let dir = TEMPLATES
         .get_dir(template)
         .ok_or_else(|| anyhow!("the embedded templates have no folder for {kind}"))?;

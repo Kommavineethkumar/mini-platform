@@ -158,10 +158,15 @@ impl Capability for ProcessCap {
         "host.process"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["run", "start", "status", "read", "kill"]
+        &["run", "start", "status", "read", "kill", "confined"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
-        if matches!(op, "status" | "read") { SideEffect::None } else { SideEffect::External }
+        match op {
+            "status" | "read" => SideEffect::None,
+            // Held to one folder with no network by the system (confine.rs): it changes that folder and nothing else.
+            "confined" => SideEffect::Local,
+            _ => SideEffect::External,
+        }
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let tasks = self.tasks.clone();
@@ -187,7 +192,7 @@ impl Capability for ProcessCap {
                     }
                 };
             }
-            if !matches!(call.op.as_str(), "run" | "start") {
+            if !matches!(call.op.as_str(), "run" | "start" | "confined") {
                 return Err(unknown_op("host.process", &call.op));
             }
             let args = &call.args;
@@ -263,7 +268,35 @@ impl Capability for ProcessCap {
                 return Err(MiniError::invalid("`cwd` is not a folder"));
             }
 
-            let mut cmd = tokio::process::Command::new(command);
+            // `confined`: only `cwd` can be changed, and no network unless `network: true`, which the caller must have asked
+            // the person about (Platform tools does, with an action of its own).
+            let confined = call.op == "confined";
+            let mut folders = None;
+            let mut cmd = if confined {
+                if roots.is_none() || opt_str(args, "cwd").is_none_or(|c| c.trim().is_empty() || c == ".") {
+                    return Err(MiniError::invalid("Name the project's own folder in `cwd`: a confined program can change only that folder."));
+                }
+                let network = args.get("network").and_then(Value::as_bool) == Some(true);
+                let port = crate::util::free_port()?;
+                let own = cwd.join(".mini");
+                let (home, tmp) = (own.join("home"), own.join("tmp"));
+                for d in [&home, &tmp] {
+                    std::fs::create_dir_all(d).map_err(|e| io_err(e, "folder"))?;
+                }
+                // `mini` is this program itself, for `mini app check` and `mini app pack`; with no network it cannot call the host.
+                let program = if command == "mini" { std::env::current_exe().ok() } else { crate::confine::on_path(command) }
+                    .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed")))?;
+                // A company's own certificate, where the network needs one.
+                let certs = if network { ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"].iter().filter_map(std::env::var_os).map(PathBuf::from).filter(|p| p.is_file()).collect() } else { Vec::new() };
+                let c = crate::confine::command(&program, &crate::confine::Confine { read: certs, write: vec![cwd.clone()], port: Some(port), network })?;
+                folders = Some((home, tmp, port, network));
+                c
+            } else if command == "mini" {
+                // This program itself: it may not be on PATH.
+                tokio::process::Command::new(std::env::current_exe().map_err(|e| io_err(e, "command"))?)
+            } else {
+                tokio::process::Command::new(command)
+            };
             cmd.args(&argv)
                 .current_dir(crate::util::start_folder(cwd.clone()))
                 .env_clear()
@@ -278,6 +311,16 @@ impl Capability for ProcessCap {
             for k in PASS_ENV {
                 if let Some(v) = std::env::var_os(k) {
                     cmd.env(k, v);
+                }
+            }
+            if let Some((home, tmp, port, network)) = &folders {
+                cmd.env("HOME", home).env("TMPDIR", tmp).env("PORT", port.to_string());
+                if *network {
+                    for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"] {
+                        if let Some(v) = std::env::var_os(k) {
+                            cmd.env(k, v);
+                        }
+                    }
                 }
             }
             #[cfg(unix)]

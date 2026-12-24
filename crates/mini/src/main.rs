@@ -1077,6 +1077,7 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
             Long("script") => spec.script = true,
+            Long("stack") => spec.stack = Some(p.value()?.string()?),
             Long("sdk") => spec.sdk = Some(p.value()?.into()),
             Value(v) if !named => {
                 spec.name = v.string()?;

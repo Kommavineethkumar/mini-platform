@@ -74,6 +74,45 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
   return out;
 }
 
+// ---- An app as a project folder (proof, docs/design/advanced-apps.md)
+
+/** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
+export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
+export const STACKS = ["react-python"] as const;
+const PROJECT = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
+/** npm's own rule for a name, with an optional version: never an address, a path or an option. */
+const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\^~]?[0-9a-z][0-9a-z.+-]*)?$/;
+
+const projectFolder = (v: unknown): string => {
+  if (typeof v !== "string" || !PROJECT.test(v)) throw invalid("The project is one folder in the workspace: 3 to 40 lowercase letters, digits and dashes.");
+  return v;
+};
+
+export function newProject(input: { name?: unknown; title?: unknown; stack?: unknown }): { name: string; title: string; stack: string } {
+  const name = projectFolder(input.name);
+  if (!(STACKS as readonly unknown[]).includes(input.stack)) throw invalid(`The stack must be one of: ${STACKS.join(", ")}.`);
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 40) : name;
+  return { name, title, stack: input.stack as string };
+}
+
+export function projectRun(input: { folder?: unknown; command?: unknown; args?: unknown; timeoutMs?: unknown }) {
+  const cwd = projectFolder(input.folder);
+  if (!(PROJECT_COMMANDS as readonly unknown[]).includes(input.command)) throw invalid(`Use one of: ${PROJECT_COMMANDS.join(", ")}. There is no shell: pass arguments one by one.`);
+  const args = input.args ?? [];
+  if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw invalid("Arguments must be a list of text values.");
+  const t = Number(input.timeoutMs ?? 120_000);
+  if (!Number.isFinite(t) || t < 1) throw invalid("The timeout must be a positive number of milliseconds.");
+  return { command: input.command as string, args: args as string[], cwd, timeoutMs: Math.min(Math.floor(t), MAX_TIMEOUT_MS) };
+}
+
+/** npm install with the network on. Packages' own install scripts never run. */
+export function projectPackages(input: { folder?: unknown; packages?: unknown }) {
+  const cwd = projectFolder(input.folder);
+  const packages = input.packages ?? [];
+  if (!Array.isArray(packages) || packages.length > 20 || packages.some((p) => typeof p !== "string" || !PACKAGE.test(p))) throw invalid("Packages are at most 20 npm names, such as react or react@19.");
+  return { command: "npm", args: ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--", ...(packages as string[])], cwd, network: true, timeoutMs: 300_000 };
+}
+
 /** The storage key behind an agent's key: always under `agent:`, so it cannot reach this app's own records. */
 export function storeKey(key: unknown): string {
   if (typeof key !== "string" || !key.trim() || key.length > 200) throw invalid("The key must be 1 to 200 characters of text.");

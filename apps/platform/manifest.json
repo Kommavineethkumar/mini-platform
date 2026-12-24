@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -244,6 +244,195 @@
       "sideEffect": "destructive",
       "handler": "worker",
       "timeoutMs": 600000
+    },
+    {
+      "id": "platform.project.new.v1",
+      "title": "Start an app project",
+      "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The folder and short name: lowercase letters, digits and dashes."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The app's name as people see it."
+          },
+          "stack": {
+            "type": "string",
+            "enum": [
+              "react-python"
+            ],
+            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server."
+          }
+        },
+        "required": [
+          "name",
+          "stack"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "files": {
+            "type": "string"
+          },
+          "readme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "files",
+          "readme"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 40000
+    },
+    {
+      "id": "platform.project.run.v1",
+      "title": "Run a command in a project",
+      "description": "Runs node, npm, python3 or mini in one project folder and returns its exit code and output: tests, type checks, builds, and mini app check and mini app pack. The system holds it to that folder: it cannot change anything else, read the person's other files or reach the internet, so it runs without asking. There is no shell: pass each argument separately. A server under test may listen on the port in the PORT environment variable. To add packages use platform.project.packages.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The project's folder in the workspace, for example stock."
+          },
+          "command": {
+            "type": "string",
+            "enum": [
+              "node",
+              "npm",
+              "python3",
+              "mini"
+            ]
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 8000
+            },
+            "maxItems": 100
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
+            "description": "Default two minutes."
+          }
+        },
+        "required": [
+          "folder",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "platform.project.packages.v1",
+      "title": "Add packages to a project",
+      "description": "Downloads a project's packages from npm: the ones its package.json lists, plus any you name. The person is asked. The packages' own install scripts do not run.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The project's folder in the workspace, for example stock."
+          },
+          "packages": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "More packages to add, such as recharts. Leave out to install what package.json lists."
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "stdout",
+          "stderr",
+          "timedOut"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 310000
     },
     {
       "id": "platform.git.status.v1",
@@ -1218,7 +1407,8 @@
         "tail",
         "date",
         "uname",
-        "which"
+        "which",
+        "mini"
       ],
       "roots": [
         "${workspace}"
@@ -1266,5 +1456,6 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "skills": "skills/"
 }

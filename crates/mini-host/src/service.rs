@@ -48,7 +48,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{oneshot, watch};
 
 pub const CAPABILITY: &str = "host.service";
-pub const OPS: &[&str] = &["start", "stop", "status", "probe"];
+pub const OPS: &[&str] = &["start", "stop", "status", "probe", "request"];
 pub const MAX_PER_APP: usize = 4;
 pub const MAX_TOTAL: usize = 16;
 const LOG_TAIL: usize = 16 * 1024;
@@ -447,13 +447,17 @@ impl Capability for ServiceCap {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let svcs = self.0.clone();
         Box::pin(async move {
+            // The app whose code makes the call (set by the host from the worker or view, never from the arguments), whoever
+            // it acts for: a worker answering the person, an agent or another app reaches its own helper and no other's
+            // (the rule `schedule` has, schedule.rs `owner`).
             let app_id = match (&call.actor, call.app_id.as_deref()) {
-                (Actor::App { app_id }, Some(a)) if a == app_id => app_id.clone(),
-                (Actor::Agent { app_id, .. }, Some(a)) if a == app_id => app_id.clone(),
+                (_, Some(app)) if !app.is_empty() => app.to_string(),
+                (Actor::App { app_id }, None) if !app_id.is_empty() => app_id.clone(),
                 _ => return Err(MiniError::forbidden("Only the app itself can manage its services.")),
             };
             let out = match call.op.as_str() {
-                "start" => start(&svcs, &app_id, &call.constraints, &call.args).await?,
+                "start" => start(&svcs, &app_id, &call.context, &call.constraints, &call.args).await?,
+                "request" => request(&svcs, &app_id, &call.args).await?,
                 "stop" => {
                     let id = service_id(&call.args)?;
                     match svcs.get(&app_id, &id) {
@@ -581,12 +585,53 @@ pub fn resolve_command(entry: &str, data_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// `request {id, path, method?, body?}` → `{status, contentType, body}`: a worker has no HTTP of its own, so its actions (and
+/// through them the agent, a schedule or another app) reach the app's own running helper here. `body` goes out as JSON.
+async fn request(svcs: &Arc<Services>, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let id = service_id(args)?;
+    let svc = svcs.get(app_id, &id).filter(|v| v.running()).ok_or_else(|| MiniError::not_found("That service is not running."))?;
+    let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
+    let path = args.get("path").and_then(Value::as_str).unwrap_or("/");
+    if !path.starts_with('/') || path.len() > 8192 || path.split('?').next().is_some_and(|p| p.contains("..")) || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
+        return Err(MiniError::invalid("`path` must start with / and be a plain, encoded path."));
+    }
+    let method = args.get("method").and_then(Value::as_str).unwrap_or("GET");
+    if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") {
+        return Err(MiniError::invalid("`method` must be GET, POST, PUT or DELETE."));
+    }
+    let body = match args.get("body") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(v) => serde_json::to_vec(v).map_err(|e| MiniError::invalid(e.to_string()))?,
+    };
+    if body.len() > MAX_PROXY_BODY {
+        return Err(MiniError::invalid("The request is larger than 2 MB."));
+    }
+    let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
+        .await
+        .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
+        .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    let is_json = ctype.as_deref().is_some_and(|c| c.contains("json"));
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let body = if is_json { serde_json::from_str(&text).unwrap_or(Value::String(text)) } else { Value::String(text) };
+    Ok(json!({ "status": status, "contentType": ctype, "body": body }))
+}
+
 fn free_port() -> MiniResult<u16> {
     let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free port: {e}")))?;
     Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
 }
 
-async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &Value) -> MiniResult<Value> {
+/// The installed package's own folder: `${appDir}` in a helper's arguments, so an app can bring its server with it.
+fn app_dir(svcs: &Services, app_id: &str, ctx: &mini_contract::Context) -> MiniResult<PathBuf> {
+    let state = svcs.state.get().and_then(Weak::upgrade).ok_or_else(|| MiniError::internal("the host is stopping"))?;
+    let app = match crate::apps::visible_app_arc(&state, ctx, app_id)? {
+        Some(a) => a,
+        None => crate::apps::find_app_arc(&state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+    };
+    std::fs::canonicalize(&app.dir).map_err(|e| MiniError::internal(format!("the app's folder: {e}")))
+}
+
+async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context, constraints: &Value, args: &Value) -> MiniResult<Value> {
     let id = service_id(args)?;
     if svcs.state.get().and_then(Weak::upgrade).is_some_and(|st| crate::background::paused(&st)) {
         return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it from Mini's icon menu or in Settings > General > Background, then start the service.").with_detail(json!({ "reason": "background_paused" })));
@@ -649,15 +694,34 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
         return Err(MiniError::invalid("A stdio helper has no port: drop `${port}` or the stdio transport."));
     }
     let port = if wants_port { Some(free_port()?) } else { None };
-    let argv: Vec<String> = raw_args.iter().map(|a| expand(a, &data_dir, port)).collect();
+    // `confined: true` in the manifest: the system holds the helper to the app's own files, its own data folder and its own
+    // port, with no way out to the network (mini-caps confine.rs). Where that cannot be done, it does not start.
+    let confined = constraints.get("confined").and_then(Value::as_bool) == Some(true);
+    let own_dir = if confined || raw_args.iter().any(|a| a.contains("${appDir}")) { Some(app_dir(svcs, app_id, ctx)?) } else { None };
+    let argv: Vec<String> = raw_args
+        .iter()
+        .map(|a| match &own_dir {
+            Some(d) => expand(&a.replace("${appDir}", &d.to_string_lossy()), &data_dir, port),
+            None => expand(a, &data_dir, port),
+        })
+        .collect();
 
-    let mut cmd = tokio::process::Command::new(&path);
+    let mut cmd = if confined {
+        let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
+        let limits = mini_caps::confine::Confine { read: own_dir.into_iter().collect(), write: vec![data], port, network: false };
+        mini_caps::confine::command(&path, &limits)?
+    } else {
+        tokio::process::Command::new(&path)
+    };
     let stdin = if stdio { Stdio::piped() } else { Stdio::null() };
     cmd.args(&argv).current_dir(&data_dir).env_clear().stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     for k in PASS_ENV {
         if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
         }
+    }
+    if confined {
+        cmd.env("HOME", &data_dir).env("TMPDIR", &data_dir);
     }
     cmd.kill_on_drop(true);
     #[cfg(unix)]

@@ -1,16 +1,26 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
-import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderId, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, reminderId, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
 type Reminder = { id: string; text: string; when: string; nextAt: number | null };
 
+type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
+type Process = { code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } };
+const ran = (r: Process): Ran => {
+  const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
+  return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
+};
+
 export type Actions = {
   "platform.guide.v1": { input: { capability?: string }; output: { capabilities: CapabilityGuide[] } };
   "platform.web.fetch.v1": { input: { method?: string; url: string; headers?: Record<string, string>; body?: string }; output: { status: number; headers: Json; body: string; truncated: boolean; binary: boolean } };
   "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
+  "platform.project.new.v1": { input: { name: string; title?: string; stack: string }; output: { folder: string; files: string; readme: string } };
+  "platform.project.run.v1": { input: { folder: string; command: string; args?: string[]; timeoutMs?: number }; output: Ran };
+  "platform.project.packages.v1": { input: { folder: string; packages?: string[] }; output: Ran };
   "platform.git.status.v1": { input: Empty; output: Json };
   "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
   "platform.git.log.v1": { input: { limit?: number }; output: Json };
@@ -59,6 +69,21 @@ export default defineWorker<Actions>({
     const r = await ctx.cap<{ code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } }>("host.process", "run", commandRun(input));
     const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
     return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
+  },
+
+  // PROOF (docs/design/advanced-apps.md): an app as a folder of files, built the way a coding agent works.
+  async "platform.project.new.v1"(input, ctx) {
+    const p = newProject(input);
+    const r = ran(await ctx.cap<Process>("host.process", "run", { command: "mini", args: ["app", "new", p.name, "--stack", p.stack, "--title", p.title], timeoutMs: 30_000 }));
+    if (r.code !== 0) throw coded("invalid_input", (r.stderr || r.stdout).trim() || "The project could not be made.");
+    const readme = await ctx.cap<Process>("host.process", "run", { command: "cat", args: [`${p.name}/README.md`] });
+    return { folder: p.name, files: r.stdout, readme: readme.stdout ?? "" };
+  },
+  async "platform.project.run.v1"(input, ctx) {
+    return ran(await ctx.cap<Process>("host.process", "confined", projectRun(input)));
+  },
+  async "platform.project.packages.v1"(input, ctx) {
+    return ran(await ctx.cap<Process>("host.process", "confined", projectPackages(input)));
   },
 
   async "platform.git.status.v1"(_input, ctx) {

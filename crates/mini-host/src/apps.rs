@@ -769,6 +769,9 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.process" => "Run programs on this computer".into(),
         "host.service" => {
             let cmds = c.constraints.get("commands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
+            if c.constraints.get("confined").and_then(|v| v.as_bool()) == Some(true) {
+                return format!("Run its own program in the background with {}. It can use only this app's own files and data, and cannot reach the internet", cmds.unwrap_or_default());
+            }
             match cmds {
                 Some(cmds) => format!("Run helper programs in the background: {cmds}"),
                 None => "Run helper programs in the background".into(),

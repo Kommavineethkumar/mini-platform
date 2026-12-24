@@ -12,6 +12,7 @@ pub use roots::file_within;
 pub mod agent_cli;
 pub mod agent_status;
 pub mod condense;
+pub mod confine;
 mod docs;
 pub mod fg_proc;
 pub mod fs;
