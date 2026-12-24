@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Fieldset, ListRow, Segmented, Select, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { POLLS_MAX, type Counted } from "@mini/types/teamPolls";
+import { POLLS_MAX, canReopen, type Counted } from "@mini/types/teamPolls";
 import { announce } from "../state/announce";
 import { askedRoom, loadAsked } from "../state/askedRoom";
 import { canMakeTask, openTask } from "../state/itemTask";
@@ -11,6 +11,7 @@ import { STANDS, nextMoved, readNext, standsOf } from "../state/lookBackStore";
 import { QUESTION_MAX, closeChoices, readyQuestion } from "../state/itemQuestionLogic";
 import { YES_NO, askPoll, closePoll, closePolls, draftIn, dropPoll, keepDraftIn, makeOfPoll, mayAnswer, pollsHere, pollsSheet, reopenPoll, sawPolls, taskWords, type PollDraft } from "../state/pollsStore";
 import { placeName, placeWord } from "../state/starters";
+import { randomWord } from "../state/starterValues";
 import { eventTaps, toast } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { PlaceTask } from "./PlaceTask";
@@ -25,7 +26,7 @@ export function PollsDialog() {
 }
 
 /** A new one closes by itself, a week from now at most, so that no poll is forgotten. */
-const blank = (): PollDraft => ({ text: "", answers: ["", ""], several: false, closes: closeChoices(Date.now()).at(-1)?.id ?? "" });
+const blank = (): PollDraft => ({ id: randomWord(12), text: "", answers: ["", ""], several: false, closes: closeChoices(Date.now()).at(-1)?.id ?? "" });
 const OVER = 5;
 /** The keyboard goes to the list itself, when what was pressed is gone. */
 const LIST = "list";
@@ -118,7 +119,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     return (mine || make) && <div class="poll-acts">
       {make && <Button size="sm" kind="ghost" icon="kanban" disabled={busy} label={`Make a task: ${c.poll.question.text}`} onClick={() => { setError(undefined); go.current = "input"; setTask(c.poll.key); }}>Make a task…</Button>}
       {mine && <>{c.tally.open ? <Button size="sm" kind="ghost" disabled={busy} label={`Close the poll: ${c.poll.question.text}`} onClick={() => void close(c)}>Close the poll</Button>
-        : <Button size="sm" kind="ghost" disabled={busy || full} label={`Open again: ${c.poll.question.text}`} onClick={() => void act(() => reopenPoll(scope, c.poll.key), `[data-poll="${c.poll.key}"] .poll-q`)}>Open again</Button>}
+        : canReopen(c.poll, Date.now()) && <Button size="sm" kind="ghost" disabled={busy || full} label={`Open again: ${c.poll.question.text}`} onClick={() => void act(() => reopenPoll(scope, c.poll.key), `[data-poll="${c.poll.key}"] .poll-q`)}>Open again</Button>}
       <Button size="sm" kind="ghost" disabled={busy} label={`Take out: ${c.poll.question.text}`} onClick={() => void drop(c)}>Take out</Button></>}
     </div>;
   };

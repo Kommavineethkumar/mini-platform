@@ -1313,7 +1313,7 @@ export type BridgeMessage =
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
   | { mini: 1; type: "widgets.suggest.result"; re: string; accepted: boolean; reason?: string }
-  | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
+  | { mini: 1; type: "suggestions"; cards: SuggestionCard[]; /** The goals started in this workspace (startGoals.ts), oldest first. */ goals?: string[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
   // Dashboard that writes itself (labs.dashwrite): shell → the Dashboard `dashwrite {on, hints}` (what Mini noticed on this device, per

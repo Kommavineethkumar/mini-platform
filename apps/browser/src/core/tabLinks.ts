@@ -95,7 +95,7 @@ export function copyLinkFlags(s: Pick<TabsState, "tabs">): CopyLinkFlags {
   const groupFirst = new Map<string, string>();
   const groups = new Set<string>();
   for (let i = 0; i < s.tabs.length; i++) {
-    const t = s.tabs[i]!;
+    const t = s.tabs[i];
     if (all && (!t.group || groups.has(t.group))) continue;
     const url = shareable(t);
     if (!url) continue;

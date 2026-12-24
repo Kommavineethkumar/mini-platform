@@ -37,7 +37,7 @@ beforeAll(async () => {
 const posted = new WeakMap<object, unknown[]>();
 Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
   configurable: true,
-  get() { let l = posted.get(this); if (!l) posted.set(this, (l = [])); return { postMessage: (d: unknown) => { l!.push(d); } }; },
+  get() { let l = posted.get(this); if (!l) posted.set(this, (l = [])); return { postMessage: (d: unknown) => { l.push(d); } }; },
 });
 
 let root: HTMLDivElement;

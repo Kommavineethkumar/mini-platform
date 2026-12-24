@@ -91,7 +91,7 @@ describe("Settings: Privacy and data", () => {
     const before = Date.now();
     await click([...document.querySelectorAll("button")].filter((b) => b.textContent === "Delete history").at(-1));
     await settle();
-    const since = (clear.mock.calls[0]![0] as { since: number }).since;
+    const since = (clear.mock.calls[0][0] as { since: number }).since;
     expect(since).toBeGreaterThanOrEqual(before - 3_600_000 - 1000);
     expect(since).toBeLessThanOrEqual(Date.now() - 3_600_000);
     expect(text()).toContain("Cleared 12 visits.");
