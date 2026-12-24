@@ -1,0 +1,49 @@
+/* What changed since your last commit (Labs, labsGitMarks). The word says it; its colour only helps. */
+.git-mark { font-variant-numeric: tabular-nums; color: var(--ink2); }
+.git-mark[data-mark="new"] { color: var(--ok-ink); }
+.git-mark[data-mark="deleted"] { color: var(--danger-ink); }
+.git-mark[data-mark="conflict"] { color: var(--warn-ink); }
+.git-mark[data-mark="inside"] { color: var(--muted); }
+/* The word takes the date's place where the column is narrow; the row's own hint still has the date. */
+@container (max-width: 440px) { .file-row.marked:not(.with-sub) .row-date { display: none; } }
+/* A deleted file: there to read, not to work with. */
+.file-row.gone { color: var(--muted); }
+.file-row.gone .file-name { text-decoration: line-through; text-decoration-color: var(--faint); }
+/* One filter more may not fit beside the others: the last goes under them rather than out of sight. */
+.quick-filters:has(.git-count) { flex-wrap: wrap; }
+.quick-filters .git-count { margin-left: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.quick-filters [aria-pressed="true"] .git-count { color: inherit; }
+
+/* The bar over the open file: File | What changed, then what the change comes to. */
+.preview-content.git-away { display: none; }
+.git-diff { container-type: inline-size; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+.git-diff.away { flex: none; }
+.git-bar { display: flex; flex: none; align-items: center; gap: var(--sp-3); min-height: 38px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.git-bar > .mini-seg { flex: none; }
+.git-line { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.git-counts { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.git-counts .add { color: var(--ok-ink); }
+.git-counts .del { color: var(--danger-ink); }
+.git-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.git-diff > .cmp-body { flex: 1; border-radius: 0; box-shadow: none; /* style-ok: it fills the pane, which has its own edges */ }
+
+/* The history of a file. */
+.git-commits { display: flex; flex-direction: column; margin: var(--sp-2) 0; padding: 0; list-style-type: ""; }
+.git-commits button { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--hit); padding: var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.git-commits button:hover { background: var(--hover); }
+.git-commits button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.git-commits button > .mk-icon, .git-commits button > svg { flex: none; color: var(--faint); }
+.git-commit-text { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.git-commit-text strong { overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.git-commit-text small { display: flex; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.git-commit-text small > * { flex: none; }
+.git-commit-text .git-who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-commit-head { display: flex; flex: none; flex-direction: column; align-items: flex-start; }
+.git-commit-head h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
+.git-commit-head h3:focus { outline: none; }
+.git-commit-head p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.git-commit .git-bar { padding: 0; border-bottom: 0; }
+.git-commit .cmp-body { border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: hairline ring */ }
+
+/* Narrow: the switch, the counts and the steps stay; the sentence goes to a screen reader. */
+@container (max-width: 520px) { .git-bar { gap: var(--sp-2); } .git-diff:not(.away) .git-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .git-bar .cmp-steps { margin-left: auto; } }

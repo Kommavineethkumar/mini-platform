@@ -30,6 +30,8 @@ export interface Desk {
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
   cook: (id: string, servings?: number) => void;
+  /** Puts a text into Notes as a new note. Not there while Notes is not installed or is off. `done`: what is said then. */
+  toNote?: (text: string, done: string) => void;
 }
 
 /** The lines of a dish as they are typed, headings with their colon. */

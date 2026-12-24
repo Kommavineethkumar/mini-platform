@@ -13,6 +13,7 @@ import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
 import { Avatar, confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
+import { messagesFor } from "../messagesClient";
 import { bare, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
@@ -28,12 +29,6 @@ import { aboutWords, named, openItem, titleRefusal, useItemDiscussions, type Abo
 import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
-
-/** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
-export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
-  const m = mini.messages;
-  return typeof m.at === "function" ? m.at({ account: s.account, org: bare(s.org.id) }) : m;
-}
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
 const explain = (e: unknown): string => {

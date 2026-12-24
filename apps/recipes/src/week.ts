@@ -120,7 +120,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       }
       continue;
     }
-    for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" ? {} : { byHand: true }) });
+    for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" || h.event ? {} : { byHand: true }) });
     if (r.schedule.kind === "cron") {
       patterns.push(base);
       const at = r.host?.nextAt;
