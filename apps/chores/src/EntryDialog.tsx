@@ -18,7 +18,7 @@ export function EntryDialog({ name, entry, today, onSave, onRemove, onClose }: {
   }
   const save = () => run(() => onSave(date, note));
   return (
-    <Dialog title={entry ? "Change this entry" : "Done on another day"} sub={name} width={380} onClose={onClose}
+    <Dialog title={entry ? "Change this entry" : "Done on another day"} sub={name} width={380} typed={[date, note]} onClose={onClose}
       footer={<>
         {onRemove && <span class="ch-foot-start"><Button kind="danger" disabled={busy} onClick={() => void run(onRemove)}>Remove</Button></span>}
         <Button onClick={onClose}>Cancel</Button>

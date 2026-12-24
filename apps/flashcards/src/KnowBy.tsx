@@ -63,7 +63,7 @@ export function SetDay({ team, deck, tell, onClose }: { team: TeamDecks; deck: {
     return team.setDay(deck.id, deck.name, day).then((before) => { onClose(); tell(`Everyone sees it: know it by ${dayWords(day, today)}.`, async () => { await team.setDay(deck.id, deck.name, before); }); });
   };
   return (
-    <Ask title={was === undefined ? "Set a day to know it by" : "Change the day"} sub={deck.name} verb={was === undefined ? "Set the day" : "Save the day"} onClose={onClose} act={save}>
+    <Ask title={was === undefined ? "Set a day to know it by" : "Change the day"} sub={deck.name} verb={was === undefined ? "Set the day" : "Save the day"} typed={[date]} onClose={onClose} act={save}>
       {(submit) => <>
         <fieldset class="when" aria-label="When" onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}><DateField label="Know it by" value={date} min={clockOf(Date.now()).date} onInput={setDate} /></fieldset>
         <p class="muted">Everyone in {team.place} sees it with the deck, and how many cards a day it takes them. How far each of you is stays yours.</p>

@@ -33,10 +33,10 @@ import type { EditConfirmation } from "./edits";
 import { cardWords } from "@mini/boardkit";
 import { cardName, cardOf } from "./cards";
 import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
-import { frameTitle, layerName, layerRowName, shapeName, threadsAt } from "./review";
+import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  descendants, isBox, isConnector, isDrawn, isKnown, type End, type Rect, type Shape, type ShapeId, type Tree,
+  descendants, isBox, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
@@ -138,6 +138,8 @@ export interface BoardViewProps {
   focusNote?: import("preact").ComponentChild;
   /** Dot vote (Labs): the note at the top while a vote runs. */
   voteNote?: import("preact").ComponentChild;
+  /** Whether that vote takes dots now. */
+  voting?: boolean;
   /** Find on the board (Labs): the bar at the top while finding; the board's other top notes sit below it. */
   findNote?: import("preact").ComponentChild;
   /** Speaker notes (Labs): the panel that writes a slide's notes, docked at the board's bottom right. */
@@ -392,7 +394,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, cheer, peek, timer, focusNote, voteNote, laser, edges, follow, spotlight, roll, hop } = p;
+  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, cheer, peek, timer, focusNote, voteNote, voting = false, laser, edges, follow, spotlight, roll, hop } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -943,7 +945,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}${selectedCard ? `. ${cardName(selectedCard)}, ${cardWords(selectedCard).replace(/\n+/g, ", ")}${readOnly ? "" : ". Enter changes it"}` : ""}`;
   // Said after that name: which shape is selected, or where the shapes can be read one by one. A card's name is in the label already.
   const onlyShape = onlySelected !== undefined && !selectedCard ? store.current.doc.get(onlySelected) : undefined;
-  const boardHint = onlyShape ? selectedWords([p.things?.name(onlySelected as ShapeId) ?? layerName(onlyShape)]) : count && !selectedCard ? "Layers, in the More menu, lists every shape." : "";
+  const boardHint = onlyShape ? selectedWords([p.things?.name(onlySelected as ShapeId) ?? layerName(onlyShape)]) : count && !selectedCard ? "Page Down and Page Up go from shape to shape. Layers, in the More menu, lists them all." : "";
   const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
   const pressEnd = () => setHeldLabel(null);
   // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.
@@ -1010,7 +1012,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       )}
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
-          <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
+          <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="application" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
             onContextMenu={(e) => { openPressMenu(e); pressEnd(); }} onKeyDown={keyPressMenu}
@@ -1242,7 +1244,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {past.overlay}
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
-      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate })} onClose={keysHelp.close} />}
+      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate, vote: voting })} onClose={keysHelp.close} />}
     </div>
   );
 }
@@ -1372,16 +1374,6 @@ function LayersList({
   // the ones that load as it scrolls are no change, and a board of thousands costs no more than one of sixty.
   useListMotion(layersRef, visible.slice(0, LAYERS_FIRST), { selector: LAYERS_MOVING, view: `${boardKey}\n${query}\n${[...folded].join(" ")}` });
   const selectedSet = new Set(selection);
-  // What the eye reads off the board and the indent: the frame a shape is in, and the ends of a connector whose name does not say both.
-  const where = (id: ShapeId, s: Shape): string => {
-    const { doc, tree } = store.current;
-    const named = (of: ShapeId) => { const at = doc.get(of); return at ? layerName(at) : "a removed shape"; };
-    const end = (e: End) => ("shape" in e ? named(e.shape) : "");
-    const ends = isConnector(s) && !nameOf(id).startsWith(`${layerName(s)}: `) ? [end(s.from), end(s.to)] : [];
-    const joins = ends[0] && ends[1] ? `, from ${ends[0]} to ${ends[1]}` : ends[0] ? `, from ${ends[0]}` : ends[1] ? `, to ${ends[1]}` : "";
-    const parent = tree.parents.get(id);
-    return `${joins}${parent && parent !== "root" ? `, in ${named(parent as ShapeId)}` : ""}${isLocked(s) ? ", locked" : ""}${store.current.off.has(id) ? ", hidden" : ""}`;
-  };
   // A shape picked on the board brings its row into view with a short highlight; a row picked here is already in view.
   const picked = useRef<ShapeId | null>(null);
   const opened = useRef(false);
@@ -1501,7 +1493,7 @@ function LayersList({
         const s = store.current.doc.get(id);
         if (!s) return null;
         if (id === renaming) return <li key={id} data-flip-key={id} style={{ paddingLeft: rowIndent(depth(store.current.tree, id)) }}><LayerRename shape={s} onDone={doneRow(id)} /></li>;
-        return <LayerRow key={id} id={id} shape={s} name={nameOf(id)} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={where(id, s)} pick={pick} start={startRow} menu={menuRow} holds={holds(id)} folded={folded.has(id)} fold={fold} tab={id === stopAt} off={store.current.off.has(id)} flag={flag ? flagRow : undefined} />;
+        return <LayerRow key={id} id={id} shape={s} name={nameOf(id)} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={layerWhere(id, store.current)} pick={pick} start={startRow} menu={menuRow} holds={holds(id)} folded={folded.has(id)} fold={fold} tab={id === stopAt} off={store.current.off.has(id)} flag={flag ? flagRow : undefined} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
     </ul>

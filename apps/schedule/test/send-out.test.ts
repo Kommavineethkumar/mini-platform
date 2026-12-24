@@ -41,4 +41,18 @@ describe("the way back", () => {
     expect(occurrenceAt([stored({ ...base, repeat: "weekly" })], { eventId: "e1", day: "2026-12-29" })?.occurrence).toBeUndefined();
     expect(occurrenceAt([], { eventId: "e1", day: "2026-12-28" })?.occurrence).toBeUndefined();
   });
+
+  it("opens the event another app asks for by its id, a repeating one on the day after the @, else on its next day", () => {
+    const asked = (id: unknown) => readEventAt({ intent: "show.event", data: { id, day: "2020-01-01" }, from: "com.example.app" }, at(10, 9));
+    expect(asked("e1@2026-12-28")).toEqual({ eventId: "e1", day: "2026-12-28" });
+    expect(asked("e1")).toEqual({ eventId: "e1", day: "2026-12-10", next: true });
+    // A calendar's own id may have an @ of its own.
+    expect(asked("7f@google.com")).toMatchObject({ eventId: "7f@google.com" });
+    expect(asked("e1@2026-02-31")).toMatchObject({ eventId: "e1@2026-02-31" });
+    for (const id of ["", 7, null, "a\nb"]) expect(asked(id)).toBeNull();
+    const found = (value: ScheduleEvent) => occurrenceAt([stored(value)], asked("e1") as NonNullable<ReturnType<typeof readEventAt>>)?.occurrence?.day;
+    expect(found(base)).toBe("2026-12-28");
+    expect(found({ ...base, start: at(1, 10), end: at(1, 11) })).toBe("2026-12-01");
+    expect(found({ ...base, start: at(1, 10), end: at(1, 11), repeat: "weekly" })).toBe("2026-12-15");
+  });
 });

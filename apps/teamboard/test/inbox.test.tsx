@@ -91,7 +91,7 @@ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () 
 const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await flush(); };
 const click = async (el: Element | undefined | null) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement | undefined;
-const tab = (text: string) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.trim() === text);
+const tab = (text: string) => [...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent?.trim() === text);
 const need = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected something here"); return v; };
 const rows = () => [...document.querySelectorAll<HTMLElement>(".tb-in-row")];
 const rowTitles = () => rows().map((r) => r.querySelector(".tb-in-title")?.textContent);
@@ -393,7 +393,7 @@ it("distinguishes removable same-name Mail recipients by their existing exact ch
   await mount(TEAM);
   await click(btn("New"));
   const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-  await click([...dialog.querySelectorAll('[role="tab"]')].find(t => t.textContent?.trim() === "Mail"));
+  await click([...dialog.querySelectorAll('[role="radio"]')].find(t => t.textContent?.trim() === "Mail"));
   const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
   await focus(to);
   await type(to, "Cal");
@@ -425,7 +425,7 @@ it.each(["keyboard", "pointer", "unfocused"] as const)(
     await mount(TEAM);
     await click(btn("New"));
     const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-    await click([...dialog.querySelectorAll('[role="tab"]')].find(tab => tab.textContent?.trim() === "Mail"));
+    await click([...dialog.querySelectorAll('[role="radio"]')].find(tab => tab.textContent?.trim() === "Mail"));
     const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
     const subject = need(dialog.querySelector<HTMLInputElement>('input:not([role="combobox"])'));
     const body = need(dialog.querySelector("textarea"));
@@ -480,7 +480,7 @@ describe("the list", () => {
       expect(rows()).toHaveLength(0);
       await click(need(btn("Clear filters")));
       expect(search.value).toBe("");
-      expect(tab("All")?.getAttribute("aria-selected")).toBe("true");
+      expect(tab("All")?.getAttribute("aria-checked")).toBe("true");
       expect(btn("Clear filters")).toBeUndefined();
       expect(btn("Unread")?.getAttribute("aria-pressed")).toBe("false");
       expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
@@ -1656,7 +1656,7 @@ it.each(["recover", "keyboard retry", "close", "new scope", "refused", "queued"]
       await mount(TEAM);
       await click(btn("New"));
       const dialog = () => need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-      const kind = [...dialog().querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail");
+      const kind = [...dialog().querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail");
       await click(kind);
       await type(need(dialog().querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
       const label = [...dialog().querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject");
@@ -1970,7 +1970,7 @@ it.each(["Escape", "header Close", "backdrop", "explicit Cancel", "clean header 
       await click(btn("New"));
       const dialog = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]');
       const editor = need(dialog());
-      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await click([...editor.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
       const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
       const label = need([...editor.querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject"));
       const subj = need(document.getElementById(label.htmlFor)) as HTMLInputElement;
@@ -2036,7 +2036,7 @@ it("locks new Mail wording and To until the exact first send settles, then resto
     await mount(TEAM);
     await click(btn("New"));
     const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-    await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+    await click([...dialog.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
     const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
     await type(to, PRIYA);
     await key(to, "Enter");
@@ -2100,7 +2100,7 @@ it.each(["finished edits before repaint", "subject composition", "message compos
       await mount(TEAM);
       await click(btn("New"));
       const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-      await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await click([...dialog.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
       await type(need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
       const subjectLabel = need([...dialog.querySelectorAll("label")].find(el => el.textContent === "Subject"));
       const subj = need(document.getElementById(subjectLabel.htmlFor)) as HTMLInputElement;
@@ -2294,7 +2294,7 @@ it.each(["Channel", "Direct message"] as const)(
 
     expect(fake.created).toEqual([]);
     expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
-    expect(next.getAttribute("aria-selected")).toBe("true");
+    expect(next.getAttribute("aria-checked")).toBe("true");
     await prepare(to);
     await click(footer(to));
     expect(fake.created).toEqual([to === "Channel"
@@ -2337,10 +2337,10 @@ it.each([
     expect(spy).toHaveBeenCalledExactlyOnceWith(mode.from === "Channel"
       ? { kind: "channel", title, scope: { kind: "workspace", id: "ws1" }, members: [] }
       : { kind: "dm", members: [PRIYA] });
-    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.getAttribute("aria-checked")).toBe("true");
     expect(next.closest("fieldset")?.disabled).toBe(true);
     await act(() => next.click());
-    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.getAttribute("aria-checked")).toBe("true");
     expect(fake.created).toEqual([]);
 
     await act(async () => { release(); await held; });
@@ -2349,7 +2349,7 @@ it.each([
       expect(next.closest("fieldset")?.disabled).toBe(false);
       expect(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')?.value).toBe(title);
       await click(next);
-      expect(next.getAttribute("aria-selected")).toBe("true");
+      expect(next.getAttribute("aria-checked")).toBe("true");
       expect(fake.created).toEqual([]);
     } else {
       await vi.waitFor(() => expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).toBeNull());
@@ -2628,7 +2628,7 @@ it.each(["selected chip", "same-turn text", "same-turn blur", "first Escape in p
       await mount(TEAM);
       await click(btn("New"));
       const editor = need(host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]'));
-      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await click([...editor.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
       const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
       const headerClose = need(editor.querySelector<HTMLButtonElement>('button[aria-label="Close"]'));
       const review = () => host.querySelector('[role="alertdialog"][aria-label="Discard this mail draft?"]');

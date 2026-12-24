@@ -10,4 +10,8 @@
 .activity-who { color: var(--ink2); font-weight: var(--fw-medium); }
 .activity-at { white-space: nowrap; }
 .activity-off { display: block; }
+.activity-yours { flex: none; display: inline-flex; color: var(--muted); }
 .activity-more { padding-inline: var(--sp-2); }
+/* What became of what the person handed over before they were away: one line above the list, with its way back. */
+.activity-away { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3) var(--sp-2); }
+.activity-away p { margin: 0; font-size: var(--fs-sm); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
