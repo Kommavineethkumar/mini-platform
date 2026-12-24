@@ -117,12 +117,50 @@ pub fn site_for_action(def: &ActionDef, input: &Value) -> Option<String> {
 /// Input keys that name one recipient of a call, in priority order (a bound task yes, TRUST-HOST.md).
 const RECIPIENT_KEYS: [&str; 3] = ["to", "recipient", "email"];
 
-/// The place a call reaches, for binding a task yes to it (`detail.bind`): its site (the lower-case host), else its
+/// Commands the sandbox holds in: the workspace folder only, no internet, refused where this computer can't enforce it
+/// (docs/dev/COMMAND_SANDBOX.md).
+pub const HELD_IN_COMMAND: &str = "platform.command.run.v1";
+pub const PLATFORM_APP: &str = "dev.mini.platform";
+
+/// The whole command a call runs, with its arguments and its folder: what a task yes for a command is bound to, so a yes to
+/// `npm test` covers `npm test` there and no other command. `None` when the call names no folder, unless it is held in: then
+/// it is the workspace's own.
+fn command_bind(def: &ActionDef, input: &Value) -> Option<String> {
+    let props = declared_properties(def)?;
+    let key = ["command", "cmd"].into_iter().find(|k| props.contains_key(*k))?;
+    let command = input[key].as_str().map(str::trim).filter(|c| !c.is_empty())?;
+    let line = trust_model::command_line(command, &input["args"]);
+    match input["cwd"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(cwd) => Some(format!("{line} in {cwd}")),
+        None => (def.id == HELD_IN_COMMAND).then_some(line),
+    }
+}
+
+/// Is this call one a person may allow again for the same task: a command that only looks (`ls`, `git status`) or is the
+/// project's own test, check or build, held in to the workspace folder, on a computer where the sandbox's own check has shown
+/// that it holds? Everything else about it stays as it was: it is asked about, in every mode, and the yes covers that one
+/// command. `platform.command.online.v1` and `.outside.v1` are other actions and never this.
+async fn held_in_check(state: &HostState, app_id: &str, def: &ActionDef, input: &Value) -> bool {
+    if def.id != HELD_IN_COMMAND || app_id != PLATFORM_APP {
+        return false;
+    }
+    let line = input["command"].as_str().map(|c| trust_model::command_line(c, &input["args"]));
+    if trust_model::command_risk(line.as_deref()) == Risk::High {
+        return false;
+    }
+    let profile = state.profile.clone();
+    tokio::task::spawn_blocking(move || mini_caps::holds_commands_in(&profile)).await.unwrap_or(false)
+}
+
+/// The place a call reaches, for binding a task yes to it (`detail.bind`): for a command the command itself, else its site (the lower-case host), else its
 /// declared `path` or `cwd` as given, else its one recipient (a declared `to`, `recipient` or `email` that is a single
 /// address, lower-cased). Only from keys the action's schema declares. More than one recipient, or none, binds nothing.
 pub fn bind_for_action(def: &ActionDef, input: &Value) -> Option<(&'static str, String)> {
     if let Some(site) = site_for_action(def, input) {
         return Some(("site", site));
+    }
+    if declared_properties(def).is_some_and(|p| p.contains_key("command") || p.contains_key("cmd")) {
+        return command_bind(def, input).map(|c| ("command", c));
     }
     if let Some((k, v)) = where_key_for_action(def, input) {
         if matches!(k, "path" | "cwd") && !v.is_empty() {
@@ -1195,7 +1233,7 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
             if risk == Risk::High || matches!(kind, ActionKind::Pay | ActionKind::Install) {
                 return Err(trust_refusal("This can only be allowed once.", "task_yes_not_offered"));
             }
-            if decision == Decision::AllowTask && matches!(kind, ActionKind::Send | ActionKind::Delete | ActionKind::Share) {
+            if decision == Decision::AllowTask && (matches!(kind, ActionKind::Send | ActionKind::Delete | ActionKind::Share) || trust_model::held_in(r)) {
                 return Err(trust_refusal("Allow this for the task only at the place it reaches.", "task_yes_needs_place"));
             }
         }
@@ -1203,6 +1241,9 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     }
     if decision != Decision::AllowAlways || by.starts_with("org:") {
         return Ok(None);
+    }
+    if trust_model::held_in(r) {
+        return Err(trust_refusal("A command can be allowed once, or again for this task.", "lasting_needs_ledger"));
     }
     let Some((default_ms, max_ms)) = trust_model::expiry_for(risk).filter(|_| !trust_model::lasting_needs_ledger(kind)) else {
         return Err(trust_refusal("A lasting yes for this is made in Settings, not here.", "lasting_needs_ledger"));
@@ -2144,6 +2185,11 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let Some(k) = def.card.as_ref().and_then(|c| c.kind) {
                     detail["cardKind"] = json!(k);
                 }
+                let held_in = stain.is_none() && held_in_check(state, &app.id, &def, &req.input).await;
+                if held_in {
+                    detail["heldIn"] = json!(true);
+                }
+                let risk = if held_in { Risk::Medium } else { risk_for(def.side_effect) };
                 if let Some(st) = &stain {
                     detail["stain"] = json!(st);
                 }
@@ -2164,7 +2210,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let (Some(r), Some(level)) = (&asking, leash_level) {
                     detail["leash"] = json!({ "line": format!("rule:{}", r.id), "level": level });
                 }
-                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, app_words::wants(state, &app, &def, &actor), detail, risk_for(def.side_effect), task);
+                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, app_words::wants(state, &app, &def, &actor), detail, risk, task);
                 if let Some(v) = via {
                     crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
                 }
@@ -2183,7 +2229,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 // Agent IDs (Labs): an MCP tool call to a `wag` server names the identity it will sign in with. Information
                 // only: the card's offers are worked out without it.
                 let agent_id = if app.id == crate::mcp_client::APP_ID { state.mcp.agent_id_for(state, &def.id, &actor, Some(&ctx)) } else { None };
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), own: Some(&own), agent_id });
+                // The names behind the ids in the input, for the card's words. Not on a card that goes to the organization's admins:
+                // it says what the call says and nothing the agent read beside it.
+                let known = routed.is_none().then(|| crate::item_names::known(state, &actor, &ctx, &def.id, &req.input));
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), own: Some(&own), agent_id, known: known.as_ref() });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }
@@ -2293,6 +2342,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
             // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
+            // The names beside the ids it gave the agent, so a later card says which note or bill is meant (item_names.rs).
+            crate::item_names::note(state, &actor, &ctx, &def.id, &output);
             if def.side_effect != SideEffect::None {
                 state.widgets.touched(&app.id);
             }
