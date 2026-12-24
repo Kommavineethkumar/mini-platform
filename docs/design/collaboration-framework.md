@@ -250,6 +250,15 @@ Added 2026-12-24. The search in Portal's Messages looks in the messages too, not
 - The newest 20 are shown, then up to 50. It says when there are more than that, and when the oldest were not looked at.
 - It finds nothing the person could not read by opening the conversation. A message that is corrected or taken back is looked for again. A portal that cannot search messages leaves the list as it was.
 
+### Pinned messages
+
+Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin it to the top of its conversation (`apps/portal/src/sections/PinnedMessages.tsx` and `apps/portal/src/usePins.ts`; the portal's side is in `crates/mini-portal/src/service/message_pins.rs`).
+
+- One line stands under the conversation's name with the message pinned last: who wrote it and what it says. A press goes to it, also when it is earlier than what is loaded. Where there are more, "3 pinned" unfolds them all.
+- The list is the conversation's, not one person's: whoever may write there pins and unpins, ten at most, and the form says that everyone sees it. Unpinning has an Undo. Nobody is told, and nobody's unread count moves.
+- It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
+- There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
