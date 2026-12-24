@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -46,6 +46,29 @@
     }
   ],
   "actions": [
+    {
+      "id": "flashcards.launcher.decks.v1",
+      "title": "Find a deck in the launcher",
+      "description": "How Mini's launcher finds a deck by its name. To read the decks, use flashcards.decks.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Only this one, just before the launcher opens it."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "description": "A list screen of the launcher"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "flashcards.decks.list.v1",
       "title": "List flashcard decks",
@@ -1633,6 +1656,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "flashcards.launcher.decks.v1"
+    },
     "commands": [
       {
         "id": "review",

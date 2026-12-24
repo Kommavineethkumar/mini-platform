@@ -45,7 +45,7 @@ export type Actions = {
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
   "cookbook.undo.v1": { input: { id: string }; output: { message: string } };
-  "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
+  "cookbook.launcher.dishes.v1": { input: { query?: string; id?: string }; output: LauncherAnswer };
   "cookbook.widget.tonight.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -363,7 +363,7 @@ export default defineWorker<Actions>({
 
   // ---------------------------------------------------------------- the rest of Mini
 
-  async "cookbook.launcher.dishes.v1"(input, ctx) { return dishesScreen([...(await read(ctx)).rows.values()], typeof input?.query === "string" ? input.query.slice(0, 200) : "", today()); },
+  async "cookbook.launcher.dishes.v1"(input, ctx) { return dishesScreen([...(await read(ctx)).rows.values()], typeof input?.query === "string" ? input.query.slice(0, 200) : "", today(), typeof input?.id === "string" ? input.id : undefined); },
 
   async "cookbook.widget.tonight.v1"(_input, ctx) {
     const day = today(), s = await read(ctx, { days: [day], shopping: true });

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2376,6 +2376,10 @@
         "properties": {
           "query": {
             "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Only this one, just before the launcher opens it."
           }
         }
       },
@@ -2395,6 +2399,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "belongings.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",

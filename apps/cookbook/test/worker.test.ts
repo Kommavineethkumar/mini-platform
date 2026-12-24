@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
+import { checkLauncherScreen, checkLauncherSearch, launcherActionAllowed, launcherCommandsOf, launcherFoundIn } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
 import { SAMPLES } from "../src/samples";
@@ -307,4 +307,16 @@ it("reads junk in storage as nothing", async () => {
   expect(await week()).toEqual([]);
   await add("Dal");
   expect(await names()).toEqual(["Dal"]);
+});
+
+it("answers the launcher's search by name and by an ingredient, and again for one dish by its id", async () => {
+  await add("Dal", ["1 cup red lentils", "2 onions"]);
+  await add("Rice", ["1 cup rice"]);
+  const out = await run("cookbook.launcher.dishes.v1", { query: "onions" }), [dal] = launcherFoundIn(out, manifest);
+  expect(checkLauncherSearch(out, manifest)).toBeNull();
+  expect(launcherFoundIn(out, manifest)).toHaveLength(1);
+  expect(dal).toMatchObject({ title: "Dal", view: "main", params: { dish: dal?.id } });
+  expect(dal?.keywords.join(" ")).toContain("onion");
+  expect(launcherFoundIn(await run("cookbook.launcher.dishes.v1", { query: "Its old name", id: dal?.id }), manifest).map((f) => f.title)).toEqual(["Dal"]);
+  expect(launcherFoundIn(await run("cookbook.launcher.dishes.v1", { query: "Dal", id: "gone" }), manifest)).toEqual([]);
 });

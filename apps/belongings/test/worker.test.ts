@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, checkLauncherSearch, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addDays } from "../src/days";
@@ -266,4 +266,17 @@ describe("the widget and the launcher", () => {
     expect(found.items).toMatchObject([{ title: "Washing machine", subtitle: "Warranty until Mar 2028", actions: [{ do: "open" }, { do: "copy", text: "FD 9907" }] }]);
     expect(found.items[0]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Warranty", value: "Until 10 March 2028" }, { label: "Serial number", value: "FD 9907" }, { label: "Price", value: "€449" }]));
   });
+});
+
+it("answers the launcher's search by name, place, maker and serial number, and again for one thing by its id", async () => {
+  const washer = await add("Washing machine", { maker: "Bosch", place: "Kitchen", serial: "FD 9907" });
+  await add("Drill", { place: "Garage" });
+  const out = await run("belongings.launcher.find.v1", { query: "9907" });
+  expect(checkLauncherSearch(out, manifest)).toBeNull();
+  expect(launcherFoundIn(out, manifest)).toMatchObject([{ id: washer.id, title: "Washing machine", keywords: ["Kitchen", "Bosch", "FD 9907"], view: "main", params: { thing: washer.id } }]);
+  // Renamed since: its id still finds it, and an id that is gone finds nothing.
+  await run("belongings.update.v1", { id: washer.id, name: "Laundry machine" });
+  expect(launcherFoundIn(await run("belongings.launcher.find.v1", { query: "Washing machine", id: washer.id }), manifest).map((f) => f.title)).toEqual(["Laundry machine"]);
+  await run("belongings.delete.v1", { id: washer.id });
+  expect(launcherFoundIn(await run("belongings.launcher.find.v1", { query: "Washing machine", id: washer.id }), manifest)).toEqual([]);
 });

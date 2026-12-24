@@ -1,7 +1,7 @@
 // The actions: the one place that changes decks, for the view, the Agent, the launcher and the widget alike. The rules are in
 // decks.ts and schedule.ts, storage in store.ts; here inputs are checked and answers put together.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import type { WidgetData } from "@mini/types";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   addCard, allCards, at, begin, type Book, byName, type Card, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, learnMore, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
@@ -15,6 +15,8 @@ import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store
 const APP = "dev.mini.flashcards";
 const ADD_MAX = 200;
 const FIND_MAX = 100;
+/** A launcher answer holds at most 200 rows. */
+const SCREEN_ROWS = 200;
 const IDS_MAX = 2 * ADD_MAX;
 
 interface DeckName { id: string; name: string }
@@ -39,6 +41,7 @@ export type Actions = {
   "flashcards.review.undo.v1": { input: { deck: string; card: string; before: Plan; after: Plan }; output: { card: Card } };
   "flashcards.review.more.v1": { input: { deck: string }; output: { deck: DeckRow } };
   "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
+  "flashcards.launcher.decks.v1": { input: { query?: string; id?: string }; output: LauncherAnswer };
 };
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -101,6 +104,18 @@ export default defineWorker<Actions>({
     const decks = (await loadDecks(ctx)).sort(byName);
     const rows = decks.map((d) => deckRow(d, t, limit));
     return { decks: rows, ready: rows.reduce((n, d) => n + d.ready, 0), next: nextText(nextUp(decks, t, limit)), changesAt: changesAt(decks, t) };
+  },
+
+  /** Every deck by its name: Mini keeps those that fit what is typed. Nothing of the cards. */
+  async "flashcards.launcher.decks.v1"(_input, ctx) {
+    const t = now(), limit = perDay(ctx.settings);
+    return {
+      screen: "list", placeholder: "Find a deck", empty: { title: "No decks yet" },
+      items: (await loadDecks(ctx)).sort(byName).slice(0, SCREEN_ROWS).map((d) => {
+        const r = deckRow(d, t, limit);
+        return { id: d.id, title: d.name, subtitle: [counted(r.cards, "card"), r.ready ? `${r.ready} ready to review` : ""].filter(Boolean).join(", "), actions: [{ do: "open", title: "Open deck", view: "main", params: { deck: d.id } }] };
+      }),
+    };
   },
 
   async "flashcards.due.v1"(input, ctx) {

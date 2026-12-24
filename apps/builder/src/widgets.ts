@@ -3,6 +3,7 @@
 //
 // Stored (persist.ts): `builder:projects:v2` = [{id, name, blueprint, updatedAt}] and `project:<id>` = the Draft. Builder keeps no
 // record of an export or a build, so the widget shows drafts only.
+import type { LauncherAnswer } from "@mini/types/launcher";
 import type { Draft, SurfaceId } from "./core/types";
 
 export const APP_ID = "dev.mini.builder";
@@ -10,6 +11,8 @@ export const PROJECTS_KEY = "builder:projects:v2";
 export const projectKey = (id: string) => `project:${id}`;
 /** Drafts shown, and drafts read from storage to describe them. */
 export const MAX_ROWS = 5;
+/** A launcher answer holds at most 200 rows. */
+const MAX_FOUND = 200;
 
 export interface ProjectRow { id: string; name: string; updatedAt: number }
 
@@ -38,6 +41,12 @@ export function describeDraft(raw: unknown): string {
   if (typeof d.version === "string" && d.version) parts.push(`v${clip(d.version, 16)}`);
   return parts.join(" · ");
 }
+
+/** The person's apps for Mini's launcher, last changed first: their names, from the list alone. Mini keeps those that fit what is typed. */
+export const appsFound = (rows: readonly ProjectRow[]): LauncherAnswer => ({
+  screen: "list", placeholder: "Find an app you made", empty: { title: "No apps yet" },
+  items: rows.slice(0, MAX_FOUND).map((r) => ({ id: r.id, title: clip(r.name.replace(/\s+/g, " ").trim() || "Untitled app", 120), subtitle: "An app you make", icon: "puzzle", actions: [{ do: "open", title: "Open in Builder", view: "main", params: { project: r.id } }] })),
+});
 
 export interface BuilderWidget {
   kind: "list" | "empty";

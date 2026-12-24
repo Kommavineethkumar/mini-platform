@@ -1,5 +1,6 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { checkLauncherSearch, launcherFoundIn } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { SAMPLE, SAMPLE_NAME } from "../src/sample";
@@ -310,4 +311,12 @@ describe("what is due, for the Agent and the widget", () => {
     expect((await run("flashcards.deck.get.v1", { deck: "Y" })).cards).toEqual([]);
     expect(await review()).toEqual([]);
   });
+});
+
+it("answers the launcher's search with the decks, by name, and says nothing of the cards", async () => {
+  await run("flashcards.cards.add.v1", { deck: "Spanish", front: "la casa", back: "the house" });
+  const out = await run("flashcards.launcher.decks.v1", {}), found = launcherFoundIn(out, manifest);
+  expect(checkLauncherSearch(out, manifest)).toBeNull();
+  expect(found).toMatchObject([{ title: "Spanish", subtitle: "1 card, 1 ready to review", view: "main", params: { deck: found[0]?.id } }]);
+  expect(JSON.stringify(out)).not.toContain("casa");
 });

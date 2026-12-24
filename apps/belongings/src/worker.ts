@@ -38,7 +38,7 @@ export type Actions = {
   "belongings.deleted.clear.v1": { input: Record<string, never>; output: { cleared: number } };
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
-  "belongings.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
+  "belongings.launcher.find.v1": { input: { query?: string; id?: string }; output: LauncherAnswer };
 };
 
 const THING = "thing:";
@@ -308,6 +308,6 @@ export default defineWorker<Actions>({
 
   async "belongings.launcher.find.v1"(input, ctx) {
     const day = today(), [all, { code }] = await Promise.all([readAll(ctx), currencyIn(ctx)]);
-    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code);
+    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code, input?.id);
   },
 });

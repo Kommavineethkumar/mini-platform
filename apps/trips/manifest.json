@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -29,6 +29,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "trips.launcher.open.v1"
+    },
     "commands": [
       {
         "id": "open",

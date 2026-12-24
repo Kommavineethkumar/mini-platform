@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, checkLauncherSearch, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions } from "../src/worker";
@@ -174,4 +174,14 @@ describe("what is asked", () => {
     expect(sections[0]?.items[0]?.actions?.[0]).toMatchObject({ do: "run", action: "bills.paid.v1" });
     expect(checkLauncherScreen(await createTestHost({ manifest }).run(worker, "bills.launcher.upcoming.v1", {}))).toBeNull();
   });
+});
+
+it("answers the launcher's search with the bills that run, each opening its own page", async () => {
+  await add("Rent", 900, { next: "2026-12-20", payMyself: true });
+  await add("Music", 119);
+  const out = await run("bills.launcher.upcoming.v1", {}), found = launcherFoundIn(out, manifest);
+  expect(checkLauncherSearch(out, manifest)).toBeNull();
+  expect(found.map((f) => f.title).sort()).toEqual(["Music", "Rent"]);
+  const { bills } = await list();
+  for (const f of found) expect(f).toMatchObject({ view: "main", params: { bill: bills.find((b) => b.name === f.title)?.id } });
 });

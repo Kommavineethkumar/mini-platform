@@ -37,7 +37,7 @@ function item(r: ChoreRow): LauncherItem {
   const facts = [["How often", capital(r.rhythm)], ["Last done", r.lastDone ? capital((r.last ?? "").replace("last done ", "")) : "Not done yet"], ["Really done", r.usually ? capital(r.usually) : ""], ["Months", r.season ?? ""], ["Place", r.place ?? ""]] as const;
   return {
     id: r.id, title: r.name, subtitle: `${capital(r.when)} · ${r.rhythm}`, icon: r.status === "due" ? "bell" : r.doneToday ? "check" : "clock",
-    ...(r.place ? { tags: [{ text: r.place }] } : {}),
+    ...(r.place ? { tags: [{ text: r.place }], keywords: [r.place] } : {}),
     detail: { ...(r.notes ? { text: r.notes } : {}), facts: facts.filter(([, v]) => v).map(([label, value]) => ({ label, value })) },
     actions: [
       ...(r.doneToday ? [open] : [done, open]),
