@@ -41,3 +41,11 @@ export function findScreen(people: readonly Contact[], any: boolean): LauncherAn
     empty: any ? { title: "Nobody matches", text: "Try fewer words." } : { title: "No contacts yet", text: "Add someone in People." },
   };
 }
+
+/** "Choose from People" in another app: Mini draws the list (ui/shell/src/frame/ContactPick.tsx), and only the pressed name leaves it. */
+export function pickRows(people: readonly Contact[], any: boolean): { any: boolean; people: { id: string; name: string; under?: string }[] } {
+  return { any, people: people.slice(0, LAUNCHER_PEOPLE).map((p) => {
+    const under = oneLine([p.role, p.company].filter(Boolean).join(", ") || p.emails[0]?.value || p.phones[0]?.value || "", 120);
+    return { id: p.id, name: nameOf(p), ...(under ? { under } : {}) };
+  }) };
+}
