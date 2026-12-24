@@ -150,8 +150,11 @@ export const planned = (row: Row, say: Plan["say"], me: Person): Sub => ({ ...wi
 export const ended = (sub: Sub, today: string): Sub => ({ ...without(sub, "plan"), over: today });
 /** Without its end or its plan: it runs on. */
 export const runsOn = (sub: Sub): Sub => without(sub, "plan", "over");
-export const sameWords = (a: Sub, b: Sub): boolean => JSON.stringify(without(a, "plan", "over", "owner")) === JSON.stringify(without(b, "plan", "over", "owner"));
-export const sameSub = (a: Sub, b: Sub): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** The Portal gives an entry's fields back in an order of its own. */
+const inOrder = (v: unknown): unknown => (Array.isArray(v) ? v.map(inOrder) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, inOrder(v[k])])) : v);
+const alike = (a: object, b: object): boolean => JSON.stringify(inOrder(a)) === JSON.stringify(inOrder(b));
+export const sameWords = (a: Sub, b: Sub): boolean => alike(without(a, "plan", "over", "owner"), without(b, "plan", "over", "owner"));
+export const sameSub = (a: Sub, b: Sub): boolean => alike(a, b);
 export const showsCard = (about: string): boolean => hasCardNumber(about, true);
 
 // ---------------------------------------------------------------- in words

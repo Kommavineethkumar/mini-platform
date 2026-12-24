@@ -227,6 +227,13 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
+  it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
+    expect(ids(base).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids({ ...base, pageChecks: "record" })).toEqual(expect.arrayContaining(["menu:pageChecks", "menu:recordCheck"]));
+    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /check/i.test(id))).toEqual(["menu:pageChecks"]);
+    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /check/i.test(id))).toEqual([]);
+  });
+
   it("offers a practice copy only with its Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:practice");
     expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
@@ -259,7 +266,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, lassoRegion: true, markPage: true, makeGuide: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });
