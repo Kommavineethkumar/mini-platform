@@ -104,10 +104,10 @@ button { -webkit-tap-highlight-color: transparent; }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
    Scoped to the band so it wins over each chip's own file (offlineChip.css, topbarActions.css, intents.css), which load later. */
 .topband .tb-chip { border: 0; cursor: default; border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.topband .tb-chip:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.topband .tb-chip:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .tb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tb-status .tb-st { border-radius: var(--r-pill); background: var(--fill2); }
-.tb-status .tb-st:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.tb-status .tb-st:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .tb-right .tb-st { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 /* Quiet counts (quiet.css): the number sits beside its icon instead of in a badge over it, so the button grows to hold it.
    A needs-you or on-state dot sits in the corner, where the old dots were. */
@@ -168,7 +168,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
-.isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
+.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
 .isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
