@@ -104,7 +104,8 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
 function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [status, setStatus] = useState<StatusFilter>("");
+  // A figure on Overview opens the apps it counted.
+  const [status, setStatus] = useState<StatusFilter>(() => LISTING_STATUSES.find((x) => x.value === s.nav.params.status)?.value ?? "");
   const [q, setQ] = useState("");
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
