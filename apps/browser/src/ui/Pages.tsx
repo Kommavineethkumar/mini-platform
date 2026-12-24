@@ -5,7 +5,7 @@ import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, textPx, isApplePlatform, keyClick, useDelayed, useSettle } from "@mini/kit";
 import { occlude } from "../shell";
-import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
 import { ImportPreviewDialog, ImportTabsDialog } from "./ImportPreview";
 import { TAB_IMPORT_MAX, parseTabFile, selectTabs, type TabImport } from "../core/tabImport";
 import { quietToast } from "../live";
@@ -298,21 +298,27 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   const input = useRef<HTMLInputElement>(null);
   type Pick = { workspace: string | undefined };
   const activePick = useRef<Pick>();
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState({ text: "", done: false });
+  /** Only something that was done is drawn in the success colour; a refusal or "nothing found" is plain text. */
+  const say = (text: string, done = false) => setStatus({ text, done });
+  // What the last bookmarks import added, so one press takes it back. It stands until the next file is picked.
+  type Imported = Pick & Omit<ImportBatch, "id" | "at" | "source">;
+  const [imported, setImported] = useState<Imported>();
+  const undoing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ file: string; imp: BookmarkImport; pick: Pick } | null>(null);
   const [tabPreview, setTabPreview] = useState<{ file: string; imp: TabImport; pick: Pick } | null>(null);
   // Keep the workspace from the file pick through the preview; a new workspace requires a fresh pick.
   const previewing = useRef(false);
   const current = (pick: Pick) => activePick.current === pick && mini.context?.workspace === pick.workspace;
-  const finishPick = (pick: Pick, message: string) => {
+  const finishPick = (pick: Pick, message: string, done = false) => {
     if (activePick.current !== pick) return;
     activePick.current = undefined;
     previewing.current = false;
     setPreview(null);
     setTabPreview(null);
     setBusy(false);
-    setStatus(message);
+    say(message, done);
     if (input.current) input.current.value = "";
   };
   const changed = (pick: Pick) => finishPick(pick, "The bookmarks workspace changed. Choose the bookmark file again.");
@@ -332,6 +338,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     const off = mini.on("context", () => {
       const pick = activePick.current;
       if (pick && !current(pick)) changed(pick);
+      setImported((r) => (r && r.workspace !== mini.context?.workspace ? undefined : r));
     });
     return () => { activePick.current = undefined; off(); };
   }, []);
@@ -341,6 +348,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (!file || activePick.current) { if (file && previewing.current) el.value = ""; return; }
     const pick: Pick = { workspace: mini.context?.workspace };
     activePick.current = pick;
+    setImported(undefined);
     setBusy(true);
     try {
       const html = await file.text();
@@ -351,20 +359,20 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
         // Not a bookmarks file: it may be open tabs (Arc's sidebar file, a tab list, or a list of addresses).
         const found = parseTabFile(html, { existing: tabs.value.tabs.map((t) => t.url), max: Number.POSITIVE_INFINITY });
         if (found.recognized && found.tabs.length) {
-          setStatus("");
+          say("");
           previewing.current = true;
           setTabPreview({ file: file.name || "tabs", imp: found, pick });
         } else {
-          setStatus(found.recognized && found.skipped.duplicate ? "Those tabs are already open" : "No bookmarks or tabs found in that file");
+          say(found.recognized && found.skipped.duplicate ? "Those tabs are already open" : "No bookmarks or tabs found in that file");
         }
         return;
       }
-      if (!imp.items.length) { setStatus(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
-      setStatus("");
+      if (!imp.items.length) { say(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
+      say("");
       previewing.current = true;
       setPreview({ file: file.name || "bookmarks.html", imp, pick });
     } catch {
-      if (current(pick)) setStatus("Couldn't import that file"); else changed(pick);
+      if (current(pick)) say("Couldn't import that file"); else changed(pick);
     } finally {
       if (activePick.current === pick) {
         if (!previewing.current) activePick.current = undefined;
@@ -376,9 +384,31 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   const doImport = async (pick: Pick, imp: BookmarkImport) => {
     if (!current(pick)) { changed(pick); return; }
     let added = 0, foldersAdded = 0;
-    await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
+    let batch: Imported = { ...pick, ids: [], folderIds: [] };
+    await mutateBookmarks((s) => {
+      const r = mergeBookmarkImport(s, imp, uid);
+      added = r.added; foldersAdded = r.foldersAdded;
+      batch = { ...pick, ids: r.ids, folderIds: r.folderIds };
+      return r.state;
+    });
     if (!current(pick)) { changed(pick); return; }
-    finishPick(pick, importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
+    if (added) setImported(batch);
+    finishPick(pick, importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap), added > 0);
+  };
+  const undoImport = async (batch: Imported, from: EventTarget | null) => {
+    if (undoing.current || activePick.current || batch.workspace !== mini.context?.workspace) return;
+    undoing.current = true;
+    const focused = !!from && from === document.activeElement;
+    try {
+      let removed = 0;
+      await mutateBookmarks((s) => { const r = undoBookmarkImport(s, batch); removed = r.removed; return r.state; });
+      // Undo goes away once it has worked: the keyboard goes back to the button that started the import.
+      if (focused) root.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus({ preventScroll: true });
+      setImported(undefined);
+      say(importUndone(removed), true);
+    } catch {
+      if (batch.workspace === mini.context?.workspace) say("Couldn’t undo the import. Try Undo again.");
+    } finally { undoing.current = false; }
   };
   const doImportTabs = async (pick: Pick, imp: TabImport, choice: { pinned: boolean; other: boolean }) => {
     if (!current(pick)) { changed(pick); return; }
@@ -393,7 +423,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       return;
     }
     const summary = tabImportSummary(ids.length, imp.skipped.duplicate, overCap);
-    finishPick(pick, summary);
+    finishPick(pick, summary, true);
     quietToast(summary, {
       label: "Undo",
       run: () => {
@@ -407,7 +437,8 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     <span class="imp" ref={root}>
       <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview || !!tabPreview} onClick={() => input.current?.click()}>{label}</Button>
       <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
-      <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>
+      <span class={`imp-status${status.done && !busy ? " done" : ""}`} role="status" aria-live="polite">{busy ? "Reading the file…" : status.text}</span>
+      {imported && !busy && <Button size="sm" kind="ghost" title="Remove the bookmarks and folders this import added" onClick={(e) => void undoImport(imported, e.currentTarget)}>Undo</Button>}
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
       {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={(imp) => doImport(preview.pick, imp)} onClose={() => {
         if (current(preview.pick)) finishPick(preview.pick, "Nothing imported"); else changed(preview.pick);
@@ -435,6 +466,10 @@ export function importSummary(added: number, folders: number, duplicates: number
   if (overCap) s += ` · ${overCap.toLocaleString()} more skipped (limit ${IMPORT_MAX.toLocaleString()})`;
   return s;
 }
+
+/** What Undo took back. A bookmark removed by hand since the import is not counted. */
+export const importUndone = (removed: number): string =>
+  removed ? `Removed ${removed.toLocaleString()} imported ${removed === 1 ? "bookmark" : "bookmarks"}` : "Those imported bookmarks were already gone";
 
 /** Middle-click props for a page button: button 1 opens the page in a background tab rather than starting autoscroll. */
 function middleOpens(open: ((url: string) => void) | undefined, url: string) {

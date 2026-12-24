@@ -85,3 +85,49 @@ it("offers one Undo at a time, and puts focus on the bookmark it brings back", a
   await press(button("Undo"));
   expect((document.activeElement as HTMLElement).dataset.bookmarkId).toBe("b");
 });
+
+const pickFile = async (html: string) => {
+  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error("no file input");
+  Object.defineProperty(input, "files", { value: [new File([html], "bookmarks.html", { type: "text/html" })], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((done) => setTimeout(done, 10)); });
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
+  const go = [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === "Import");
+  if (!go) throw new Error("no Import");
+  await press(go);
+};
+const FILE = `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>
+<DT><A HREF="https://loose.fixture.invalid/">Loose</A>
+<DT><H3>Recipes</H3><DL><p><DT><A HREF="https://soup.fixture.invalid/">Soup</A></DL><p>
+</DL><p>`;
+
+it("Undo takes a bookmarks import back: what it added goes, what was here stays", async () => {
+  await open();
+  await pickFile(FILE);
+  expect(S.bookmarks.value.items).toHaveLength(5);
+  expect(said()).toContain("Imported 2 bookmarks into 1 new folder");
+  expect(root.querySelector(".imp-status.done")).not.toBeNull();
+  await press(button("Undo"));
+  expect(S.bookmarks.value).toEqual(saved());
+  expect(store.get("browser.bookmarks")).toEqual(saved());
+  expect(said()).toContain("Removed 2 imported bookmarks");
+  expect(() => button("Undo")).toThrow();
+  expect(document.activeElement).toBe(button("Import bookmarks or tabs…"));
+});
+
+it("keeps the import's Undo when it could not be saved, and drops it when another file is read", async () => {
+  await open();
+  await pickFile(FILE);
+  const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("refused"));
+  try { await press(button("Undo")); } finally { write.mockRestore(); }
+  expect(said()).toContain("Couldn’t undo the import. Try Undo again.");
+  // A refusal is not drawn in the colour of something done.
+  expect(root.querySelector(".imp-status.done")).toBeNull();
+  expect(S.bookmarks.value.items).toHaveLength(5);
+  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error("no file input");
+  Object.defineProperty(input, "files", { value: [new File(["nothing here"], "a.txt")], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((done) => setTimeout(done, 10)); });
+  expect(said()).toContain("No bookmarks or tabs found in that file");
+  expect(() => button("Undo")).toThrow();
+});

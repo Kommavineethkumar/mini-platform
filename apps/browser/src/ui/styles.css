@@ -585,9 +585,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .starter-pin-ic[data-on="0"] { opacity: 0; transform: scale(.25); filter: blur(4px); }
 @media (hover: none) { .starter-pin { opacity: 1; } }
 
-.imp { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.imp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .imp-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.imp-status { font-size: var(--fs-sm); color: var(--ok-ink); font-variant-numeric: tabular-nums; }
+.imp-status { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.imp-status.done { color: var(--ok-ink); }
 .imp-status:empty { display: none; }
 /* ONB-18: the import preview's folder tree (ImportPreview.tsx). */
 .imp-line { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
