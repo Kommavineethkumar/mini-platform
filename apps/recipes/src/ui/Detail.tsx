@@ -384,7 +384,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
 
       {!list.rows && onOpenRoutine && <WhenLines rows={routines} onOpen={onOpenRoutine} />}
       {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
-      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} /> : <>
+      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} after={asking.after} /> : <>
         {!picked && last.row}
         {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} after={asking.after}
           own={together && picked && { [together.name]: <PickedList ticks={ticks} left={picked.left} disabled={busy !== null || practice.running} onChange={(on) => editValues({ ...draft.current, [together.name]: linesOf(on) })} /> }} />}

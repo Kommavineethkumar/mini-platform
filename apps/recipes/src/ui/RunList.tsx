@@ -3,8 +3,9 @@
 // and draws it; Detail shows it in place of the single run's inputs and buttons.
 import { Button, Icon, LinkButton, Select, Spinner, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { KEY, type Recipe, formatWhen, deviceTzOffset, newId } from "../core";
+import { KEY, type Recipe, type RecipeInput, formatWhen, deviceTzOffset, newId } from "../core";
 import { planSteps } from "../barPreview";
 import { LIST_ALL, LIST_MAX, type ListItem, type ListRow, ROW_WORD, type RowState, gave, likelyInput, listInputs, listItems, listLine, listOffer, planLine, planList, resultsTable, firstRows, rowAfter, rowsAgain, rowsIn } from "../runList";
 import { type ActionInfo, api, explain } from "./api";
@@ -16,6 +17,7 @@ import { ListUndoBar, leftWhy, undoneLine, undoneWord, useListUndo } from "./Lis
 import { PickedList, type Ticks } from "./PickedList";
 import { useListPreview } from "./listPreview";
 import { type Picked, addsToOneNote, filledBy, thingItems, thingKey, thingsWords } from "../forThings";
+import { notInList, runsOthers, stopsBelow } from "../runsAnother";
 import { lastList, rowsAsKept } from "../listRuns";
 import { type BackTo, type ListRest, backTo, cantGoOn, doneLine, lostLine, restOfList, unsureLine } from "../listRest";
 
@@ -84,6 +86,10 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
           setError(missing ? `“${missing.name}” isn’t available in this workspace. Nothing ran.` : "Couldn’t check this recipe’s steps. Try again. Nothing ran.");
           return;
         }
+      }
+      if (runsOthers(recipe)) {
+        const all = await Promise.resolve().then(api.allRecipes).catch(() => []), why = await stopsBelow(recipe, async (r) => all.find((x) => x.id === r));
+        if (why) { setRows(back); setError(notInList(why)); return; }
       }
       // All of it, before the first one runs: closed part way, it can go on later.
       if (how.keep) await Promise.resolve().then(() => mini.kv.set(KEY.listRest + recipe.id, restOfList(recipe, how.keep ?? [], { id: list, at: Date.now(), what, place, fromTeam: theirs }))).catch(() => undefined);
@@ -220,9 +226,10 @@ function Row({ row, actions, onUndone }: { row: ListRow; actions: readonly Actio
   );
 }
 
-export function RunListPanel({ list, recipe, values, actions = [], onChange, onComposition, onClose }: {
+export function RunListPanel({ list, recipe, values, actions = [], onChange, onComposition, onClose, after }: {
   list: RunListApi; recipe: Recipe; /** The host's list, for what a run changed and its undo. */ actions?: readonly ActionInfo[]; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition: (name: string, composing: boolean) => void; onClose: () => void;
+  /** What stands under a text input: what the team was asked for it, and answered (Asks.tsx). */ after?: (i: RecipeInput) => ComponentChildren;
 }) {
   const head = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
@@ -283,7 +290,7 @@ export function RunListPanel({ list, recipe, values, actions = [], onChange, onC
   const rest = recipe.inputs.filter((i) => !taken.has(i.name));
   const same = rest.length > 0 && <>
     <div class="rc-sub">The same for every run</div>
-    <InputsForm recipe={{ ...recipe, inputs: rest }} values={values} onChange={(v) => { preview.clear(); onChange(v); }} onComposition={onComposition} />
+    <InputsForm recipe={{ ...recipe, inputs: rest }} values={values} onChange={(v) => { preview.clear(); onChange(v); }} onComposition={onComposition} {...(after ? { after } : {})} />
   </>;
   const oneNote = given && addsToOneNote(recipe, given.ticks.ticked);
   if (given) return (

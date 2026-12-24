@@ -123,6 +123,8 @@ export const api = {
   /** The kept runs of a recipe's last list (../listRuns.ts), as storage has them now: `kv.get` may answer from a moment ago, before an undo. */
   listRuns: async (id: string): Promise<unknown> => mini.kv.getPrefix
     ? (await mini.kv.getPrefix<unknown>(KEY.listRuns + id, 20)).find((e) => e.key === KEY.listRuns + id)?.value : mini.kv.get<unknown>(KEY.listRuns + id),
+  /** Every recipe, to look one up by its id. */
+  allRecipes: async (): Promise<Recipe[]> => (await recipes.call("recipes.list.v1", {})).recipes,
   /** What is left of a recipe's last list (../listRest.ts), read afresh as above. */
   listRest: async (id: string): Promise<unknown> => { const key = KEY.listRest + id; return mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 20)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key); },
   /** What is kept of an undo of this run that is going, or was cut off (../undoLock.ts), read afresh as above. */

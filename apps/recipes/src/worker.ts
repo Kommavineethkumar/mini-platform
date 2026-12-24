@@ -149,6 +149,7 @@ import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
+import { notInList, stopsInside } from "./runsAnother";
 import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
 import type { SidebarEntry } from "@mini/types";
 
@@ -1107,6 +1108,8 @@ interface ExecOpts {
   fromTeam?: readonly RecipeInput[];
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
+  /** It is one run of a list: a step may not run a recipe that stops for the person (runsAnother.ts). */
+  inList?: boolean;
   /** The run it goes on from: a step that goes through a list leaves out what that one tried (eachRest.ts). */
   next?: RunRecord;
   /** Something happened and started it: what a step may use, the same quoted for the agent, and the answers taken from it. */
@@ -1354,11 +1357,16 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const rule = failRule(step, own ? { side: own.side, app: "dev.mini.recipes" } : host, failLab);
-    const doOnce = (vars: Record<string, unknown>) => {
+    const doOnce = async (vars: Record<string, unknown>) => {
       const filled = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>;
       const input = own ? filled : fitInput(filled, schemaOf(step.action, host), { raw: step.input, vars });
       // a run that a step asks for starts nothing that waits for it: this recipe could be one of those (chain.ts)
-      if (RUNS_ONE.has(step.action)) (input as Record<string, unknown>).alone = true;
+      if (RUNS_ONE.has(step.action)) {
+        const its = input as Record<string, unknown>, id = String(its.id ?? "");
+        its.alone = true;
+        const why = o.inList ? await stopsInside(step.action === "recipes.run.v1" ? id : (await kv.get<Routine>(ctx, KEY.routine + id))?.recipeId ?? "", (r) => findRecipe(ctx, r)) : undefined;
+        if (why) return { ok: false as const, error: new Error(notInList(why)), tries: 1 };
+      }
       return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
     };
     if (step.each) {
@@ -1671,15 +1679,15 @@ export default withWholeText(defineWorker<RecipesActions>({
     const part = mayConfirm ? readListPart(input?.list) : undefined;
     if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
     try {
-      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
+      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
       if (part) out.list = part;
       await remember(ctx, KEY.recent, out);
       // Up to a hundred of them under one key: what each step gave is kept short. The run itself is over, so this never fails it.
       if (part) await remember(ctx, KEY.listRuns + recipe.id, out, LIST_OUTPUT_MAX).then(() => endedInList(ctx, recipe.id, part)).catch((e) => ctx.log("list run not kept", errText(e)));
-      // Asked in Recipes itself, the question is on screen. From anywhere else the person is told, and only they can answer.
-      if (out.status === "waiting" && !(ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
+      // Asked in Recipes itself, the question is on screen. From anywhere else, a step of another recipe too, the person is told, and only they can answer.
+      if (out.status === "waiting" && !(input?.alone !== true && ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
       if (out.status === "waiting" && agentic) return { ...out, note: "Only the person can answer this, in Recipes. The run goes on from there once they do. Don’t answer for them or run it again." };
       return out;
     } finally {
