@@ -8,6 +8,7 @@ import {
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
@@ -27,7 +28,7 @@ interface Changed { bill: BillOut; message: string; spending?: string; undo: Und
 interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
-export type Actions = {
+export type Actions = FileActions & {
   "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[]; count: number; text: string } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
@@ -244,6 +245,7 @@ export default defineWorker<Actions>({
     throw elsewhere();
   },
 
+  ...fileActions({ readAll, values, swap, writeBook, newId, book: BOOK, bill: KEY }),
   async "bills.spending.state.v1"(input, ctx) {
     return stateOf(ctx, readBook((await values(ctx, [BOOK]))[BOOK]).cash, typeof input?.id === "string" && input.id ? input.id : undefined);
   },
