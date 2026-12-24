@@ -1202,6 +1202,8 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { 
 .live-person-focus { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 .live-person-react { font-size: var(--fs-lead); line-height: 1; }
 :root[data-motion="reduced"] .live-burst { animation: none; }
+/* Under the name, not under the chip. */
+.live-person-focus { padding-inline-start: calc(40px + var(--sp-2)); }
 
 .snap-guide { background: var(--guide); }
 @media (forced-colors: active) {

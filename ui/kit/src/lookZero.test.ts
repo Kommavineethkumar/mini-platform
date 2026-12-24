@@ -278,6 +278,9 @@ const ADDED_RULES: readonly string[] = [
   '.inp:is([type="month"], [type="week"]):disabled::-webkit-calendar-picker-indicator{background: var(--faint);}',
   ".inp:disabled::-webkit-datetime-edit-year-field, .inp:disabled::-webkit-datetime-edit-month-field, .inp:disabled::-webkit-datetime-edit-day-field, .inp:disabled::-webkit-datetime-edit-week-field, .inp:disabled::-webkit-datetime-edit-hour-field, .inp:disabled::-webkit-datetime-edit-minute-field, .inp:disabled::-webkit-datetime-edit-second-field, .inp:disabled::-webkit-datetime-edit-ampm-field, .inp:disabled::-webkit-datetime-edit-meridiem-field{color: inherit;}",
   ".mini-listbox .t[data-placeholder]{color: var(--muted);}",
+  // What a person is looking at stands under their name; a widget row's icon and face take one place (tokens.css, widgets.css).
+  ".live-person-focus{padding-inline-start: calc(40px + var(--sp-2));}",
+  ".wv-row > .wv-ic{min-width: 16px;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
