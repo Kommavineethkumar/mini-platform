@@ -1,7 +1,7 @@
 // Reminders: every reminder and timer Mini keeps, soonest first, with a field that takes a plain sentence. A row counts down in its
 // last hour. Taking one off can be undone; changing one keeps its id, so its timer moves with it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, PageHead } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, PageHead, Select } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
 import { api, explain } from "../../api/client";
 import { daySaid, timeSaid } from "../../frame/palette/quickAdd";
@@ -14,7 +14,7 @@ import { plural } from "../common/format";
 import { useLoad, useNow, useRowMotion } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
-import { EXAMPLES, counting, groupOf, grouped, previewOf, readReminders, readTyped, type Reminder } from "./logic";
+import { EVERY, EXAMPLES, counting, groupOf, grouped, previewOf, readReminders, readTyped, setInput, type Reminder } from "./logic";
 import "./reminders.css";
 
 const call = async (action: string, input: Record<string, unknown>): Promise<unknown> => {
@@ -40,7 +40,9 @@ function RemindersList() {
   const list = useLoad(() => call(REMINDER_LIST, {}).then(readReminders), [], { cacheKey: "reminders" });
   const all = list.data ?? [];
   const ticking = all.some((r) => counting(r, Date.now()));
-  const now = useNow(ticking ? 1_000 : 30_000);
+  // Only what draws the page again: the clock itself is read each time, so a reminder that just came near starts on the right second.
+  useNow(ticking ? 1_000 : 30_000);
+  const now = Date.now();
 
   // One set, taken off or shown anywhere in Mini changes the list; two can land together.
   const soon = useRef<ReturnType<typeof setTimeout>>();
@@ -68,12 +70,11 @@ function RemindersList() {
     try {
       await call(REMINDER_REMOVE, { id: r.id });
       void list.reload();
-      // What repeats is only known here in words, so it cannot be put back as it was.
-      if (r.repeat || r.at === null) { toast("Reminder taken off", { icon: "check" }); return; }
-      const at = r.at;
+      const back = setInput(r);
+      if (!back) { toast("Reminder taken off", { icon: "check" }); return; }
       toast("Reminder taken off", { icon: "check", action: "Undo", undo: true, private: true, onAction: () => {
-        if (at <= Date.now()) toast("Its time has passed.", { icon: "info" });
-        else void call(REMINDER_SET, { id: r.id, text: r.text, at: new Date(at).toISOString() }).then(() => list.reload(), failed);
+        if (!r.repeat && r.at !== null && r.at <= Date.now()) toast("Its time has passed.", { icon: "info" });
+        else void call(REMINDER_SET, back).then(() => list.reload(), failed);
       } });
     } catch (e) { failed(e); }
   };
@@ -134,7 +135,7 @@ function Row({ r, now, onEdit, onTake }: { r: Reminder; now: number; onEdit: () 
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
     <span class="rem-text"><span class="rem-name">{name}</span><span class="muted rem-when">{when}</span></span>
     <span class="rem-acts">
-      {!r.repeat && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
+      {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
     </span>
     {live && r.at !== null && <span class="rem-left num" aria-label={`${Math.max(1, Math.ceil((r.at - now) / 60_000))} minutes left`}>{formatRemaining(r.at - now)}</span>}
@@ -145,24 +146,47 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
   const [text, setText] = useState(r.text);
   const [day, setDay] = useState(dateValue(r.at ?? Date.now()));
   const [time, setTime] = useState(timeValue(r.at ?? Date.now()));
+  const [, count = "1", unit = "h"] = EVERY.exec(r.every ?? "") ?? [];
+  const [many, setMany] = useState(count);
+  const [of, setOf] = useState(unit);
+  const [daily, setDaily] = useState(r.daily ?? "");
   const [wrong, setWrong] = useState("");
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { first.current?.select(); first.current?.focus(); }, []);
+  const put = async (next: Reminder) => {
+    try { await call(REMINDER_SET, setInput(next)!); onDone(true); } catch (e) { setWrong(explain(e)); }
+  };
   const save = async () => {
+    if (r.repeat) {
+      if (!text.trim()) { setWrong("Say what it is."); return; }
+      if (r.every && !EVERY.test(`${many}${of}`)) { setWrong("Say how often as a whole number."); return; }
+      if (r.daily && !daily) { setWrong("Choose a time."); return; }
+      await put({ ...r, text: text.trim(), ...(r.every ? { every: `${many}${of}` } : { daily }) });
+      return;
+    }
     // Left alone, the moment stays the very second it was, which a clock with minutes does not show.
     const same = r.at !== null && day === dateValue(r.at) && time === timeValue(r.at);
     const at = same ? r.at : parsePick(day, time);
     if (!text.trim()) { setWrong("Say what it is."); return; }
     if (at === null) { setWrong("Choose a day and a time."); return; }
     if (at <= Date.now()) { setWrong("That time has already passed. Pick a later one."); return; }
-    try { await call(REMINDER_SET, { id: r.id, text: text.trim(), at: new Date(at).toISOString() }); onDone(true); } catch (e) { setWrong(explain(e)); }
+    await put({ ...r, text: text.trim(), at });
   };
   return (
     <form class="rem-edit" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(false); } }}>
       <input ref={first} class="inp" type="text" aria-label="What" maxLength={300} value={text} onInput={(e) => setText(e.currentTarget.value)} />
       <div class="rem-edit-when">
-        <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />
-        <input class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+        {r.every ? <>
+          <span class="muted">Every</span>
+          <input class="inp rem-many" type="number" min={1} max={9999} aria-label="How many" value={many} onInput={(e) => setMany(e.currentTarget.value)} />
+          <Select width={120} ariaLabel="Unit" value={of} onChange={setOf} options={[{ value: "m", label: "minutes" }, { value: "h", label: "hours" }, { value: "d", label: "days" }]} />
+        </> : r.daily ? <>
+          <span class="muted">Every day at</span>
+          <input class="inp" type="time" aria-label="Time" value={daily} onInput={(e) => setDaily(e.currentTarget.value)} />
+        </> : <>
+          <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />
+          <input class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+        </>}
         <span class="rem-edit-acts"><Button size="sm" onClick={() => onDone(false)}>Cancel</Button><Button size="sm" kind="primary" type="submit">Save</Button></span>
       </div>
       {wrong && <div class="rem-wrong" role="alert">{wrong}</div>}

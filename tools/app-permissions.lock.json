@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.3.1",
+    "version": "0.4.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -363,7 +363,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -465,7 +465,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
