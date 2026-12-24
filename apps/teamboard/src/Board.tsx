@@ -1031,7 +1031,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const fresh = await api.updateTask(t.id, { due, ...(shared ? { base: t } : {}) });
       if (liveBoardApi.current !== api) return;
       if (fresh?.id !== t.id || fresh.due !== due) {
-        mini.ui.toastError("Team Board could not confirm this due date. Check the task before trying again.");
+        mini.ui.toastError("Board could not confirm this due date. Check the task before trying again.");
         return;
       }
       const current = latestBoard.current?.tasks.find(task => task.id === t.id);
@@ -1269,7 +1269,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== data.board.id || made.column !== column ||
           made.title !== expectedTitle || data.tasks.some(task => task.id === made.id) ||
           (!data.board.personal && milestoneId !== undefined && made.milestoneId !== milestoneId)) {
-        mini.ui.toastError("Team Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
+        mini.ui.toastError("Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
         return false;
       }
       // A refresh may already show this card, including changes made after creation.
@@ -1509,7 +1509,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         await forgetCheck(checkStore, saved);
       } else if (!reviewed && !personal && cur.column !== column && !exactDestination) {
         if (liveBoardApi.current === api) {
-          const message = "Team Board could not confirm this move. Checking the board without resending.";
+          const message = "Board could not confirm this move. Checking the board without resending.";
           mini.ui.toastError(message);
           say(message);
           void load();

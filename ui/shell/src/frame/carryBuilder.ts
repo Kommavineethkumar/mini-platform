@@ -4,6 +4,7 @@ import { computed } from "@preact/signals";
 import { BUILDER_APP } from "../state/builderHook";
 import { contexts } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
+import { broadcast } from "./bridge";
 import { wireLabBroadcast } from "./labBroadcast";
 
 /** The command Builder listens for (apps/builder/src/core/carried.ts). */
@@ -17,3 +18,6 @@ export function wireCarryBuilder(): void {
   wired = true;
   wireLabBroadcast(another, CARRY_COMMAND, (id) => id === BUILDER_APP);
 }
+
+/** The window changed an app that Builder may have open: its frames look at what is kept, as they do when they are shown again. */
+export const tellBuilderToLook = (): void => broadcast({ type: "command", name: CARRY_COMMAND, args: { on: another.peek(), look: true } }, (c) => c.appId === BUILDER_APP);
