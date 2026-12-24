@@ -19,7 +19,7 @@ export interface Board {
 
 export interface CanvasWidget {
   kind: "list" | "empty";
-  title: string; updatedAt: number; private: true; value?: number; subtitle?: string;
+  title: string; updatedAt: number; private: true; value?: number; unit?: string; subtitle?: string;
   items?: { id: string; title: string; subtitle: string; time?: number; icon: string; private: true; open: { app: string; view: string; params?: Record<string, string> } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
@@ -103,8 +103,8 @@ export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   }));
   return {
     kind: "list", title: used.length > 1 ? "Recent boards" : "Canvas", updatedAt: now, private: true, items,
-    // One board is told by what is on it, several by how many there are.
-    ...(used.length > 1 ? { value: used.length, subtitle: "boards" } : total > 0 && !anyCapped ? { value: total, subtitle: total === 1 ? "shape" : "shapes" } : { value: 1, subtitle: "board" }),
+    // One board is told by what is on it (a `unit`: it does not count the rows), several by how many there are.
+    ...(used.length > 1 ? { value: used.length, subtitle: "boards" } : total > 0 && !anyCapped ? { value: total, unit: total === 1 ? "shape" : "shapes" } : { value: 1, subtitle: "board" }),
     footer: { text: used.length > MAX_ROWS ? `${used.length - MAX_ROWS} more` : "Open Canvas", open },
     glance: { text: total === 0 ? "Count unavailable" : `${total}${anyCapped ? "+" : ""} ${total === 1 && !anyCapped ? "shape" : "shapes"}`.slice(0, 24), icon: "lay1" },
   };

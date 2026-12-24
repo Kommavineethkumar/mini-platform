@@ -10,12 +10,14 @@ import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
-import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
+import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
+import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
@@ -241,8 +243,10 @@ export const firstRunChoice = signal(false);
 export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
+/** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
+export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()).slice(0, GOALS_IN_SIGHT) : []));
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
-export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && firstRunOffer.value.length > 0);
+export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
 export const SIDEBAR_WIDTH_DEFAULT = 274;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
@@ -2529,21 +2533,31 @@ export async function init() {
     return;
   }
 
-  createEventClient({
+  /** The host came back as a new process: the open apps need new tokens before they hear they are connected again. */
+  let newSession = false;
+  const events = createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
     onEvent: handleEvent,
     onBinary: forwardHostBinary,
     topics: shellTopics,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
-      broadcastEventsStatus(online);
+      if (!online) void renewSession().then((renewed) => { if (renewed) { newSession = true; events.retryNow(); } });
+      if (online && newSession) {
+        newSession = false;
+        void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
+      } else broadcastEventsStatus(online);
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },
   });
 
+  // Someone is here, or the network is back: ask at once rather than when the wait between two tries is over (up to 15 seconds).
+  const retryNow = () => events.retryNow();
+  window.addEventListener("online", retryNow);
+  window.addEventListener("focus", retryNow);
   window.addEventListener("pagehide", flushSave);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); else retryNow(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
   // islands from this window, so a finished one must still go on time.
   setInterval(() => sweepIslands(), 4000);
@@ -2636,6 +2650,13 @@ effect(() => { if (firstRunNow.value) firstRunLatched.value = true; });
 const ONBOARDING_PROGRESS_KEY = "mini.onboarding.progress"; // pages/onboarding/logic.ts PROGRESS_KEY
 const hasOnboardingProgress = (() => { try { return localStorage.getItem(ONBOARDING_PROGRESS_KEY) !== null; } catch { return false; } })();
 export const firstRun = computed(() => !onboarded.value && (firstRunNow.value || ((firstRunLatched.value || hasOnboardingProgress) && boot.value.state === "ready")));
+/** "Skip for now": into Mini with nothing set up. What there is to do stands in for the blank first page until something opens. */
+export function skipOnboarding(): void {
+  finishOnboarding();
+  if (layout.peek().items.length) return;
+  firstRunChoice.value = true;
+  void loadBundledApps();
+}
 export function finishOnboarding() {
   onboarded.value = true;
   ls.set("mini.onboarded", true);

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2093,11 +2093,11 @@
         "items": [
           {
             "title": "Change the water filter",
-            "subtitle": "Due 3 days ago",
+            "subtitle": "Overdue 3 days",
             "icon": "bell",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-1"
@@ -2110,7 +2110,29 @@
                   "date": "2026-12-24"
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a day",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-1",
+                  "to": "2026-12-25"
+                },
+                "done": "Put off a day"
+              },
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a week",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-1",
+                  "by": "week"
+                },
+                "done": "Put off a week"
+              }
+            ]
           },
           {
             "title": "Wash the bed sheets",
@@ -2118,7 +2140,7 @@
             "icon": "bell",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-2"
@@ -2131,7 +2153,29 @@
                   "date": "2026-12-24"
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a day",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-2",
+                  "to": "2026-12-25"
+                },
+                "done": "Put off a day"
+              },
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a week",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-2",
+                  "by": "week"
+                },
+                "done": "Put off a week"
+              }
+            ]
           },
           {
             "title": "Service the car",
@@ -2139,7 +2183,7 @@
             "icon": "clock",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-3"

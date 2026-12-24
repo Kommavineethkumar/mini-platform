@@ -106,7 +106,7 @@ export function noteSaveFailureCard({ error, isNew }: NoteSaveFailureInput): Not
         "Copy the text, then restore the note from Trash or paste the text into a new note.", "copy");
     case "host":
       return card("Notes could not reach Mini to save, so the save may not have landed.",
-        "Check that Mini is still running, then press Try again.", "retry");
+        isNew && codeOf(error) === "timeout" ? "Check that Mini is still running, then press Try again." : "Leave this open: Notes saves it once it can reach Mini again. You can also press Try again.", "retry");
     default:
       return card("Mini could not save the note. The reason is under Details.", "Press Try again.", "retry");
   }

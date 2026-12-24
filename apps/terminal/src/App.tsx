@@ -1,7 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -34,6 +34,8 @@ import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
+import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { aroundSelection, outputRequest } from "./sendTo";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
@@ -270,6 +272,8 @@ export function App() {
   const tabStripRef = useRef<HTMLDivElement>(null);
   /** The tab holding the row's one Tab stop while the keyboard is in the row; the active tab otherwise. */
   const [tabStop, setTabStop] = useState<string | null>(null);
+  /** The same for the Sessions list: the row the arrows went to, or none (then it is the one in front). */
+  const [rowStop, setRowStop] = useState<string | null>(null);
   /** The key of the tab the next arrange gives the keyboard back to, or "" for wherever it is, instead of the terminal. */
   const keepKeys = useRef<string | null>(null);
   const focusTab = (key: string | null | undefined) => tabStripRef.current?.querySelector<HTMLElement>(`[data-tab-key="${key}"]`)?.focus();
@@ -896,6 +900,15 @@ export function App() {
     if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
+  };
+  /** "Send to…": the selection, else what the last finished command printed, to an app the person picks (sendTo.ts). */
+  const sendOutput = async () => {
+    const s = activeLive(), session = activeRef.current;
+    if (!s || !session) return;
+    const picked = s.term.getSelection(), view = sessionsRef.current.find((x) => x.id === session);
+    const req = outputRequest(picked.trim() ? { text: picked, around: aroundSelection(s.term), view, session } : { text: s.lastOutput() ?? "", view, session, exit: view?.lastExit });
+    if (!req) { mini.ui.toast("The last command printed nothing that is still on screen"); s.focus(); return; }
+    await sendTo(mini, req, () => activeLive()?.focus());
   };
   const copyFolder = async (id: string) => {
     if (await copyToClipboard(folderOf(id))) mini.ui.toast("Copied the folder's path");
@@ -1865,11 +1878,26 @@ export function App() {
     </div>
   );
 
+  // The Sessions list is one Tab stop too: the arrows, Home and End move along it, Enter opens the row.
+  const rowsShown = inTabOrder(sessions ?? [], [...placeOf.keys()]);
+  const rowAt = [rowStop, activeId].find((id) => rowsShown.some((s) => s.id === id)) ?? rowsShown[0]?.id;
+  const onRowKey = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const rows = [...(sideListRef.current?.querySelectorAll<HTMLElement>(".srow") ?? [])].filter((r) => !r.closest("[data-exit]"));
+    const to = listStep(e.key, rows.indexOf(e.target as HTMLElement), rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  };
+
   const menuTab = tabMenu ? tabs.find((t) => t.key === tabMenu.key) : undefined;
   const broadcastable = !!tab && (panes(tab.layout).length > 1 || tab.broadcast);
   // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
   const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
+  // Send to… is there only while a menu is open over something to send.
+  const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
+  const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <main class="main">
@@ -1961,12 +1989,13 @@ export function App() {
       {!compact && !lists.open && !team.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
-          <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
-            {inTabOrder(sessions ?? [], [...placeOf.keys()]).map((s) => {
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
+          <div class="list" ref={sideListRef} onKeyDown={onRowKey} onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node) || !sideListRef.current?.contains(e.relatedTarget)) setRowStop(null); }} data-mini-region="sessions/list" data-mini-region-label="Session list">
+            {rowsShown.map((s) => {
               const at = placeOf.get(s.id);
               const sub = subline(s, !!at?.front, at?.pane);
               return (
-                <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+                <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} tabIndex={s.id === rowAt ? 0 : -1} onFocus={() => setRowStop(s.id)} onClick={() => select(s.id)}>
                   <span class="dot" aria-hidden="true" />
                   <span class="t"><b><span class="sname">{rowName(s)}</span>{!!at?.dup && at.name === rowName(s) && <span class="tdup"> {at.dup}</span>}</b><span>{sub}</span></span>
                 </button>
@@ -2038,6 +2067,7 @@ export function App() {
             {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
+            {(hasSelection || hasLastOutput) && <MenuItem icon="send" onClick={() => { setMoreMenu(null); void sendOutput(); }} sub={hasSelection ? "Only the output you selected" : "What the last command printed"}>{SEND_TO}</MenuItem>}
             {noteLab.row(() => setMoreMenu(null))}
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
@@ -2096,6 +2126,7 @@ export function App() {
           splitRight={() => { setMenu(null); void newSession({ split: "row" }); }}
           splitDown={() => { setMenu(null); void newSession({ split: "col" }); }}
           exportOutput={() => { setMenu(null); void exportSession(); }}
+          send={hasSelection || hasLastOutput ? () => { setMenu(null); void sendOutput(); } : undefined}
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           fill={tab && tab.layout.kind === "split" ? { on: isFilled(tab), toggle: () => { setMenu(null); fillPane(); } } : undefined}
           closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
@@ -2179,6 +2210,8 @@ function TerminalMenu(p: {
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
+  /** The selection, or the last command's output, to an app the person picks. */
+  send?: () => void;
   /** Offered where the tab is split: this pane alone, or every pane again. */
   fill?: { on: boolean; toggle: () => void };
   closePane?: () => void;
@@ -2186,6 +2219,7 @@ function TerminalMenu(p: {
   const [more, setMore] = useState(false);
   const mark = useLandAfterMore(more);
   const { sk } = p;
+  const send = p.send && <MenuItem icon="send" onClick={p.send}>{SEND_TO}</MenuItem>;
   return (
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
@@ -2196,6 +2230,7 @@ function TerminalMenu(p: {
         {p.repeat}
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>{p.tell?.words ?? "Ask the Agent about it"}</MenuItem>
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
+        {send}
       </>}
       {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
@@ -2203,8 +2238,10 @@ function TerminalMenu(p: {
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         {!p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
+        {send}
         {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
+      {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
