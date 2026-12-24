@@ -16,8 +16,8 @@ afterEach(() => render(null, root));
 
 const SKILLS: SkillInfo[] = [
   { id: "profile:triage", name: "triage", description: "Sort the inbox\nby what needs you", source: "profile" },
-  { id: "app:dev.mini.notes:summarize", name: "summarize", description: "Summarize a note", source: "app:dev.mini.notes" },
-  { id: "app:dev.mini.other:triage", name: "triage", description: "Shadowed copy", source: "app:dev.mini.other", shadowed: true },
+  { id: "app:dev.mini.notes:summarize", name: "summarize", description: "Summarize a note", source: "app:dev.mini.notes", bundled: true },
+  { id: "app:dev.mini.other:triage", name: "triage", description: "Shadowed copy", source: "app:dev.mini.other", bundled: true, shadowed: true },
 ];
 
 const TABS = { tabs: [{ id: "t1", title: "Release notes", url: "https://a.test/r", active: true }, { id: "t2", title: "Other", url: "https://b.test/" }] };
@@ -83,7 +83,7 @@ describe("opening the sheet", () => {
     vi.spyOn(c, "loadSkills").mockResolvedValue(undefined);
     await show(c);
     expect(root.textContent).toContain("No skills yet");
-    expect(root.textContent).toContain("Put a folder with a SKILL.md in your skills folder, or ask the Agent to save one.");
+    expect(root.textContent).toContain("Skills are saved in your personal workspace.");
   });
 
   it("closes without sending anything", async () => {
@@ -288,9 +288,10 @@ describe("a skill with details to fill in", () => {
 describe("changing a skill", () => {
   const LIST: SkillInfo[] = [
     { id: "profile:triage", name: "triage", description: "Sorts the inbox", source: "profile" },
-    { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent" },
+    { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent", bundled: true },
     { id: "profile:recap", name: "recap", description: "My recap", source: "profile" },
-    { id: "app:dev.mini.agent:recap", name: "recap", description: "Original recap", source: "app:dev.mini.agent", shadowed: true },
+    { id: "app:dev.mini.agent:recap", name: "recap", description: "Original recap", source: "app:dev.mini.agent", bundled: true, shadowed: true },
+    { id: "app:dev.mini.canvas:diagram", name: "diagram", description: "Draw a diagram", source: "app:dev.mini.canvas", bundled: true },
     { id: "team:acme:style", name: "style", description: "House style", source: "team:acme" },
   ];
 
@@ -322,24 +323,35 @@ describe("changing a skill", () => {
     return el;
   };
   const press = (b: HTMLButtonElement | undefined) => act(async () => { b?.click(); });
+  /** The rows of a skill's More menu; the menu is left open. */
+  const more = async (name: string) => {
+    await press(named(`More for /${name}`));
+    return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  };
+  const choose = async (c: Controller, name: string, row: string) => {
+    const it = (await more(name)).find((b) => b.textContent?.trim() === row);
+    if (!it) throw new Error(`no ${row} for /${name}`);
+    await press(it);
+    await settle(c);
+  };
 
-  it("puts Edit beside Try on the person's skills and the starter skills, and not on a team skill", async () => {
+  it("puts Try on every row and the rest behind More: Edit for the person's and starter skills, Read for another app's", async () => {
     const { c } = editable();
     await c.openSkills();
     await show(c);
-    expect(text(named("Edit /triage"))).toBe("Edit");
-    expect(named("Edit /weekly")).toBeTruthy();
-    expect(named("Edit /recap")).toBeTruthy();
-    expect(named("Edit /style")).toBeUndefined();
-    expect(named("Try /style")).toBeTruthy();
+    const rows = async (name: string) => { const all = (await more(name)).map((b) => b.textContent?.trim()); await press(named(`More for /${name}`)); return all; };
+    expect(await rows("triage")).toEqual(["Edit", "Turn off", "Remove…"]);
+    expect(await rows("weekly")).toEqual(["Edit", "Turn off"]);
+    expect(await rows("recap")).toEqual(["Edit", "Turn off", "Reset to original"]);
+    expect(await rows("diagram")).toEqual(["Read", "Turn off"]);
+    expect(buttons().some((b) => b.getAttribute("aria-label")?.startsWith("Edit /"))).toBe(false);
   });
 
-  it("shows no Edit at all when the host would not take a save", async () => {
+  it("offers no Edit, Reset or Remove when the host would not take a save", async () => {
     const { c } = editable(false);
     await c.openSkills();
     await show(c);
-    expect(buttons().some((b) => b.getAttribute("aria-label")?.startsWith("Edit /"))).toBe(false);
-    expect(buttons().some((b) => b.textContent === "Reset to original")).toBe(false);
+    expect((await more("triage")).map((b) => b.textContent?.trim())).toEqual(["Read", "Turn off"]);
     expect(named("Try /triage")).toBeTruthy();
   });
 
@@ -347,11 +359,10 @@ describe("changing a skill", () => {
     const { c, writes } = editable();
     await c.openSkills();
     await show(c);
-    await press(named("Edit /triage"));
-    await rerender(c);
+    await choose(c, "triage", "Edit");
     expect(box<HTMLInputElement>("What it does").value).toBe("Sorts the inbox");
     expect(box<HTMLTextAreaElement>("Steps").value).toBe("1. Steps of triage.");
-    expect(named("Edit /triage")).toBeUndefined();
+    expect(named("More for /triage")).toBeUndefined();
     await act(async () => { box<HTMLTextAreaElement>("Steps").value = "1. New.\n2. Newer."; });
     await press(buttons().find((b) => b.textContent === "Save"));
     await settle(c);
@@ -364,8 +375,7 @@ describe("changing a skill", () => {
     const { c } = editable();
     await c.openSkills();
     await show(c);
-    await press(named("Edit /weekly"));
-    await rerender(c);
+    await choose(c, "weekly", "Edit");
     expect(root.textContent).toContain("This is one of Mini's starter skills. Saving makes your own copy. The original stays.");
     await act(async () => { box("Steps").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     await rerender(c);
@@ -377,8 +387,7 @@ describe("changing a skill", () => {
     const { c } = editable();
     await c.openSkills();
     await show(c);
-    await press(named("Edit /triage"));
-    await rerender(c);
+    await choose(c, "triage", "Edit");
     await act(async () => { box<HTMLTextAreaElement>("Steps").value = "   "; });
     await press(buttons().find((b) => b.textContent === "Save"));
     await rerender(c);
@@ -390,17 +399,13 @@ describe("changing a skill", () => {
     const { c, writes } = editable();
     await c.openSkills();
     await show(c);
-    const resets = buttons().filter((b) => b.textContent === "Reset to original");
-    expect(resets.map((b) => b.getAttribute("aria-label"))).toEqual(["Reset /recap to original"]);
-    await press(resets[0]);
-    await rerender(c);
+    await choose(c, "recap", "Reset to original");
     expect(root.textContent).toContain("Go back to Mini's version of /recap? Your changes will be removed.");
     expect(writes).toHaveLength(0);
     await press(buttons().find((b) => b.textContent === "Keep my changes"));
     await rerender(c);
     expect(c.state.skillsSheet.reset).toBeUndefined();
-    await press(buttons().find((b) => b.textContent === "Reset to original"));
-    await rerender(c);
+    await choose(c, "recap", "Reset to original");
     await press(buttons().find((b) => b.textContent === "Go back to Mini's version"));
     await settle(c);
     expect(writes).toEqual([{ op: "reset", arg: { name: "recap" } }]);
