@@ -112,7 +112,7 @@ const first = (all: string[]): string[] => linesOf(all);
 export function linesFor(o: Offered, week: string, now: number): Lines {
   const start = weekStart(week) ?? weekOf(now), end = weekOf(start + 10 * DAY), inWeek = (t: number) => t >= start && t < end;
   const story = storyOf({ board: o.board, milestones: o.milestones, updates: null, notes: [], events: [], sessions: [], shelf: [], started: null, names: new Map() }, now);
-  const board = saidOnBoard(o.board), done = (story.weeks.find((w) => w.start === start)?.moments ?? []).filter((m) => m.kind === "milestone" || (m.kind === "task" && !board.has(m.goes?.key ?? ""))).sort((a, b) => Number(b.kind === "milestone") - Number(a.kind === "milestone") || b.at - a.at);
+  const board = saidOnBoard(o.board), done = (story.weeks.find((w) => w.start === start)?.moments ?? []).filter((m) => m.kind === "milestone" || (m.kind === "task" && !board.has(m.key.slice("task:".length)))).sort((a, b) => Number(b.kind === "milestone") - Number(a.kind === "milestone") || b.at - a.at);
   const talks = o.items.flatMap((i) => (i.decided ?? []).map((d) => ({ at: d.at, text: i.title ? `${line(i.title, 80)}: ${d.text}` : d.text })));
   const decided = [...talks, ...saidInMeetings(o.events ?? [], o.talk ?? []), ...saidInPolls(o.asked ?? [], now), ...board.values()].filter((d) => inWeek(d.at)).sort((a, b) => a.at - b.at);
 
