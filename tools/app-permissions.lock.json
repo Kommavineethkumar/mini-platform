@@ -58,7 +58,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -460,7 +460,7 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.6.0",
+    "version": "1.7.0",
     "permissions": {
       "vault": {}
     }

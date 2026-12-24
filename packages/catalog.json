@@ -10949,14 +10949,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.26.0",
+    "version": "1.27.0",
     "sha256": "f33a03f8bdc11d415af91967a0fd6399ae6f6fbc1cbff0ce3c848deb2e8c40e5",
     "size": 840946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.26.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14691,7 +14691,8 @@
           "preview": {
             "kind": "list",
             "title": "Open tabs",
-            "subtitle": "7 tabs",
+            "value": 7,
+            "subtitle": "tabs",
             "items": [
               {
                 "id": "t1",
@@ -14753,10 +14754,13 @@
               }
             ],
             "footer": {
-              "text": "3 more · 1 snoozed",
+              "text": "Reopen the last closed tab",
               "open": {
                 "app": "dev.mini.browser",
-                "view": "main"
+                "view": "main",
+                "params": {
+                  "reopen": "last"
+                }
               }
             },
             "glance": {
@@ -14788,6 +14792,8 @@
           "preview": {
             "kind": "list",
             "title": "Recent pages",
+            "value": 15,
+            "subtitle": "pages",
             "items": [
               {
                 "title": "Release notes",
@@ -14834,14 +14840,14 @@
               }
             ],
             "footer": {
-              "text": "12 more · 8 bookmarks",
+              "text": "8 bookmarks",
               "open": {
                 "app": "dev.mini.browser",
                 "view": "main"
               }
             },
             "glance": {
-              "text": "Release notes",
+              "text": "15 recent pages",
               "icon": "history"
             }
           }
@@ -52951,14 +52957,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "20508116c9b61790c59b7f894016386810483a4f5a1e4230798f5e5d089a5e20",
     "size": 184559,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
