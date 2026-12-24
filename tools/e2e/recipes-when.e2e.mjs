@@ -30,7 +30,7 @@ writeFileSync(join(inbox, "already-here.pdf"), "old");
 const port = await freePort();
 const H = `http://127.0.0.1:${port}`;
 const host = spawn(BIN, ["serve", "--port", String(port), "--profile", join(tmp, "home"), "--dev"], { env: { ...process.env, MINI_HOME: join(tmp, "home"), MINI_KEYSTORE: "keyfile", RUST_LOG: "warn" }, stdio: "ignore" });
-let browser;
+let browser, snap = async () => {};
 try {
   await until(() => fetch(`${H}/api/v1/status`).then(() => true, () => false));
   const { token } = await (await fetch(`${H}/api/v1/dev/shell-token`)).json();
@@ -57,14 +57,16 @@ try {
   const errors = [];
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => errors.push(e.message));
-  const snap = async (name) => { if (SHOTS) { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); } };
+  snap = async (name) => { if (SHOTS) { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); } };
   /** Recipes on this view, in a Mini just loaded: its frame. */
   const open = async (params) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${H}/`);
     await page.waitForSelector("aside.sidebar", { timeout: 10_000 });
     await api("POST", "/api/v1/views/open", { appId: "dev.mini.recipes", viewId: "main", params });
-    const frame = await until(() => page.frames().find((f) => f.url().includes("dev.mini.recipes")));
+    // The window comes back with the view it had, which this one then takes the place of.
+    await sleep(1500);
+    const frame = await until(() => page.frames().findLast((f) => f.url().includes("dev.mini.recipes") && !f.isDetached()));
     if (process.env.WIDTH) await page.setViewportSize({ width: Number(process.env.WIDTH), height: 900 });
     return frame;
   };
@@ -110,10 +112,10 @@ try {
   check(await button(app, "Run now").count() === 0, "there is no file yet to run it on now");
   await snap("4-filled");
   await button(app, "Try it").click();
-  await app.getByText("In the last 7 days this would have started once").waitFor();
+  await app.getByRole("heading", { name: "In the last 7 days this would have started once" }).waitFor();
   await snap("5-try");
   await app.getByRole("button", { name: /already-here\.pdf/ }).click();
-  await app.getByText("Would write 1 note").waitFor();
+  await app.getByText("Would write 1 note").first().waitFor();
   check(await app.getByText("Money/Invoices/already-here.pdf").count() > 0, "trying it shows the note for that very file");
   await snap("6-would-do");
   check(!JSON.stringify((await act("notes.list.v1")).notes ?? []).includes("already-here"), "and writes nothing");
@@ -144,13 +146,14 @@ try {
   app = await open({ recipeId: "read-later" });
   await button(app, "Make it a routine").click();
   await waits(app);
-  await app.getByText("Something in an app").click();
+  await button(app, "Money").waitFor(); // the list of folders is there, so nothing moves any more
+  await app.locator("label", { hasText: "Something in an app" }).click();
   await app.getByText("A page is bookmarked").click();
   await app.getByText("Runs at most once every minute.").waitFor();
   await snap("8-app-event");
   await button(app, "Try it").click();
   await app.getByRole("button", { name: /^An example/ }).click();
-  await app.getByText("Would write 1 note").waitFor();
+  await app.getByText("Would write 1 note").first().waitFor();
   await button(app, "Back").click();
   await button(app, "Back").click();
   await button(app, "Save").click();
@@ -174,7 +177,8 @@ try {
   check(errors.length === 0, "no page errors", errors);
 } catch (e) {
   failures++;
-  console.log("FAIL ", e.message.split("\n").slice(0, 6).join("\n      "));
+  await snap("failed").catch(() => {});
+  console.log("FAIL ", e.message.split("\n").slice(0, 16).join("\n      "));
 } finally {
   await browser?.close().catch(() => {});
   host.kill();

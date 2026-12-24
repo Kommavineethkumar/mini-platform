@@ -22,12 +22,14 @@ const startOffers = (starts: readonly Start[], pick: (s: Start) => void): Offer[
 function Offers({ offers }: { offers: readonly Offer[] }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
+  const more = offers.length - FIRST;
+  const cut = more > 1 && !all; // "Show 1 more" would take the room of the one
   // "Show more" goes away with its press: the first row it brought takes the focus.
   useLayoutEffect(() => { if (all) list.current?.querySelectorAll<HTMLElement>("button")[FIRST]?.focus(); }, [all]);
   return (
     <>
       <ul ref={list} class="pk">
-        {(all ? offers : offers.slice(0, FIRST)).map((o) => (
+        {(cut ? offers.slice(0, FIRST) : offers).map((o) => (
           <li key={o.id}>
             <button type="button" class="pk-row" onClick={o.pick}>
               <span class="pk-what"><span class="pk-t">{o.title}</span><span class="pk-d">{o.says}{o.agent ? ". Uses the Agent" : ""}</span></span>
@@ -36,7 +38,7 @@ function Offers({ offers }: { offers: readonly Offer[] }) {
           </li>
         ))}
       </ul>
-      {!all && offers.length > FIRST && <LinkButton onClick={() => setAll(true)}>Show {offers.length - FIRST} more</LinkButton>}
+      {cut && <LinkButton onClick={() => setAll(true)}>Show {more} more</LinkButton>}
     </>
   );
 }
@@ -48,7 +50,7 @@ export function RoutineOffers({ recipes, actions, starts, onOffer, onStart, onBr
   ];
   if (!offers.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onBrowse}>Browse recipes</Button>} />;
   return (
-    <Empty icon="clock" title="No routines yet" sub={`A routine runs a recipe by itself while Mini is open. ${starts.length ? "Choose one to begin with. Nothing runs until you save it." : "Choose one to set its days and time."}`}
+    <Empty icon="clock" title="No routines yet" sub={`A routine runs a recipe by itself while Mini is open. ${starts.length ? "Choose one to begin with. Nothing runs until you save." : "Choose one to set its days and time."}`}
       action={<div class="rc-offers">
         <Offers offers={offers} />
         <Button kind="ghost" icon="wand" onClick={onBrowse}>Browse recipes</Button>
