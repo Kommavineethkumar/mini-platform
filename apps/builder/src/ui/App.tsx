@@ -54,6 +54,8 @@ import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
 import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
+import { THREAD_WIDTH } from "../core/chatWidth";
+import { type ChatWidthStore, useChatWidth } from "./useChatWidth";
 import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
@@ -152,8 +154,6 @@ function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
 
 /** Below this width the working screen is one column: the app on top, the chat under it (plan §2 Working screen). */
 const NARROW_PX = 720;
-/** The chat column's width on the working screen: where it starts, its limits and one arrow-key step. */
-export const THREAD_WIDTH = { start: 360, min: 300, max: 480, step: 20 } as const;
 
 /** What a narrow working screen shows above the box: the app or the chat. */
 type WorkSide = "app" | "chat";
@@ -269,6 +269,8 @@ export interface Host {
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
   startPrefs?: PrefsStore;
+  /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
+  chatWidth?: ChatWidthStore;
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
   trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
   /**
@@ -326,7 +328,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stageData, setStageData] = useState<StageData>("empty");
   const [stageWidth, setStageWidth] = useState<StageWidth>("wide");
   const [sample, setSample] = useState<Record<string, string> | undefined>(undefined);
-  const [threadWidth, setThreadWidth] = useState<number>(THREAD_WIDTH.start);
+  const chatWidth = useChatWidth(host.chatWidth);
   // Start's "Your apps" (null while read), a problem with that list, the turn whose changes are open, and the shortcuts dialog.
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
@@ -1632,28 +1634,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     smokeRun(appHtml, ctl.signal).then((r) => { if (!ctl.signal.aborted) setSample(r.sample); }, () => { if (!ctl.signal.aborted) setSampleFailed(appHtml); });
     return () => ctl.abort();
   }, [working, stageData, samplePictures, sample, appHtml, smokeRun]);
-  const resizeThread = (to: number) => setThreadWidth(Math.min(THREAD_WIDTH.max, Math.max(THREAD_WIDTH.min, Math.round(to))));
-  const onSplitKey = (e: KeyboardEvent) => {
-    const by = e.key === "ArrowLeft" ? -THREAD_WIDTH.step : e.key === "ArrowRight" ? THREAD_WIDTH.step : 0;
-    if (!by) return;
-    e.preventDefault();
-    resizeThread(threadWidth + by);
-  };
-  const onSplitDown = (e: PointerEvent) => {
-    const handle = e.currentTarget as HTMLElement;
-    const from = e.clientX;
-    const width = threadWidth;
-    handle.setPointerCapture?.(e.pointerId);
-    const move = (m: PointerEvent) => resizeThread(width + m.clientX - from);
-    const up = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
-  };
 
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = [], open?: TrailHereOpen) => (
@@ -1812,7 +1792,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const showScreen = (name: string) => { setMapOn(false); setOpenView((o) => ({ key: (o?.key ?? 0) + 1, name })); };
     const view = host.openView;
     const access = modelStatus?.access;
-    const style = { "--bd-thread-w": `${threadWidth}px` };
+    const style = { "--bd-thread-w": `${chatWidth.width}px` };
     return (
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={appFirst ? { ...style, "--bd-tint": faceOf(draft).colour } : style}
         {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
@@ -1899,8 +1879,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {!narrow && !(appFirst && !chatOpen) && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
-              aria-valuemin={THREAD_WIDTH.min} aria-valuemax={THREAD_WIDTH.max} aria-valuenow={threadWidth}
-              onKeyDown={onSplitKey} onPointerDown={onSplitDown} />
+              aria-valuemin={THREAD_WIDTH.min} aria-valuemax={chatWidth.max} aria-valuenow={chatWidth.width} aria-valuetext={`${chatWidth.width} pixels wide`}
+              title="Drag to change the chat's width. Double-click for the usual width."
+              onKeyDown={chatWidth.onKeyDown} onPointerDown={chatWidth.onPointerDown} onDblClick={chatWidth.reset} />
           )}
           <div class="bd-work-stage">
             {draft.app
