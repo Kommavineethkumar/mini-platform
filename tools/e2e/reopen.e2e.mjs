@@ -120,9 +120,9 @@ async function openEditorFile(page, paneId, query, file) {
   await page.keyboard.type(query);
   await sleep(300);
   await page.keyboard.press("Enter");
-  await until(`Editor shows ${file}`, async () => ((await f.locator('.tab[aria-selected="true"]').textContent()) ?? "").includes(file));
+  await until(`Editor shows ${file}`, async () => ((await f.locator('.tab[data-on="true"]').textContent()) ?? "").includes(file));
 }
-const editorFile = async (page, paneId) => ((await (await paneFrame(page, paneId)).locator('.tab[aria-selected="true"]').textContent()) ?? "").trim();
+const editorFile = async (page, paneId) => ((await (await paneFrame(page, paneId)).locator('.tab[data-on="true"]').textContent()) ?? "").trim();
 const endedPanes = async (page, paneId) => (await paneFrame(page, paneId)).locator('section[aria-label="Session ended"]');
 
 const A = { name: "e2e", id: host.workspaceId, folder: host.workspace, want: { mode: "2", apps: [EDITOR, TERMINAL] }, file: "alpha.ts", ended: 2 };

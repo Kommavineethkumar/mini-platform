@@ -178,6 +178,24 @@ describe("changes", () => {
     expect((await asha.rows())[0]).toMatchObject({ name: "Our flat", people: ["Asha", "Ben", "Cara", "Dan"] });
     expect(team.room("groups").get(flat)?.value).toMatchObject({ name: "Our flat", archived: true, by: { name: "Asha" } });
   });
+  it("to one group are not taken for changes to another", async () => {
+    const lake = await asha.private("Lake", ["Ben"]);
+    await asha.groups.share(lake);
+    const first = await asha.here("sharedcosts.group.update.v1", { group: flat, name: "Our flat" });
+    await asha.here("sharedcosts.group.update.v1", { group: lake, name: "The lake" });
+    await asha.undo(first.undo);
+    expect((await asha.rows()).map((g) => g.name).sort()).toEqual(["Flat", "The lake"]);
+  });
+
+  it("to which trip a group is for reach everyone, also who has not read the group yet", async () => {
+    const linked = await asha.here("sharedcosts.group.update.v1", { group: flat, trip: "trip1" });
+    expect(await until(async () => (await ben.rows()).find((g) => g.trip))).toMatchObject({ id: flat, trip: "trip1" });
+    const cara = mini("u3", "Cara");
+    expect(await until(async () => (await cara.rows())[0])).toMatchObject({ trip: "trip1" });
+    await asha.undo(linked.undo);
+    await until(async () => (await ben.rows()).every((g) => !g.trip));
+  });
+
   it("wait without a connection, and go out after it", async () => {
     ben.groups.show(flat);
     await until(() => ben.groups.readsNow(flat, "x") === null);
