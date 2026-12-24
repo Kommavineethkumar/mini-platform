@@ -79,7 +79,7 @@ export function inlinePieces(text: string): Piece[] {
 
 const cellCount = (row: string): number => row.trim().replace(/^\|/, "").replace(/\|$/, "").split(PIPE).length;
 const tableStarts = (text: string, next: string | undefined): boolean =>
-  text.includes("|") && next !== undefined && next.includes("-") && TABLE_RULE.test(next) && cellCount(next) === cellCount(text);
+  !!next && text.includes("|") && next.includes("-") && TABLE_RULE.test(next) && cellCount(next) === cellCount(text);
 
 /** A table's row: each cell on its own, as the preview reads it, and the lines between them. */
 function rowPieces(text: string): Piece[] {

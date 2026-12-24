@@ -228,7 +228,12 @@ export interface CollabEvents<T, A> {
    *  after the list is saved; `stored` is false when the device copy could not be written (lost if the app closes), and
    *  `message` says so. A refusal during load is merged with the list saved earlier, never written over it. */
   unsent: { writes: CollabUnsentWrite[]; message: string; stored: boolean };
+  /** Changes made offline that were refused once the portal was back. Their promise resolved long ago (`pending: true`), so the
+   *  room says it: once, with a sentence the app can show, and with the values, which are kept nowhere else. A write whose
+   *  promise is still awaited rejects instead. Held until the first listener; for an app that listens to neither this nor `conflict`, Mini shows `message`. */
+  refused: { writes: CollabRefusedWrite[]; message: string };
 }
+export type CollabRefusedWrite = CollabUnsentWrite;
 export interface CollabUnsentWrite { id: string; op: "set" | "del" | "arr"; value?: unknown; code: string; at: number }
 ```
 

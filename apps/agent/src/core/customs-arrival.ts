@@ -130,7 +130,7 @@ export async function recordArrival(kv: Pick<KvStore, "get" | "set">, chatId: st
   }
 }
 
-const fromWords = (a: Pick<Arrival, "from">): string => a.from ?? "the hallway";
+const fromWords = (a: Pick<Arrival, "from">): string => a.from ?? "outside your rooms";
 const chars = (n: number): string => `${n} ${n === 1 ? "character" : "characters"}`;
 
 /** The line over the new chat's message box: where it came from and that only these words crossed, or nothing at all. */

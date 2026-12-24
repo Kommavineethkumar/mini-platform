@@ -6,7 +6,7 @@
 .notes .live-size { position: absolute; top: 0; left: 0; visibility: hidden; font-family: var(--font); font-size: var(--fs-title); font-style: normal; white-space: pre; }
 .notes .live-try { position: absolute; top: 0; left: 0; visibility: hidden; box-sizing: content-box; height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; }
 .notes textarea.body.live-probe { position: absolute; top: 0; left: 0; visibility: hidden; width: 200px; height: 0; min-height: 0; }
-.notes span.live-try { height: auto; overflow: visible; white-space: pre !important; }
+.notes .live-sheet > span.live-try { height: auto; overflow: visible; white-space: pre; }
 
 /* One switch for both, so there are never two sets of letters and never none. Printed, and in forced colours, the box paints itself. */
 @media screen and (forced-colors: none) {
@@ -33,7 +33,7 @@
 .notes .live-sheet .s { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .notes .live-sheet .a, .notes .live-sheet .w { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
 .notes .live-sheet .w.gone { color: var(--muted); text-decoration-style: dashed; }
-.notes .live-sheet .c, .notes .live-sheet .t { background: var(--fill2); box-shadow: 0 0 0 2px var(--fill2); border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; color: var(--ink2); }
+.notes .live-sheet .c, .notes .live-sheet .t { background: var(--fill2); box-shadow: 0 0 0 var(--sp-05) var(--fill2); border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; color: var(--ink2); } /* style-ok: the ground reaches past the letters without taking room, as padding would */
 .notes .live-sheet .t { border-radius: var(--r-sm); }
 .notes .live-sheet .box { color: var(--ink); -webkit-text-stroke: .03em currentColor; }
 .notes .live-sheet .tick { color: var(--muted); }
@@ -54,7 +54,7 @@
 
 /* A code block's lines share one ground, and a quote has its bar, both beside the letters. */
 .notes .live-sheet .code { isolation: isolate; color: var(--ink2); }
-.notes .live-sheet .code::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-3)); z-index: -1; background: var(--fill); }
+.notes .live-sheet .code::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-3)); z-index: -1; background: var(--fill); } /* style-ok: behind the letters, inside the line's own stacking */
 .notes .live-sheet .code.first::before { border-radius: var(--r-md) var(--r-md) 0 0; }
 .notes .live-sheet .code.last::before { border-radius: 0 0 var(--r-md) var(--r-md); }
 .notes .live-sheet .quote::before { content: ""; position: absolute; inset: 0 auto 0 calc(-1 * var(--sp-3)); width: 3px; background: var(--hair3); }

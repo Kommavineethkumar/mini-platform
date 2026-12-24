@@ -38,7 +38,7 @@ export function TeamShelf({ team, apps, said, onOpen }: TeamShelfProps) {
                 <span class="bd-app-text">
                   <span class="bd-app-title"><span class="bd-app-name">{a.name}</span></span>
                   <span class="bd-app-meta muted small num" {...((a.mine && count.fresh) || count.since?.replies || count.since?.version ? { "data-new": "" } : {})}>{shelfLine(a, count)}</span>
-                  {a.question && !a.mine && <span class="bd-team-card-ask small">{a.question}</span>}
+                  {(a.question || a.other) && !a.mine && <span class="bd-team-card-ask small">{a.question || "Which of two versions do you prefer?"}</span>}
                 </span>
               </button>
             </li>
