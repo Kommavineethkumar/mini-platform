@@ -1,4 +1,4 @@
-// The line under a task in "Handed to others": whether it was answered or how it goes (HowGoing.tsx), and the way back. A task somebody has is asked for, in a
+// The line under a task in "Handed to others": whether it was answered or how it goes (ListAsk.tsx), and the way back. A task somebody has is asked for, in a
 // comment that tells them, and stays with them until they press "Give back". One that nobody answered can be taken back at once.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
@@ -8,7 +8,7 @@ import { lookAt } from "@mini/briefs/look-over";
 import type { Comment, MyTask } from "./core";
 import { noteAgain, passOne, sayOne, type Pass, type PassApi, type Step } from "./handSeveral";
 import { standing } from "./handing";
-import { AskPress, unanswered, useBoardAsk, type GoingApi } from "./HowGoing";
+import { AskPress, unanswered, useBoardAsk, type GoingApi } from "./ListAsk";
 
 export function HandedBack({ api, task, meId, holder, comments, canWrite, onSaid, onRead, onBack, onStuck }: {
   api: PassApi & GoingApi; task: MyTask; meId: string; holder: { id: string; name: string };

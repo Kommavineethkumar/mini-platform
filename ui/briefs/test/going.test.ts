@@ -7,7 +7,7 @@ import { askHowBody, stuckBody, trackBody } from "../src/handover";
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" };
 const DAY = 86_400_000, old = Date.now() - 10 * DAY;
 const lost = { status: 0, message: "No answer" }, refused = Object.assign(new Error("You can no longer change it."), { status: 403, code: "forbidden" });
-let comments: TaskComment[], task: { assignee: string; assigneeLabel: string; due: string | null; updatedAt: number }, writes: string[], last: GoingRead | undefined, n = 0;
+let comments: TaskComment[], task: { assignee: string; assigneeLabel: string; due: string | null; updatedAt: number; columnName: string }, writes: string[], last: GoingRead | undefined, n = 0;
 /** Before a write or a read: throw to refuse it, or answer "lost" to do it and lose the answer. */
 let on: (call: "read" | "due" | "say") => "lost" | undefined;
 const say = (author: typeof asha, body: string, at = Date.now(), parentId?: string) => {
@@ -32,9 +32,9 @@ const seen = (r: GoingRead) => { last = r; };
 const ask = () => askHow("k", { ports: portal(asha), meId: asha.id, holder: ben, seen });
 const mine = { meId: ben.id, seen, parentId: "q" };
 const move = (from: string | null = "2027-01-04", to = "2027-01-08") => moveDue("k", { ...mine, ports: portal(ben), asker: asha, from, to });
-const MOVED = "New due date. @{usr_a}\nMoved to Friday 8 January, was Monday 4";
+const MOVED = "@{usr_a} Slower than planned: moved to Friday 8 January, was Monday 4\nNew due date: 8 January 2027\nStatus: Doing";
 
-beforeEach(() => { forgetAnswers(); comments = []; writes = []; last = undefined; on = () => undefined; task = { assignee: "user:usr_b", assigneeLabel: "Ben", due: "2027-01-04", updatedAt: old }; });
+beforeEach(() => { forgetAnswers(); comments = []; writes = []; last = undefined; on = () => undefined; task = { assignee: "user:usr_b", assigneeLabel: "Ben", due: "2027-01-04", updatedAt: old, columnName: "Doing" }; });
 
 describe("asking how it is going", () => {
   it("sends one question for two presses", async () => {
@@ -71,9 +71,9 @@ describe("asking how it is going", () => {
 
 describe("answering", () => {
   it("replies to the question once, only while the task is still with this person", async () => {
-    const go = () => tellHow("k", { ...mine, ports: portal(ben), body: stuckBody(asha.id, "no paper") });
+    const go = () => tellHow("k", { ...mine, ports: portal(ben), body: place => stuckBody(asha.id, "no paper", place) });
     await Promise.all([go(), go()]);
-    expect(writes).toEqual([stuckBody(asha.id, "no paper")]);
+    expect(writes).toEqual([stuckBody(asha.id, "no paper", "Doing")]);
     expect(comments[0]?.thread?.parentId).toBe("q");
     forgetAnswers(); writes = []; task = { ...task, assignee: "user:usr_a", assigneeLabel: "Asha" };
     setAnswer("k", { open: "stuck", text: "no paper" });
@@ -92,7 +92,7 @@ describe("answering", () => {
     expect(writes).toEqual([]);
     expect(answerAt("k").notice).toBe("Somebody changed the due date while you were choosing. It is Wednesday 6 January now, and Asha was not told. Choose again.");
     await move("2027-01-06");
-    expect(writes).toEqual(["due 2027-01-08", "New due date. @{usr_a}\nMoved to Friday 8 January, was Wednesday 6"]);
+    expect(writes).toEqual(["due 2027-01-08", "@{usr_a} Slower than planned: moved to Friday 8 January, was Wednesday 6\nNew due date: 8 January 2027\nStatus: Doing"]);
   });
   it("is told by the portal when that happens between the look and the change", async () => {
     on = c => { if (c === "due") task = { ...task, due: null }; return undefined; };

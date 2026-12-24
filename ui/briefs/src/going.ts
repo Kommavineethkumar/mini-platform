@@ -7,7 +7,7 @@ import { answerAt, begin, sendAnswer, setAnswer } from "./answerStore";
 import { askHowBody, dateWords, goingOf, goingWords, movedBody } from "./handover";
 
 /** The part of a task read here. */
-export interface GoingTask { assignee?: unknown; assigneeLabel?: string | null; due?: string | null; updatedAt?: number }
+export interface GoingTask { assignee?: unknown; assigneeLabel?: string | null; due?: string | null; updatedAt?: number; /** The name of the column it is in. */ columnName?: string | null }
 export interface GoingRead<T extends GoingTask = GoingTask> { task: T; comments: TaskComment[] }
 export interface GoingPorts<T extends GoingTask = GoingTask> extends CommentPorts {
   read(): Promise<GoingRead<T>>;
@@ -45,13 +45,13 @@ async function readMine<T extends GoingTask>(key: string, o: Common<T>, not: str
   return undefined;
 }
 
-/** "On track" or "Stuck", as `body` says it, from the person who still has the task. */
-export async function tellHow<T extends GoingTask>(key: string, o: Tell<T> & { body: string }): Promise<void> {
+/** "On track" or "Stuck", as `body` says it of where the task is now, from the person who still has the task. */
+export async function tellHow<T extends GoingTask>(key: string, o: Tell<T> & { body(place: string | null | undefined): string }): Promise<void> {
   if (!begin(key)) return;
   const r = await readMine(key, o, "Nothing was sent.");
   if (!r) return;
   setAnswer(key, { phase: "idle" });
-  await sendAnswer(key, o.ports, o.meId, { body: o.body, parentId: o.parentId, known: r.comments.map(c => c.id) });
+  await sendAnswer(key, o.ports, o.meId, { body: o.body(r.task.columnName), parentId: o.parentId, known: r.comments.map(c => c.id) });
 }
 
 /**
@@ -87,7 +87,7 @@ export async function moveDue<T extends GoingTask>(key: string, o: Tell<T> & { a
         }
       }
     }
-    body = movedBody(o.asker.id, o.from, o.to);
+    body = movedBody(o.asker.id, o.from, o.to, r.task.columnName);
   }
   setAnswer(key, { phase: "idle", moved: body });
   await sendAnswer(key, o.ports, o.meId, { body, parentId: o.parentId, known: r.comments.map(c => c.id) });

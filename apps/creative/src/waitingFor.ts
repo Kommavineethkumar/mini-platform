@@ -7,7 +7,7 @@
 //     Your question was answered         since you last had the session open
 //     2 questions open                   asked by others, or by Builder, and not answered by anyone
 //     4 new cards since you looked       written by others
-//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (`resultOf`)
+//     3 decided, 5 actions               what it came to, quietly, when nothing above waits there (cameTo.ts)
 //     12 cards                           when it has come to nothing yet
 //
 // What you wrote yourself never counts. A line never quotes a card. When you last had a session open is kept on this device
@@ -19,14 +19,18 @@
 import type { MiniCollab } from "@mini/sdk";
 import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
+import { cameTo, keepCameTo, type CameTo } from "./cameTo";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
 import { answersSince, answersText, askedText, looksOf } from "./askLook";
-import { boardOf, isTask, roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
+import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
+import { count, resultOf } from "./result";
 import { ME } from "./rooms";
 import { downOf, roundOf, withoutDown } from "./round";
 import { roomSettled } from "./trail";
+
+export { resultOf } from "./result";
 
 /** At most this many sessions are read, the newest. */
 export const WAITING_SESSIONS = 8;
@@ -48,7 +52,6 @@ export interface WaitingIn {
   now: number;
 }
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** When this person was last in the session: open on this device, or the latest thing they wrote there. Null: never. */
 function lastThere(entries: readonly Entry<Item>[], me: string, looked: number | null): number | null {
@@ -108,24 +111,6 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   return result ? { text: result, quiet: true } : null;
 }
 
-/** What a session came to, in one short line: "3 decided, 5 actions", "4 actions", "2 done, 3 to build", "4 to change, 6 work well";
- *  how many cards it has when none of its lanes says so yet, and null when it has none. */
-export function resultOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
-  const board = boardOf(entries, kind, me);
-  if (board.cards === 0) return null;
-  const lane = (id: string) => board.lanes.find((l) => l.lane.id === id)?.cards ?? [];
-  // On a brainstorm, a decision that asks for something is a decision: it is counted once.
-  const actions = board.lanes.reduce((n, { lane: l, cards }) => n + (kind === "brainstorm" && l.id === "decided" ? 0 : cards.filter((c) => isTask(l, c.card)).length), 0);
-  const n = (many: number, words: string) => (many > 0 ? `${many} ${words}` : "");
-  const said = {
-    meeting: [n(actions, actions === 1 ? "action" : "actions")],
-    brainstorm: [n(lane("decided").length, "decided"), n(actions, actions === 1 ? "action" : "actions")],
-    build: [n(lane("done").length, "done"), n(lane("doing").length, "being built"), n(lane("todo").length, "to build")],
-    review: [n(lane("change").length, "to change"), n(lane("question").length, lane("question").length === 1 ? "question" : "questions"), n(lane("good").length, lane("good").length === 1 ? "works well" : "work well")],
-  }[kind].filter(Boolean).slice(0, 2);
-  return said.join(", ") || count(board.cards, "card", "cards");
-}
-
 // ------------------------------------------------------------------ when this person last looked
 
 const KEY = (scope: string, session: string) => `creative.looked.${scope}.${session}`;
@@ -165,7 +150,7 @@ async function entriesOf<T>(pane: WaitingPane, name: string, validate: (id: stri
     if (room.scope.key !== pane.scope) return null;
     await roomSettled(room as never);
     if (room.status === "loading" || room.status === "closed" || room.status === "access-removed") return null;
-    return { entries: room.entries().map((e) => ({ id: e.id, value: e.value as T })), me: (room.scope.self ?? ME).id };
+    return { entries: room.entries().map((e) => ({ id: e.id, value: e.value as T })), live: room.status === "live", me: (room.scope.self ?? ME).id };
   } catch {
     return null;
   } finally {
@@ -173,19 +158,24 @@ async function entriesOf<T>(pane: WaitingPane, name: string, validate: (id: stri
   }
 }
 
-/** What waits in each of these sessions, for those that could be read before `stop`: null where nothing does. */
+/** What waits in each of these sessions, for those that could be read before `stop`: null where nothing does. What each came to is
+ *  kept on this device as well (cameTo.ts). */
 export async function readWaiting(rows: readonly Pick<Listed, "session" | "kind">[], pane: WaitingPane, clock: () => number = Date.now): Promise<Map<string, Waiting | null>> {
-  const out = new Map<string, Waiting | null>();
+  const out = new Map<string, Waiting | null>(), results = new Map<string, CameTo | null>(), whose = onDevice.turn;
   const todo = rows.slice(0, WAITING_SESSIONS);
   const worker = async () => {
     for (let row = todo.shift(); row && !pane.stop(); row = todo.shift()) {
       const { session, kind } = row;
       const board = await entriesOf<Item>(pane, roomOf(session), validItem);
       if (!board) continue;
+      const result = cameTo(board.entries, kind, board.me, clock());
+      // Offline a session can look empty because it was never read here: that takes nothing away.
+      if (result || board.live) results.set(session, result);
       const pins = pane.pins && !pane.stop() ? await entriesOf<PinItem>(pane, pinsRoomOf(session), validPin) : null;
       out.set(session, waitingIn({ entries: board.entries, pins: pins?.entries, read: readSeen(session), kind, me: board.me, looked: lookedAt(pane.scope, session), now: clock() }));
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  if (onDevice.turn === whose) keepCameTo(pane.scope, results);
   return out;
 }

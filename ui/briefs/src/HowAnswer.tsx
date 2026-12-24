@@ -1,4 +1,4 @@
-// The holder's answer to "How is it going?", drawn the same in Board's task sheet and in Portal's Needs you: on track in one
+// The holder's answer to "How is it going?", drawn in Portal's Needs you: on track in one
 // press, what is in the way in one line, or a new due date. What is sent and when it is not is going.ts.
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -50,7 +50,7 @@ export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, po
 
   const open = (to: string) => { if (to === "time") setFrom(due); setAnswer(id, { open: to, notice: "" }); };
   const close = () => { if (!sending) setAnswer(id, { open: rest, notice: "" }); };
-  const tell = (body: string) => { if (!wait) void tellHow(id, { ...all, body }); };
+  const tell = (body: (place: string | null | undefined) => string) => { if (!wait) void tellHow(id, { ...all, body }); };
   const move = () => { if (!wait) void moveDue(id, { ...all, asker, from, to: day }); };
 
   const long = a.text.length > STUCK_MAX, notice = a.notice && <p class="how-notice" role="alert">{a.notice}</p>;
@@ -68,13 +68,13 @@ export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, po
     <Box el={root} label={box === "stuck" ? "What is in the way" : "New due date"} onClose={close}>
       {box === "stuck"
         ? <Field label="What is in the way" value={a.text} disabled={sending || a.phase === "unclear"} placeholder="Waiting for the printer" error={long ? `Keep it under ${STUCK_MAX} characters.` : undefined}
-          onInput={(text) => setAnswer(id, { text })} onEnter={() => { if (a.text.trim() && !long && a.phase === "idle") tell(stuckBody(asker.id, a.text)); }} />
+          onInput={(text) => setAnswer(id, { text })} onEnter={() => { if (a.text.trim() && !long && a.phase === "idle") tell(place => stuckBody(asker.id, a.text, place)); }} />
         : <DateField label="New due date" value={day} min={today()} max="2200-12-31" disabled={sending || a.phase === "unclear"} onInput={setDay}
           hint={a.notice ? undefined : from ? `It is ${dateWords(from)} now.` : "It has no date now."} {...(dayProblem ? { error: dayProblem } : {})} />}
       {notice}
       <div class="how-acts">
         {a.phase === "unclear" ? check
-          : box === "stuck" ? <Button size="sm" kind="primary" disabled={wait || !a.text.trim() || long} busy={sending} onClick={() => tell(stuckBody(asker.id, a.text))}>{sending ? "Sending…" : `Tell ${asker.name}`}</Button>
+          : box === "stuck" ? <Button size="sm" kind="primary" disabled={wait || !a.text.trim() || long} busy={sending} onClick={() => tell(place => stuckBody(asker.id, a.text, place))}>{sending ? "Sending…" : `Tell ${asker.name}`}</Button>
             : <Button size="sm" kind="primary" disabled={wait || !day || !!dayProblem} busy={sending} onClick={move}>{sending ? "Moving…" : `Move it and tell ${asker.name}`}</Button>}
         <Button size="sm" disabled={sending} onClick={close}>Cancel</Button>
       </div>
@@ -86,7 +86,7 @@ export function HowAnswer<T extends GoingTask>({ id, a, asker, question, due, po
       {notice}
       <div class="how-acts">
         {a.phase === "unclear" ? check : <>
-          <Button size="sm" kind={calm ? "" : "primary"} disabled={wait} busy={sending} onClick={() => tell(trackBody(asker.id))}>{sending ? "Sending…" : "On track"}</Button>
+          <Button size="sm" kind={calm ? "" : "primary"} disabled={wait} busy={sending} onClick={() => tell(place => trackBody(asker.id, place))}>{sending ? "Sending…" : "On track"}</Button>
           <span data-how="stuck"><Button size="sm" disabled={wait} onClick={() => open("stuck")}>Stuck…</Button></span>
           <span data-how="time"><Button size="sm" disabled={wait} onClick={() => open("time")}>Need more time…</Button></span>
         </>}

@@ -33,7 +33,7 @@ pub struct MarksQ {
 }
 
 /// Whether marks work in this conversation at all: everyone in it is on this portal.
-fn on_one_portal(tx: &mut Tx<'_>, o: &Open) -> MiniResult<bool> {
+pub(super) fn on_one_portal(tx: &mut Tx<'_>, o: &Open) -> MiniResult<bool> {
     Ok(o.members.iter().all(|m| m.address.is_local()) && tx.fed_outside(&o.conv.id)?.is_empty())
 }
 
@@ -53,7 +53,7 @@ fn grouped(rows: Vec<(String, i64, String, String)>) -> Vec<Value> {
 }
 
 /// `GET …/{id}/reactions?since=&limit=`: the marked messages among up to `limit` after `since` (or the newest), oldest
-/// first, and whether the caller may mark one here.
+/// first, whether the caller may mark one here, and whether they may correct or take back their own.
 pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, q: MarksQ) -> MiniResult<Value> {
     let o = messages::open(tx, user, org_key, id)?;
     let span = q.limit.unwrap_or(MAX_SPAN).clamp(1, MAX_SPAN);
@@ -62,7 +62,9 @@ pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, q: MarksQ) ->
         && on_one_portal(tx, &o)?
         && messages::require_write(tx, user, &o.conv.org_id, &o.conv.scope).is_ok();
     let rows = tx.message_marks(&o.conv.id, after, after.saturating_add(span))?;
-    Ok(json!({"conversation": o.conv.id, "canReact": can, "reactions": grouped(rows)}))
+    // Mail stays as it was sent (service::message_changes).
+    let can_change = can && o.conv.kind != ConversationKind::Mail;
+    Ok(json!({"conversation": o.conv.id, "canReact": can, "canChange": can_change, "reactions": grouped(rows)}))
 }
 
 /// `POST …/{id}/messages/{message}/reactions`: the message's marks as they are now, and the event when one changed.
@@ -82,6 +84,9 @@ pub fn set(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message: &str,
         .ok_or_else(|| MiniError::not_found("That message is not in this conversation."))?;
     if matches!(m.from, Address::System(_)) {
         return Err(MiniError::invalid("A notice from the portal takes no mark."));
+    }
+    if m.removed_at.is_some() {
+        return Err(MiniError::invalid("This message was taken back."));
     }
     if !on_one_portal(tx, &o)? {
         return Err(MiniError::invalid("Someone in this conversation is on another portal and would not see it."));

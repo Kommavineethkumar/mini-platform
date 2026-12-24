@@ -188,18 +188,20 @@ describe("how is it going", () => {
   const ago = (author: typeof asha, body: string, days: number, more: Partial<HandoverComment> = {}) => say(author, body, { createdAt: now - days * DAY, ...more });
   const read = (rows: HandoverComment[], o: { changed?: number; due?: string | null } = {}) =>
     goingWords(goingOf(rows, { giver: asha.id, holder: ben.id, changedAt: now - (o.changed ?? 30) * DAY }), { name: "Ben", due: o.due, now, nameOf: id => (id === cy.id ? "Cy" : undefined) });
-  const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Sent back.", "On track. @{usr_c}", "New due date. @{usr_c}", "How is it going? @{usr_c}", ""];
+  const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Sent back.", "@{usr_c} On track.\nStatus: Doing", "New due date: 1 May 2027", "@{usr_c} How is this going?", ""];
 
   it("writes a question and three answers that name who is told", () => {
-    expect(askHowBody(ben.id)).toBe("How is it going? @{usr_b}");
-    expect(trackBody(asha.id)).toBe("On track. @{usr_a}");
-    expect(stuckBody(asha.id, " waiting for\nthe printer ")).toBe("Stuck. @{usr_a}\nwaiting for the printer");
-    expect(movedBody(asha.id, "2027-01-04", "2027-01-08")).toBe("New due date. @{usr_a}\nMoved to Friday 8 January, was Monday 4");
+    expect(askHowBody(ben.id)).toBe("@{usr_b} How is this going?");
+    expect(trackBody(asha.id, "Doing")).toBe("@{usr_a} On track.\nStatus: Doing");
+    expect(stuckBody(asha.id, " waiting for\nthe printer ", "With @{usr_c}")).toBe("@{usr_a} I'm stuck: waiting for the printer\nStatus: With @\u2060{usr_c}");
+    expect(movedBody(asha.id, "2027-01-04", "2027-01-08", "Doing")).toBe("@{usr_a} Slower than planned: moved to Friday 8 January, was Monday 4\nNew due date: 8 January 2027\nStatus: Doing");
     expect(asksHow(askHowBody(ben.id))).toBe(ben.id);
     expect(progressNote(say(ben, trackBody(asha.id)))).toEqual({ kind: "track", to: asha.id, words: "On track" });
     expect(progressNote(say(ben, stuckBody(asha.id, "waiting for the printer")))?.words).toBe("Stuck: waiting for the printer");
     expect(progressNote(say(ben, stuckBody(asha.id)))?.words).toBe("Stuck");
-    expect(progressNote(say(ben, movedBody(asha.id, null, "2027-01-08")))).toEqual({ kind: "moved", to: asha.id, words: "Moved to Friday 8 January, had no date before" });
+    expect(progressNote(say(ben, movedBody(asha.id, null, "2027-01-08")))).toEqual({ kind: "slow", to: asha.id, words: "Moved to Friday 8 January, had no date before" });
+    // As Board words them, to more than one person, or with a date and no more.
+    expect(progressNote(say(ben, "@{usr_a} @{usr_c} Slower than planned.\nNew due date: 4 March 2027\nStatus: Doing"))).toEqual({ kind: "slow", to: asha.id, words: "Slower than planned, due 4 March 2027 now" });
   });
   it.each(typed)("is never read as another note, nor is one of those read as it: %s", (words) => {
     for (const body of [askHowBody(ben.id), trackBody(asha.id), stuckBody(asha.id, words), movedBody(asha.id, "2027-01-04", "2027-01-08")]) {
@@ -216,7 +218,7 @@ describe("how is it going", () => {
     }
   });
   it("is not any comment that starts with the words, nor one a bot wrote", () => {
-    for (const body of ["On track.", "On track. @{usr_a} mostly", "Stuck. Ask @{usr_a}", "How is it going?", "New due date"]) expect([progressNote(say(ben, body)), asksHow(body)]).toEqual([undefined, undefined]);
+    for (const body of ["On track.", "@{usr_a} On track.", "@{usr_a} On track mostly\nStatus: Doing", "Stuck. Ask @{usr_a}", "How is this going?", "@{usr_b} How is this going? Well?", "New due date: 4 March 2027"]) expect([progressNote(say(ben, body)), asksHow(body)]).toEqual([undefined, undefined]);
     expect(progressNote(say(ben, trackBody(asha.id), { from: "bot_1" }))).toBeUndefined();
   });
   it("says the old and the new day with no more than is needed to tell them apart", () => {

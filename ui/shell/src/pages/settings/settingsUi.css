@@ -34,6 +34,13 @@
 .set-tip-wrap { position: relative; display: inline-flex; flex: none; }
 .set-tip { position: absolute; top: calc(100% + var(--sp-15)); left: -6px; z-index: 30; /* style-ok: the tip floats over the rows below it, under the page's dialogs */ box-sizing: border-box; width: max-content; max-width: min(340px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-regular); line-height: var(--lh); overflow-wrap: break-word; white-space: normal; }
 @media (forced-colors: active) { .set-tip { border: 1px solid ButtonText; } }
+/* A row that is not how Mini came: a small quiet dot after its title, and Put back at the foot of its "?" bubble. The strip over the
+   bubble bridges the gap to the "?", so the pointer can go down into it. */
+.set-changed { flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--muted); }
+.set-tip[data-change] { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.set-tip[data-change]::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--sp-15); }
+.set-tip-help { display: block; margin-bottom: var(--sp-2); }
+@media (forced-colors: active) { .set-changed { background: CanvasText; } }
 /* Labs: a switch the installed app is too old for says so, with the update beside the words. */
 .lab-update { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); color: var(--ink2); }
 /* Labs (Labs.tsx): the find field with its one filter beside it, then the groups. A group is one row of its card; open, its name

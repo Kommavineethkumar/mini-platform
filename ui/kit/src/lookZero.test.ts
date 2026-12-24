@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
+  ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
+  ".wv-more-b:hover{color: var(--wv-ink);}",
+  ".wv-more-b:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 2px;}",
   // Tabs in a sheet or dialog that scrolls keep their height instead of being squeezed to nothing (tokens.css).
   ":is(.mini-sheet, .mini-dialog) .db > .mini-tabs{flex: none;}",
   // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
@@ -66,7 +70,6 @@ const ADDED_RULES: readonly string[] = [
   ".wv-acts-row{display: flex;flex-wrap: wrap;gap: var(--sp-15);}",
   ".wv-add{display: flex;align-items: center;gap: var(--sp-15);min-width: 0;min-height: 30px;padding: 0 var(--sp-1) 0 var(--sp-2);border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);}",
   ".wv-add:focus-within{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
-  ".wv-add input{flex: 1;min-width: 0;min-height: 26px;padding: 0;border: 0;outline: 0;background: none;color: var(--wv-ink);font: inherit;font-size: var(--fs-sm);}",
   ".wv-add input::placeholder{color: var(--wv-ink-2);opacity: 1;}",
   ".wv-s .wv-ptext .wv-cap{white-space: normal;}",
   ".wv.wv-empty{flex-wrap: nowrap;align-items: stretch;}",
@@ -85,15 +88,59 @@ const ADDED_RULES: readonly string[] = [
   '.wg[data-wlay="top"] .wv-sum-meta{flex: none;margin: 0 0 0 auto;padding: 0;}',
   ".wv-pring{flex: 1;display: flex;flex-direction: column;align-items: center;justify-content: center;gap: var(--sp-2);min-width: 0;min-height: 0;text-align: center;}",
   '.wg[data-wlay="top"] .wv-pring .wv-ring-c{font-size: calc(var(--fs-body) * 2);}',
-  '.wv-list[data-rows="roomy"] .wv-title, .wv-s:not(:has(.wv-acts)) .wv-first .wv-title{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;overflow-wrap: anywhere;}',
   ".wv-list[data-rows] .wv-row{box-sizing: border-box;}",
-  '.wv-list[data-rows="line"] .wv-row{min-height: 28px;padding-block: var(--sp-05);}',
-  '.wv-list[data-rows="line"] .wv-t{flex-direction: row;align-items: baseline;gap: var(--sp-25);}',
-  '.wv-list[data-rows="line"] .wv-title{flex: 0 1 auto;}',
-  '.wv-list[data-rows="line"] :is(.wv-sub, .wv-when){flex: 0 99 auto;min-width: calc(var(--sp-10) * 2);margin-left: auto;text-align: right;}',
   ".wv-foot-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
   ".wv-foot > :is(svg, .wv-foot-n){flex: none;}",
   ".wv-foot-n{margin-left: auto;white-space: nowrap;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-s .wv-small{gap: var(--sp-05);}",
+  ".wv-s .wv-mrow{row-gap: 0;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-under{display: flex;align-items: baseline;gap: var(--sp-1);min-width: 0;min-height: calc(var(--fs-meta) * 1.4);color: var(--wv-ink-2);white-space: nowrap;}",
+  ".wv-under > :is(.wv-mark, .wv-time){flex: none;max-width: 100%;overflow: hidden;text-overflow: ellipsis;font-size: var(--fs-meta);}",
+  '.wg[data-wsize="m"] .wv-list:not(.wv-agenda)[data-rows] .wv-row{padding-block: calc(var(--sp-15) / 2);}',
+  ".wv-foot-line{flex: none;display: flex;align-items: center;gap: var(--sp-2);margin-top: var(--sp-15);padding-top: var(--sp-15);border-top: .5px solid var(--wv-hair);color: var(--wv-ink-2);}",
+  ".wv-foot-line > .wv-foot-n{flex: none;font-size: var(--fs-meta);}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  '.wv-list[data-rows="line"] .wv-row{min-height: 28px;padding-block: var(--sp-05);}',
+  '.wv-list[data-rows="line"] .wv-t{flex-direction: row;align-items: baseline;gap: var(--sp-25);}',
+  '.wv-list[data-rows="line"] .wv-title{flex: 0 1 auto;}',
+  '.wv-list[data-rows="line"] :is(.wv-sub, .wv-when){flex: 0 99999 auto;min-width: calc(var(--sp-10) * 2);margin-left: auto;text-align: right;}',
+  '.wv-list[data-rows="line"] .wv-time{padding-top: 1px;}',
+  '.wv-list[data-rows="line"] .wv-sub[data-short]{flex: none;min-width: 0;}',
+  ".wv-li[data-wrap] .wv-title, .wv-s:not(:has(.wv-acts)) .wv-first .wv-title{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;text-wrap: wrap;overflow-wrap: anywhere;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-say > *{max-width: 100%;overflow-wrap: anywhere;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  '.wg[data-wsize="m"] .wv-acts, .wg[data-wsize="m"] .wv-main:has(.wv-list) + :is(.wv-foot, .wv-foot-line){margin-top: var(--sp-05);}',
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-add input{flex: 1;min-width: 0;min-height: 26px;padding: 0;border: 0;outline: 0;background: none;color: var(--wv-ink);font: inherit;font-size: var(--fs-sm);text-overflow: ellipsis;}",
+  ".wv-s .wv-empty-ic{display: none;}",
+  // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
+  ".wv-bullet{width: var(--sp-4);height: var(--sp-4);flex: none;display: grid;place-items: center;color: color-mix(in srgb, var(--wv-ink-2) 70%, transparent);}",
+  '.wv-bullet::before{content: "";width: var(--sp-15);height: var(--sp-15);border-radius: var(--r-round);background: currentColor;}',
+  '.wv-bullet[data-tint="ok"]{color: var(--ok-fill);}',
+  '.wv-bullet[data-tint="accent"]{color: var(--wg-accent-ink, var(--accent-text));}',
+  '.wv-bullet[data-tint="agent"]{color: var(--agent);}',
+  '.wv-bullet[data-tint="warn"]{color: var(--warn-ink);}',
+  '.wv-bullet[data-tint="danger"]{color: var(--danger);}',
+  ".wv-ic{display: inline-flex;justify-content: center;width: var(--sp-4);flex: none;color: var(--wv-ink-2);}",
+  ".wv-when > svg{flex: none;}",
+  ".wv-when-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;}",
+  ".wv-foot-line > button.wv-foot{flex: 1;width: auto;min-width: 0;margin: 0;padding: 0;border: 0;}",
+  '.wv-under > * + *::before{content: "·";margin-inline-end: var(--sp-1);font-weight: var(--fw-regular);color: var(--wv-ink-2);}',
+  ".wv-under > :is(.wv-sub, .wv-when){flex: 0 1 auto;min-width: 0;}",
+  ".wv-mark{font-weight: var(--fw-semibold);}",
+  ".wv-li[data-btn]{position: relative;}",
+  ".wv-li[data-btn] > :is(.wv-act, .wv-act-t){position: absolute;inset-block-end: var(--sp-05);inset-inline-end: 0;min-height: 0;padding-block: var(--sp-05);}",
+  '.wv-li[data-btn] > .wv-act::after{content: "";position: absolute;inset: -5px;}',
+  ".wv-li[data-btn] .wv-under{padding-inline-end: calc(var(--sp-10) * 2);}",
+  ".wv-li[data-btn][data-etc]:is(:hover, :focus-within) > .wv-act{inset-inline-end: calc(var(--hit-sm) - var(--sp-05));}",
+  ".wv-progress + .wv-list:not(.wv){margin-top: var(--sp-15);}",
+  ".wv-say{display: flex;flex-direction: column;align-items: flex-start;gap: var(--sp-05);min-width: 0;}",
+  ".wv-row.wv-say{flex: none;}",
+  '.wg[data-split][data-wlay="side"] .wv-sum{flex-flow: column wrap;overflow: hidden;}',
+  '.wg[data-split][data-wlay="side"] .wv-sum > *{width: 100%;flex: none;}',
   // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
   ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
   '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',

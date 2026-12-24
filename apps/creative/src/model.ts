@@ -107,6 +107,12 @@ export const LANES: Record<Kind, readonly Lane[]> = {
   ],
 };
 
+/** Each lane's own mark, before its name on the board and in the menus that move cards. Lane ids are not shared between kinds. */
+export const LANE_ICON: Readonly<Record<string, string>> = {
+  agenda: "list", notes: "doc", actions: "flag", ideas: "zap", shortlist: "star", decided: "check",
+  todo: "list", doing: "code", done: "check", good: "check", question: "info", change: "edit",
+};
+
 /**
  * A few first cards for a new, empty session, keyed by the lane they go into. They are offered only while the board
  * has no cards at all; pressing one adds it as a real card that anyone can edit, vote on or delete.
@@ -1140,6 +1146,16 @@ export function endsView(starts: number, ends: number, now: number): EndsView {
   const share = Math.min(1, Math.max(0, ms / (ends - starts)));
   if (ms < ALMOST_OUT_MS) return { text: `Almost out of time · ${timeLeft(ends, now)}`, share, tone: "low" };
   return { text: timeLeft(ends, now), share, tone: "ok" };
+}
+
+/** The last stretch of the host's timer, which the live bar then marks; a timer no longer than this has none. */
+export const TIMER_LAST_MS = 60_000;
+export const TIMER_LAST_SAID = "1 minute left";
+/** Whether a timer is in its last minute, and how long until that changes (null: not any more). */
+export function timerLast(timer: { startedAt: number; endsAt: number } | null, now: number): { last: boolean; next: number | null } {
+  if (!timer || timer.endsAt - timer.startedAt <= TIMER_LAST_MS || now >= timer.endsAt) return { last: false, next: null };
+  const left = timer.endsAt - now;
+  return left <= TIMER_LAST_MS ? { last: true, next: left } : { last: false, next: left - TIMER_LAST_MS };
 }
 
 /** How long until the words of endsView change: the next whole minute before the end, so the line ticks on time. */

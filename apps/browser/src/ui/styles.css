@@ -274,6 +274,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-file { width: 30px; height: 30px; flex: none; border-radius: var(--c-tile-r, 7px); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .dl-main { flex: 1; min-width: 0; }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* A long name keeps its ending: only the first part gives way. */
+.dl-name-long { display: flex; }
+.dl-name-long > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: pre; min-width: 0; }
+.dl-name-long > :last-child { flex: none; white-space: pre; }
 .dl-sub { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 /* One line for the site, however long its name: the rest of it is in the title. */
 .dl-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

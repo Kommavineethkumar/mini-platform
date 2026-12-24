@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.39.0",
+  "version": "1.41.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3495,7 +3495,7 @@
     {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
-      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
+      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. With a query, for the same two, it also looks in the words of highlights, in your notes on them and in the saved copies of Read later, and answers the line where the words stand. Never history, open tabs or anything from a private tab.",
       "input": {
         "type": "object",
         "properties": {
@@ -3589,6 +3589,29 @@
         "required": [
           "sections"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of browser.kept.list.v1 again, and for a highlight its whole words and your note on it. The same rule as the list: highlights and Read later only for you and Notes; any other caller gets item null for them. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -4021,7 +4044,7 @@
       "key": "pdfLinks",
       "type": "enum",
       "title": "PDF links",
-      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "description": "When a link downloads a PDF: open it in Reader, which keeps a copy in the PDFs folder of your workspace, offer to, or only keep the download. Private and agent tabs only keep it.",
       "options": [
         "reader",
         "ask",
@@ -4205,10 +4228,11 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "features": [
         "list",
-        "about"
+        "about",
+        "item"
       ]
     }
   ]

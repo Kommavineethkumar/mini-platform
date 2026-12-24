@@ -228,11 +228,14 @@ pub fn permissions_added(prev: &Value, next: &Value) -> Vec<Value> {
             let change = match old.iter().find(|(o, _, _)| *o == id) {
                 None => "new",
                 Some((_, prev_c, _)) => {
+                    // A program held to the app's own files that no longer would be: leaving the limit out is as wide as saying no to it.
+                    let let_go = prev_c.get("confined") == Some(&Value::Bool(true)) && constraints.get("confined") != Some(&Value::Bool(true));
                     // `actions.invoke`'s `actions` narrows: absent is every action, so it is compared on its own terms.
                     let scoped = id == "actions.invoke";
                     let scope_within = !scoped
                         || mini_contract::invoke_scope::within(prev_c.get(mini_contract::invoke_scope::KEY), constraints.get(mini_contract::invoke_scope::KEY));
-                    if scope_within
+                    if !let_go
+                        && scope_within
                         && constraints.iter().filter(|(k, _)| !scoped || k.as_str() != mini_contract::invoke_scope::KEY).all(|(k, v)| constraint_within(prev_c.get(k), v))
                     {
                         return None;
@@ -1103,6 +1106,7 @@ pub(crate) fn on_updated(
     grants: &[Grant],
     info: &UpdateInfo,
     migration: Option<&apps::migrate::Migration>,
+    data_copy: Option<&std::path::Path>,
 ) -> MiniResult<()> {
     if prev.dir != now_app.dir && prev.source != "dev" {
         let key = probation_key(&now_app.id, &now_app.scope);
@@ -1112,6 +1116,9 @@ pub(crate) fn on_updated(
             "to": now_app.version, "sha256": now_app.sha256, "installedAt": now_app.installed_at, "via": info.via, "candidateGrants": candidate });
         if let Some(m) = migration {
             rec["migration"] = m.to_record();
+        }
+        if let Some(copy) = data_copy {
+            rec["dataCopy"] = json!(copy);
         }
         state.store.app_install(now_app, grants, Some((PROBATION_NS, &key, &rec)))?;
         if now_app.source.starts_with("portal:") && now_app.scope.kind == mini_contract::ScopeKind::Workspace {
@@ -1291,6 +1298,7 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
         return Err(MiniError::new(ErrorCode::Conflict, "The earlier package is missing or damaged.").with_detail(json!({ "reason": "previous_gone" })));
     }
     let to = failed.version.clone();
+    let prev_version = prev.version.clone();
     // The failed version's code is about to be replaced: end the work it started first. If a terminal will not
     // close, the failed version stays installed and the probation stays, so the rollback can be asked for again;
     // its worker calls have been stopped and its terminals asked to close all the same.
@@ -1383,6 +1391,23 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
             Some((now_rows, moved_from, moved_to))
         }
     };
+    // What an app's own server saved: the earlier version gets the copy from before the update only when the update changed the
+    // shape of the data. What the newer version saved since is kept as a copy (service_data.rs).
+    let own_data = crate::service_data::has_own_data(&failed.manifest) || crate::service_data::has_own_data(&prev.manifest);
+    let _servers = own_data.then(|| state.services.hold(app_id));
+    let mut own_data_undo = None;
+    if let Some(copy) = rec["dataCopy"].as_str().filter(|_| failed.manifest.data_version > prev.manifest.data_version) {
+        match crate::service_data::put_back(&state.services, app_id, std::path::Path::new(copy), &to) {
+            Ok(newer) => own_data_undo = Some(newer),
+            Err(e) => {
+                // The newer version stays installed, so what it keeps in Mini goes back too.
+                if let Some((rows, _, moved_to)) = &data_undo {
+                    apps::migrate::restore(state, app_id, rows, *moved_to).map_err(|why| MiniError::internal(format!("{}; {why}", e.message)))?;
+                }
+                return Err(e);
+            }
+        }
+    }
     // Files, record, grants and the probation go back in one transaction, and only while `failed` is still the installed copy
     // and the probation record is the one read here.
     let probation = state.store.kv_get(PROBATION_NS, key)?;
@@ -1395,6 +1420,11 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
     let prev = match restored {
         Ok(prev) => prev,
         Err(e) => {
+            if let Some(Some(newer)) = &own_data_undo {
+                if let Err(why) = crate::service_data::put_back(&state.services, app_id, newer, &prev_version) {
+                    tracing::warn!(app = app_id, error = %why.message, "the newer data could not be put back");
+                }
+            }
             // The failed version is still the installed one: give it back the data it moved. If that also fails the journal
             // stays and the next start puts it back; the error says so.
             if let Some((rows, _, moved_to)) = &data_undo {
@@ -2012,7 +2042,7 @@ mod tests {
         state.store.app_upsert(&current).unwrap();
         let grant = Grant { id: "grant".into(), app_id: "example".into(), capability: "net.fetch".into(), constraints: json!({}), scope: scope.clone(), decision: mini_contract::RuleDecision::Allow, granted_by: "user".into(), created_at: 0, expires_at: None };
         state.store.grant_insert(&grant).unwrap();
-        on_updated(state, &prev, &current, std::slice::from_ref(&grant), std::slice::from_ref(&grant), &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() }, None).unwrap();
+        on_updated(state, &prev, &current, std::slice::from_ref(&grant), std::slice::from_ref(&grant), &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() }, None, None).unwrap();
         state.store.grants_delete_for_app("example", Some(&scope)).unwrap();
         // A day is a day for the person's rollback too, also before the sweep has ended the probation.
         let key = probation_key("example", &scope);
@@ -2060,6 +2090,12 @@ mod tests {
         assert_eq!(permissions_added(&v1, &rw)[0]["id"], "host.fs");
         let ro = json!({ "capabilities": [{"id": "host.fs", "roots": ["${workspace}"], "mode": "r"}] });
         assert!(permissions_added(&v1, &ro).is_empty());
+
+        let server = |confined: Value| json!({"capabilities": [{"id": "host.service", "commands": ["python3"], "confined": confined}]});
+        let free = json!({"capabilities": [{"id": "host.service", "commands": ["python3"]}]});
+        assert_eq!(permissions_added(&server(json!(true)), &free)[0]["change"], "wider", "a server let out of its limits asks again");
+        assert_eq!(permissions_added(&server(json!(true)), &server(json!(false)))[0]["change"], "wider");
+        assert!(permissions_added(&server(json!(true)), &server(json!(true))).is_empty());
     }
 
     #[test]

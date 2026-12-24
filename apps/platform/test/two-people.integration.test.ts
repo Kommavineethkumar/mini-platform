@@ -82,9 +82,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     const said = await allowed("platform.team.discussion.reply.v1", { ...item, text: "I can. @Ben, by Friday?", mention: ["Ben"] });
     expect(said.card).toMatchObject({ kind: "other", what: { text: "Comment on 'Launch board'" }, preview: { text: "I can. @Ben, by Friday?" }, undo: { state: "no" } });
     expect(said.done).toMatchObject({ status: "ok", output: { sent: true, seq: 2 } });
-    // The host names the writer. Here that is the app, as this test installs it from a file; the one that comes with Mini names the
-    // agent (`writer_stamp` in crates/mini-host/src/portal.rs and its tests).
-    expect((await messages()).at(-1)).toMatchObject({ from: `user:${asha.id}`, body: `I can. @{user:${ben.id}}, by Friday?`, via: "dev.mini.platform" });
+    // The host names the writer: the agent, as the app that carried it is Mini's own (`writer_stamp` in crates/mini-host/src/portal.rs).
+    expect((await messages()).at(-1)).toMatchObject({ from: `user:${asha.id}`, body: `I can. @{user:${ben.id}}, by Friday?`, via: "Claude" });
     expect((await mini.portal("GET", "notifications")).notifications.length, "Ben is told he was mentioned").toBeGreaterThan(0);
 
     const kept = await allowed("platform.team.shelf.keep.v1", { ...item, note: "For Friday" });

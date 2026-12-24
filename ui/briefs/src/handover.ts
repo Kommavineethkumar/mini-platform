@@ -175,31 +175,39 @@ export function finishedRound(comments: readonly HandoverComment[], holder: stri
 
 // ---------------------------------------------------------------- how is it going?
 //
-// The giver asks with one press, and whoever has the task answers in one: on track, stuck, or a new date. As above, the first
-// line is Mini's and says what the comment is; what a person typed comes after it.
+// The giver asks with one press, and whoever has the task answers in one: on track, stuck, or a new date. The lines are the ones
+// Board writes and reads (apps/teamboard/src/howGoing.ts), so a question asked in one app is answered in the other. An answer
+// ends with the task's status, which is how Board knows that it still holds.
 
-const HOW = /^How is it going\? @\{(?:user:)?([^{}:\s]+)\}$/;
-const TELLS = { track: /^On track\. @\{(?:user:)?([^{}:\s]+)\}$/, stuck: /^Stuck\. @\{(?:user:)?([^{}:\s]+)\}$/, moved: /^New due date\. @\{(?:user:)?([^{}:\s]+)\}$/ };
-export type ProgressKind = keyof typeof TELLS;
+const HOW = /^@\{(?:user:)?([^{}:\s]+)\} How is this going\?$/;
+const TELL = /^@\{(?:user:)?([^{}:\s]+)\} (?:@\{[^{}\s]+\} )*(On track|Slower than planned|I'm stuck)(?:\.|: (.+))$/;
+const STATUS = "Status: ", DUE = "New due date: ";
+const KINDS = { "On track": "track", "Slower than planned": "slow", "I'm stuck": "stuck" } as const;
+export type ProgressKind = (typeof KINDS)[keyof typeof KINDS];
 /** `words` as they stand after a name: "On track", "Stuck: waiting for the printer", "Moved to Friday 8 January, was Monday 4". */
 export interface Progress { kind: ProgressKind; /** Who is told. */ to: string; words: string }
 
-export const askHowBody = (holder: string) => `How is it going? ${mention(holder)}`;
-export const trackBody = (asker: string) => `On track. ${mention(asker)}`;
-export const stuckBody = (asker: string, why = "") => [`Stuck. ${mention(asker)}`, line(why)].filter(Boolean).join("\n");
+/** One line in which an @ tells nobody: a word joiner, which nobody sees, keeps it from being a mention. */
+const statusLine = (place: string | null | undefined) => `${STATUS}${line(place ?? "").replace(/@/g, "@\u2060") || "not known"}`;
+const tellBody = (asker: string, say: keyof typeof KINDS, words: string, more: string[], place: string | null | undefined) =>
+  [`${mention(asker)} ${say}${line(words) ? `: ${line(words)}` : "."}`, ...more, statusLine(place)].join("\n");
+export const askHowBody = (holder: string) => `${mention(holder)} How is this going?`;
+/** `place`: the name of the column the task is in. */
+export const trackBody = (asker: string, place?: string | null) => tellBody(asker, "On track", "", [], place);
+export const stuckBody = (asker: string, why = "", place?: string | null) => tellBody(asker, "I'm stuck", why, [], place);
 /** The due date was changed: the old and the new one, so that nobody has to look up what it was. */
-export const movedBody = (asker: string, from: string | null | undefined, to: string) => `New due date. ${mention(asker)}\n${movedWords(from, to)}`;
+export const movedBody = (asker: string, from: string | null | undefined, to: string, place?: string | null) =>
+  tellBody(asker, "Slower than planned", movedWords(from, to).replace(/^M/, "m"), [DUE + fullDate(to)], place);
 
-const lineOne = (body: string) => body.split("\n")[0]?.trim() ?? "";
 /** Whom this text asks how a task is going. For a list that has the text but not who wrote it. */
-export const asksHow = (body: string): string | undefined => HOW.exec(lineOne(body))?.[1];
+export const asksHow = (body: string): string | undefined => HOW.exec(body.trim())?.[1];
 export function progressNote(c: HandoverComment): Progress | undefined {
   if (c.from) return undefined;
-  for (const kind of Object.keys(TELLS) as ProgressKind[]) {
-    const to = TELLS[kind].exec(lineOne(c.body))?.[1], said = line(rest(c.body));
-    if (to) return { kind, to, words: kind === "track" ? "On track" : kind === "stuck" ? (said ? `Stuck: ${said}` : "Stuck") : said || "New due date" };
-  }
-  return undefined;
+  const [first = "", ...more] = c.body.trim().split("\n"), m = TELL.exec(first), status = more.pop();
+  if (!m?.[1] || !status?.startsWith(STATUS) || more.some(l => !l.startsWith(DUE))) return undefined;
+  const say = m[2] as keyof typeof KINDS, said = m[3] ?? "", name = say === "I'm stuck" ? "Stuck" : say;
+  const moved = /^moved to /.test(said), due = more[0]?.slice(DUE.length);
+  return { kind: KINDS[say], to: m[1], words: moved ? said.replace(/^m/, "M") : [said ? `${name}: ${said}` : name, due && `due ${due} now`].filter(Boolean).join(", ") };
 }
 
 // Days, in words. A task's date is a calendar day (`2027-01-08`); a comment's time is read on this person's own clock.
@@ -215,6 +223,8 @@ const localDay = (ms: number) => { const d = new Date(ms); return Date.UTC(d.get
 const parts = (day: number) => { const d = new Date(day * DAY); return { weekday: DAYS[d.getUTCDay()] ?? "", date: d.getUTCDate(), month: MONTHS[d.getUTCMonth()] ?? "", year: d.getUTCFullYear() }; };
 /** "Friday 8 January". */
 export const dateWords = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return `${p.weekday} ${p.date} ${p.month}`; };
+/** "8 January 2027": the same for whoever reads it. */
+const fullDate = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return `${p.date} ${p.month} ${p.year}`; };
 /** "Moved to Friday 8 January, was Monday 4"; the month and the year only where they are needed to tell the two apart. */
 export function movedWords(from: string | null | undefined, to: string): string {
   const a = dayOf(from), b = dayOf(to);
