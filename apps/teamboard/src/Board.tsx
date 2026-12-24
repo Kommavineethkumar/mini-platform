@@ -3,7 +3,7 @@ import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress, type Address } from "@mini/types";
-import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, Skeleton, inShell, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -30,6 +30,7 @@ import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, 
 import type { Quick } from "./triage";
 import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
 import type { Sort, ViewMode, ViewPrefs } from "./table";
+import { useBoardMotion } from "./boardMotion";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import { keyIntent, stepIndex } from "./keys";
@@ -138,6 +139,9 @@ const SEARCH_DEBOUNCE_MS = 120;
 
 type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
+/** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
+const VIEW_ROW = ["view"];
+const NO_COLUMNS: { id: string; cards: string[] }[] = [];
 const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline" };
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
@@ -231,6 +235,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
   // Another view picked (Board, Table, Timeline): it settles into place. Not when the remembered view is read on open.
   const viewArea = useRef<HTMLDivElement>(null);
+  const colsRef = useRef<HTMLDivElement>(null);
   const viewSwitches = useRef(0);
   useSettle(viewArea, viewSwitches.current, SETTLE_SM);
   type ViewDiscard = { api: typeof api; column: string; from: ViewMode; to: ViewMode; version: symbol; id: number };
@@ -241,7 +246,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const setViewDiscard = (review?: ViewDiscard) => { pendingViewDiscard.current = review; paintViewDiscard(review); };
   const viewDiscardHere = viewDiscard?.api === api && viewDiscard.column === adding && viewDiscard.from === view ? viewDiscard : undefined;
   // Where columns are hidden past an edge of the board, that edge fades (CSS), so a cut-off column reads as "scroll".
-  const colsRef = useRef<HTMLDivElement>(null);
   const colsCue = useCallback(() => {
     const el = colsRef.current;
     if (!el) return;
@@ -763,6 +767,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   /** Clears the search and every filter (grouping stays: it hides nothing). */
   const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); setMsFilter(""); };
   const filtersShown = filtersOpen || activeCount > 0;
+  // The filters row opens above the view, which slides down for it instead of dropping.
+  const page = useRef<HTMLDivElement>(null);
+  useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
+  // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
+  const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, effMs, groupDef?.id ?? ""]);
+  const landCard = useBoardMotion(colsRef, view === "board" ? columns.map((c) => ({ id: c.id, cards: (groups[c.id] ?? []).map((t) => t.id) })) : NO_COLUMNS, shownBy);
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
   const mePerson = people.find((x) => x.id === meId);
@@ -1241,6 +1251,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- drag and drop (HTML5: works with a mouse; Alt+arrows is the keyboard way)
   // Cache card midpoints per column and throttle dragover updates with rAF so dragging never forces 60Hz layout reflows.
+  /** Where in the card the pointer holds it, so a card that is let go lands from where its picture was. */
+  const grip = useRef({ x: 0, y: 0 });
   const colMids = useRef<{ column: string; scrollTop: number; mids: number[] } | null>(null);
   const dragRaf = useRef(0);
   const dragPending = useRef<{ column: string; el: HTMLElement; y: number } | null>(null);
@@ -1263,6 +1275,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     e.dataTransfer?.setData("text/plain", t.id);
     if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
     dragRef.current = t.id;
+    const card = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    grip.current = { x: e.clientX - card.left, y: e.clientY - card.top };
     colMids.current = null;
     cancelDragRaf();
     setDrag({ id: t.id });
@@ -1293,6 +1307,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     colMids.current = null;
     const at = indexFromY(measureColumnMids(column, e.currentTarget as HTMLElement), e.clientY);
     endDrag();
+    landCard(id, { x: e.clientX - grip.current.x, y: e.clientY - grip.current.y });
     void doMove(id, column, at);
   };
 
@@ -1419,7 +1434,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const labCovered = !!open || !!held || !!completion || !!recoveredTaskDraft;
 
   return (
-    <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
+    <div ref={page} class={`tb mini-root${embedded ? " embedded" : ""}`}>
       <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
@@ -1468,7 +1483,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
         </fieldset>}
-        <section class="tb-bar tb-filters" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
+        <section class="tb-bar tb-filters mini-settle-sm" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
           <Segmented<KindFilter> label="Show tasks or decisions" value={kind} onChange={setKind}
@@ -1556,13 +1571,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !empty && <div ref={viewArea} class="tb-view">
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
-          filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
+          view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {view === "timeline" && (
         <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
-          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined}
+          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? reschedule : undefined}
           onRescheduleSuperseded={() => {
             if (liveBoardApi.current === api) mini.ui.toast("The due date changed while you were dragging. Your move wasn’t applied.");
           }} />
@@ -1817,7 +1832,7 @@ function ColumnView(p: {
   for (const t of p.tasks) {
     const dragged = p.drag?.id === t.id;
     const head = p.heads.get(t.id);
-    if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
+    if (head) items.push(<div key={`g-${head.key}`} class="grp-h" data-flip-key={`group:${p.column.id}:${head.key}`}><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
     items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} quietDays={p.quietDays.get(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
@@ -1843,7 +1858,7 @@ function ColumnView(p: {
       <div class="col-head">
         <span class="col-dot" aria-hidden="true" />
         <span class="name" title={p.column.name}>{p.column.name}</span>
-        {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length} of ${p.total}` : p.total}</span>}
+        {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length} of ${p.total}` : <RollingNumber value={p.total} />}</span>}
       </div>
       <div class="col-body" ref={body} onScroll={cue}>
         {items}
@@ -1851,7 +1866,7 @@ function ColumnView(p: {
         {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
       {/* One way to add, where the next card would land: at the foot of the column. It stays in sight when a long column scrolls. */}
-      {p.canWrite && p.allowAdd && !p.adding && <button type="button" class="col-add" aria-label={`Add a task to ${p.column.name}`} onClick={p.onAdd}>
+      {p.canWrite && p.allowAdd && !p.adding && <button type="button" class="col-add" data-flip-key={`foot:${p.column.id}`} aria-label={`Add a task to ${p.column.name}`} onClick={p.onAdd}>
         <Icon name="plus" size={12} /> Add task
       </button>}
     </section>
@@ -1911,7 +1926,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
   };
   const close = () => { if (!submitting.current) onClose(); };
   return (
-    <div class="quick">
+    <div class="quick mini-settle-sm" data-flip-key={`foot:${column}`}>
       <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
         onInput={(e) => { if (!submitting.current) updateTitle(e.currentTarget.value); }}
         onCompositionStart={() => { composingTitle.current = true; setTitleComposing(true); }}
@@ -1961,7 +1976,7 @@ function Card({ task, completed, alsoOn = "", quietDays, cardDefs, people, today
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
   return (
-    <div class={`task-wrap${dragging ? " dragging" : ""}`}>
+    <div class={`task-wrap${dragging ? " dragging" : ""}`} data-flip-key={task.id}>
     <button type="button" class={`task${selected ? " sel" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
