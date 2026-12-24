@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+// Settings › Models › Connect an AI service: a key or an address is all it asks for, the service is asked before anything is kept, and what is
+// said afterwards is what the service answered.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { HostError, api, type ModelProvider } from "../../api/client";
+import { must } from "../../testSupport";
+import { ProviderDialog } from "./Models";
+import type { ProviderForm } from "./modelsLogic";
+import { checkService, connectedText, pickModels } from "./serviceCheck";
+
+const no = (message: string) => new HostError(400, { code: "invalid_input", message });
+const REFUSED = "The provider rejected this account's credentials.", OFFLINE = "Could not reach the provider's model catalog.", EMPTY = "The provider returned no models for this account.";
+const form = (over: Partial<ProviderForm>): ProviderForm => ({ kind: "anthropic", baseUrl: "", apiKey: "sk-secret", models: "", ...over });
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("asking the service", () => {
+  it.each([
+    [form({}), REFUSED, "refused", "Anthropic did not accept this key."],
+    [form({ kind: "openai_compatible", baseUrl: "https://ai.example.com/v1", apiKey: "" }), REFUSED, "refused", "This server asks for a key."],
+    [form({}), OFFLINE, "unsure", "Check your internet connection"],
+    [form({ kind: "ollama", baseUrl: "http://localhost:11434", apiKey: "" }), OFFLINE, "unsure", "Open it on this computer"],
+    [form({ kind: "ollama", baseUrl: "http://localhost:11434", apiKey: "" }), EMPTY, "refused", "Download one in Ollama"],
+    [form({ kind: "openai_compatible", baseUrl: "https://ai.example.com/v1" }), OFFLINE, "unsure", "Nothing answers at this address."],
+    [form({ kind: "openai" }), "The provider returned HTTP 500.", "unsure", "OpenAI did not say whether this works."],
+  ] as const)("says what to do: %#", async (f, message, kind, why) => {
+    vi.spyOn(api, "fetchProviderCatalog").mockRejectedValue(no(message));
+    const said = await checkService(f);
+    expect(said).toMatchObject({ kind, why: expect.stringContaining(why) });
+    expect(JSON.stringify(said)).not.toContain("sk-secret");
+  });
+
+  it("uses the models the person named, else the ones the service listed that suit it", () => {
+    expect(pickModels(form({ models: "mine, other" }), ["listed"])).toEqual(["mine", "other"]);
+    expect(pickModels(form({ kind: "openai" }), ["whisper-1", "gpt-5"])).toEqual(["gpt-5"]);
+    expect(pickModels(form({ kind: "ollama", apiKey: "" }), ["llama3.3", "qwen3"])).toEqual(["llama3.3", "qwen3"]);
+    expect(pickModels(form({ kind: "openai_compatible", transcribe: "ggml" }), ["ggml"])).toEqual([]);
+  });
+
+  it("says that it works only when it was asked", () => {
+    expect(connectedText("anthropic", ["a", "b"], true)).toBe("Anthropic works. You can use 2 models from it.");
+    expect(connectedText("anthropic", ["a"], false)).toBe("Anthropic is connected, and not checked yet.");
+  });
+});
+
+describe("the dialog", () => {
+  let root: HTMLElement;
+  const saved = vi.fn();
+  const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
+  const press = (name: string) => act(async () => { must(button(name), name).click(); });
+  const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = () => must(document.querySelector<HTMLInputElement>('input[type="password"]'), "the key");
+  const more = () => must(document.querySelector<HTMLDetailsElement>('details[data-more="provider-more"]'), "More details");
+  beforeEach(() => {
+    saved.mockClear();
+    root = document.createElement("div"); document.body.appendChild(root);
+    act(() => render(h(ProviderDialog, { onClose: vi.fn(), onSaved: saved }), root));
+  });
+  afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+  it("needs only a key, fills the models from the service, and says that it works", async () => {
+    vi.spyOn(api, "fetchProviderCatalog").mockResolvedValue(["claude-sonnet-4-5", "claude-opus-4-1"]);
+    const add = vi.spyOn(api, "addProvider").mockResolvedValue({ id: "p" } as ModelProvider);
+    expect(more().open).toBe(false);
+    type(key(), "sk-secret");
+    await press("Connect");
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("Anthropic works. You can use 2 models from it."));
+    expect(add).toHaveBeenCalledWith({ kind: "anthropic", apiKey: "sk-secret", models: ["claude-sonnet-4-5", "claude-opus-4-1"], default: "claude-sonnet-4-5" });
+  });
+
+  it("keeps nothing for a key that is refused, says so at the field, and offers no way round it", async () => {
+    vi.spyOn(api, "fetchProviderCatalog").mockRejectedValue(no(REFUSED));
+    const add = vi.spyOn(api, "addProvider");
+    type(key(), "sk-wrong");
+    await press("Connect");
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Anthropic did not accept this key."));
+    await vi.waitFor(() => expect(document.activeElement).toBe(key()));
+    expect(add).not.toHaveBeenCalled();
+    expect(button("Connect anyway")).toBeUndefined();
+  });
+
+  it("lets a service that could not be asked be connected anyway, until the form changes", async () => {
+    vi.spyOn(api, "fetchProviderCatalog").mockRejectedValue(no(OFFLINE));
+    const add = vi.spyOn(api, "addProvider").mockResolvedValue({ id: "p" } as ModelProvider);
+    type(key(), "sk-secret");
+    await press("Connect");
+    await vi.waitFor(() => expect(button("Connect anyway")).toBeDefined());
+    type(key(), "sk-other");
+    expect(button("Connect anyway")).toBeUndefined();
+    await press("Connect");
+    await vi.waitFor(() => expect(button("Connect anyway")).toBeDefined());
+    await press("Connect anyway");
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("Anthropic is connected, and not checked yet."));
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens More details when a model has to be named", async () => {
+    vi.spyOn(api, "fetchProviderCatalog").mockRejectedValue(no(OFFLINE));
+    await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent?.includes("Ollama"))).click(); });
+    await press("Connect");
+    await vi.waitFor(() => expect(button("Connect anyway")).toBeDefined());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Ollama is not answering.");
+    await press("Connect anyway");
+    await vi.waitFor(() => expect(more().open).toBe(true));
+    expect(more().textContent).toContain("Name at least one model.");
+  });
+});

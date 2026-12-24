@@ -81,6 +81,8 @@ export type AppMessage =
   | { type: "phone.show"; pad: PhonePad | null }
   /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
   | { type: "words.want" }
+  /** The host refused this view's token (it is over: the computer slept). Answered with `token.refused.result {re, ok}` (frame/frameToken.ts). */
+  | { type: "token.refused"; id: string }
   | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
@@ -258,6 +260,7 @@ export type AppMessage =
   | { type: "collab.local"; room: string; scopeKey: string; payload: Record<string, unknown> }
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
+  | { type: "collab.who"; item?: string; ask?: true }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
@@ -441,6 +444,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return into || d.into === null ? { type: "pages.into", into } : null;
     }
     case "words.want": return { type: "words.want" };
+    case "token.refused": return id ? { type: "token.refused", id } : null; // nothing else is read: the shell knows which token it gave
     case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
@@ -914,6 +918,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "collab.mode":
       return d.mode === "personal" || d.mode === "team" ? { type: "collab.mode", mode: d.mode } : null;
+    case "collab.who": { // a name that cannot be shown reads as none: the view still says who can see the place
+      const item = parseSharedItem({ key: "n", title: d.item })?.title;
+      return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
+    }
     case "announce": {
       const text = str(d.text, ANNOUNCE_MAX)?.trim();
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;

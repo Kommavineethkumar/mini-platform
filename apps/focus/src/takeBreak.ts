@@ -18,6 +18,18 @@ export function readBreak(raw: unknown): Break | null {
   const o = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   return typeof o.until === "number" && Number.isFinite(o.until) && typeof o.minutes === "number" && o.minutes >= 1 && o.minutes <= BREAK_MAX ? { until: o.until, minutes: o.minutes } : null;
 }
+/** How long after a block a word to take a breath is still about that block: as long as the longest break offered with it. */
+const BREATH_MS = 15 * MINUTE;
+/**
+ * Whether a finished block has only just ended. One that ran out while the computer slept is written down as done when it wakes, so
+ * the time it was to end counts when that is earlier; not for one finished from a pause, whose end was never set again. One with no
+ * time to tell by still counts as new.
+ */
+export function justEnded(s: { completedAt?: string; endsAt?: string; remainingMs?: number }, now: number): boolean {
+  const times = [s.completedAt, s.remainingMs === undefined ? s.endsAt : undefined].map((v) => Date.parse(v ?? "")).filter(Number.isFinite);
+  return !times.length || now - Math.min(...times) < BREATH_MS;
+}
+
 const isOver = (b: Break, now: number): boolean => b.until - now <= NEARLY_MS;
 /** The break that is on, or null. */
 export const breakNow = (raw: unknown, now: number): Break | null => { const b = readBreak(raw); return b && b.until > now ? b : null; };
