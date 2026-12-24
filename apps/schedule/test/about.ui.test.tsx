@@ -59,6 +59,16 @@ it("keeps it through an edit, and a press opens the task on Board", async () => 
   expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ title: "Launch post, draft", about }), { ifSeq: 1 });
 });
 
+it("leads back to a shape on a Canvas board, with what Canvas handed over and nothing else", async () => {
+  const shape = { app: "dev.mini.canvas", task: "go=ab12:3&ws=acc/ws1", title: "Launch ideas" };
+  lab.mine.rows = [row("p2", { title: "Launch ideas", kind: "build", start: on(8, 14), end: on(8, 15), about: shape })];
+  await start();
+  await click(body("Launch ideas"), "the event");
+  expect(line()?.textContent).toBe("For a note on Canvas: Launch ideas");
+  await click(line()?.querySelector("button"), "the note");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.canvas", view: "main", params: { task: "go=ab12:3&ws=acc/ws1" } });
+});
+
 it("shows nothing for an event of the shared schedule that claims to be for a task", async () => {
   lab.shared.rows = [row("s1", { title: "Planning", host: asha, start: on(8, 10), end: on(8, 11), about })];
   await start();

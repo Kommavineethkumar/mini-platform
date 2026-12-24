@@ -50,6 +50,9 @@ describe("a copy", () => {
     expect(c && copyToWrite(c, true).attendees).toEqual([asha]);
     expect(c && tickedFirst(c)).toBe(false);
     expect(c && copyNotes(c)).toEqual([{ text: "This time was set aside for one task. The copy is not linked to it.", warn: false }]);
+    const [n] = plan([stored("Sketch", { start: on(6, 9), end: on(6, 10), about: { app: "dev.mini.canvas", task: "go=ab:1", title: "Sketch" } })]).copies;
+    expect(n?.value).not.toHaveProperty("about");
+    expect(n && copyNotes(n)[0]?.text).toBe("This time was set aside for one note. The copy is not linked to it.");
   });
   it("is hosted by this person, with the old host as a guest when people stay on", () => {
     const [c] = plan([stored("Sync", { host: asha, attendees: [me, { id: "u3", name: "Ben" }] })]).copies;

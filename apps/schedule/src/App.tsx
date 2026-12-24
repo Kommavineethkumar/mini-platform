@@ -78,7 +78,7 @@ import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } fr
 import { TakeNotes } from "./TakeNotes";
 import { meetingFacts, meetingId } from "./meetingNotes";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -865,7 +865,7 @@ export function App() {
     },
   });
 
-  // Opened from a task in Board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
+  // Opened from a task in Board or a shape on a Canvas board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
   // waits until the Only me events are open, because that is where such an event is kept. Nothing is saved until Save.
   const [planAsk, setPlanAsk] = useState<PlanAsk | null>(null);
   useEffect(() => {
@@ -882,7 +882,7 @@ export function App() {
     const own = room.scope.kind === "personal";
     if (!own && !privateRoom && !(privateRecovery && privateRecovery !== "loading")) return;
     setPlanAsk(null);
-    if (own ? rs.readOnly : !privateRoom || ps.readOnly) { setNotice("Your Only me events are not available right now, so time for that task was not planned."); return; }
+    if (own ? rs.readOnly : !privateRoom || ps.readOnly) { setNotice(`Your Only me events are not available right now, so time for that ${aboutThing(planAsk.about)} was not planned.`); return; }
     setOpen({ mode: "new", id: crypto.randomUUID(), draft: planDraft(planAsk, now, own ? "everyone" : "me"), about: planAsk.about });
   }, [planAsk, room, rs.status, rs.readOnly, privateRoom, ps.readOnly, privateRecovery, open]);
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -1443,7 +1443,7 @@ export function App() {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
       try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
-      catch (e) { setNotice(`Could not open that task: ${explain(e)}`); }
+      catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
   };
 
