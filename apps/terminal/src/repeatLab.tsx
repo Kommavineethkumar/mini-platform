@@ -175,7 +175,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
       const command = words(r, d.live(id)), said = r.running ? run?.text ?? "Running" : r.outcome?.words;
       const tip = `${command} runs again when you save in the Editor or a file changes in its folder${said ? `. Latest: ${said}` : ""}`;
       return (
-        <span class="repeatpill" role="group" aria-label="Repeats on save">
+        <span class="repeatpill">
           <button type="button" class="cmdpill" title={`${tip}. Show where it started.`} aria-label={`${tip}. Show where it started`} onClick={show}>
             <Pill kind={r.running ? "progress" : r.outcome?.kind ?? "neutral"} icon="refresh">{said && d.short ? said : `Repeats on save${said ? ` · ${said}` : ""}`}</Pill>
           </button>

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 
 const f = vi.hoisted(() => ({
   settings: { labsRepeat: true } as Record<string, unknown>,
@@ -63,7 +64,7 @@ const CMD = "npm run typecheck", ROW = "Run this again when files are saved";
 const button = (name: string | RegExp) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => { const t = `${b.getAttribute("aria-label") ?? ""}\n${b.textContent ?? ""}`; return typeof name === "string" ? t.includes(name) : name.test(t); });
 const press = async (name: string) => { const b = button(name); if (!b) throw new Error(`no button ${name}`); act(() => b.click()); await pause(40); };
 const more = async () => { await act(async () => { document.querySelector<HTMLElement>('.acts button[aria-label="More"]')?.click(); }); await pause(20); };
-const escape = async () => { act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await pause(20); };
+const closeMenu = async () => { act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await pause(20); };
 let count = 7;
 const editorSave = async () => { act(() => f.consumed.get("editor.saved")?.state?.({ count: ++count, at: Date.now(), path: "src/cart.ts" })); await pause(550); };
 const pillText = () => document.querySelector(".repeatpill .cmdpill")?.textContent ?? null;
@@ -106,7 +107,7 @@ it("runs the command again in that session after a save in the Editor, and the p
 
 it("also follows the files of its own folder, not what the command just wrote, and lets nothing follow after Stop", async () => {
   await arm();
-  const change = async (name: string) => { act(() => { f.watched.get("${workspace}/shop/src")?.([{ name, kind: "modified" }]); }); await pause(550); };
+  const change = async (name: string) => { act(() => { f.watched.get(`${WORKSPACE}/shop/src`)?.([{ name, kind: "modified" }]); }); await pause(550); };
   await change(".cart.ts.swp");
   expect(socket().typed()).toBe("");
   await change("cart.ts");
@@ -141,16 +142,16 @@ it("stops with the lab, and when the folder changes", async () => {
   expect(pillText()).toBeNull();
   await more();
   expect(button(ROW)).toBeUndefined();
-  await escape();
+  await closeMenu();
 }, 20_000);
 
 it("is not offered for what deletes or goes out, nor for a full-screen program, nor outside the workspace folder", async () => {
   for (const c of ["git push", "rm -rf dist", "npm run deploy"]) {
     await feed(`${start(c)}${end("", 0)}`);
-    await more(); expect(button("Run the last command again")).toBeDefined(); expect(button(ROW)).toBeUndefined(); await escape();
+    await more(); expect(button("Run the last command again")).toBeDefined(); expect(button(ROW)).toBeUndefined(); await closeMenu();
   }
   await feed(`${start("myedit a.ts")}${ESC}[?1049hx${ESC}[?1049l${end("", 0)}`);
-  await more(); expect(button(ROW)).toBeUndefined(); await escape();
+  await more(); expect(button(ROW)).toBeUndefined(); await closeMenu();
   await feed(prompt("/elsewhere"));
   await feed(`${start(CMD)}${osc("133;D;1")}${prompt("/elsewhere")}`);
   await more(); await press(ROW);
@@ -159,7 +160,7 @@ it("is not offered for what deletes or goes out, nor for a full-screen program, 
 }, 20_000);
 
 it("Mini's bar: the person's own press only, and the same press stops it", async () => {
-  const call = f.handlers.get("terminal.last.repeat.v1")!;
+  const call = async (input: unknown, ctx: unknown) => f.handlers.get("terminal.last.repeat.v1")?.(input, ctx);
   await feed(`${start(CMD)}${end(TWO, 2)}`);
   await expect(call({}, { actor: { kind: "agent" } })).rejects.toThrow("Only the person");
   await act(async () => { expect(await call({}, { actor: { kind: "user" } })).toEqual({ repeats: true }); });
