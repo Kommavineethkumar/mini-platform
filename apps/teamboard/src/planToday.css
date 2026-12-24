@@ -1,6 +1,5 @@
 /* Plan today (Labs): the view over the board (PlanToday.tsx) and the one line above it (useToday.tsx). */
 .pt { container-type: inline-size; }
-.pt-back { margin-left: calc(-1 * var(--sp-25)); }
 .pt .mini-disc-head { margin-left: calc(-1 * var(--sp-25)); }
 .pt .mini-disc-body { padding: var(--sp-1) 0 0; }
 .pt-sides { display: none; flex: none; padding: 0 var(--sp-3) var(--sp-2); }
