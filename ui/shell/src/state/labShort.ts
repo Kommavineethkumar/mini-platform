@@ -239,12 +239,13 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fifteen: "Fill in one sentence during setup, and Mini arranges itself to match.",
   door: "Before you join an organisation, see what it can and cannot see.",
   // Focus
-  focustasks: "Pick one of your own tasks to focus on, and open it when you finish.",
+  focustasks: "Pick one of your own tasks to focus on, and mark it done when you finish.",
   parkthought: "Put a thought aside during a block, and deal with it after.",
   besthours: "Shows the hours and days when most of your focus blocks ran.",
   nextstep: "Keeps a line about what comes next and offers it when you return.",
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
+  plannednext: "Starts a focus block from what you planned, and marks its task done after.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",

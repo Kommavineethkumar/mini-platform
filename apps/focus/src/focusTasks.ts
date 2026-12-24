@@ -1,6 +1,8 @@
 // Start from your tasks (Labs, Focus's own `labsFocusTasks` setting, off by default). Before a block starts, the person's own
-// open tasks on the Team board are offered as intentions, and a finished block that came from one offers to open it. Pure:
-// FocusTasksView.tsx draws and asks. Focus only reads the board; it never changes a task.
+// open tasks on the Team board are offered as intentions, and a finished block that came from one knows its task (what can be
+// done with it then is finishTask.ts). Pure: FocusTasksView.tsx draws and asks.
+
+import { taskIdOf } from "./planned";
 
 export const TASKS_ACTION = "teamboard.tasks.list.v1";
 /** The `storage.kv` key that says which task the current block came from. */
@@ -116,6 +118,12 @@ export function parseLink(v: unknown): TaskLink | undefined {
   const o = rec(v), place = placeOf(o?.place);
   if (!o || !place || !str(o.taskId) || !Number.isFinite(Date.parse(str(o.startedAt)))) return undefined;
   return { startedAt: str(o.startedAt), taskId: str(o.taskId), place };
+}
+
+/** The link a block carries by itself, when it was started for a task by the Team board, Schedule or this screen. */
+export function linkOf(block: { startedAt?: string; linkedTaskId?: unknown; linkedPlace?: unknown } | undefined, fallback: TaskPlace | undefined): TaskLink | undefined {
+  const place = placeOf(block?.linkedPlace) ?? fallback, taskId = taskIdOf(block?.linkedTaskId);
+  return block?.startedAt && place && taskId ? { startedAt: block.startedAt, taskId, place } : undefined;
 }
 
 /**
