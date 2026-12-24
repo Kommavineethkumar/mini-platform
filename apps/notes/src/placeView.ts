@@ -86,3 +86,37 @@ export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAre
     if (!ta?.isConnected) { try { preview.focus({ preventScroll: true }); } catch { preview.focus(); } }
   }
 }
+
+/** What is at the top of a view of the note: a 0-based line, or its very start (0) or end. */
+export type TopLine = number | "end";
+
+/** The line at the top of the pane showing the note (the text box when both show). Only reads. */
+export function topLine(ta: HTMLTextAreaElement | null, preview: HTMLElement | null): TopLine {
+  const pane = ta?.isConnected ? ta : preview?.isConnected ? preview : null;
+  if (!pane || pane.scrollTop <= 0) return 0;
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2) return "end";
+  let line = 0;
+  if (pane === ta) {
+    // The last line that starts at or above the top edge, in a few measurements however long the note is.
+    const lines = ta.value.split("\n").length;
+    let past = lines;
+    while (past - line > 1) {
+      const mid = (line + past) >> 1;
+      if (caretTop(ta, lineStart(ta.value, mid)) <= ta.scrollTop + 4) line = mid; else past = mid;
+    }
+    return line;
+  }
+  const top = pane.getBoundingClientRect().top + 8;
+  for (const block of previewBlocks(pane)) if (block.getBoundingClientRect().top <= top) line = blockLine(block);
+  return line;
+}
+
+/** Put `line` at the top of each pane showing the note. It moves no caret and takes no focus. */
+export function scrollToTopLine(line: TopLine, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): void {
+  if (ta?.isConnected) ta.scrollTop = line === "end" ? ta.scrollHeight : line === 0 ? 0 : caretTop(ta, lineStart(ta.value, line));
+  if (!preview?.isConnected) return;
+  if (line === "end") { preview.scrollTop = preview.scrollHeight; return; }
+  let target: HTMLElement | null = null;
+  if (line > 0) for (const block of previewBlocks(preview)) if (blockLine(block) <= line) target = block;
+  preview.scrollTop = target ? preview.scrollTop + target.getBoundingClientRect().top - preview.getBoundingClientRect().top - 4 : 0;
+}
