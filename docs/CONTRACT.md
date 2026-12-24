@@ -262,7 +262,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `condense` | — | text, translate (§ 3.0.3): shorten or translate text for display through the person's model; no other use of the model | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply). A declaration may carry `actions`: 1 to 24 patterns (an exact action id, or `*.` and a tail of at least two segments ending in a version, such as `*.kept.list.v1`); a call to another app's action must then match a pattern of both the manifest and the grant, otherwise `forbidden` with `detail.reason: "action_not_declared"`. A `*.` pattern reaches only actions with side effect `none`. | install review |
 | `notify` | — | island, toast, badge, status, activity (§ 3.11), sessions (below) | automatically |
-| `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
+| `portal.api` | — | request (proxied to a connected portal as the user), peopleHere | first-party Portal app only, or by admin rule |
 | `shell.views` | — | open, move, close (own views or any if granted) | automatically for own views |
 | `activity.read` | — | list | install review |
 | `shell.sidebar` | — (entries per app × workspace, at most 500) | set, upsert, remove, list (§ 3.4) | automatically once declared |
