@@ -1,5 +1,6 @@
 // Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
 import type { AutoLock, BackupInfo, DataProtectionStatus, RestoreReport } from "../../api/client";
+import { keychainWord } from "../onboarding/recoveryModel";
 
 type Keystore = DataProtectionStatus["keystore"];
 
@@ -51,8 +52,8 @@ export function levelNote(level: string, ks: Keystore): string {
     case "Passphrase": return "Your passphrase guards the key. It is as strong as the passphrase.";
     case "Weak":
       return ks.backend === "key-file"
-        ? "The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a keychain."
-        : "This computer has no keychain Mini can use. Use a passphrase.";
+        ? `The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a ${keychainWord()}.`
+        : `This computer has no ${keychainWord()} Mini can use. Use a passphrase.`;
     default: return "";
   }
 }

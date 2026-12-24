@@ -141,6 +141,20 @@ describe("the Browser's fixed chords", () => {
   });
 });
 
+describe("what a Linux desktop keeps", () => {
+  it("names the window keys of GNOME and KDE, and explains Super and Alt in Linux words", () => {
+    const at = new Map(reservedChords("linux").map((r) => [r.chord, r.note]));
+    expect(at.get("Alt+F2")).toMatch(/^Run a command\./);
+    expect(at.get("Alt+`")).toMatch(/^Switch windows of one app\./);
+    expect(at.get("Alt+Space")).toBeTruthy();
+    expect(reservedChords("windows").some((r) => r.chord === "Alt+F2")).toBe(false);
+    const o = { os: "linux" as const, hyper: false };
+    expect(checkChord("Super+K", "openSettings", "key", {}, o)).toMatchObject({ kind: "reserved", owner: "your desktop", note: "The desktop keeps the Super key for its own shortcuts." });
+    expect(checkChord("Alt+J", "openSettings", "key", {}, o)).toEqual({ kind: "invalid", reason: "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." });
+    expect(checkChord("Alt+J", "openSettings", "key", {}, { ...o, os: "mac" })).toMatchObject({ reason: expect.stringMatching(/^⌥ on its own types characters/) });
+  });
+});
+
 describe("Linux's Unicode entry", () => {
   it("reserves Ctrl+Shift+U on Linux (GTK and IBus start a code-point entry with it) and nowhere else", () => {
     const has = (os: "mac" | "windows" | "linux") => reservedChords(os).find((r) => r.chord === canonical("Mod+Shift+U", os));

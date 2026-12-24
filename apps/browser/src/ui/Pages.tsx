@@ -558,8 +558,8 @@ function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: Mous
 /** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
 function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
   const hints: string[] = [];
-  if (ways.background) hints.push("Cmd- or Ctrl-click opens it in a new tab behind this one");
-  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push("Option-click opens it beside this tab");
+  if (ways.background) hints.push(`${isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl"}-click opens it in a new tab behind this one`);
+  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push(`${isApplePlatform() ? "Option" : "Alt"}-click opens it beside this tab`);
   const title = historyRowTitle(url, change, now);
   return hints.length ? `${title}\n${hints.join(". ")}.` : title;
 }

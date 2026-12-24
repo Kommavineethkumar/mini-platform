@@ -2,7 +2,7 @@
 // committed files. Each rule test builds a tiny icon in a temp folder.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -272,11 +272,33 @@ test("the app template's starter icon passes the rules and flattens to its icon.
 test("brand output is identical on two runs and has no lettering or stray filters", () => {
   const first = brandSvgFiles(REPO);
   assert.deepEqual(brandSvgFiles(REPO), first);
-  assert.equal(Object.keys(first).length, 9);
+  assert.equal(Object.keys(first).length, 17);
   for (const [path, text] of Object.entries(first)) {
     assert.match(text, /<title>Mini/, path);
     assert.doesNotMatch(text, /<text|<image|<script/, path);
     if (!path.endsWith("mini-icon.svg")) assert.doesNotMatch(text, /<filter/, path);
+  }
+});
+
+test("the Linux icons leave clear space, and their small eyes are whole pixels apart", () => {
+  const files = brandSvgFiles(REPO);
+  const rects = (name) =>
+    [...files[`assets/brand/linux/${name}.svg`].matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"[^>]*? fill="([^"]+)"/g)].map(([, x, y, w, fill]) => ({ x: +x, y: +y, w: +w, fill }));
+  for (const size of [16, 22, 24, 32, 48]) {
+    const [tile, , ...eyes] = rects(`mini-${size}`);
+    assert.ok(size === 16 || tile.x > 0, `${size}: a full tile looks larger than the icons beside it`);
+    assert.equal(tile.x * 2 + tile.w, size, `${size}: the tile is centred`);
+    assert.equal(eyes.length, 2);
+    for (const n of [tile.x, tile.w, ...eyes.flatMap((e) => [e.x, e.y, e.w])]) assert.ok(Number.isInteger(n), `${size}: ${n} is not a whole pixel`);
+    assert.ok(eyes[1].x - (eyes[0].x + eyes[0].w) >= 2, `${size}: the eyes run together`);
+    assert.equal(eyes[0].x, size - eyes[1].x - eyes[1].w, `${size}: the eyes are mirrored`);
+  }
+  assert.doesNotMatch(files["assets/brand/linux/mini-symbolic.svg"], /<mask|url\(#mini-tile/, "a panel recolours every fill");
+  for (const form of ["16", "22", "24", "32", "48", "scalable", "symbolic"]) {
+    const target = form === "symbolic" ? "symbolic/apps/mini-symbolic.svg" : form === "scalable" ? "scalable/apps/mini.svg" : `${form}x${form}/apps/mini.png`;
+    const file = join(REPO, "assets/brand/linux/hicolor", target);
+    assert.ok(existsSync(file), file);
+    if (file.endsWith(".svg")) assert.equal(readFileSync(file, "utf8"), files[`assets/brand/linux/mini-${form}.svg`], "run python3 assets/brand/build_icons.py --linux");
   }
 });
 

@@ -155,7 +155,7 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){.mini-trail-story-rail{width: 15px;}}",
   "@media (max-resolution: 1.99dppx){.mini-trail-story-line{left: 7px;width: 1px;}}",
   "@media (max-resolution: 1.99dppx){.wg, .wg-themed{--wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 1px var(--hair-0));--wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px var(--hair-0));}}",
-  ".wg-chip > .wg-chip-t:first-child{padding-left: 7px;}",
+  ".wg-chip > .wg-chip-t:first-child{padding-left: var(--sp-2);}",
   // Choosing between kept versions of the same text (versions.tsx).
   ".versions-line{color: var(--ink2);}",
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
