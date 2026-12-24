@@ -1,4 +1,5 @@
 // System prompt and result shaping.
+import { DOCUMENT_WRITE as REPORT_WRITE } from "./document/names";
 import { worktreePrompt } from "./worktree";
 import { goalPrompt } from "./goal";
 import { PLAN_FIRST_PROMPT } from "./plan-first";
@@ -19,6 +20,8 @@ const MODE_TEXT: Record<Mode, string> = {
 export interface PromptExtras {
   /** Foreground display name only, never an account identifier. */
   person?: string;
+  /** The person's own rules (already fenced), see `rulesBlock`. */
+  rules?: string;
   /** The memory block (already fenced), see `memoryBlock`. */
   memory?: string;
   /** The skills block, see `skillsBlock`. */
@@ -257,6 +260,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     lines.push("", "Your own tools:", "- todo: keep a checklist when a task has several steps; the person sees it.");
     if (extras.tools.ask) lines.push("- ask_user: ask the person a question and wait. For a sign-in, a code or a captcha use waitFor so they do it themselves in the tab; never ask them to type a password or code to you.");
     if (extras.tools.surface) lines.push(SURFACE_PROMPT_LINE);
+    if (!extras.sub && actions.some((a) => a.id === REPORT_WRITE)) lines.push(`- For a report or a review of what the apps hold, use ${sanitizeToolName(REPORT_WRITE)}, loaded with find_tools: it fills in each figure with its source. Do not type or add up such figures in a note.`);
     if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report. A role (explore, planner, worker, reviewer, researcher) sets how it works. Use it for long reading or searching, and for separate parts that each take several calls: start those together, at most 4. Not for a few calls, a change you could make directly, or a part that needs another's result.");
     if (extras.tools.handoff) lines.push("- handoff_to_bot: hand a task to one of the person's bots, which answers with its own instructions and limits.");
     if (extras.tools.handoff && extras.tools.requestedBotId) {
@@ -277,6 +281,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     );
   }
   if (opts.worktree?.path && opts.worktree.branch) lines.push("", worktreePrompt(opts.worktree));
+  if (extras.rules) lines.push("", extras.rules);
   if (extras.project) lines.push("", extras.project);
   if (extras.skills) lines.push("", extras.skills);
   if (extras.botSkills) lines.push("", extras.botSkills);

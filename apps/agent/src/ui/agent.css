@@ -470,6 +470,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-turnrail-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; flex-direction: column; align-items: center; padding: var(--sp-1) 0 var(--sp-2); }
+/* "Keep as a rule for every chat", under the message it is about (RuleOffer.tsx). */
+.rule-offer { display: flex; justify-content: flex-end; margin-top: var(--sp-1); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
 /* "Archived …" with Undo, at the foot of the chat list its row left. */
 .ag-archived-note > div { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-15); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
@@ -1002,6 +1004,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .run-failed > .btn { margin-block: var(--sp-1); }
 .run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
+/* Another model that could go on (run/ModelDown.tsx): the button, then where the chat goes with it. */
+.run-other-model { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
+.run-other-model > .muted { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.run-failed > .run-other-model { flex: 1 1 100%; padding: 0 var(--sp-3) var(--sp-2); }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* How a run of saved tests went (ui/TestRuns.tsx): one line, with its way to Tests. */
 .ag-tests { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }

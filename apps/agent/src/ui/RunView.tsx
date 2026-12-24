@@ -1,4 +1,5 @@
 import { RunAnnouncer } from "./RunAnnouncer";
+import { usdWords } from "../core/backup-model";
 import { costLabel } from "../core/pricing";
 import { runModeWords } from "../core/chat-mode";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
@@ -149,7 +150,9 @@ function Attempts({ attempts, live }: { attempts: RunAttempt[]; live: boolean })
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
               <b class="num" style={{ fontWeight: "var(--fw-semibold)" }}>Attempt {a.attempt}</b>
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : live ? "going" : "No end recorded"].filter(Boolean).join(" · ")}</span>
-              {a.fallback && <Pill kind="warn">Fallback model</Pill>}
+              {a.fallback && <Pill kind="warn">Backup model</Pill>}
+              {a.asked && <Pill kind="neutral">You chose it</Pill>}
+              {a.reread && <span class="muted">{`Read the chat again${usdWords(a.reread.usd) ? `, ${usdWords(a.reread.usd)}` : ""}`}</span>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
               {a.errorClass ? <Pill kind="danger">{ERROR_CLASS_WORDS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
             </div>
