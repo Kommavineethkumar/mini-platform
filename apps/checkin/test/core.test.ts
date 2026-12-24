@@ -19,7 +19,7 @@ describe("check-in and release calculations", () => {
     const tasks = [task("done", "done"), task("risk", "todo", { blocked: true, due: "2026-01-01", labels: ["high risk"] })];
     const sign = [{ id: "1", title: "QA", reviewedAt: null }];
     expect(readiness(tasks, sign, "done", "2026-02-01")).toMatchObject({ total: 2, done: 1, blocked: 1, overdue: 1, unapproved: 1, unsigned: 1, ready: false });
-    expect(readiness([task("done", "done")], [{ ...sign[0]!, reviewedAt: 1 }])).toMatchObject({ ready: true });
+    expect(readiness([task("done", "done")], [{ ...sign[0], reviewedAt: 1 }])).toMatchObject({ ready: true });
     expect(readiness([], []).ready).toBe(false);
     expect(readiness([task("high risk", "done", { labels: ["high risk"] })], []).unapproved).toBe(1);
   });

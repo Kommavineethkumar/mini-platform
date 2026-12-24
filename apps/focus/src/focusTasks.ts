@@ -80,6 +80,8 @@ export function offeredTasks(answer: unknown, now: number, personal = false): Of
     if (personal && /^(?:bot|agent):/.test(str(t.assignee))) return [];
     const stands = columnAt(columns, t), at = stands ? columns.indexOf(stands) : -1;
     if (stands && stands === done) return [];
+    // One of the cards a new board starts with, which nobody has touched.
+    if (t.starter === true) return [];
     seen.add(id);
     const day = /^\d{4}-\d{2}-\d{2}/.exec(str(t.due))?.[0];
     const due = day && isDay(day) ? day : undefined;

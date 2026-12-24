@@ -47,7 +47,7 @@ function normalise(id: string, v: unknown): PageDef | null {
   const spec: PageSpec = typeof v === "function" ? { component: v as ComponentType<PageProps> } : v && typeof v === "object" ? (v as PageSpec) : {};
   const component = spec.component ?? spec.Component ?? spec.render ?? spec.page ?? null;
   if (!component) return null;
-  return { id, title: spec.title ?? BUILTIN_TITLES[id.split("/")[0]!] ?? humanize(id), icon: spec.icon ?? DEFAULT_ICON[id.split("/")[0]!] ?? "doc", keywords: spec.keywords ?? [], group: spec.group ?? (id.startsWith("settings") ? "settings" : "core"), palette: spec.palette !== false, component };
+  return { id, title: spec.title ?? BUILTIN_TITLES[id.split("/")[0]] ?? humanize(id), icon: spec.icon ?? DEFAULT_ICON[id.split("/")[0]] ?? "doc", keywords: spec.keywords ?? [], group: spec.group ?? (id.startsWith("settings") ? "settings" : "core"), palette: spec.palette !== false, component };
 }
 
 let cache: PageDef[] | null = null;

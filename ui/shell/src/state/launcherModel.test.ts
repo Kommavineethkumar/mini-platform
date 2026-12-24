@@ -40,7 +40,7 @@ describe("the launcher lists the apps the sidebar does not show", () => {
 
   it("a pinned app is shown and an unpinned one is only in the hidden list", () => {
     const apps = many(10);
-    const s = sidebarApps(apps, [apps[9]!.id, apps[0]!.id], 8);
+    const s = sidebarApps(apps, [apps[9].id, apps[0].id], 8);
     expect(ids(s.shown)).toEqual(["App 10", "App 01"]);
     expect(s.hidden).toHaveLength(8);
     expect(ids(s.hidden)).not.toContain("App 10");
@@ -61,7 +61,7 @@ describe("the launcher lists the apps the sidebar does not show", () => {
 
   it("ignores pinned ids of apps that were uninstalled or disabled, and duplicates", () => {
     const apps = many(3);
-    expect(ids(pinnedApps(apps, ["gone", apps[1]!.id, apps[1]!.id], 8))).toEqual(["App 02"]);
+    expect(ids(pinnedApps(apps, ["gone", apps[1].id, apps[1].id], 8))).toEqual(["App 02"]);
   });
 
   it("a newly installed app is not pinned once the person has chosen, but the launcher lists it", () => {
@@ -91,8 +91,8 @@ describe("pinning and unpinning", () => {
     const state = createLauncherState(st);
     const apps = many(5);
     const defaults = sidebarApps(apps, state.pinned.value, 3).pinned.map((a) => a.id); // 3 slots: App 01..03
-    expect(state.togglePin(apps[3]!.id, defaults)).toBe(true);
-    expect(state.pinned.value).toEqual([apps[0]!.id, apps[1]!.id, apps[2]!.id, apps[3]!.id]);
+    expect(state.togglePin(apps[3].id, defaults)).toBe(true);
+    expect(state.pinned.value).toEqual([apps[0].id, apps[1].id, apps[2].id, apps[3].id]);
     expect(saved).toEqual([state.pinned.value]);
     expect(sidebarApps(apps, state.pinned.value, 8).shown).toHaveLength(4);
   });
@@ -102,7 +102,7 @@ describe("pinning and unpinning", () => {
     const state = createLauncherState(st);
     const apps = many(4);
     const current = apps.map((a) => a.id);
-    expect(state.togglePin(apps[1]!.id, current)).toBe(false);
+    expect(state.togglePin(apps[1].id, current)).toBe(false);
     const s = sidebarApps(apps, state.pinned.value, 8);
     expect(ids(s.shown)).toEqual(["App 01", "App 03", "App 04"]);
     expect(ids(s.hidden)).toEqual(["App 02"]);
@@ -112,7 +112,7 @@ describe("pinning and unpinning", () => {
     const { st } = memory();
     const state = createLauncherState(st);
     const apps = many(2);
-    state.togglePin(apps[0]!.id, [apps[0]!.id]);
+    state.togglePin(apps[0].id, [apps[0].id]);
     expect(state.pinned.value).toEqual([]);
     expect(sidebarApps(apps, state.pinned.value, 8).shown).toHaveLength(0);
   });
@@ -129,7 +129,7 @@ describe("groups", () => {
   const apps = [app("Browser"), app("Agent"), app("Notes", { scope: { kind: "org", id: "acme" } }), app("Terminal"), app("Editor", { required: true, scope: { kind: "workspace", id: "w" } })];
 
   it("Pinned in the person's order, Recent without the pinned ones (newest first), All apps A to Z", () => {
-    const g = groupApps(apps, { pinned: [apps[3]!.id, apps[0]!.id], recent: [apps[0]!.id, apps[2]!.id, apps[1]!.id] });
+    const g = groupApps(apps, { pinned: [apps[3].id, apps[0].id], recent: [apps[0].id, apps[2].id, apps[1].id] });
     expect(g.pinned.map((r) => r.app.manifest.name)).toEqual(["Terminal", "Browser"]);
     expect(g.recent.map((r) => r.app.manifest.name)).toEqual(["Notes", "Agent"]);
     expect(g.all.map((r) => r.app.manifest.name)).toEqual(["Agent", "Browser", "Editor", "Notes", "Terminal"]);
@@ -137,7 +137,7 @@ describe("groups", () => {
   });
 
   it("marks what is pinned", () => {
-    const g = groupApps(apps, { pinned: [apps[0]!.id], recent: [] });
+    const g = groupApps(apps, { pinned: [apps[0].id], recent: [] });
     expect(g.all.find((r) => r.app.manifest.name === "Browser")!.pinned).toBe(true);
     expect(g.all.find((r) => r.app.manifest.name === "Agent")!.pinned).toBe(false);
   });
@@ -179,7 +179,7 @@ describe("groups", () => {
   it("the palette's \"Open app…\" ranks with the same items", () => {
     const items = appItems(apps);
     expect(items.map((i) => i.kind)).toEqual(Array(apps.length).fill("app"));
-    expect(items[0]!.data).toEqual({ appId: apps[0]!.id });
+    expect(items[0].data).toEqual({ appId: apps[0].id });
   });
 });
 
@@ -192,7 +192,7 @@ describe("one entry per app, with every install as a badge", () => {
 
   it("shows the install that runs first, then the others, from the host's installs", () => {
     const g = groupApps([notes], { pinned: [], recent: [], installs });
-    const r = g.all[0]!;
+    const r = g.all[0];
     expect(r.badges.map((b) => b.label)).toEqual(["Organisation Acme", "Personal"]);
     expect(r.badges.map((b) => b.active)).toEqual([true, false]);
     expect(r.origin).toBe("org");
@@ -204,10 +204,10 @@ describe("one entry per app, with every install as a badge", () => {
       { scope: { kind: "user" as const }, label: "Personal", enabled: true, required: false, active: true },
       { scope: { kind: "org" as const, id: "acme" }, label: "Organisation Acme", enabled: false, required: true, active: false },
     ]]]);
-    const r = groupApps([notes], { pinned: [], recent: [], installs: off }).all[0]!;
+    const r = groupApps([notes], { pinned: [], recent: [], installs: off }).all[0];
     expect(r.badges.map((b) => b.label)).toEqual(["Personal"]);
     expect(r.required).toBe(false);
-    expect(groupApps([notes], { pinned: [], recent: [] }).all[0]!.badges.map((b) => b.label)).toEqual(["Organisation"]);
+    expect(groupApps([notes], { pinned: [], recent: [] }).all[0].badges.map((b) => b.label)).toEqual(["Organisation"]);
   });
 
   it("a search finds an app by the organisation it came from", () => {

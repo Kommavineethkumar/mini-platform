@@ -196,7 +196,7 @@ function drafts(i: NextInput): NextThing[] {
 
 function roomHabits(i: NextInput): NextThing[] {
   const never = new Set(i.miseNever);
-  const wd = WEEKDAYS[new Date(i.now).getDay()]!;
+  const wd = WEEKDAYS[new Date(i.now).getDay()];
   const out: NextThing[] = [];
   for (const r of i.rooms) {
     if (r.id === i.roomId || never.has(`room:${r.id}`) || (i.miseSnoozed[`habit:${r.id}:${dayKey(i.now)}`] ?? 0) > i.now) continue;
@@ -240,7 +240,7 @@ function deskHabits(i: NextInput): NextThing[] {
     if (!weekday && any < HABIT_ANY_DAYS) continue;
     const latest = past.reduce((a, b) => (b.at > a.at ? b : a));
     const mins = past.map((v) => minuteOfDay(v.at)).sort((a, b) => a - b);
-    const usual = Math.round(mins[Math.floor(mins.length / 2)]! / 5) * 5;
+    const usual = Math.round(mins[Math.floor(mins.length / 2)] / 5) * 5;
     const apps = besideWords(latest.names);
     const at = i.time(atMinute(i.now, usual));
     out.push({

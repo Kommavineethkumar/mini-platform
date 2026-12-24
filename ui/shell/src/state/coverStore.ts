@@ -11,8 +11,7 @@ import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
-import { openShared } from "./sharedItems";
-import { STARTER_APPS } from "./starterApps";
+import { openTaskItem } from "./sharedItems";
 import { randomWord } from "./starterValues";
 import { connection, contexts, goHome, toast } from "./store";
 import { canSay, clearStatus, coveringFor, myStatus, sayStatus, statusScope, type Away } from "./teamStatus";
@@ -93,7 +92,7 @@ export function openDue(t: DueTask): boolean {
   const at = contexts.peek()?.active;
   if (!at) return false;
   const context: Context = { ...(at.account ? { account: at.account } : {}), ...(at.org ? { org: at.org } : {}), workspace: at.workspace, ...(t.project ? { project: t.project.id } : {}) };
-  return openShared(STARTER_APPS.task.id, t.id, undefined, context) !== null;
+  return openTaskItem(t.id, context) !== null;
 }
 
 const session = `cover-${randomWord(12)}`;

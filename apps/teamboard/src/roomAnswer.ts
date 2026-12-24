@@ -27,7 +27,7 @@ const NOBODY_MAX = 50;
 const counts = (r: RoomRow): Record<Slice, number> => Object.fromEntries(SLICES.map((s) => [s, r[s].length])) as Record<Slice, number>;
 const span = (s: AwaySpan) => ({ from: s.from, to: s.to, ...(s.cover ? { cover: s.cover } : {}) });
 
-export function roomAnswer(i: { room: Room; people: readonly Pick<Person, "id" | "name">[]; meId: string; ahead: Ahead | null; elsewhere: Elsewhere | null; today: string }): RoomAnswer {
+export function roomAnswer(i: { room: Room; people: readonly Pick<Person, "id" | "name">[]; meId: string; ahead: Ahead | null; elsewhere: Elsewhere | null; today: string; /** This team's schedule was never opened on this computer. */ unopened?: boolean }): RoomAnswer {
   const names = new Map(i.people.map((p) => [`user:${p.id}`, p]));
   const days = Array.from({ length: ROOM_DAYS }, (_, n) => addDays(i.today, n));
   const people = i.room.people.map((r): RoomPerson => {
@@ -40,7 +40,8 @@ export function roomAnswer(i: { room: Room; people: readonly Pick<Person, "id" |
     };
   });
   const missing = [
-    ...(i.ahead ? [] : ["Schedule could not be read, so days away and busy time are not known."]),
+    ...(i.ahead ? [] : [`${i.unopened ? "This team's schedule has not been opened on this computer yet" : "Schedule could not be read"}, so days away and busy time are not known.`]),
+    ...(i.ahead?.asOf ? [`Days away and busy time are from ${i.ahead.asOf}, when Schedule was last open on this computer.`] : []),
     ...(i.ahead?.until ? [`Busy time is not all known from ${i.ahead.until}.`] : []),
     ...(!i.elsewhere ? ["Tasks on other boards could not be counted."] : i.elsewhere.missed.size ? ["Tasks on other boards could not be counted for everybody."] : []),
   ];

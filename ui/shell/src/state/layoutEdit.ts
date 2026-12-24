@@ -227,7 +227,7 @@ export function summarize(changes: readonly Change[], appName: (id: string) => s
       add(TOP_LABELS[top] ?? TOP_LABELS[c.id] ?? c.id.slice(6).replace(/[-.]/g, " "));
     }
   }
-  if (sites.size) names.push(sites.size === 1 ? [...sites][0]! : `${sites.size} sites`);
+  if (sites.size) names.push(sites.size === 1 ? [...sites][0] : `${sites.size} sites`);
   return names;
 }
 
