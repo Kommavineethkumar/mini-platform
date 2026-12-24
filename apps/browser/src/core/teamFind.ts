@@ -4,6 +4,7 @@
 // Such a row is somebody else's words over an address they chose, so it is only ever an offer: it stands under everything
 // else, is never the top hit, never completes what is typed, and opens only when it is picked. What is typed is not told to anybody.
 import { addrOf, type Addr } from "./suggest";
+import { linkWords, type TeamLinkRow } from "./teamLinks";
 import type { TeamGroupRow } from "./teamGroups";
 import { teamPageName, type TeamRow } from "./teamPages";
 import { hostOf, unicodeHost } from "./url";
@@ -21,12 +22,16 @@ function find(url: string, title: string, who: string, about: string): TeamFind 
   return { url, title, sub: `${unicodeHost(addr.host || hostOf(url))} · ${who}${about ? `: ${about}` : ""}`, text, hay: `${text}\0${addr.matchKey}`, addr };
 }
 
-/** Every page once, the reading list first: there somebody said why. */
-export function teamFinds(pages: readonly TeamRow[], groups: readonly TeamGroupRow[]): TeamFind[] {
-  const all = [
-    ...pages.map((p) => find(p.url, teamPageName(p), p.mine ? "You" : p.by.name || "A teammate", p.why ?? "")),
-    ...groups.flatMap((g) => g.pages.map((p) => find(p.url, teamPageName(p), g.name, ""))),
-  ];
-  const seen = new Set<string>();
-  return all.filter((f) => !seen.has(f.addr.key) && !!seen.add(f.addr.key));
+/** Every page once, the reading list first: there somebody said why. One with a short name is found by that too, wherever else it is. */
+export function teamFinds(pages: readonly TeamRow[], groups: readonly TeamGroupRow[], links: readonly TeamLinkRow[] = []): TeamFind[] {
+  const once = new Map<string, TeamFind>();
+  const add = (f: TeamFind) => { if (!once.has(f.addr.key)) once.set(f.addr.key, f); };
+  for (const p of pages) add(find(p.url, teamPageName(p), p.mine ? "You" : p.by.name || "A teammate", p.why ?? ""));
+  for (const g of groups) for (const p of g.pages) add(find(p.url, teamPageName(p), g.name, ""));
+  for (const l of links) {
+    const f = find(l.url, teamPageName(l), linkWords(l.name), ""), has = once.get(f.addr.key);
+    // Listed already: the row says what it said, and the name finds it too.
+    once.set(f.addr.key, has ? { ...has, hay: `${linkWords(l.name)} ${has.hay}` } : f);
+  }
+  return [...once.values()];
 }

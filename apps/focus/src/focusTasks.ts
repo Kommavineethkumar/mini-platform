@@ -42,7 +42,7 @@ export function daysTo(due: string, now: number): number {
 export interface BoardColumn { id: string; name: string }
 
 /** The board in what `teamboard.tasks.list.v1` answers (`{board: {columns, doneColumn?}, tasks}`), or null when it is not one. */
-export function boardOf(answer: unknown): { columns: BoardColumn[]; done: BoardColumn | undefined; tasks: Record<string, unknown>[] } | null {
+export function boardOf(answer: unknown): { columns: BoardColumn[]; done: BoardColumn | undefined; /** Only on the board itself can a task be finished. */ onBoard: boolean; tasks: Record<string, unknown>[] } | null {
   const r = rec(answer);
   if (!r || !Array.isArray(r.tasks)) return null;
   const board = rec(r.board);
@@ -50,7 +50,7 @@ export function boardOf(answer: unknown): { columns: BoardColumn[]; done: BoardC
   // A board says which column is done, or the last one is; a board with a single column has none.
   const named = str(board?.doneColumn);
   const done = named ? columns.find((c) => c.id === named) : columns.length > 1 ? columns[columns.length - 1] : undefined;
-  return { columns, done, tasks: r.tasks.map(rec).filter((t) => t !== null) };
+  return { columns, done, onBoard: board?.finishOnBoard === true, tasks: r.tasks.map(rec).filter((t) => t !== null) };
 }
 
 /** The column a task stands in: by id, or by name in an older answer. */

@@ -8,4 +8,5 @@ import { capital } from "./days";
 export const choreDates = (rows: readonly ChoreRow[], today: string): DateItem[] => rows.flatMap((r): DateItem[] => (r.status === "paused" || !r.due ? [] : [{
   id: r.id, title: r.name, day: r.due < today ? today : r.due,
   detail: [r.due < today ? capital(r.when) : capital(r.rhythm), r.place].filter(Boolean).join(", "), open: { view: "main", params: { chore: r.id } },
+  ...(r.doneToday ? {} : { done: { label: "Mark done", said: "Marked done", action: "chores.done.v1", input: { id: r.id } } }),
 }]));
