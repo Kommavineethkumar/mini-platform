@@ -48,8 +48,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-scrub { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px var(--sp-05); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
 .tb-scrub::-webkit-scrollbar { display: none; }
 .tb-scrub.empty { justify-content: center; mask-image: none; }
-/* On a phone the page above already says it; in what is left of the strip it stood four lines high. */
-.m-strip .tb-scrub.empty > * { display: none; }
 .m-strip .tb-left:has(+ .tb-scrub.empty) { max-width: none; }
 
 .tb-pill, .tb-btn {
@@ -167,6 +165,8 @@ textarea { resize: vertical; min-height: 64px; }
 .modal h3 { margin: var(--sp-1) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .modal p { margin: 0; }
 .devices > p { margin-top: var(--sp-15); }
+/* What it does, when it runs and what an option is for are read too: two lines before the dots, and names whole on a phone. */
+:is(.run-text, .sess-text, .rout-text, .act-text, .opt-text) > .muted { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .modal h3 .muted { font-weight: var(--fw-regular); font-size: var(--fs-sm); margin-left: var(--sp-1); }
 
 .pair-live { display: flex; gap: var(--sp-4); flex-wrap: wrap; }
@@ -209,6 +209,10 @@ textarea { resize: vertical; min-height: 64px; }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 /* The last lines of the chosen terminal or chat. */
 .deck-sec pre.lo-out { max-height: 220px; padding: var(--sp-2) var(--sp-25); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Run and Run… are one width, so the stars beside them stand in one line. */
+.act-row > .tb-btn { min-width: calc(var(--sp-12) + var(--sp-4)); justify-content: center; }
+.rc-panel > .tb-btn { align-self: flex-start; }
+.rh > .tb-btn { align-self: flex-start; }
 /* Beside the big send button, a small button grows to its height and the send button takes the rest of the row, so the pair reads as one control. */
 .row-btns:has(> .big-btn) > .tb-btn { height: auto; min-height: 48px; }
 .row-btns > .big-btn { flex: 1 1 auto; padding: 0 var(--sp-4); }
@@ -225,11 +229,6 @@ textarea { resize: vertical; min-height: 64px; }
 :is(.view-text, .run-text, .sess-text, .rout-text, .act-text, .opt-text) .muted { font-size: var(--fs-sm); }
 /* An action's name is read before it is run, so it wraps beside its badge and buttons instead of ending in dots. */
 .act-text > strong { white-space: normal; overflow-wrap: anywhere; }
-/* What it does, when it runs and what an option is for are read too: two lines before the dots, and names whole on a phone. */
-:is(.run-text, .sess-text, .rout-text, .act-text, .opt-text) > .muted { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-.mobile :is(.run-text, .rout-text, .opt-text) > strong { white-space: normal; overflow-wrap: anywhere; }
-/* Run and Run… are one width, so the stars beside them stand in one line. */
-.act-row > .tb-btn { min-width: calc(var(--sp-12) + var(--sp-4)); justify-content: center; }
 /* On a phone or in a narrow column "Can't be undone" goes under the words: beside them it left the name a few letters a line. */
 .act-list { container-type: inline-size; }
 @container (max-width: 420px) {
@@ -487,7 +486,6 @@ textarea { resize: vertical; min-height: 64px; }
 .rh-pad.off { background: transparent; box-shadow: none; outline: 1px dashed var(--muted); outline-offset: -1px; }
 .rh-pad.off:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rh-hint { align-self: flex-end; padding: 0 var(--sp-3) var(--sp-4); } /* clear of the dot, which starts in the middle */
-.rh > .tb-btn { align-self: flex-start; }
 .rh-dot { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: var(--r-round); background: var(--progress); pointer-events: none; }
 .rh-last { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .rh-last:empty { margin-top: calc(-1 * var(--sp-25)); }
@@ -541,7 +539,6 @@ textarea { resize: vertical; min-height: 64px; }
 /* The steer choices sit on the card itself: a legend is drawn across a filled box's top edge. */
 fieldset.rc-panel { padding: 0; background: none; }
 .rc-panel > legend { padding: var(--sp-1) 0 var(--sp-15); }
-.rc-panel > .tb-btn { align-self: flex-start; }
 .rc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .tb-btn.rc-stop { background: var(--badge-red); color: var(--on-badge); }
 .rc-last { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
@@ -660,3 +657,6 @@ button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 @media (prefers-reduced-motion: reduce) { .tp-row.new, .tp-strip, .fc-card { animation: none; } }
 :root[data-motion="reduced"] :is(.tp-row.new, .tp-strip, .fc-card) { animation: none; }
 @media (forced-colors: active) { .fc-card, .tp-pair, .pair-joined, .fc-undo { border: 1px solid CanvasText; } .tp-row.new { outline: 1px solid Highlight; } }
+.mobile :is(.run-text, .rout-text, .opt-text) > strong { white-space: normal; overflow-wrap: anywhere; }
+/* On a phone the page above already says it; in what is left of the strip it stood four lines high. */
+.m-strip .tb-scrub.empty > * { display: none; }
