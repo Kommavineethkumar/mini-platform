@@ -40,7 +40,7 @@ describe("Settings search", () => {
 
 describe("finding a switch", () => {
   it("puts a name that starts with the words first, then the name, other words, the app, and last the sentence", () => {
-    expect(labScore(lab("tape"), "Start page and history", "tape")).toBe(0);
+    expect(labScore(lab("tape"), "Start page and history", "rewind")).toBe(0);
     expect(labScore(lab("cairn"), "Start page and history", "stones")).toBe(2);
     expect(labScore(lab("sprout"), "Canvas", "canvas")).toBe(3);
     expect(labScore(lab("sprout"), "Canvas", "zzz")).toBeNull();

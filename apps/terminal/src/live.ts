@@ -10,6 +10,7 @@ import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
+import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, type Shortcut } from "./keys";
 import { SessionLog } from "./sessionLog";
@@ -356,6 +357,9 @@ export class LiveSession {
   /** Labs: this session's commands (sessionLog.ts) and the pinned one (stickyCommand.tsx). Null while no lab needs them. */
   log: SessionLog | null = null;
   private sticky: StickyCommand | null = null;
+  /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
+  private covers: SecretCovers | null = null;
+  private uncovered = false;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
@@ -384,6 +388,7 @@ export class LiveSession {
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
     this.syncCommandLabs();
+    this.syncCovers();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
@@ -435,8 +440,8 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
@@ -444,10 +449,22 @@ export class LiveSession {
     this.log ??= new SessionLog(this.term, { cwd: () => this.cwd, changed: () => { this.sticky?.schedule(); this.o.hooks.onLogChange?.(); } });
     const log = this.log;
     log.errors = labsOpenErrors;
-    if (labsStickyCommand) this.sticky ??= new StickyCommand(this.el, this.term, log, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); });
+    log.localSites = labsLocalSite;
+    if (labsStickyCommand) this.sticky ??= new StickyCommand(this.el, this.term, log, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); }, () => this.covering);
     else { this.sticky?.dispose(); this.sticky = null; }
     this.o.hooks.onLogChange?.();
   }
+
+  private syncCovers(): void {
+    if (!this.settings.labsCoverSecrets) this.uncovered = false; // turned on again, it covers again
+    if (this.settings.labsCoverSecrets && !this.uncovered) this.covers ??= new SecretCovers(this.el, this.term);
+    else { this.covers?.dispose(); this.covers = null; }
+    this.sticky?.schedule();
+  }
+  /** Are secrets covered in this session now? */
+  get covering(): boolean { return this.covers !== null; }
+  /** Cover them, or stop, in this session until it closes. */
+  coverSecrets(on: boolean): void { this.uncovered = !on; this.syncCovers(); }
 
   /** OSC 133 marks, OSC 7 folders, titles, bells and `path:line` links. */
   private shellIntegration(): void {
@@ -1065,6 +1082,7 @@ export class LiveSession {
     this.settings = s;
     if (!s.labsTermDrop) this.hideDropCue();
     this.syncCommandLabs();
+    this.syncCovers();
     this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
@@ -1102,7 +1120,7 @@ export class LiveSession {
     if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); return false; }
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
-    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
+    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: this.findColors() };
     this.foundSelection = true;
     let hit = false;
     try { hit = dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { /* counted as no match */ }
@@ -1110,6 +1128,9 @@ export class LiveSession {
     return hit;
   }
   clearFind(): void { this.findGeneration++; this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
+
+  /** The colours that mark something found, readable in this session's scheme. */
+  findColors(): ReturnType<typeof findColors> { return findColors(schemeIsDark(this.scheme, this.dark)); }
 
   /** Visible text plus recent scrollback, as plain text. */
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
@@ -1132,6 +1153,7 @@ export class LiveSession {
     this.copilotUi?.clear();
     this.sticky?.dispose(); this.sticky = null;
     this.log?.dispose(); this.log = null;
+    this.covers?.dispose(); this.covers = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();

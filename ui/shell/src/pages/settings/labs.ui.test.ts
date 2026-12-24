@@ -253,14 +253,50 @@ describe("Settings › Labs", () => {
       await wait();
       expect(toggle("paper").disabled).toBe(true);
       expect(document.activeElement).toBe(field);
-      if (movesOn) find().focus();
+      if (movesOn) field.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
       answer();
       await wait(); await wait();
-      expect(document.activeElement).toBe(movesOn ? find() : toggle("paper"));
+      expect(document.activeElement).toBe(movesOn ? field : toggle("paper"));
       stop();
       act(() => render(null, root));
     }
     field.remove();
+  });
+
+  it("says on the row that was pressed why the lab it waits on could not be turned on", async () => {
+    core = { "labs.fork": true };
+    await mount();
+    act(() => chip("Turned on").click());
+    await settle();
+    vi.mocked(api.saveCoreSettings).mockRejectedValue(new TypeError("Failed to fetch"));
+    act(() => must(row("fork").querySelector<HTMLButtonElement>(".lab-update button"), "Turn on Tape too").click());
+    await settle();
+    expect(root.querySelector(`[data-setting="${labRowId("tape")}"]`)).toBeNull();
+    expect(row("fork").querySelector('[role="alert"]')?.textContent).toContain(`${labOf("tape").name} is still off.`);
+  });
+
+  it("still says why a save failed when the person left Labs and came back while it ran, and not on the visit after", async () => {
+    let fail: () => void = () => undefined;
+    vi.mocked(api.saveCoreSettings).mockImplementationOnce(() => new Promise((_, no) => { fail = () => no(new TypeError("Failed to fetch")); }));
+    await mount();
+    await press("paper");
+    act(() => render(null, root));
+    await mount();
+    fail();
+    await settle(); await settle();
+    expect(row("paper").querySelector('[role="alert"]')?.textContent).toContain("is still off");
+    act(() => render(null, root));
+    await mount();
+    expect(row("paper").querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("puts a searched-for keyboard on the row's own switch, not on a button before it", async () => {
+    core = { "labs.fork": true };
+    await mount();
+    const stop = focusSettingSoon(labRowId("fork"), root, { focus: true });
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.activeElement).toBe(toggle("fork"));
+    stop();
   });
 
   it("marks labs that came with a newer Mini as new, on their group and behind one filter, and nothing on a first visit", async () => {
@@ -317,9 +353,11 @@ describe("Settings › Labs", () => {
     stop();
     expect(find().value).toBe("");
     expect(fold("sidebar").open).toBe(true);
+    await type(labOf("pond").name); // the group shows, but only the part of it that matches
     stop = focusSettingSoon(labGroupId(SYSMON_APP), root, { every: 5 });
-    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await new Promise((r) => setTimeout(r, 100));
     stop();
+    expect(find().value).toBe("");
     expect(fold(SYSMON_APP).open).toBe(true);
   });
 
@@ -478,7 +516,7 @@ describe("Settings › Labs", () => {
     await press("copilot");
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("false");
     const alert = must(row("copilot").querySelector('[role="alert"]'), "the note on the row");
-    expect(alert.textContent).toMatch(/^Co-pilot terminal is still off\. \S/);
+    expect(alert.textContent).toMatch(/^Finish commands as you type is still off\. \S/);
     expect(props.toast).not.toHaveBeenCalled();
     expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
     // the next try clears it

@@ -65,6 +65,18 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   forms checked letter by letter against the words before them. A card with the PDF's own sentence comes when the pointer rests
   on a term, or one is pressed; the reading view marks the first use on each page, which takes focus. More › Terms in this PDF
   is the keyboard's way there from the page view. Going to a definition keeps a way back.
+* **Keep a page beside** (`labsPageBeside`, `useBeside.ts`, `BesidePanel.tsx`). More › Keep this page beside holds the page being
+  read at the right of the pages, or under them at 760 px and below, while the pages move on. The page view's own `PageView`
+  draws it through the shared `RenderQueue` under its own name (`slot`), so the same page can be on both sides and its words
+  can be selected. Swap trades the two places; the divider takes drags and arrow keys. Nothing of it is stored.
+* **Copy a table as cells** (`labsCopyTable`, `tables.ts`, `tableReader.ts`). Tables are found from where a page's words stand,
+  not from its lines: rows that leave the same upright gaps free. It never changes the reading model, and reads a page only when
+  that page is near the view, a table in the reading view is pressed, or More › Tables in this PDF is open. Strict on purpose:
+  text in columns, contents pages, numbered clauses, forms, addresses and indexes are refused, and so are some real tables of
+  two or three rows. Columns that are a guess are said to be. The cells open in a dialog first, then go to the clipboard (text
+  and an HTML table) or a CSV file, with formulas made inert. Known limits: names set over several columns go to the first of
+  them, and cells closer together than about half a letter's height are read as one. A page of tens of thousands
+  of words, such as a drawing, is given up on rather than hold the window.
 
 ## Agent and cross-app surface
 

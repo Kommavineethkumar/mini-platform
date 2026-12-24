@@ -78,15 +78,21 @@ export function exploreCounts(steps: readonly Step[]): string {
   let searches = 0;
   let pages = 0;
   let missed = 0;
+  let opening = 0;
   let chats = 0;
   for (const s of steps) {
     const a = shortAction(s.action);
     if (/^agent\.conversations\.read(\.v\d+)?$/.test(a)) chats++;
-    else if (a.startsWith("browser.") || typeof rec(s.input).url === "string") { if (s.status === "error" || s.status === "denied") missed++; else pages++; }
+    else if (a.startsWith("browser.") || typeof rec(s.input).url === "string") {
+      if (s.status === "error" || s.status === "denied") missed++;
+      // A page still on its way has not been looked at yet.
+      else if ((s.status === "running" || s.status === "waiting") && typeof rec(s.input).url === "string") opening++;
+      else pages++;
+    }
     else if (SEARCH_ACTION.test(a)) searches++;
     else files++;
   }
-  return [files ? plural(files, "file") : "", chats ? plural(chats, "chat") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : "", missed ? `${plural(missed, "page")} not opened` : ""].filter(Boolean).join(", ");
+  return [files ? plural(files, "file") : "", chats ? plural(chats, "chat") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : "", opening ? `${plural(opening, "page")} opening` : "", missed ? `${plural(missed, "page")} not opened` : ""].filter(Boolean).join(", ");
 }
 
 /** How long a set of steps took, from the first start to the last end (`now` for one still going). */

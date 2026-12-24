@@ -17,21 +17,17 @@ vi.mock("../../state/shortcuts", async (orig) => {
 });
 
 import { labHyper } from "../../state/labs";
-import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
-import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
+import { mapButtonHeld, mapKeepLit, saveShortcutPrefs, shortcutPrefs } from "../../state/shortcuts";
+import { EMPTY_PREFS } from "../../state/shortcutsModel";
 import { Shortcuts, cheatSheet, countShowOnly, countText, isTyping, keepFor } from "./Shortcuts";
 
 const nav = vi.fn();
 const toast = vi.fn();
-const mod = shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true };
 let root: HTMLElement;
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const mount = async () => { act(() => render(h(Shortcuts, { navigate: nav, toast, openApp: () => {} } as never), root)); await flush(); };
 const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent === label) as HTMLButtonElement | undefined;
 const click = (label: string) => act(() => { const b = btn(label); if (!b) throw new Error(`no button ${label}`); b.click(); });
-const recBox = () => root.querySelector<HTMLElement>(".sc-rec-box");
-const press = (code: string, key: string, m: KeyboardEventInit = {}) => act(() => { recBox()!.dispatchEvent(new KeyboardEvent("keydown", { code, key, bubbles: true, cancelable: true, ...m })); });
-const rowOf = (cmd: string) => root.querySelector<HTMLElement>(`[data-cmd="${cmd}"]`)!;
 
 beforeEach(async () => {
   vi.mocked(saveShortcutPrefs).mockClear(); toast.mockClear(); nav.mockClear();

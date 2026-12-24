@@ -189,7 +189,7 @@ describe("stream companions", () => {
     const { mini, calls, emit } = stub({ settings: {} });
     await act(() => { render(<StreamWithCompanions mini={mini} now={now} />, root); });
     await settle();
-    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs.");
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
     expect(calls).toHaveLength(0);
     await act(() => emit("settings", { labsStream: true }));
     await settle();
@@ -226,7 +226,7 @@ describe("stream companions", () => {
     expect(root.querySelector("section.st-companions")).not.toBeNull();
     await act(() => emit("settings", { labsStream: false }));
     await settle();
-    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs.");
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
     expect(root.querySelector("section.st-companions")).toBeNull();
     const after = calls.length;
     await act(async () => { await new Promise((r) => setTimeout(r, 80)); });

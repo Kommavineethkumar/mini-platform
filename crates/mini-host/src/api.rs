@@ -2176,6 +2176,15 @@ fn rules_changed(s: &S, id: &str) {
     s.emit(Event::new("trust.changed", json!({ "line": format!("rule:{id}") })));
 }
 
+/// Touch ID before a rule that would let saved logins be used with no card (`biometric::rule_skips_login_card`).
+async fn confirm_login_rule(s: &S, rule: &Rule, relay_session: Option<&str>) -> ApiResult<()> {
+    if relay_session.is_some() {
+        return Ok(());
+    }
+    let (st, rule) = (s.clone(), rule.clone());
+    blocking(move || crate::biometric::confirm_rule(&st.store, &rule)).await
+}
+
 async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let actor_kind = b["actorKind"].as_str().unwrap_or("agent").to_string();
@@ -2201,6 +2210,7 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         risk: None,
         constraints: None,
     };
+    confirm_login_rule(&s, &rule, c.relay_session.as_deref()).await?;
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
     rules_changed(&s, &rule.id);
@@ -2229,6 +2239,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
         rule.scope = serde_json::from_value(b["scope"].clone()).ok();
     }
     check_rule_fields(&rule.actor_kind, &rule.action_pattern)?;
+    confirm_login_rule(&s, &rule, c.relay_session.as_deref()).await?;
     s.store.rule_update(&rule)?;
     rules_changed(&s, &rule.id);
     ok(to_value(&rule))
@@ -2377,7 +2388,9 @@ fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
 /// `POST /api/v1/trust/lines` (TRUST-HOST.md Part 2): a line typed out in the ledger, confirmed by its sentence.
 async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?)?) }))).await?)
+    let relayed = c.relay_session.is_some();
+    let touch = move |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?, |rule| touch(&s, rule))?) }))).await?)
 }
 
 /// `POST /api/v1/trust/lines/preview`: the sentence the person types back and the line's end.
@@ -2534,7 +2547,20 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
+    confirm_login_yes(&s, &id, b.decision, via, c.relay_session.as_deref()).await?;
     ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
+}
+
+/// Touch ID before a yes that lets a saved login or a sign-in code out, when the person turned it on
+/// (`biometric::guards_yes`). Every route that takes the person's decision on this computer calls it, so none is a way
+/// round it. A shell opened on another device through the relay (`relay_session`) has no sensor of this computer in reach;
+/// it signed in on its own and keeps the card alone.
+pub(crate) async fn confirm_login_yes(s: &S, id: &str, decision: Decision, via: Option<&str>, relay_session: Option<&str>) -> ApiResult<()> {
+    if relay_session.is_some() || decision == Decision::Deny {
+        return Ok(());
+    }
+    let (st, id, via) = (s.clone(), id.to_string(), via.map(String::from));
+    blocking(move || crate::biometric::confirm_yes(&st.store, &dispatch::get_request(&st, &id)?, decision, via.as_deref())).await
 }
 
 /// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the

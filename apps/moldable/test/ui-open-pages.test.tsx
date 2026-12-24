@@ -159,7 +159,7 @@ describe("open notebook pages in the sidebar", () => {
 
     current?.unmount();
     const other = await open({ keep: t, open: asked });
-    expect(other.article()).toBe("Untitled");
+    expect(other.article()).toBe("Untitled 2");
     expect(count()).toBe(before + 2);
     expect(other.mine()).toEqual([`page:${asked.page}`]);
     current?.unmount();
