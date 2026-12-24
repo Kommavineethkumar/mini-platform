@@ -580,3 +580,47 @@ describe("a live round", () => {
     await act(async () => team.say({ ...team.team({ project: "p1" }) })); await settle(); expect(title()).toBe("Make your first deck");
   });
 });
+
+describe("a mistake in a shared deck", () => {
+  const was = (room = `was-${S}`) => team.entries(room).map((e) => e.value as { was: { back: string; by: string }[]; gone?: true });
+  const mineToo = async () => { ashas(); await open(); await press("Add Spanish to my decks"); await heard(); };
+  const edit = async (front: string, back: string) => { await press(`More for ${front}`); await press("Edit card"); await write("Back", back); await inDialog("Save card"); await heard(); };
+  const dialog = () => document.querySelector("[role=dialog]")?.textContent ?? "";
+  it("keeps what a card said before somebody changed it, and fills it in again when asked", async () => {
+    await mineToo(); await edit("uno", "won"); await edit("uno", "one or won");
+    expect(was()).toEqual([{ was: [expect.objectContaining({ front: "uno", back: "uno back", who: "Asha", by: "Ben", from: "me1" })] }]);
+    await press("More for uno"); await press("Edit card");
+    expect(dialog()).toContain("What it said beforeunouno backUntil you changed it today.");
+    await inDialog("Use this: uno"); expect((find("Back") as HTMLTextAreaElement).value).toBe("uno back"); expect(document.activeElement).toBe(find("Front"));
+    expect(cards()).toEqual(["dos", "uno"]); await inDialog("Save card"); await heard();
+    expect(team.entries(ROOM).find((e) => e.id === "c:card00")?.value).toEqual({ front: "uno", back: "uno back", who: "Ben" });
+    // What it says now is not among what it said before.
+    await press("More for uno"); await press("Edit card"); expect(document.querySelector(".before")).toBeNull();
+  });
+  it("shows what somebody else changed, from the line that says so", async () => {
+    await mineToo();
+    await change(() => { team.put(ROOM, "c:card00", { front: "uno", back: "won", who: "Asha" }); team.put(`was-${S}`, "w:card00", { was: [{ front: "uno", back: "uno back", who: "Asha", by: "Asha", from: "asha", day: Math.floor(Date.now() / 86_400_000) - 1 }] }); });
+    await press("uno"); expect(dialog()).toContain("Until Asha changed it yesterday."); expect(dialog()).toContain("Asha wrote it last.");
+  });
+  it("has the cards that were taken out, puts one back for everyone as the same card, and can undo that", async () => {
+    await mineToo(); await press("More"); expect(has("Cards taken out")).toBe(false); await press("More");
+    const id = (await deck("Spanish")).find((c) => c.front === "uno")?.id ?? "", at = (await run<{ decks: { id: string }[] }>("flashcards.decks.list.v1", {})).decks[0]?.id;
+    await run("flashcards.review.answer.v1", { deck: at, card: id, answer: "easy", reps: 0 }); await heard();
+    await change(() => { team.drop(ROOM, "c:card00"); team.put(`was-${S}`, "w:card00", { was: [{ front: "uno", back: "uno back", who: "Asha", by: "Asha", from: "asha", day: Math.floor(Date.now() / 86_400_000) }], gone: true }); });
+    expect(await fronts("Spanish")).toEqual(["dos"]);
+    await press("More"); await press("Cards taken out"); expect(dialog()).toContain("unouno backAsha took it out today.");
+    await inDialog("Put back: uno"); await heard();
+    expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("uno is back for everyone in Studio."); expect(cards()).toEqual(["dos", "uno"]);
+    expect((await run<{ cards: { front: string; plan: { k: string } }[] }>("flashcards.deck.get.v1", { deck: "Spanish" })).cards.find((c) => c.front === "uno")?.plan.k).not.toBe("new");
+    await press("Undo"); await heard(); expect(cards()).toEqual(["dos"]); await press("More"); expect(has("Cards taken out")).toBe(true);
+  });
+  it("remembers what the person takes out themselves, also when Undo is long gone", async () => {
+    await mineToo(); await press("More for dos"); await press("Delete card"); await heard();
+    expect(was()).toEqual([{ was: [expect.objectContaining({ front: "dos", by: "Ben" })], gone: true }]);
+    await press("Undo"); await heard(); expect(cards()).toEqual(["dos", "uno"]); await press("More"); expect(has("Cards taken out")).toBe(false);
+  });
+  it("is nobody's to put right who may only look, and a deck of one's own has none of it", async () => {
+    team.state.scope = team.team({ role: "viewer" }); await mineToo(); team.put(`was-${S}`, "w:card09", { was: [{ front: "tres", back: "three", who: "Asha", by: "Asha", from: "asha", day: Math.floor(Date.now() / 86_400_000) }], gone: true }); await settle();
+    await press("More"); expect(has("Cards taken out")).toBe(false); expect(names()).toContain("Rename deck");
+  });
+});

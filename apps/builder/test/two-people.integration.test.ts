@@ -64,6 +64,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     const idea = await until("Ben's version at Asha's", () => asha.suggested(second.key)[0]);
     expect(idea).toMatchObject({ by: "Ben", question: "Bigger title", of: { app: second.key, number: 2 } });
     expect((await asha.page(idea)).html).toContain(body(3));
+    // Ben suggests other words for a part, and Asha's Builder reads both.
+    await ben.sayWords(second, { was: "Add", to: "Add one" }, { label: "Button: Add", path: "body > button" });
+    const other = await until("the words at Asha's", () => asha.comments(second.key).find((c) => c.words));
+    expect(other).toMatchObject({ by: "Ben", text: "Change “Add” to “Add one”", words: { was: "Add", to: "Add one" } });
+    await ben.unsay(other.id);
     // Ben does what a comment on it asks for, and says that this version has it. Vic reads that, and can't say it of another one.
     await asha.say(second, "Bigger title, please");
     const todo = await until("the comment at Ben's", () => ben.comments(second.key).find((c) => c.text === "Bigger title, please"));

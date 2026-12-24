@@ -34,6 +34,7 @@ import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type P
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
+import { OTHERS_ASKED, OTHERS_OPEN, parseOthersAsked, parseOthersOpen, type OthersAskedMessage, type OthersOpenMessage } from "./otherSchedulesMsg";
 import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
@@ -139,6 +140,9 @@ export type AppMessage =
   | GravityPlaceMessage
   /** Gravity (labs): how far down its page each place the Browser keeps is, a coarse share only (state/gravitySpotsMsg.ts). */
   | GravitySpotsMessage
+  /** Your events from other workspaces (labs): the days a Schedule view shows, and a press on "Open in …" (state/otherSchedulesMsg.ts). */
+  | OthersAskedMessage
+  | OthersOpenMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
   /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
@@ -538,6 +542,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)
       return parseGravitySoon(d);
+    case OTHERS_ASKED: // Your events from other workspaces (labs): read only from Schedule with the lab on, answered to that view alone (frame/otherScheduleFrames.ts)
+      return parseOthersAsked(d);
+    case OTHERS_OPEN: // The same: only a place that view was told about opens
+      return parseOthersOpen(d);
     case GRAVITY_PLACE: // Gravity (labs): the pinned item a pane shows, read only from Notes, the Editor and the Reader with the lab on (frame/gravityBrowser.ts)
       return parseGravityPlace(d);
     case GRAVITY_SPOTS: // Gravity (labs): how far down its page each kept spot is, read only from the Browser with the lab on (frame/gravityBrowser.ts)

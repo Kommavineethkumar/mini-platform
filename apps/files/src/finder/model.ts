@@ -64,11 +64,13 @@ export const SIZES: readonly { id: string; size: Size }[] = [
 
 /** One word to find. In quotes it is taken as it stands, small words too. */
 export interface Word { text: string; quoted?: true }
-export interface Query { words: readonly string[]; kinds: readonly KindPick[]; when?: When; size?: Size }
+export interface Query { words: readonly string[]; kinds: readonly KindPick[]; when?: When; size?: Size; /** All that was typed, as `plainName` writes it, where some of it was read as a filter: a file called that fits whatever it is. */ named?: string }
 export const isEmpty = (q: Query): boolean => !q.words.length && !q.kinds.length && !q.when && !q.size;
 
 export interface FileFact { path: string; name: string; size: number; mtime: number; /** Its path, folded, once it was needed. */ folded?: string }
 const foldedOf = (file: FileFact): string => file.folded ??= fold(file.path);
+/** A name to compare with what was typed: folded, and with the marks people put between words as spaces. */
+export const plainName = (name: string): string => fold(name).replace(/[\s_.-]+/g, " ").trim();
 /** The words that neither the name nor a folder below `root` holds: these would have to be in the file. */
 export function missingWords(file: FileFact, words: readonly string[], rootLength: number): string[] {
   if (!words.length) return [];
@@ -79,7 +81,8 @@ export function missingWords(file: FileFact, words: readonly string[], rootLengt
 export const rootLengthOf = (root: string): number => root ? fold(root).length + 1 : 0;
 export const isUnder = (path: string, root: string): boolean => !root || path.startsWith(`${root}/`);
 
-export function fitsFilters(file: FileFact, q: Pick<Query, "kinds" | "when" | "size">, rootLength = 0): boolean {
+export function fitsFilters(file: FileFact, q: Pick<Query, "kinds" | "when" | "size" | "named">, rootLength = 0): boolean {
+  if (q.named && plainName(file.name).includes(q.named)) return true;
   if (!fitsKind(file.name, q.kinds)) return false;
   if (q.size && ((q.size.min !== undefined && file.size < q.size.min) || (q.size.max !== undefined && file.size >= q.size.max))) return false;
   if (!q.when) return true;
