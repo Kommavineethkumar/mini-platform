@@ -29,7 +29,7 @@ export interface BetweenRow {
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const words = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 /** A person of this portal by address. A bot, or somebody on another portal with the same id, is not them. */
-const userOf = (address: unknown): string | null => {
+export const userOf = (address: unknown): string | null => {
   const p = addressParts(address);
   return p?.kind === "user" && p.host === null ? p.id : null;
 };
