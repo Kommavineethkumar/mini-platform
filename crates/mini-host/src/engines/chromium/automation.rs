@@ -5,7 +5,7 @@
 use super::*;
 use crate::engines::autolog::{console_from_api, console_from_exception, console_from_log};
 use crate::engines::autoplan::{err, Answer, WORLD_NAME};
-use crate::engines::autostate::{cdp_permission, normalize_origin, parse_binding, permission_hook_js, CtxInfo, Prompt, PromptKind, Untaken};
+use crate::engines::autostate::{cdp_permission, normalize_origin, parse_binding, parse_menu_notice, permission_hook_js, CtxInfo, Prompt, PromptKind, Untaken};
 use mini_contract::BoxFuture;
 
 /// What the open-file dialog is asked for. `view_instance` names the Mini window the page is drawn in (a pop-out's
@@ -548,6 +548,10 @@ impl Chromium {
     fn on_binding(self: &Arc<Self>, pack: &str, store: Store, sess: Option<&str>, p: &Value) {
         let Some((id, t)) = self.tab_any_session(pack, store, sess) else { return };
         if p["name"].as_str() != Some(t.auto.bind.as_str()) {
+            return;
+        }
+        if let Some(taken) = parse_menu_notice(p["payload"].as_str().unwrap_or("")) {
+            t.auto.menu_notice(taken, Instant::now());
             return;
         }
         let (Some(b), Some(s), Some(ctx)) = (self.browser_for(pack, store), sess.map(String::from), p["executionContextId"].as_i64()) else { return };

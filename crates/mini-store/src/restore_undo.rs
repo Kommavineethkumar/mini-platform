@@ -8,7 +8,7 @@
 //! export, because it holds earlier versions of what the person has since replaced.
 
 use super::*;
-use crate::restore::{read_row, RestoreRow, READ_ROW, WRITE_ROW};
+use crate::restore::{read_row, read_setting, write_setting, RestoreRow, RestoreSetting, RestoredFile, READ_ROW, WRITE_ROW};
 use rusqlite::Transaction;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -49,6 +49,28 @@ impl Entry {
     pub(crate) fn vault(id: &str, updated_at: i64) -> MiniResult<String> {
         to_json(&json!(["v", id, updated_at]))
     }
+    /// The earlier value is `null` for a setting that was not set.
+    pub(crate) fn setting(s: &RestoreSetting<'_>, earlier: Option<&Value>) -> MiniResult<String> {
+        to_json(&json!(["s", s.key, s.app, digest(s.value)?, earlier]))
+    }
+    pub(crate) fn file(f: &RestoredFile) -> MiniResult<String> {
+        to_json(&json!(["f", f.path, f.sha256]))
+    }
+    pub(crate) fn folder(ws: &str, folder: &str) -> MiniResult<String> {
+        to_json(&json!(["d", ws, folder]))
+    }
+}
+
+/// What a restore changed outside this database, which the caller takes back itself, and the settings it wrote.
+#[derive(Debug, Default)]
+pub struct UndoOutside {
+    /// `(id, updatedAt)`
+    pub vault: Vec<(String, i64)>,
+    pub files: Vec<RestoredFile>,
+    /// `(workspace, folder)`
+    pub folders: Vec<(String, String)>,
+    /// `(app, key)`; no app for Mini's own.
+    pub settings: Vec<(Option<String>, String)>,
 }
 
 /// The list while a restore writes.
@@ -148,7 +170,7 @@ pub(crate) fn keep(store: &Store, tx: &Transaction<'_>, back: WayBack, about: &V
         }
         stamp += 1;
     };
-    let replaced = back.entries.iter().filter(|e| e.starts_with("[\"r\"")).count();
+    let replaced = back.entries.iter().filter(|e| e.starts_with("[\"r\"") || e.starts_with("[\"s\"") && !e.ends_with(",null]")).count();
     let mut record = UndoRecord {
         id,
         at: now,
@@ -236,14 +258,20 @@ impl Store {
         Ok(out)
     }
 
-    /// The vault items a restore added, as `(id, updatedAt)`. The vault is not in this database, so the caller takes them out.
-    pub fn restore_undo_vault(&self, r: &UndoRecord) -> MiniResult<Vec<(String, i64)>> {
-        let entries = self.restore_undo_entries(&self.reader(), r)?;
-        Ok(entries
-            .iter()
-            .filter(|e| e[0] == "v")
-            .filter_map(|e| Some((e[1].as_str()?.to_string(), e[2].as_i64()?)))
-            .collect())
+    /// What a restore changed outside this database, and which settings it wrote.
+    pub fn restore_undo_outside(&self, r: &UndoRecord) -> MiniResult<UndoOutside> {
+        let mut out = UndoOutside::default();
+        for e in self.restore_undo_entries(&self.reader(), r)? {
+            let text = |n: usize| e[n].as_str().map(String::from);
+            match (e[0].as_str(), text(1)) {
+                (Some("v"), Some(id)) => out.vault.extend(e[2].as_i64().map(|at| (id, at))),
+                (Some("f"), Some(path)) => out.files.extend(text(2).map(|sha256| RestoredFile { path, sha256 })),
+                (Some("d"), Some(ws)) => out.folders.extend(text(2).map(|folder| (ws, folder))),
+                (Some("s"), Some(key)) => out.settings.push((text(2), key)),
+                _ => {}
+            }
+        }
+        Ok(out)
     }
 
     /// Take a restore back, in one transaction. Rows of a namespace `leave` names are left alone and counted as changed
@@ -251,7 +279,7 @@ impl Store {
     pub fn restore_undo(&self, r: &UndoRecord, leave: &dyn Fn(&str) -> bool, in_use: &dyn Fn(&str) -> bool) -> MiniResult<UndoDone> {
         let epoch = self.protection.write_epoch();
         let mut done = UndoDone::default();
-        let mut workspaces = 0;
+        let (mut workspaces, mut settings) = (0, false);
         let mut conn = self.conn();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -287,6 +315,18 @@ impl Store {
                     "a" => done.removed += tx.prepare_cached("DELETE FROM activity WHERE id = ?1").map_err(db_err)?.execute([id]).map_err(db_err)?,
                     "q" => done.removed += tx.prepare_cached("DELETE FROM requests WHERE id = ?1").map_err(db_err)?.execute([id]).map_err(db_err)?,
                     "h" => done.removed += tx.prepare_cached("DELETE FROM history WHERE id = ?1").map_err(db_err)?.execute([id]).map_err(db_err)?,
+                    "s" => {
+                        let (app, Some(wrote)) = (e[2].as_str(), e[3].as_str()) else { continue };
+                        let Some(now) = read_setting(&tx, self, app, id)? else { continue };
+                        if digest(&now)? != wrote {
+                            done.changed += 1;
+                            continue;
+                        }
+                        let earlier = Some(&e[4]).filter(|v| !v.is_null());
+                        write_setting(&tx, self, app, id, earlier, r.at)?;
+                        settings = true;
+                        if earlier.is_some() { done.put_back += 1 } else { done.removed += 1 }
+                    }
                     "w" => match undo_workspace(&tx, id, e[2].as_str().unwrap_or_default(), in_use)? {
                         Some(true) => {
                             workspaces += 1;
@@ -303,6 +343,9 @@ impl Store {
         self.kv_commit(tx, Some(epoch))?;
         drop(conn);
         self.restore_wrote(true, workspaces > 0, true);
+        if settings {
+            self.settings_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(done)
     }
 

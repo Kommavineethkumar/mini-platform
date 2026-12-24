@@ -256,6 +256,11 @@ impl TestPortal {
         ));
         (v["token"].as_str().unwrap().to_string(), v)
     }
+    /// Signs in someone who registered with [`Self::register`] again; returns the new token.
+    pub fn login(&self, email: &str) -> String {
+        let v = self.ok(self.call("POST", "/auth/login", None, Some(json!({"email": email, "password": "correct horse"}))));
+        v["token"].as_str().unwrap().to_string()
+    }
     /// Invites `email` with `role` and workspaces, registers them; returns (token, userId).
     pub fn join(
         &self,

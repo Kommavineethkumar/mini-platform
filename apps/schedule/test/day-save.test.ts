@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { bindStarter, focusActionId, focusOfAction, startBlock, watchCardFocus } from "../src/focusCard";
 import { bindSaver, runSave, saveDay, type SaveDeps } from "../src/daySave";
 import { atMinute, dayFromKey, expandEvents, type ScheduleEvent, type Stored } from "../src/model";
+import { planWayBack, putBackAsked, readBefore, type Before, type BeforeStore } from "../src/askedChange";
 import { REMINDER_ACTIVITY_ID } from "../src/reminders";
 import worker from "../src/worker";
 import { FakeRoom } from "./labsHarness";
@@ -37,6 +38,23 @@ describe("saving a day plan", () => {
     expect(room.get("new2")?.value).toMatchObject({ start: at("08:00", "2024-02-06"), about: { app: "dev.mini.capital", task: "b1" } });
     expect(room.get("A")?.value).toMatchObject({ plan: at("14:00") });
     expect(answer.blocks?.map((b) => [b.date, b.start, b.task])).toEqual([[DAY, "10:00", "board:t1"], [DAY, "14:00", undefined], [DAY, "16:00", undefined], ["2024-02-06", "08:00", "capital:b1"]]);
+  });
+
+  it("goes back as one, but for a block that was changed since", async () => {
+    const plan = { date: DAY, remove: ["B"], blocks: [{ id: "A", title: "Report", start: "14:00", minutes: 60 }, { title: "Call the bank", start: "10:00", minutes: 30 }] };
+    const own = () => ({ A: value("09:00", "10:00", { plan: at("09:00") }), B: value("11:00", "12:00", { title: "Old", plan: at("11:00"), notes: "Bring the file" }) });
+    const store = (): BeforeStore => { let all: Before[] = []; return { read: async () => readBefore(structuredClone(all)), write: async (x) => { all = x; } }; };
+    const asRoom = (room: FakeRoom) => ({ entries: () => room.rows, update: (...a: Parameters<FakeRoom["update"]>) => room.update(...a), remove: (...a: Parameters<FakeRoom["remove"]>) => room.remove(...a) }) as never;
+    for (const touched of [false, true]) {
+      const { room, save } = setup(own()), kept = store(), { undo } = await planWayBack((await save(plan)).written, kept);
+      expect(undo).toMatchObject({ action: "schedule.event.undo.v1", input: { also: [{}, {}] }, title: "Take the day plan back" });
+      expect(JSON.stringify(undo)).not.toContain("Bring the file");
+      if (touched) await room.update("new1", { ...(room.get("new1")?.value as ScheduleEvent), title: "Call the bank first" });
+      const answer = await putBackAsked(undo?.input, null, asRoom(room), kept);
+      expect(now(room)).toEqual(["A 9:00 Report", "B 11:00 Old", ...(touched ? ["new1 10:00 Call the bank first"] : [])]);
+      expect(room.get("B")?.value).toEqual(own().B);
+      expect(answer).toEqual(touched ? { removed: true, leftCount: 1, text: "1 block was changed since, so it was left as it is. The rest is as it was before the plan." } : { removed: true });
+    }
   });
 
   it("never moves or removes an event, a meeting, or time the person set aside themselves", async () => {

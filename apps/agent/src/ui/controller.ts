@@ -154,7 +154,8 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
-import { keptChange, noteGroupUndone, putGroupBack, type TogetherChange } from "../core/together";
+import { keptChange, noteGroupUndone, putGroupBack, type MadeChange, type TogetherChange } from "../core/together";
+import { leaveOff } from "../core/together-run";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -8286,13 +8287,18 @@ export class Controller {
       const files = (conv.checkpoints ?? []).flatMap((x) => x.files);
       // One that was under way when Mini closed may or may not be there.
       for (const x of together.changes) if (x.state === "making") x.state = "unknown";
-      const back: TogetherChange[] = [];
+      const back: TogetherChange[] = [], loaded = new Map<number, MadeChange>();
       await putGroupBack({
         p: this.byPress(), together, task: `together:${stepId}`,
         ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
-        load: (i) => keptChange(this.store.kv, together.changes[i], next.steps, files),
+        load: async (i) => {
+          const made = await keptChange(this.store.kv, together.changes[i], next.steps, files);
+          if (made) loaded.set(i, made);
+          return made;
+        },
         onBack: (i) => {
-          const change = together.changes[i];
+          const change = together.changes[i], made = loaded.get(i);
+          if (made) leaveOff(next, made);
           back.push(change);
           const step = next.steps.find((x) => x.id === change.stepId);
           if (step) step.takenBack = true;

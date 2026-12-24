@@ -403,6 +403,16 @@ fn accepts_user(tx: &mut Tx<'_>, m: &BotMember, user: &User) -> MiniResult<bool>
     })
 }
 
+/// Whether `user` finds bot `m` in the org's lists (the register, the people network); `sharing` is [`shared`] of the org.
+pub(super) fn listed_to(tx: &mut Tx<'_>, m: &BotMember, user: &User, sharing: bool) -> MiniResult<bool> {
+    // someone else's bot: only while bots are shared, and not one that never takes colleagues' work
+    if m.owner_user_id != user.id && (!sharing || m.colleagues == StartRule::Never) {
+        return Ok(false);
+    }
+    let owner_active = tx.org_member(&m.org_id, &m.owner_user_id)?.is_some_and(|x| x.status == MemberStatus::Active);
+    Ok(owner_active && accepts_user(tx, m, user)?)
+}
+
 /// `GET /orgs/{org}/bots/members`: the caller's own registered bots, and, while the org shares bots ([`shared`]), others'
 /// whose `accepts_from` covers the caller. `shared` says which it is.
 pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
@@ -411,12 +421,7 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value>
     let sharing = shared(tx, &org)?;
     let mut out = Vec::new();
     for m in tx.bot_members(&org.id)? {
-        // someone else's bot: only while bots are shared, and not one that never takes colleagues' work
-        if m.owner_user_id != user.id && (!sharing || m.colleagues == StartRule::Never) {
-            continue;
-        }
-        let owner_active = tx.org_member(&org.id, &m.owner_user_id)?.is_some_and(|x| x.status == MemberStatus::Active);
-        if owner_active && accepts_user(tx, &m, user)? {
+        if listed_to(tx, &m, user, sharing)? {
             out.push(member_view(tx, &m, user)?);
         }
     }

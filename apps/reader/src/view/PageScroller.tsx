@@ -787,7 +787,7 @@ function StudyLayer({ layout, near, study, rotation }: { layout: Layout; near: R
         const b = boxes.get(m.page);
         const first = m.rects[0];
         if (!b || !near.has(m.page) || !first) return null;
-        const dot = dotAt(first, b, rotation, m.peer?.slot);
+        const dot = dotAt(first, b, rotation, m.peer?.slot, m.rects);
         return (
           <div key={m.id} class="studyMarks" data-hue={m.peer ? undefined : m.hue} data-peer-hue={m.peer?.hue} data-turned={m.peer && rotation ? rotation : undefined} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
             {m.rects.map((r, i) => (

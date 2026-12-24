@@ -112,6 +112,28 @@ it("starts each close-out from its own hour, never from what was written for the
   expect(store.get("capital.hours.Two")).toMatchObject({ status: "planned" });
 });
 
+it("puts right what was written when an hour was closed, on Today and in History, with Undo", async () => {
+  keep("One", { status: "completed", actualActivity: "Half a page", output: "A page", score: 2, focus: 4, energy: "High", interruptions: 1, notes: "Noisy" });
+  await open();
+  expect(host.querySelector("#close-activity")).toBeNull();
+  await press("Change One");
+  expect(host.querySelector("h2 + form.close-form")?.getAttribute("aria-label")).toBe("Change One");
+  expect([...host.querySelectorAll<HTMLInputElement>(".close-form :is(input:not([type=checkbox]), select, textarea)")].map(i => i.value)).toEqual(["Half a page", "A page", "2", "4", "High", "1", "", "Noisy"]);
+  await type('.close-form input[type="number"]', "5");
+  await submit("Save changes");
+  expect(store.get("capital.hours.One")).toMatchObject({ status: "completed", actualActivity: "Half a page", output: "A page", score: 5, focus: 4, energy: "High", interruptions: 1, notes: "Noisy" });
+  expect(plain(document.body.textContent)).toContain("Changed “One”");
+  expect(host.querySelector("#close-activity")).toBeNull();
+  await press("Undo");
+  expect(store.get("capital.hours.One")).toMatchObject({ score: 2 });
+  await press("History & backup");
+  await press("Change One");
+  await type("#close-activity", "A whole page");
+  await submit("Save changes");
+  expect(store.get("capital.hours.One")).toMatchObject({ actualActivity: "A whole page", score: 2 });
+  expect(host.querySelector("#close-activity")).toBeNull();
+});
+
 it("edits and deletes a backlog item, with Undo for both", async () => {
   await open();
   await press("Backlog");
