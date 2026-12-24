@@ -236,7 +236,7 @@ export function planFor(fields: readonly PageField[], s: DetailSet, lang: string
     if (kind === "postcode" && run.length === 2 && s.postcode) {
       const cut = s.postcode.replace(/[^\p{L}\p{N}]/gu, ""), first = run[0]?.f.max ?? 0;
       for (const x of run) done.add(x);
-      if (cut.length <= first + (run[1]?.f.max ?? 0) && cut.length > first) add("Postcode", `${cut.slice(0, first)} ${cut.slice(first)}`, run, [{ i: f.i, text: cut.slice(0, first) }, { i: run[1]?.f.i ?? -1, text: cut.slice(first) }]);
+      if (cut.length === first + (run[1]?.f.max ?? 0)) add("Postcode", `${cut.slice(0, first)} ${cut.slice(first)}`, run, [{ i: f.i, text: cut.slice(0, first) }, { i: run[1]?.f.i ?? -1, text: cut.slice(first) }]);
       continue;
     }
     // "Nom" beside "Prénom", "Name" beside "Vorname", two boxes both under "お名前".

@@ -99,6 +99,7 @@ describe("one set in a form", () => {
     expect(planFor(boxes, ada, "en").rows).toEqual([]);
     const jp = { ...ada, country: "JP", postcode: "150-0002" };
     expect(planFor(form({ label: "郵便番号", max: 3 }, { label: "", name: "zip2", max: 4 }), jp, "ja").rows[0]?.targets.map((t) => t.text)).toEqual(["150", "0002"]);
+    expect(planFor(form({ label: "郵便番号", max: 3 }, { label: "", name: "zip2", max: 4 }), ada, "ja").rows).toEqual([]);
     expect(rows(form({ label: "Zip", type: "number" }), { ...sam, postcode: "SW1A 1AA" })).toEqual({});
     expect(rows(form({ label: "State", max: 2 }), sam)).toEqual({ "State or province": "OR" });
   });

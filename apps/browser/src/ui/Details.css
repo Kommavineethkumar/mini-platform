@@ -18,7 +18,7 @@
 .dt-dialog .df { flex-wrap: wrap; }
 .dt-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .dt-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--sp-3) var(--sp-2); }
-.dt-det summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.dt-det summary { width: fit-content; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
 .dt-det[open] summary { margin-bottom: var(--sp-2); }
 .dt-list { margin: 0; padding: 0; list-style: none; }
 .dt-set { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2) 0; }

@@ -68,7 +68,7 @@ function SetList({ sets, failed, said, onSaid, onForm, onClose }: { sets?: reado
             : <ul class="dt-list" aria-label="Your sets of details">
                 {sets.map((s, i) => (
                   <li key={s.id} class="dt-set">
-                    <span class="dt-card"><b dir="auto">{s.label}</b><span dir="auto">{fullName(s)}</span><span dir="auto">{wholeAddress(s, language())}</span><span dir="auto">{[s.email, s.phone].filter(Boolean).join(" · ")}</span></span>
+                    <span class="dt-card"><b dir="auto">{s.label}</b><span dir="auto">{[fullName(s), s.company].filter(Boolean).join(" · ")}</span><span dir="auto">{wholeAddress(s, language())}</span><span dir="auto">{[s.email, s.phone].filter(Boolean).join(" · ")}</span></span>
                     <IconButton icon="edit" label={`Change ${s.label}`} size={14} onClick={() => onForm(s)} />
                     <IconButton icon="trash" label={`Delete ${s.label}`} size={14} onClick={() => void remove(s, i)} />
                   </li>
@@ -85,6 +85,8 @@ function SetForm({ set, fresh, first, typed, names, onCancel, onSaved }: { set: 
   const [s, setS] = useState(set), [tried, setTried] = useState(false), [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null), sending = useRef(false);
   useLayoutEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
+  // Names and streets are not prose: no red lines under them.
+  useLayoutEffect(() => { for (const i of box.current?.querySelectorAll("input") ?? []) i.spellcheck = false; });
   const lang = language();
   const countries = useMemo(() => {
     const names = COUNTRIES.map((c) => ({ value: c, label: countryName(c, lang) })).sort((a, b) => a.label.localeCompare(b.label, lang)), here = homeCountry();
@@ -107,10 +109,11 @@ function SetForm({ set, fresh, first, typed, names, onCancel, onSaved }: { set: 
   const reading = s.country === "JP" || !!s.givenReading || !!s.familyReading;
   const region = needsRegion(s.country) || !!s.region;
   const pair = (a: ComponentChildren, b: ComponentChildren) => <div class="dt-pair">{a}{b}</div>;
+  // One stray Escape doesn't throw away what was typed; Cancel does.
   // More details open by themselves when one of them already has something in it.
   const [open] = useState(() => MORE.some((k) => !!set[k]));
   return (
-    <Dialog title={fresh ? "Add your details" : `Change ${set.label}`} width={520} onClose={onCancel} class="dt-dialog"
+    <Dialog title={fresh ? "Add your details" : `Change ${set.label}`} width={520} onClose={onCancel} canEscape={() => JSON.stringify(s) === JSON.stringify(set)} class="dt-dialog"
       sub={typed ? "Started from what you typed in the form. Check it before you save." : "Kept on this device, sealed. Leave out what you don't want used."}
       footer={<><span class="dt-gap" /><Button onClick={onCancel}>Cancel</Button><Button kind="primary" onClick={() => void save()}>Save details</Button></>}>
       <div ref={box} class="dt-form">

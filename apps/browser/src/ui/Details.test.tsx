@@ -10,7 +10,7 @@ import type { PageField } from "../core/detailsFields";
 const kept = signal<Kept | null>(null), fillForm = vi.fn(async () => {}), saveSet = vi.fn(async (_s: DetailSet, _at?: number) => true), removeSet = vi.fn(async (_id: string) => true), dismissDetails = vi.fn(), letGo = vi.fn(), typedSet = vi.fn();
 let looked: unknown, sets: DetailSet[] = [], readable = true;
 vi.mock("../details", () => ({
-  keptDetails: kept, fillForm, saveSet, removeSet, dismissDetails, letGo, typedSet, holdOffer: () => () => {}, lookAtForm: async () => looked,
+  keptDetails: kept, fillForm, saveSet, removeSet, dismissDetails, letGo, typedSet, holdOffer: () => () => {}, lookFor: async () => looked,
   useKept: () => ({ ready: (async () => { if (readable) kept.value = { sets }; return readable; })(), done: () => { kept.value = null; } }), planOf: (f: { fields: PageField[] }, s: DetailSet) => planFor(f.fields, s, "en"),
 }));
 const tab = { id: "t1", url: "https://shop.example/checkout" };

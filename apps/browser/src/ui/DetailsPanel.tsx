@@ -7,7 +7,7 @@ import { Button, Checkbox, Chip, Segmented, Select, Spinner } from "@mini/kit";
 import { FILL_LABEL, PART_WORDS, type Row } from "../core/details";
 import { hostOf } from "../core/url";
 import { detailsDialog, detailsOffer, detailsPanel } from "../detailsGate";
-import { dismissDetails, fillForm, holdOffer, keptDetails, letGo, lookAtForm, planOf, typedSet, useKept, type Form, type Looked } from "../details";
+import { dismissDetails, fillForm, holdOffer, keptDetails, letGo, lookFor, planOf, typedSet, useKept, type Form, type Looked } from "../details";
 import { activeTab, tabs, uid } from "../state";
 import { Popup } from "./common";
 import "./Details.css";
@@ -46,7 +46,7 @@ function Panel({ tabId, x, y, set: wanted }: { tabId: string; x: number; y: numb
     let live = true;
     const kept = useKept();
     void kept.ready.then((ok) => { if (live && !ok) setFailed(true); });
-    void lookAtForm(tabId).then((l) => { if ("form" in l) { if (!live) { letGo(l.form); return; } form.current = l.form; } if (live) setLooked(l); });
+    void lookFor(tabId).then((l) => { if ("form" in l) { if (!live) { letGo(l.form); return; } form.current = l.form; } if (live) setLooked(l); });
     return () => { live = false; kept.done(); if (form.current) letGo(form.current); };
   }, []);
   const sets = keptDetails.value?.sets, shown = looked && "form" in looked ? looked.form : null;

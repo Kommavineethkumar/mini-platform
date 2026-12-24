@@ -16,7 +16,7 @@ import { mini } from "./mini";
 import { answersScripts, cover, evalIn, pages, visible } from "./pages";
 import { activeTab, settings, tabs } from "./state";
 
-export const POLL_MS = 700, ASK_MS = 2500, SETTLE_MS = 350, UNDO_MS = 60_000;
+export const POLL_MS = 700, ASK_MS = 2500, SETTLE_MS = 350, UNDO_MS = 60_000, EARLY_MS = 250;
 const LATE_TRIES = 5;
 export const detailsTuning = { settleMs: SETTLE_MS };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -179,6 +179,19 @@ export async function lookAtForm(tabId: string): Promise<Looked> {
   if (known.some((k) => look.plain.includes(k.f.form))) { void ask(page, callScript(key, "clear")); return { why: "unsafe" }; }
   return { form: { page, key, look, private: tabOf(tabId)?.private === true, typed: known.filter((k) => k.f.has).length } };
 }
+/** The look the list opens with. The page is asked before the list covers it: the picture of the page taken for that has only a moment. */
+let early: { tabId: string; look: Promise<Looked> } | null = null;
+export async function openList(at: { tabId: string; x: number; y: number }): Promise<void> {
+  const look = lookAtForm(at.tabId);
+  early = { tabId: at.tabId, look };
+  await Promise.race([look, sleep(EARLY_MS)]);
+  if (detailsOn.peek()) detailsPanel.value = at;
+}
+export function lookFor(tabId: string): Promise<Looked> {
+  const e = early;
+  early = null;
+  return e?.tabId === tabId ? e.look : lookAtForm(tabId);
+}
 const langOf = (form: Form): string => form.look.lang || (typeof navigator === "undefined" ? "en" : navigator.language) || "en";
 export const planOf = (form: Form, set: DetailSet): Plan => planFor(form.look.fields, set, langOf(form));
 export const letGo = (form: Form): void => { if (lastFill?.form !== form) void ask(form.page, callScript(form.key, "clear")); };
@@ -247,4 +260,4 @@ export async function typedSet(form: Form, id: string, label: string): Promise<D
 }
 
 /** Tests: start from nothing. */
-export function resetDetails(): void { stop?.(); stop = null; offPress?.(); offPress = undefined; lastFill = null; held = 0; users = 0; dismissed.clear(); keptDetails.value = null; about.value = { any: false, quiet: false }; detailsOffer.value = null; detailsPanel.value = null; detailsDialog.value = null; }
+export function resetDetails(): void { stop?.(); stop = null; offPress?.(); offPress = undefined; lastFill = null; early = null; held = 0; users = 0; dismissed.clear(); keptDetails.value = null; about.value = { any: false, quiet: false }; detailsOffer.value = null; detailsPanel.value = null; detailsDialog.value = null; }

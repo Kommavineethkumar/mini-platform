@@ -122,6 +122,14 @@ describe("one fill", () => {
     await D.fillForm(next, sam, D.planOf(next, sam).rows.filter((x) => /name|City/.test(x.label)));
     expect(toast).toHaveBeenLastCalledWith("Filled in 2 fields. This page didn't take city.", "Undo filling");
   });
+  it("looks at the page once, before the list covers it", async () => {
+    openPage("signup"); evalIn.mockClear();
+    await D.openList({ tabId: "t", x: 1, y: 2 });
+    expect(G.detailsPanel.value).toEqual({ tabId: "t", x: 1, y: 2 });
+    const asked = evalIn.mock.calls.length;
+    expect(await D.lookFor("t")).toHaveProperty("form"); expect(evalIn.mock.calls.length).toBe(asked);
+    await D.lookFor("t"); expect(evalIn.mock.calls.length).toBeGreaterThan(asked);
+  });
   it("fills nothing when the page changed after the list was drawn, and puts no value in what it says", async () => {
     openPage("signup"); const form = await look(), rows = D.planOf(form, sam).rows;
     pages.value = { t: { wvId: "w", loadStart: 2 } };

@@ -21,7 +21,9 @@ export const mayFill = (tab: Tab | null | undefined): tab is Tab => !!tab && !ta
 export const detailsRow = (tab: Tab | null | undefined): string => (mayFill(tab) ? "Fill in your details…" : "Your details…");
 export function openDetails(tab: Tab | null | undefined, x: number, y: number): void {
   if (!detailsOn.peek()) return;
-  if (mayFill(tab)) detailsPanel.value = { tabId: tab.id, x, y }; else detailsDialog.value = {};
+  if (!mayFill(tab)) { detailsDialog.value = {}; return; }
+  const at = { tabId: tab.id, x, y };
+  void import("./details").then((m) => m.openList(at)).catch(() => { detailsPanel.value = at; });
 }
 
 export function watchDetailsLab(): () => void {
