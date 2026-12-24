@@ -6,8 +6,8 @@ html.livecard-root, html.livecard-root body, html.livecard-root #root { backgrou
   border-radius: 12px; cursor: grab; user-select: none; -webkit-user-select: none;
 }
 .lcw:active { cursor: grabbing; }
-.lcw-body { display: flex; flex-direction: column; height: 100%; overflow-y: auto; scrollbar-width: none; }
-.lcw-body::-webkit-scrollbar { display: none; }
+.lcw .lcw-body { display: flex; flex-direction: column; height: 100%; overflow-y: auto; scrollbar-width: none; }
+.lcw .lcw-body::-webkit-scrollbar { display: none; }
 .lcw-body[data-plain] { box-sizing: border-box; padding: var(--sp-3); }
 .lcw-body .mini-pagecopy { border-radius: 0; }
 .lcw-name { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
