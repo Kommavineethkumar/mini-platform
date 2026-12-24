@@ -55,6 +55,8 @@ import { askingOf } from "../state/askPulse";
 import { keyFor } from "../state/shortcuts";
 import { RailLanes } from "./sidebar/Lanes";
 import { CurrentTabChip } from "./sidebar/CurrentTabChip";
+import { OpenAppsAbove } from "./sidebar/OpenApps";
+import { openRows, wireOpenApps } from "../state/openApps";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
@@ -254,6 +256,9 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
   return null;
 }
 
+/** Open apps the rail adds to its pinned icons, at most. */
+const RAIL_OPEN = 5;
+
 /** The list layouts whose rows the arrows walk (rows.tsx onListKey); the others keep their own keys. */
 const ARROW_LISTS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["browser", "day", "stacks", "zero", "sites"]);
 
@@ -274,6 +279,8 @@ function WidthGrip(props: Omit<GripProps, "width">) {
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  // Before the first draw, so the rows do not move from their sections to their apps a moment later.
+  useState(wireOpenApps);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked || sidebarGlidingOut.value ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
@@ -402,6 +409,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // frames the webview draws above the native glass, so it keeps its own painted material.
   // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
+  // An open app that is not among the pinned icons has one of its own there, so it can be switched back to.
+  const railOpen = rail ? openRows.value.filter((r) => !rail_.shown.some((a) => a.id === r.appId)).slice(-RAIL_OPEN).flatMap((r) => apps_.find((a) => a.id === r.appId) ?? []) : [];
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
@@ -481,9 +490,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {!rail && !tabScope && <PinnedLayouts />}
+      {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
+      {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
         <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+          {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />

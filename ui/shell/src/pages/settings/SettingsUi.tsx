@@ -295,11 +295,21 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
   return true;
 }
 
+/**
+ * Told to the document, with the row's id, when a jump looks for a row its section is not showing. A section that can hide rows
+ * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
+ */
+export const SETTING_WANTED = "mini-setting-wanted";
+
 /** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
 export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
-  const look = () => { if (focusSetting(id, root, { focus }) || ++n >= tries) return; t = setTimeout(look, every); };
+  const look = () => {
+    if (focusSetting(id, root, { focus }) || ++n >= tries) return;
+    if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
+    t = setTimeout(look, every);
+  };
   t = setTimeout(look, 0);
   return () => clearTimeout(t);
 }

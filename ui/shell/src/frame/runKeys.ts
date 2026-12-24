@@ -15,7 +15,7 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, PREV_APP, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { paletteOpen, windowAttended } from "../state/store";
@@ -54,19 +54,24 @@ export const runKeysOn = computed<RunKey[]>(() => {
   });
 });
 
-/** The commands a run key may run: the jumps to workspace 1..9 and Make a stack (F11 is not a binding). */
-const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
+/** Moving between the open apps: no name of their own in RUN_KEYS, so they always travel as a chord, on their default key too. */
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP];
+
+/** The commands a run key may run: the jumps to workspace 1..9, Make a stack and the open apps (F11 is not a binding). */
+const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**
  * The chords the person has moved a run command to, that a frame may take (`runChordOf`), in a fixed order: each is the key of
- * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`).
+ * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`), save
+ * for the ones with no such name (CHORD_COMMANDS).
  */
 export const runChordsOn = computed<RunChord[]>(() => {
   const list = activeBindings.value;
   const defaults = platformKeys(shortcutOs);
   const out: RunChord[] = [];
   for (const b of list) {
-    if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd) || b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
+    if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd)) continue;
+    if (!CHORD_COMMANDS.includes(b.cmd) && b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
     const d = dispatchFor(b.chord, list, shortcutOs);
     const chord = d.kind === "run" && d.cmd === b.cmd ? runChordOf(b.chord, shortcutOs) : null;
     if (chord) out.push(chord);
@@ -76,10 +81,11 @@ export const runChordsOn = computed<RunChord[]>(() => {
 
 /**
  * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
- * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts).
+ * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` is the exception: to a
+ * terminal it is only another way to type Ctrl+Space, and a Terminal you could not leave by key would be a dead end.
  */
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.terminal": () => true,
+  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.shift && !c.meta),
   "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 

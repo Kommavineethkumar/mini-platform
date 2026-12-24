@@ -842,6 +842,8 @@ export interface OpenRequest {
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
+  /** Bring back this hidden view of the app rather than the one used last (state/frames.ts `isParked`). Ignored when it is gone. */
+  back?: string;
 }
 
 let switchSeq = 0;
@@ -1016,10 +1018,12 @@ export function openView(req: OpenRequest): string | null {
     req = { ...req, params: { fresh: true } };
   }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
-  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
+  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!, req.back) : undefined;
+  // One view of several asked for by name comes back as itself, also while another view of the app is on screen.
+  const named = !!reuse && reuse === req.back;
   const r = lOpen(
     layout.value,
-    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
+    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
     { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
   );
   if (!r.id) return null;
@@ -1172,7 +1176,7 @@ export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
   if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
-  hooks.framesClosed(r.closed);
+  viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
 export function closeApp(appId: string) {
@@ -1182,7 +1186,7 @@ export function closeApp(appId: string) {
   batch(() => {
     islands.value = applyIsland(islands.value, { appId, state: "rest" });
     hiddenFrames.value = hiddenFrames.value.filter((h) => h.appId !== appId);
-    hooks.framesClosed(closed, appId);
+    viewsClosed(closed, appId);
     commit(l, closed);
   });
   // The views are gone; now the host ends what the app is still doing (worker calls, terminals) and revokes its tokens.
@@ -1295,7 +1299,7 @@ export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [
   const clean = prune(next, i => !isTeamFrameReader(i.appId, i.viewId));
   const dropped = closed.filter(i => !isTeamFrameReader(i.appId, i.viewId));
   recordLayout();
-  if (dropped.length) hooks.framesClosed(dropped);
+  if (dropped.length) viewsClosed(dropped);
   commit(clean, dropped, clean !== next && focus && !findItem(clean, focus) ? undefined : focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
@@ -1308,7 +1312,7 @@ export function presetLayout(p: Preset) {
   const r = applyPreset(layout.value, p, focusedId.value);
   if (r.layout === layout.value) return;
   recordLayout();
-  if (r.closed.length) hooks.framesClosed(r.closed);
+  if (r.closed.length) viewsClosed(r.closed);
   commit(r.layout, r.closed, r.id);
 }
 export function dockSpan(span: "first" | "all") { commit(setDockSpan(layout.value, span)); }
@@ -1402,7 +1406,7 @@ function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
   for (const f of paneMoves.left) f(still);
-  hooks.framesClosed(still);
+  viewsClosed(still);
   batch(() => {
     const t = { ...titles.value };
     for (const i of still) delete t[i.id];
@@ -2090,10 +2094,16 @@ export function closeIncomingReview(id: string, forget = false) {
 // ------------------------------------------------------------------ events
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
-  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined;
+  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
   openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
   openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+/** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
+export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
+function viewsClosed(items: ViewItem[], appId?: string): void {
+  hooks.framesClosed(items, appId);
+  for (const t of closedTaps) t(items, appId);
+}
 const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
