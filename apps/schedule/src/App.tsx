@@ -131,7 +131,7 @@ import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -1907,7 +1907,8 @@ export function App() {
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
+      const context = taskPlace(about, mini.context);
+      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task }, ...(context ? { context } : {}) }); }
       catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
   };

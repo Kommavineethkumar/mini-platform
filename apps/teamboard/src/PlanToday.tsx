@@ -17,7 +17,7 @@ import type { DateBoard } from "./planDates";
 import { NOT_ADDED, WAITS, ask, place as here } from "./PlanTime";
 import { placeAll, placedWords, takeBackAll } from "./planPlaces";
 import type { PlacedTask } from "./planPlaces";
-import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, plannedAt, readTimes } from "./taskTime";
+import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, planTask, plannedAt, readTimes } from "./taskTime";
 import type { PlannedSlot } from "./taskTime";
 import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, goneTodos, isMine, leftOver, leftOverWords, lengthWords, markTodo, movedWords, picksOn, placePick, planGroups, plannedAsk, plannedTimes, quickDays, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
 import type { Free, Kept, Planned, Span, TodayTask } from "./todayPicks";
@@ -327,7 +327,7 @@ export function PlanToday(p: PlanTodayProps) {
     const was = here();
     setSaid(null); setBatch(null); setPut(null);
     void withSchedule("add", async () => {
-      const r = await placeAll(toPlace.map((x) => ({ id: x.task.id, title: x.task.title, minutes: x.minutes })), {
+      const r = await placeAll(toPlace.map((x) => ({ ...planTask(x.task, mini.context), minutes: x.minutes })), {
         still: () => was === here(),
         next: async (minutes) => { const times = readTimes(await ask(OPEN_TIME, { minutes, limit: 1 }), Date.now()); return times === null ? undefined : times[0] ?? null; },
         add: async (t, slot) => {

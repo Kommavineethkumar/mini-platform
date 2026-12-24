@@ -117,6 +117,21 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
 /** The Board task a block of time is for, or null. */
 export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);
 
+const isProject = (x: unknown): x is string => typeof x === "string" && /^[\w.-]{0,100}$/.test(x);
+/** The project an app said its task is in, as `about` keeps it; nothing when it said none, or something that cannot be one. */
+export const projectIn = (x: unknown): { project?: string } => (isProject(x) ? { project: x } : {});
+
+export interface TaskPlace { account?: string; org?: string; workspace: string; project?: string }
+/**
+ * Where to open the Board task a block is for, when that is not the board of the project open here: Only me events are the
+ * workspace's, so a block of one project's task is on screen in all of them. Null: here will do, or the block does not say.
+ */
+export function taskPlace(about: EventAbout, here: TaskPlace | null | undefined): TaskPlace | null {
+  const { app, project } = about;
+  if (app !== BOARD_APP || !here?.account || !isProject(project) || project === (here.project ?? "").split("/").at(-1)) return null;
+  return { account: here.account, ...(here.org ? { org: here.org } : {}), workspace: here.workspace, ...(project ? { project } : {}) };
+}
+
 /** One thing an event is for, as it is stored. */
 export interface Ref { app: string; task: string; title: string }
 /** The same with the name it goes by here: a Board task's own id, or a to-do's note and words. */
@@ -164,13 +179,13 @@ export function dayAsked(params: unknown, now: number): number | null {
 export interface PlanAsk { about: EventAbout; start: number; minutes: number }
 
 /**
- * `{ planFor: { app, task, title, minutes, start? }, at }`: open the New event form for a task, filled in and not saved.
+ * `{ planFor: { app, task, title, minutes, start?, project? }, at }`: open the New event form for a task, filled in and not saved.
  * `start` is a local time (`YYYY-MM-DDTHH:mm`); without one the form starts at the next half hour, like any new event.
  */
 export function planAsked(params: unknown, now: number): PlanAsk | null {
   if (!isRecord(params) || !isRecord(params.planFor) || !askedNow(params.at, now)) return null;
   const p = params.planFor;
-  const about = { app: p.app, task: p.task, title: clean(p.title, LIMITS.title) };
+  const about = { app: p.app, task: p.task, title: clean(p.title, LIMITS.title), ...projectIn(p.project) };
   if (!isAbout(about)) return null;
   const minutes = typeof p.minutes === "number" && Number.isInteger(p.minutes) && p.minutes >= LIMITS.minMinutes && p.minutes < DAY_MINUTES ? p.minutes : 60;
   const m = typeof p.start === "string" ? /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(p.start) : null;

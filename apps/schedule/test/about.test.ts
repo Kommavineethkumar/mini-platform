@@ -2,7 +2,7 @@
 // another app can open Schedule with.
 import { describe, expect, it, vi } from "vitest";
 import { CollabConflictError } from "@mini/sdk";
-import { aboutSaid, dayAsked, mayAskAbout, mayAskToday, planAsked, planDraft, plannedFor, plannedToday } from "../src/about";
+import { aboutSaid, dayAsked, mayAskAbout, mayAskToday, planAsked, planDraft, plannedFor, plannedToday, taskPlace } from "../src/about";
 import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked, type AskDeps, type UndoRoom } from "../src/askedEvent";
 import { draftOf, eventOf } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
@@ -106,6 +106,25 @@ describe("plannedToday", () => {
     expect(mayAskToday({ kind: "app", appId: "dev.mini.dashboard" })).toBe(true);
     expect(mayAskToday({ kind: "user" })).toBe(true);
     for (const [who, task] of [[{ kind: "app", appId: BOARD }], [{ kind: "app", appId: "dev.mini.agent" }], [{ kind: "agent" }], [{ kind: "user" }, "run_1"], [{ kind: "app", appId: "dev.mini.dashboard" }, "run_1"], [undefined]] as const) expect(mayAskToday(who, task)).toBe(false);
+  });
+});
+
+describe("the project of a Board task", () => {
+  const here = { account: "acc", org: "acc/org", workspace: "acc/ws", project: "acc/prj_1" };
+  it("says where to open the task only when that is another board than the one open here", () => {
+    expect(taskPlace({ ...about, project: "prj_2" }, here)).toEqual({ ...here, project: "prj_2" });
+    expect(taskPlace({ ...about, project: "" }, here)).toEqual({ account: "acc", org: "acc/org", workspace: "acc/ws" });
+    for (const same of [{ ...about, project: "prj_1" }, about, { ...about, project: "a b" }, { ...about, project: 4 as never }, { ...about, app: "dev.mini.canvas", project: "prj_2" }]) expect(taskPlace(same, here)).toBeNull();
+    expect(taskPlace({ ...about, project: "" }, { ...here, project: undefined } as never)).toBeNull();
+    expect(taskPlace({ ...about, project: "prj_2" }, { workspace: "local:ws_1" })).toBeNull();
+  });
+  it("is kept from Board's ask and from the form it opens, and left out when it cannot be one", () => {
+    const from = (project: unknown) => { const e = eventFromAsk({ title: "x", date: "2024-02-06", time: "14:00", about: { ...about, project } }, at(5, 9), me); return "value" in e ? e.value.about : null; };
+    expect(from("prj_2")).toEqual({ ...about, project: "prj_2" });
+    expect(from("")).toEqual({ ...about, project: "" });
+    for (const odd of [undefined, null, 7, "a b", "x".repeat(101)]) expect(from(odd)).toEqual(about);
+    expect(planAsked({ planFor: { ...about, minutes: 60, project: "prj_2" }, at: at(5, 9) }, at(5, 9))?.about).toEqual({ ...about, project: "prj_2" });
+    expect(eventProblem({ ...block, about: { ...about, project: "prj_2" } })).toBeNull();
   });
 });
 
