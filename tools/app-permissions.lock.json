@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.66.1",
+    "version": "1.67.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
