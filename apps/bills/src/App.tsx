@@ -17,7 +17,7 @@ import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
 import { sameKeeper } from "./keeper";
 import { Figures, useBeside, useShown } from "./motion";
-import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type Say, toComeText } from "./outlook";
+import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { type Starter, STARTERS } from "./starters";
@@ -29,6 +29,7 @@ import { isLong, needsMe, type Row, subKey, type Told } from "./teamSubs";
 import { asksMe, type WishRow } from "./wishes";
 import { WishPage } from "./WishPage";
 import { bills, explain, useBills, useWide } from "./useBills";
+import { usePrices } from "./usePrices";
 import { useSpending } from "./useSpending";
 import { type Back, useTeamSubs } from "./useTeamSubs";
 import { moneyIn } from "./viewMoney";
@@ -52,7 +53,7 @@ export function App() {
   const { list, version, error, reload } = useBills();
   const wide = useWide();
   const [reminder, setReminder] = useReminder();
-  const spending = useSpending(list?.currency.code);
+  const spending = useSpending(list?.currency.code), watches = usePrices(list, reload);
   const [tab, setTab] = useState<Tab>("list");
   const [openId, setOpenId] = useState<string | null>(() => billIn(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
@@ -166,6 +167,25 @@ export function App() {
     const r = await bills.call("bills.cancel.v1", { id });
     await reload();
     say(`Moved to Cancelled: ${r.bill.name}`, { sub: `The company is not told.${still(id)}`, undo: r.undo, of: id });
+  });
+  const takePrice = (c: PriceChange) => attempt(async () => {
+    const r = await bills.call("bills.price.use.v1", { id: c.id, amount: c.amount });
+    await reload();
+    say(`Saved the new price: ${c.name}`, { sub: next(r.bill), undo: r.undo, of: c.id });
+  });
+  const priceStays = (c: PriceChange) => attempt(async () => {
+    const r = await bills.call("bills.price.stays.v1", { id: c.id, amount: c.amount });
+    await reload();
+    say(`Your price stays: ${c.name}`, { sub: "Bills tells you when its page changes again.", undo: r.undo, of: c.id });
+  });
+  const choosePrice = (b: BillOut, key?: string | null) => attempt(async () => {
+    const r = await bills.call("bills.price.choose.v1", { id: b.id, ...(key === null ? { none: true } : key === undefined ? {} : { key }) });
+    await reload();
+    say(r.message, { undo: r.undo, of: b.id });
+  });
+  const openPage = (url: string) => attempt(async () => {
+    const r = await mini.intents.send({ intent: "open.url", data: { url } });
+    if (!r.ok && r.error) throw new Error(r.error.message);
   });
   const resume = (b: BillOut) => attempt(async () => {
     const r = await bills.call("bills.resume.v1", { id: b.id });
@@ -287,7 +307,8 @@ export function App() {
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
   useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
-  const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })} />;
+  const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })}
+    watches={watches} change={list.priceChanges.find((c) => c.id === open.id)} onUse={(c) => void takePrice(c)} onStays={(c) => void priceStays(c)} onCancel={(id) => void cancel(id)} onChoose={(b, key) => void choosePrice(b, key)} onOpenPage={(url) => void openPage(url)} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;
   const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSub.onUse} />;
@@ -325,7 +346,7 @@ export function App() {
             <div ref={panel}>
             {way === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
               : way === "costs" ? <CostsView data={list} onOpen={setOpenId} />
-              : <BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} />}
+              : <BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} onUse={(c) => void takePrice(c)} />}
             </div>
           </>}
         </div>}
@@ -353,8 +374,8 @@ export function App() {
         <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
         {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}
       </Popover>}
-      {dialog?.kind === "add" && <BillForm starter={dialog.starter} spending={spending} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "edit" && <BillForm bill={dialog.bill} spending={spending} onSave={(v) => saveBill(v, dialog.bill)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "add" && <BillForm starter={dialog.starter} spending={spending} watches={watches} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "edit" && <BillForm bill={dialog.bill} spending={spending} watches={watches} onSave={(v) => saveBill(v, dialog.bill)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "payment" && <PaymentDialog bill={dialog.bill} payment={dialog.payment} paying={dialog.paying} today={list?.today ?? ""} spending={spending} onSave={(v) => savePayment(dialog.bill, v, dialog.paying)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "currency" && list && <CurrencyDialog code={list.currency.code} hasBills={all.length > 0} onSave={saveCurrency} onClose={() => setDialog(null)} />}
       {dialog?.kind === "import" && <ImportBills onDone={async (message, undo) => { await reload(); say(message, undo ? { undo } : {}); }} onFail={failed} onClose={() => setDialog(null)} />}

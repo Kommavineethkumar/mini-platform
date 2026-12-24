@@ -193,11 +193,12 @@ describe("covering", () => {
 
 describe("back again", () => {
   it("reads what the one who covered wrote, and it goes when they have it", async () => {
-    put("starters", backId("u_me", "u_ben"), backValue("Ana called.\nAll is well.", "Ben"), "u_ben");
+    put("starters", backId("u_me", "u_ben"), backValue("Ana called.\nAll is well.", "Ben", "Claude"), "u_ben");
     put("starters", backId("u_me", "u_vic"), backValue("I am not Vic", "Vic"), "u_ben");
     await show();
     expect(cards()).toEqual(["Ben covered for you"]);
     expect(must(document.querySelector(".cover-words")).textContent).toBe("Ana called.\nAll is well.");
+    expect(root.textContent).toMatch(/Written .+ via Claude/);
     await click("Got it: what Ben wrote");
     expect(cards()).toEqual([]);
     expect(Object.keys(room("starters"))).toEqual([backId("u_me", "u_vic")]);

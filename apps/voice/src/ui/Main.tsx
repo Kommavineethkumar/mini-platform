@@ -404,6 +404,19 @@ function useModelArrived(host: Pick<Host, "speech">, setup: boolean): boolean {
   return arrived;
 }
 
+/** A session that is only starting is back within this. After it the page offers what works without one. */
+const DOWN_LONG_MS = 3000;
+function useStays(on: boolean, ms: number): boolean {
+  const [stays, setStays] = useState(false);
+  useEffect(() => {
+    setStays(false);
+    if (!on) return;
+    const t = setTimeout(() => setStays(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && stays;
+}
+
 export function TargetSelector({ bots, target, onTarget, pictures }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void; pictures?: Record<string, string> }) {
   // The default Agent is no bot, so its row has no face. A bot row has only its name: it has no tagline or state to show.
   const options: ListboxOption[] = [
@@ -456,9 +469,16 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
     return () => { live = false; };
   }, [unsent, s.heard]);
 
+  const downLong = useStays(down, DOWN_LONG_MS);
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div>
+      {downLong && <>
+        <p class="lead">Talking has to wait. Typing still works.</p>
+        <WriteDown draft={typed} setDraft={setTyped} agent={false} who="the Agent" first ask={ask} />
+        <Starters setup onPage={onPage} canRead={canRead} />
+      </>}
+    </div>;
   }
 
   return (

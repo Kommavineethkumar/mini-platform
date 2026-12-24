@@ -16,11 +16,11 @@ import { BUILDER_APP } from "./builderHook";
 import { carryPlaces } from "./carryApp";
 import { sameContext } from "./contextSwitch";
 import { glanceAudience } from "./glanceSafeStore";
-import { labProjects, labsKnown } from "./labSignals";
+import { labProjectEvents, labProjects, labsKnown } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
-  outside, parseProjects, receiveProject, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves, followNames,
+  outside, parseProjects, receiveProject, removeItems, restoreItems, serializeProjects, toggleApp, updateProject, withoutEvents,
   type Carried, type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
 import { appName, entries } from "./sidebar";
@@ -64,8 +64,12 @@ function teamProjectsAt(t: ContextsTree | null | undefined, at: Context | null |
   const list = t.accounts.find((a) => a.id === at.account)?.orgs.flatMap((o) => o.workspaces).find((w) => w.id === at.workspace)?.projects;
   return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.name })) : [];
 }
-/** Every project of the workspace, the one opened last first. Empty with the lab off. */
-export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
+/** Every project of the workspace, the one opened last first. Empty with the lab off. Events are in it only with their own lab on, and stay saved without it. */
+export const projects = computed<Project[]>(() => {
+  if (!labProjects.value) return [];
+  const list = listProjects(projectsState.value, teamProjects.value);
+  return labProjectEvents.value ? list : list.map(withoutEvents);
+});
 /** The project this window is in, or null. */
 export const currentProject = computed<Project | null>(() => projects.value.find((p) => p.id === currentId.value) ?? null);
 /**
@@ -190,6 +194,11 @@ export function followFileMove(ws: string, from: string, to: string): boolean {
   const was = read(ws), next = followMoves(was.state, from, to);
   if (was.keep || next === was.state) return false;
   try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
+}
+
+/** What things are called now, by their keys, as their app said it (state/projectEventsStore.ts). Nothing is said of it. */
+export function nameItems(names: ReadonlyMap<string, string>) {
+  if (labProjects.peek() && !projectsLocked.peek()) commit(followNames(projectsState.peek(), names));
 }
 
 // ---------------------------------------------------------------- things made from inside a project

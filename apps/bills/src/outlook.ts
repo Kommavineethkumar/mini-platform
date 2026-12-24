@@ -1,13 +1,12 @@
 // What the bills add up to and how it is said: rows, groups, sums, the months ahead, and the same as plain text. Pure. Amounts go
 // out as decimals in the app's currency.
-import { type Bill, byHand, cancelBy, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, type Term, termNow, toPay } from "./core";
+import { type Bill, byHand, cancelBy, costsOf, DECIDE_DAYS, hasPrice, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, type Term, termNow, toPay } from "./core";
 import { currencyOf } from "./currencies";
 import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
 import type { Kind } from "./kinds";
 import { type Cash, toDecimal } from "./money";
+import { type PageOut, pageOut, siteOf } from "./pricePage";
 
-/** How far ahead a last day to cancel shows. */
-const DECIDE_DAYS = 14;
 /** This near, a payment is "soon", and can be marked as paid from a list. */
 export const SOON_DAYS = 7;
 
@@ -43,6 +42,8 @@ export interface BillOut {
   cancelled: boolean; cancelledOn?: string;
   /** Each payment is written into Spending, from this day on. */
   intoSpending?: string;
+  /** Its price page, while there is a price to compare. */
+  pricePage?: PageOut;
 }
 
 /** "March" for a price that changed on the 1st of April, else its last day. */
@@ -81,6 +82,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
     ...(before && present ? { was: { amount: money(before.amount), until: untilText(present.from, today) } } : {}),
     ...(after ? { becomes: { amount: money(after.amount), from: dateText(after.from, today) } } : {}),
     ...(cancelled ? { cancelledOn: off } : {}), ...(b.spend && b.manual === undefined ? { intoSpending: b.spend } : {}),
+    ...(b.page && hasPrice(b, today) ? { pricePage: pageOut(b.page, costsOf(b, cash, today)) } : {}),
   };
 }
 
@@ -113,6 +115,31 @@ export function decisions(bills: readonly Bill[], cash: Cash, today: string): De
       why: at.trial ? `The free trial ends ${dateText(date, today)}, then it is paid ${oftenText(rhythm)}` : `Next payment ${dateText(date, today)}, ${oftenText(rhythm)}`,
     }];
   }).sort((a, b) => compareDays(a.by, b.by) || a.name.localeCompare(b.name));
+}
+
+/** A new price on a bill's page that waits for an answer. The amounts are the page's own, in `currency`. */
+export interface PriceChange {
+  id: string; name: string; was: number; amount: number; currency: string;
+  /** How often it is paid there, which need not be how often the bill is. */
+  every: number; unit: Unit;
+  /** The old price is what the bill costs, so the new one can be taken as it is. */
+  yours: boolean;
+  /** What it makes in a year; below 0 when it is less. */
+  aYear: number;
+  /** The next payment, and the last day to cancel before it when that is known. */
+  payment: string; by?: string;
+  why: string;
+}
+export function priceChanges(bills: readonly Bill[], cash: Cash, today: string): PriceChange[] {
+  return bills.flatMap((b) => {
+    const change = b.page && hasPrice(b, today) ? pageOut(b.page, costsOf(b, cash, today)).change : undefined, mine = b.page?.mine, next = nextPayment(b, today);
+    if (!change || !mine || !next) return [];
+    const { since, ...prices } = change, stop = cancelBy(b, today), digits = 10 ** currencyOf(change.currency).digits, year = (n: number) => perYear(mine, Math.round(n * digits));
+    return [{
+      id: b.id, name: b.name, ...prices, every: mine.every, unit: mine.unit, aYear: (year(change.amount) - year(change.was)) / digits, payment: next.date, ...(stop ? { by: stop.by } : {}),
+      why: `Seen on ${siteOf(b.page?.url ?? "")} ${dateText(since, today)}. ${stop ? `Last day to cancel ${dateText(stop.by, today)}` : `Next payment ${dateText(next.date, today)}`}`,
+    }];
+  }).sort((a, b) => compareDays(a.by ?? a.payment, b.by ?? b.payment) || a.name.localeCompare(b.name));
 }
 
 export interface Sum { amount: number; count: number; estimated: boolean }
@@ -196,10 +223,10 @@ const monthly = (year: number, cash: Cash): number => (year >= 1200 ? Math.round
 /** "On average about ₹4,620 a month, ₹55,440 a year" */
 export const averageText = (o: Pick<Overview, "perMonth" | "perYear" | "estimated">, say: Say): string => `On average ${say(o.perMonth, o.estimated)} a month, ${say(o.perYear)} a year`;
 
-export interface Overview { today: string; toCome: Sum; perMonth: number; perYear: number; estimated: boolean; decisions: Decision[]; bills: BillOut[]; currency: CurrencyOut }
+export interface Overview { today: string; toCome: Sum; perMonth: number; perYear: number; estimated: boolean; decisions: Decision[]; priceChanges: PriceChange[]; bills: BillOut[]; currency: CurrencyOut }
 export function overview(bills: readonly Bill[], cash: Cash, decided: boolean, today: string): Overview {
   const rows = bills.map((b) => billOut(b, cash, today)).sort(byWhen), { total, estimated } = costs(rows, cash);
-  return { today, toCome: stillToCome(bills, cash, today), perYear: total, perMonth: monthly(total, cash), estimated, decisions: decisions(bills, cash, today), bills: rows, currency: currencyOut(cash, decided) };
+  return { today, toCome: stillToCome(bills, cash, today), perYear: total, perMonth: monthly(total, cash), estimated, decisions: decisions(bills, cash, today), priceChanges: priceChanges(bills, cash, today), bills: rows, currency: currencyOut(cash, decided) };
 }
 
 /** "₹3,240 still to come in December", for the header, the widget and the text. */
@@ -211,12 +238,15 @@ export function toComeText(o: Pick<Overview, "today" | "toCome">, say: Say): str
 /** How near a last day to cancel or the end of a free trial is when the morning reminder says so. */
 const REMIND_DAYS = 3;
 /** The morning reminder. It can be seen by others, so it names no bill and no amount. `team`: the ones of a team that wait for this person. */
-export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions">, team: readonly { id: string; by: string }[] = [], questions = 0): string | null {
+export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions" | "priceChanges">, team: readonly { id: string; by: string }[] = [], questions = 0): string | null {
   const near = (day: string) => daysBetween(o.today, day) <= REMIND_DAYS, pay = o.bills.filter((b) => b.group === "to-pay").length;
   const trials = o.decisions.filter((d) => d.freeTrial && (near(d.by) || near(d.payment))).length, last = o.decisions.filter((d) => !d.freeTrial && near(d.by));
+  // A bill with a new price that has to be decided on anyway is said once.
+  const prices = o.priceChanges.filter((c) => !o.decisions.some((d) => d.id === c.id && near(d.by)) && near(c.by ?? c.payment)).length;
   // A bill of my own that I share is said once.
   const shared = team.filter((t) => t.by >= o.today && near(t.by) && !last.some((d) => d.id === t.id)).length;
   const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last.length > 0 && `${pay ? last.length : billsWord(last.length)} to keep or cancel soon`,
+    prices && `${times(prices, "new price")} to look at`,
     shared && `${times(shared, "team subscription")} to keep or cancel soon`, questions && `${times(questions, "question")} from your team`].filter(Boolean);
   return said.length ? andWords(said as string[]) : null;
 }
