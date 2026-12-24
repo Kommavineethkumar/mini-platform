@@ -14,7 +14,7 @@ nothing of it is drawn and nothing is opened.
 | Starting | A question: who can open it, that they get the name and all of the text as it changes until it is stopped, and that only the owner saves. It lists the teammates' files that can be joined too. A line that looks like a password is warned about, with its number. **Start** | The row in More becomes **Join Asha in cart.js**, the empty Editor shows the same with a **Join** button, and Mini's "Here now" leads there |
 | During | A bar above the text: who is in it (a press goes to where they are) and **Stop** | The text in a tab of its own, marked with a people icon, and the bar with **Save a copy…** and **Leave** |
 | Typing | Each person's caret in their colour, with shape and name while they type or on hover, and what they selected washed | the same |
-| Offline | "You are offline. What you type is kept here and goes out when you are back." | the same |
+| Offline | "You are offline. What you type is kept here and goes out when you are back online." | the same |
 | Closed before it went out | (the file has its own drafts) | On opening the text again: "You wrote something here before, and it did not reach your team. Your words are kept." **Copy my words**. If the text is over by then, the same is said on the next visit, with **Copy my words** and **Let them go** |
 | May only look | (a viewer cannot start one) | "You can read along." The text cannot be changed |
 | Owner gone | On the next visit: "You were editing cart.js with your team when it was closed", **Go on** or **Stop** | "Asha is away, so typing is paused." The text stays, Save a copy works, and it goes on by itself when Asha is back |

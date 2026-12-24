@@ -371,7 +371,7 @@ describe("when it cannot be as usual", () => {
     await mount(); await open("plan.txt");
     await act(async () => { room().setStatus("offline"); });
     await caret(2); await commentKey();
-    await until(() => expect(text(panel())).toContain("You are offline. What you write is sent when you are back."));
+    await until(() => expect(text(panel())).toContain("You are offline. What you write is sent when you are back online."));
     await type(panel()?.querySelector("textarea"), "From the train"); await press(button("Post comment"));
     await until(() => expect(text(threads()[0])).toContain("Not sent yet"));
     expect(sharedOf("w:ws-a").entries.size).toBe(0);

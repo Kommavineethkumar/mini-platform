@@ -287,7 +287,7 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
   else if (snap.shut) body = <EmptyPanel size="inline" icon="lock" title="You can no longer read these comments" body={`Ask someone who looks after ${snap.team} if you still need them.`} />;
   else if (snap.loading) body = <p class="ed-cm-note" role="status"><Spinner color="var(--muted)" /> Loading comments…</p>;
   else body = <>
-    {snap.offline && <p class="ed-cm-note">You are offline. {snap.canWrite ? "What you write is sent when you are back." : "New comments show when you are back."}</p>}
+    {snap.offline && <p class="ed-cm-note">You are offline. {snap.canWrite ? "What you write is sent when you are back online." : "New comments show when you are back online."}</p>}
     {!snap.canWrite && <p class="ed-cm-note">You can read comments here, but not write them.</p>}
     {snap.canWrite && snap.near && <Banner tone="warn" role="note" {...(snap.clearable ? { action: <Button size="sm" onClick={() => setAsk({ what: "clear" })}>Clear old ones</Button> } : {})}>
       {snap.full ? "There is no room for more comments." : "The space for comments is almost used up."} {snap.clearable ? `${count(snap.clearable, "comment")} resolved over a month ago can be cleared.` : "Comments can be cleared a month after they are resolved."}

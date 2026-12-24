@@ -252,7 +252,7 @@ describe("one's own file", () => {
   it("keeps typing while offline and sends it on the way back", async () => {
     await mount(); const ben = await start(), room = mine.find((r) => r.name.startsWith("together."));
     await act(async () => { room?.line(false); });
-    expect(text(bar())).toContain("You are offline. What you type is kept here and goes out when you are back.");
+    expect(text(bar())).toContain("You are offline. What you type is kept here and goes out when you are back online.");
     await type(0, "offline ");
     ben.type(PLAN.length, "meanwhile\n");
     await settle(500);

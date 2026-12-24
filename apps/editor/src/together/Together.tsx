@@ -20,7 +20,7 @@ function stateWords(b: Bar): string {
     case "shut": return `You can no longer open what the team shares here. This is the text as it was.`;
     case "aside": return "The text changed a lot while you were away, and some of what you typed no longer has a place in it. Your words are kept.";
     case "back": return "You wrote something here before, and it did not reach your team. Your words are kept.";
-    case "offline": return "You are offline. What you type is kept here and goes out when you are back.";
+    case "offline": return "You are offline. What you type is kept here and goes out when you are back online.";
     case "away": return `${b.owner} is away, so typing is paused. It goes on by itself when they are back.`;
     case "looking": return b.mine ? "You can only look at what the team shares now, so what you type stays here." : `You can read along in ${b.owner}'s ${b.name}, but not type.`;
     case "refused": return "What you typed could not be sent. Copy your words, or save a copy, to keep them.";
