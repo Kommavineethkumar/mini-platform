@@ -1,6 +1,7 @@
 // The sentences of the app: who gets back what, who paid, for whom. The person who keeps the group is "you" in a sentence.
 // `Say` writes an amount: plainly in the worker, as the person's own language does in the view. Pure.
 import { currencyOf } from "./currencies";
+import { dayInWords } from "./days";
 import { andWords, type Cost, effectsOf, type Entry, type Group, isPayment, type Person, type Share, type Sums } from "./group";
 import { type Item, sumOf } from "./items";
 
@@ -28,6 +29,13 @@ export function stateWords(balance: number, me: boolean, code: string, say: Say)
 export function groupState(sums: Pick<Sums, "entries" | "payments">): string {
   if (sums.payments) return `${countWord(sums.payments, "payment")} to settle`;
   return sums.entries ? "Everyone is even" : "No costs yet";
+}
+
+/** "Settle up by 5 January", "Settle up today", once the day is over "Was to be settled by 5 January", or nothing. */
+export function settleWords(day: string | undefined, today: string, name = dayInWords): string {
+  const on = day && name(day, today);
+  if (!on) return "";
+  return on === "today" ? "Settle up today" : `${day < today ? "Was to be settled" : "Settle up"} by ${on}`;
 }
 
 /** "1 payment to confirm", or nothing. */

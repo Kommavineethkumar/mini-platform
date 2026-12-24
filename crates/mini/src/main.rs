@@ -914,7 +914,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
     let (status, r) = client.send("POST", "/api/v1/data/export", Some(&json!({ "waitMs": 10 * 60 * 1000 })))?;
     match status {
         200 => {
-            std::fs::write(&out, serde_json::to_vec_pretty(&r)?).with_context(|| format!("cannot write {}", out.display()))?;
+            datacmd::write_private(&out, &serde_json::to_vec_pretty(&r)?, true)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
