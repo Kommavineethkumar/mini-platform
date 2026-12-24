@@ -45,6 +45,7 @@ import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPalet
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
+import { BRING_COMMANDS, BRING_PALETTE_COMMANDS } from "./bringIn/commands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
 import type { InvokeResponse } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
@@ -101,6 +102,7 @@ import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCom
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
+import { GOAL_PREFIX, runGoalCommand } from "./goalCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
 import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
@@ -369,6 +371,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...REHEARSE_COMMANDS,
   // Replay tour: first run's steps again as a read-only tour (flow ONB-15; frame/tourCommands.ts).
   ...TOUR_COMMANDS,
+  // Bring something in: a file from this computer, to the app it belongs in (frame/bringIn/).
+  ...BRING_COMMANDS,
   // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
   ...SAYIT_COMMANDS,
   // Recipes by doing: Record, Stop and the draft (labs.recdo; frame/recdoCommands.ts).
@@ -475,6 +479,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
   ...REHEARSE_PALETTE_COMMANDS,
   ...TOUR_PALETTE_COMMANDS,
+  ...BRING_PALETTE_COMMANDS,
 
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,
@@ -602,6 +607,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
+  // Start by goal (frame/goalCommands.ts): the goal's apps, side by side.
+  if (name.startsWith(GOAL_PREFIX)) return runGoalCommand(name);
   // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
   if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).

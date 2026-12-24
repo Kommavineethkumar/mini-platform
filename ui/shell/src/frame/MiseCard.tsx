@@ -3,7 +3,8 @@
 // and Never for this. Nothing happens until you press; it only ever arranges panes.
 import { Button } from "@mini/kit";
 import { miseApps, type MiseProposal } from "../state/mise";
-import { miseTop, neverForMise, notNowMise, setUpMise } from "../state/miseStore";
+import { neverForMise, notNowMise, setUpMise } from "../state/miseStore";
+import { shownMise } from "../state/nextThingStore";
 import type { Room } from "../state/rooms";
 import { appName } from "../state/sidebar";
 import { Miniature } from "./sidebar/Miniature";
@@ -24,9 +25,9 @@ const keepFocus = () => setTimeout(() => {
   document.querySelector<HTMLElement>(".slot-empty .home-app")?.focus();
 }, 0);
 
-/** The card for the best proposal now, or nothing. */
+/** The card for the best proposal now, or nothing (also while the season's offer comes first). */
 export function MiseCard() {
-  const p = miseTop.value;
+  const p = shownMise.value;
   if (!p) return null;
   const id = "mise-title";
   return (
