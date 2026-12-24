@@ -57,6 +57,8 @@ It drops a date it cannot trust (a day that does not exist, an end before its st
 
 The launcher shows the same dates when the person asks it about a day or a week. It gets them from Schedule, so it asks no app that was not picked, and it opens your first view with the `params` of `open` when that names the view `main`.
 
+A date over several days (`until`) is what Schedule reads as being away: an event on one of those days says so to the person, and its menu lists their events on them. One with a `time` is named when an event falls on the same hour.
+
 ## Ticking a date off
 
 A chore that is done or a bill that is paid can be marked from Schedule (its Labs switch "Tick off from Schedule"). Say how on the date:

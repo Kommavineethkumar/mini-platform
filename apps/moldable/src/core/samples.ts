@@ -115,6 +115,60 @@ export const TOOL_TEMPLATES: { id: string; title: string; hint: string; source: 
   },
 ];
 
+/** Views to use together (core/together.ts): drawn from what the team put in, and changed only by a press. For a team workspace. */
+export const TOGETHER_TEMPLATES: typeof TOOL_TEMPLATES = [
+  {
+    id: "poll", title: "Quick poll", hint: "Use together: one choice for each person.",
+    source: lines(
+      "// Write your question and choices, save, then share the view and tick “Use it together”.",
+      'const question = "When shall we meet?";',
+      'const choices = ["Monday", "Wednesday", "Friday"];',
+      "",
+      "defineView({",
+      '  title: "Quick poll",',
+      "  together: (team) => ({",
+      "    say: question,",
+      "    picks: choices.map((choice) => {",
+      "      const who = team.people().filter((p) => p.value === choice);",
+      "      const mine = who.some((p) => p.mine);",
+      "      return {",
+      "        label: choice,",
+      '        detail: who.length ? who.length + ": " + who.map((p) => p.by).join(", ") : "",',
+      "        on: mine,",
+      "        press: (team) => team.setMine(mine ? null : choice),",
+      "      };",
+      "    }),",
+      "  }),",
+      "});",
+    ),
+  },
+  {
+    id: "bring", title: "Who brings what", hint: "Use together: a list where each person takes a thing.",
+    source: lines(
+      "// Save, then share the view and tick “Use it together”.",
+      "defineView({",
+      '  title: "Who brings what",',
+      "  together: (team) => ({",
+      '    say: "Press a thing to bring it. Press it again if you cannot.",',
+      '    picks: team.all().filter((row) => typeof row.value?.what === "string").map((row) => {',
+      "      const { what, taken } = row.value;",
+      "      const mine = taken && row.mine;",
+      "      const free = !taken || mine;",
+      "      return {",
+      "        label: what,",
+      '        detail: mine ? "You bring it" : taken ? row.by + " brings it" : "Nobody yet",',
+      "        on: mine,",
+      "        press: free ? (team) => team.set(row.key, { what, taken: !mine }) : undefined,",
+      "        remove: free ? (team) => team.set(row.key, null) : undefined,",
+      "      };",
+      "    }),",
+      '    ask: { label: "What is needed?", button: "Add", press: (team, what) => team.add({ what, taken: false }) },',
+      "  }),",
+      "});",
+    ),
+  },
+];
+
 // --- notebook pages --------------------------------------------------------------------------------------------------------
 const snip = (id: string, kind: Snippet["kind"], source: string): Snippet => ({ id, kind, source });
 const page = (id: string, title: string, snippets: Snippet[]): Page => ({ id, title, snippets, updated: 0 });

@@ -4,8 +4,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { explain } from "./core";
-import { DATED, TICK, TICKED, datedAsk, lineOf, readDated, readTicked } from "./noteTodos";
-import type { NotesSaid, OpenTodo, PickedTodo } from "./noteTodos";
+import { TICK, askNotes, tickInput } from "./noteTodos";
+import type { NotesRead, NotesSaid, OpenTodo, PickedTodo } from "./noteTodos";
 import type { Planned } from "./todayPicks";
 
 export interface NoteTodos {
@@ -21,7 +21,7 @@ const NOT_TICKED = "Notes did not say that it changed the note. Open the note to
 
 export function useNoteTodos({ on, open, day, workspace, picks }: { on: boolean; /** Plan today is open: opening it reads again. */ open: boolean; day: string; workspace: string; picks: readonly Planned[] }): NoteTodos {
   const at = `${workspace}\n${day}`;
-  const [read, setRead] = useState<{ at: string; said: NotesSaid; canTick: boolean } | null>(null);
+  const [read, setRead] = useState<(NotesRead & { at: string }) | null>(null);
   const now = useRef({ on, at, picks });
   now.current = { on, at, picks };
   const again = useRef<() => Promise<void>>(async () => {});
@@ -30,19 +30,10 @@ export function useNoteTodos({ on, open, day, workspace, picks }: { on: boolean;
     if (!on) return;
     let turn = 0, live = true;
     const ask = async () => {
-      const mine = ++turn, current = () => live && mine === turn;
+      const mine = ++turn, still = () => live && mine === turn;
+      const got = await askNotes({ list: () => mini.cap("actions.invoke", "list", {}), call: (action, input) => mini.call(action, input), day, picks: () => now.current.picks, still });
       // An answer that fails does not take away what was read a moment ago.
-      const listing = await mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}).catch(() => null);
-      if (!current() || !Array.isArray(listing?.actions)) return;
-      const have = new Set(listing.actions.map((a) => String(a?.id)));
-      if (!have.has(DATED)) { setRead(null); return; }
-      const dated = readDated(await mini.call<unknown>(DATED, datedAsk(day)).catch(() => null), day);
-      if (!current() || !dated) return;
-      // Asked only when a picked one is not open any more and was not ticked from here.
-      const missing = now.current.picks.filter((p) => p.todo && !p.todo.done && !dated.open.has(p.id));
-      const ticked = missing.length && have.has(TICKED) ? await mini.call<unknown>(TICKED, { since: new Date(`${day}T00:00`).getTime() }).catch(() => null) : null;
-      if (!current()) return;
-      setRead({ at, said: { ...dated, ticked: readTicked(ticked, missing) }, canTick: have.has(TICK) });
+      if (got) setRead(got === "none" ? null : { at, ...got });
     };
     again.current = ask;
     void ask();
@@ -53,11 +44,11 @@ export function useNoteTodos({ on, open, day, workspace, picks }: { on: boolean;
   }, [on, open, day, workspace]);
 
   const tick = async (id: string, todo: PickedTodo, done: boolean): Promise<string> => {
-    const place = lineOf(todo.at);
-    if (!place) return NOT_TICKED;
+    const input = tickInput(todo, done, workspace);
+    if (!input) return NOT_TICKED;
     let why = "";
     try {
-      const r = await mini.invoke(TICK, { id: todo.noteId, line: place.line, text: place.text, done, expectedWorkspace: workspace });
+      const r = await mini.invoke(TICK, input);
       if (r.status !== "ok") why = r.status === "pending" ? WAITS : r.error?.message || NOT_TICKED;
     } catch (e) { why = explain(e) || NOT_TICKED; }
     // Shown at once, and then as Notes says it: a line that changed there is found out here too.
