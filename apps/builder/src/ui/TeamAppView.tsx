@@ -28,6 +28,8 @@ export interface TeamAppViewProps {
   onBack: () => void;
   /** Makes an app of the person's own from this page. */
   onCopy: (app: TeamApp, page: TeamPage) => Promise<void>;
+  /** Carries on with this app in its maker's place, as an app of the person's own that starts from this page. */
+  onCarry: (app: TeamApp, page: TeamPage) => Promise<void>;
   /** Shows another of the team's apps, by its key. */
   onOpen: (key: string) => void;
   /** The version that the person's own app is at and its page, by its key here; null when that app is not on this device. For a page that a teammate
@@ -44,7 +46,7 @@ export interface TeamAppViewProps {
 }
 
 /** Re-rendered by its owner whenever the team's apps or comments change. */
-export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen, own, copy, onUse, onChange, together: at = false }: TeamAppViewProps) {
+export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry, onOpen, own, copy, onUse, onChange, together: at = false }: TeamAppViewProps) {
   const now = team.list().find((a) => a.key === appKey);
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string>();
@@ -152,6 +154,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   // Marked in the app are the comments on the version that is on screen.
   const spots = on && shownByMaker ? spotsOf(comments, on.app.version) : [];
   const number = on?.app.number ?? app?.number ?? 1;
+  const hand = now && team.hand(now.key), next = hand?.next, from = now && team.handedFrom(now.key);
   const newer = now && open && now.version !== open.app.version ? now : undefined;
   return (
     <main class="bd-team" aria-labelledby="bd-team-h">
@@ -172,6 +175,11 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
       {said && <Banner tone="warn" role="alert" title={said} onDismiss={() => setSaid(undefined)} />}
       {!said && open && !now && <Banner tone="info" role="status" title={`${open.app.mine ? "You" : open.app.by} stopped showing this app.`}>You can still make a copy of what is on screen.</Banner>}
       {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
+      {!said && !newer && now && hand && (next
+        ? <Banner tone="info" role="status" title={next.mine ? "You carry on with this app." : `${next.by} ${next.by === "You" ? "carry" : "carries"} on with this app.`}
+            action={next.app ? <Button size="sm" onClick={() => onOpen(next.key)}>{next.mine ? "Open yours" : "See theirs"}</Button> : next.mine ? <Button size="sm" disabled={busy !== null} onClick={() => void run("say", () => team.leaveHand(now.key))}>Give it back</Button> : undefined}>{next.app ? undefined : next.mine ? "Show yours to the team when it is ready. It takes the place of this one." : "Theirs takes the place of this one once they show it."}</Banner>
+        : !now.mine && <Banner tone="info" role="status" title={`${now.by} is looking for someone to carry on with this app.`}
+            action={team.canWrite() ? <Button size="sm" disabled={!open || busy !== null} title="An app of your own that starts from this version, with the comments that are open" onClick={() => { if (open) void run("copy", () => onCarry(open.app, open.page)); }}>Carry on with it</Button> : undefined}>{hand.note}</Banner>)}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
           {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})} together={tried} spots={spots} onSpot={(s) => light(s.ids)}
@@ -186,6 +194,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             {app.question && <p class="bd-team-question"><b>{of ? (app.mine ? "You changed" : `${app.by} changed`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}</p>}
             {second && <p class="bd-team-question"><b>{app.mine ? "You asked" : `${app.by} asks`}</b> Which do you prefer, version {twoOf?.number} or version {second.number}?</p>}
             {open?.app.changed && on === open && <p class="bd-team-question"><b>New in version {number}</b> {open.app.changed}</p>}
+            {from && <p class="muted small">{app.mine ? "You carry" : `${app.by} carries`} on from the one that {from.mine ? "you" : from.by} made.</p>}
             {of && !target && <p class="muted small">The app that this was suggested for isn't shown any more.</p>}
             {app.used && target && <p class="muted small">{target.mine ? "You" : target.by} used it as version {app.used.number}.</p>}
             {copy && base === copy && mineNow && <p class="muted small">{ownCopy()}</p>}
