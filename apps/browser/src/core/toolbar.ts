@@ -49,6 +49,8 @@ export interface ToolbarInput {
   downloadsUnseen: number;
   closedCount: number;
   inspectable: boolean;
+  /** What the page's print entry says (printPage.ts `printLabel`), where its engine can print this page. Absent: no entry, as in the Browser's own menu. */
+  print?: string;
   standalone: boolean;
   canShare: boolean;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
@@ -210,6 +212,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   m.push(MENU_OPEN_SYSTEM);
+  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "download", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
