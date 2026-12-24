@@ -68,7 +68,8 @@ describe("the line in My tasks", () => {
     // Nothing more is read for the line: only "to look over" reads the finished one.
     expect(w.calls.filter(([c]) => c === "comments" || c === "read").map(([, id]) => id)).toEqual(["Page"]);
     await press("See what happened");
-    expect(document.activeElement).toBe(find("Leave them"));
+    // The keyboard is in the dialog, on the first thing that can be done there.
+    expect(document.activeElement?.closest('[role="dialog"]')?.textContent).toContain("Printed and sent");
     expect(group("Finished")).toContain("Printed and sent");
     expect(group("Still being worked on")).toContain("Ben, today: Waiting for the photos");
     expect(group("Nobody answered")).toContain("Ben has not answered");
