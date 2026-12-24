@@ -3,7 +3,7 @@
 // it is about, and comes at most once an hour, so one bad hour is one notice and not ten. Pure.
 import { cut, hostName } from "./page";
 import { lasting } from "./health";
-import { DAY, HOUR, MINUTE, type Problem, type ProblemCode, type Watch } from "./types";
+import { DAY, HOUR, MINUTE, tellsPerson, type Problem, type ProblemCode, type Watch } from "./types";
 
 /** What the one button does, on a press. open: the page in a tab. pick: the same, to pick the part again. follow: watch the page the address leads to. address: change the watch's address. again: check now. settings: the Browser's permissions. model: Settings, Models. */
 export type Fix = "open" | "pick" | "follow" | "address" | "again" | "settings" | "model";
@@ -117,7 +117,7 @@ const REMIND = 7 * DAY;
 export function worthNotice(w: Watch, now: number): boolean {
   const p = w.problem;
   // Without a connection no page can be reached, and the person sees that for themselves.
-  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell === "quiet") return false;
+  if (!p || p.code === "no_connection" || w.status !== "on" || !tellsPerson(w)) return false;
   const stays = lasting(p.code), sure = stays ? p.code === "blocked" || p.n >= 2 : w.fails >= 3 && now - p.first >= patience(w.every);
   if (!sure) return false;
   const n = w.noticed;

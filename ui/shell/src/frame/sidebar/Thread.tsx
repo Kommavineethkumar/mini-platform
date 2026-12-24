@@ -92,6 +92,10 @@ const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.valu
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
 /** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
 const GROUP_NAME_MIN_SIDEBAR = 240;
+/** The three views and the way back to the app's own need about 184 px of the sidebar; each quick action beside them needs 28. */
+const LENS_ROOM = 184, ACT_ROOM = 28;
+/** How many quick actions fit beside the views, three at most. The top bar has all of them at every width. */
+export const actsThatFit = (width: number) => Math.max(0, Math.min(3, Math.floor((width - LENS_ROOM) / ACT_ROOM)));
 
 // ---------------------------------------------------------------- header: app, lens, pane map
 
@@ -167,15 +171,15 @@ function PaneMapView({ map }: { map: PaneMap }) {
 }
 
 /**
- * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions (the top-bar
- * actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and with two or more panes the pane
- * map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
+ * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions, as many as
+ * fit beside the views (the top-bar actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and
+ * with two or more panes the pane map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
  * the lens's place.
  */
 export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
-  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
+  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, sidebarSheet.value ? 3 : actsThatFit(sidebarWidth.value)) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
