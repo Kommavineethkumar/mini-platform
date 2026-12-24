@@ -25,6 +25,14 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
+**Any app to the Editor, Files or Terminal** (coding hand-offs, CONTRACT § 3.8; no capability needed, and one app that takes it opens at once):
+
+| Intent | What crosses | What the receiver does |
+|---|---|---|
+| `open.file` | `{ path, mime?, page?: { line, column? } }` | the Editor finds the file in the workspace folder (`apps/editor/src/openPath.ts`), after its own tabs are back, and opens it at the line; a file somewhere else is said once |
+| `show.file` | `{ path }` | Files shows the file chosen in its folder, or the folder (`apps/files/src/showFile.ts`); unsaved edits are asked about first |
+| `open.terminal` | `{ cwd?, command?, name? }` | Terminal opens a new tab in the folder and puts the command at the prompt, never Enter (`apps/terminal/src/openTerminal.ts`); a folder that is gone opens nothing and is said. Used once: the shell drops it from the pane (`state/agentHandoff.ts`) |
+
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
