@@ -83,6 +83,12 @@ export const LANES: Record<Kind, readonly Lane[]> = {
   ],
 };
 
+/** Each lane's own mark, before its name on the board and in the menus that move cards. Lane ids are not shared between kinds. */
+export const LANE_ICON: Readonly<Record<string, string>> = {
+  agenda: "list", notes: "doc", actions: "flag", ideas: "zap", shortlist: "star", decided: "check",
+  todo: "list", doing: "code", done: "check", good: "check", question: "info", change: "edit",
+};
+
 /**
  * A few first cards for a new, empty session, keyed by the lane they go into. They are offered only while the board
  * has no cards at all; pressing one adds it as a real card that anyone can edit, vote on or delete.

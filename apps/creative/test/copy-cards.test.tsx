@@ -74,7 +74,7 @@ describe("copying cards to another session", () => {
     await press("Move to");
     await press(COPY_TO);
     await press("Back");
-    expect(items()).toEqual(["Agenda", "Notes", "Actions", COPY_TO]);
+    expect(items()).toEqual(["Agenda", "Notes", COPY_TO]);
     expect(document.activeElement?.textContent).toBe(COPY_TO);
   });
 
@@ -90,7 +90,7 @@ describe("copying cards to another session", () => {
     await open([row("here")]);
     await pick("a");
     await press("Move to");
-    expect(items()).toEqual(["Agenda", "Notes", "Actions"]);
+    expect(items()).toEqual(["Agenda", "Notes"]);
   });
 });
 

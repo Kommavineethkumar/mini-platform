@@ -305,9 +305,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); transition: background-color var(--dur-fast) var(--ease); }
-/* The session's colour, used sparingly: a small dot before each lane's name (the kind is said in words in the header). */
-.creative-app .lane > h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
-.creative-app .lanes.one > .lane > h2::before { display: none; }
+/* The session's colour, used sparingly: the lane's own mark before its name, the same as in the menus that move cards. */
+.creative-app .lane-ic { display: inline-flex; flex: none; color: var(--k-ink); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 /* The lane's count: a small pill in the session's colour, the number itself says it. */
 .creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -790,7 +789,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-app .recap-group, .creative-app .card > .card-top, .creative-app .vote-meter.nudged .vote-left, .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; } .creative-app .vote-dot, .creative-app .lane { transition: none; } }
 :root[data-motion="reduced"] .creative-app .recap-group, :root[data-motion="reduced"] .creative-app .card > .card-top, :root[data-motion="reduced"] .creative-app .vote-meter.nudged .vote-left, :root[data-motion="reduced"] .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; }
 :root[data-motion="reduced"] .creative-app .vote-dot, :root[data-motion="reduced"] .creative-app .lane { transition: none; }
-@media (forced-colors: active) { .creative-app .label-chip { outline: 1px solid CanvasText; outline-offset: -1px; } .creative-app .vote-dot { forced-color-adjust: none; border-color: CanvasText; } .creative-app .vote-dot.on { background: CanvasText; } .creative-app .lane > h2::before { forced-color-adjust: none; background: CanvasText; } }
+@media (forced-colors: active) { .creative-app .label-chip { outline: 1px solid CanvasText; outline-offset: -1px; } .creative-app .vote-dot { forced-color-adjust: none; border-color: CanvasText; } .creative-app .vote-dot.on { background: CanvasText; } }
 @media (prefers-contrast: more) { .creative-app .label-chip { box-shadow: inset 0 0 0 1px currentColor; } }
 @media (pointer: coarse) { .creative-app .vote-meter .btn { min-height: 44px; } }
 

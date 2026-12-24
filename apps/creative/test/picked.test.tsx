@@ -171,6 +171,23 @@ describe("several cards on the board", () => {
     expect(root.querySelector(".creative-undo")).toBeNull();
   });
 
+  it("offers only the lanes some of them can go to, each with its own mark", async () => {
+    await open(rows());
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+    await key("a", "x");
+    await key("b", "x");
+    await inBar("Move to");
+    expect(items().map((i) => i.textContent)).toEqual(["Shortlist", "Decided"]);
+    const marks = items().map((i) => i.querySelector("svg")?.innerHTML);
+    expect(new Set(marks).size).toBe(2);
+    // The same mark stands before the lane's name on the board.
+    expect(root.querySelector('section.lane[aria-label="Decided"] h2 svg')?.innerHTML).toBe(marks[1]);
+    await inBar("Move to");
+    await key("d", "x");
+    await inBar("Move to");
+    expect(items().map((i) => i.textContent)).toEqual(["Ideas", "Shortlist", "Decided"]);
+  });
+
   it("leaves a card someone else has moved since, and says so", async () => {
     const all = rows(), room = await open(all);
     await key("a", "x");

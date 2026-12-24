@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { CopyTarget } from "./copyCards";
-import { KIND_ICON, lastDay, LABEL_ICON, LABEL_TEXT, LABELS, type Label } from "./model";
+import { KIND_ICON, lastDay, LABEL_ICON, LABEL_TEXT, LABELS, LANE_ICON, type Label } from "./model";
 import { cardsText, pickedSaid } from "./picked";
 import "./picked.css";
 
@@ -12,6 +12,7 @@ const COPIED_MS = 1500;
 
 export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCopyTo, onLabel, onCopy, onDelete, onClear }: {
   count: number;
+  /** Where they can go: the lanes that not all of them are in already. */
   lanes: readonly { value: string; label: string }[];
   readonly: boolean;
   /** The other sessions the cards can be copied to; the row that opens them is left out while there is none. */
@@ -59,7 +60,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCop
         <Popover x={menu.x} y={menu.y} up width={menu.of === "sessions" ? SESSIONS_WIDTH : MENU_WIDTH} label={menu.of === "move" ? "Move the selected cards to" : menu.of === "sessions" ? "Copy the selected cards to" : "Label the selected cards"} onClose={() => setMenu(null)}>
           {menu.of === "move"
             ? <>
-              {lanes.map((l) => <MenuItem key={l.value} icon="move" onClick={pick(() => onMove(l.value))}>{l.label}</MenuItem>)}
+              {lanes.map((l) => <MenuItem key={l.value} icon={LANE_ICON[l.value] ?? "move"} onClick={pick(() => onMove(l.value))}>{l.label}</MenuItem>)}
               {sessions.length > 0 && onCopyTo && <><MenuSep /><MenuItem icon="copy" onClick={showSessions(true)}><span ref={copyRow}>{COPY_TO}</span></MenuItem></>}
             </> : menu.of === "sessions" ? <>
               <MenuItem icon="left" onClick={showSessions(false)}><span ref={first}>Back</span></MenuItem>
