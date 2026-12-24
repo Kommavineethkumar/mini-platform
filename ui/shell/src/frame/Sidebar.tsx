@@ -497,6 +497,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           </button>
           {lay === "day" && <DayHeader />}
           {lay === "thread" && <ThreadHeader />}
+          {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
+          {(lay === "day" || lay === "stacks") && pins.length > 0 && (
+            <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
+              {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
+            </RovingStrip>
+          )}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
             <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
