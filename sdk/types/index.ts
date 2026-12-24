@@ -71,6 +71,7 @@ import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
+import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
@@ -274,7 +275,15 @@ export interface WidgetAction {
  * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
  * It is the way to capture something without opening the app ("Add a task").
  */
-export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WidgetAdd {
+  id: string; label: string; field: string;
+  /**
+   * The field of the action's input that takes a day, `YYYY-MM-DD`. A day in the words ("Pay rent tomorrow", "Call Priya 28 Dec") is then
+   * read on this device and shown in the box; it goes to this field and the rest of the words to `field`. The person can leave it in the
+   * words with a press. An older Mini sends the words as they are.
+   */
+  day?: string;
+  placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
  * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it,
@@ -325,7 +334,8 @@ export interface WidgetData {
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
-  empty?: { text: string; action?: WidgetAction };
+  /** `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". */
+  empty?: { text: string; icon?: string; action?: WidgetAction };
   /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
   actions?: WidgetAction[];
   /** A box to type one line into, any kind. */
@@ -1108,6 +1118,11 @@ export type BridgeMessage =
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
   | { mini: 1; type: "phone.press"; press: string }
+  // The team's own words (CONTRACT § 5, "The team's words"): app → shell, this view marks them, and one was pressed; shell → app, the
+  // explained words of the workspace the view works in (none: an empty list). `mini.words`. An older shell ignores the first two.
+  | { mini: 1; type: "words.want" }
+  | { mini: 1; type: "words.open"; word: string }
+  | { mini: 1; type: "words"; words: KnownWord[] }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1149,6 +1164,10 @@ export type BridgeMessage =
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
   | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): an app made one of its own things (`id`, as its sidebar row has it) for a project: the one
+  // named, or without it the one the window is in. The shell puts it in once it is listed, only for the sender's own app, in the workspace in
+  // front, and says nothing back.
+  | { mini: 1; type: "project.keep"; id: string; project?: string }
   // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).

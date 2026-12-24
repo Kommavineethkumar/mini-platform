@@ -53,6 +53,33 @@ try {
   assert.equal(large.files.length, 3);
   console.log(large.text);
 
+  // What the "Tidy this folder" sheet does: the files it showed, a part at a time, on one list, and back again.
+  const pile = join(host.workspace, "Pile");
+  mkdirSync(join(pile, "Pictures"), { recursive: true });
+  for (let i = 0; i < 1000; i++) writeFileSync(join(pile, `${i}.${i % 2 ? "png" : "md"}`), `${i}`);
+  writeFileSync(join(pile, "Pictures/1.png"), "older");
+  const loose = readdirSync(pile).sort(), start = Date.now();
+  let id;
+  const names = loose.filter((name) => name.includes(".")), took = [];
+  for (let at = 0; at < names.length; at += 100) {
+    const out = await run("files.tidy.move.v1", { path: "Pile", ...(id ? { id } : {}), moves: names.slice(at, at + 100).map((name) => ({ name, folder: name.endsWith("png") ? "Pictures" : "Documents" })) });
+    id = out.id; took.push(...out.moved);
+    for (const file of out.skipped) assert.deepEqual(file, { name: "1.png", reason: "Already in “Pictures”" });
+  }
+  assert.equal(took.length, 999);
+  assert.equal(readFileSync(join(pile, "Pictures/1.png"), "utf8"), "older");
+  let more = 1, putBack = 0;
+  while (more) { const out = await run("files.tidy.undo.v1", { id, most: 100 }); more = out.more; putBack += out.putBack; }
+  assert.equal(putBack, 999);
+  assert.deepEqual(readdirSync(pile).sort(), loose);
+  assert.ok(names.every((name) => readFileSync(join(pile, name), "utf8") === name.split(".")[0]));
+  console.log(`999 files there and back (${Date.now() - start} ms)`);
+
+  // The inside of an app's own folder is left alone.
+  mkdirSync(join(host.workspace, "Trip.photoslibrary/originals"), { recursive: true });
+  writeFileSync(join(host.workspace, "Trip.photoslibrary/originals/1.png"), "1");
+  assert.equal((await call("files.tidy.apply.v1", { path: "Trip.photoslibrary/originals", by: "kind" })).status, 400);
+
   mkdirSync(join(host.workspace, "site/.git"), { recursive: true });
   writeFileSync(join(host.workspace, "site/a.md"), "a");
   const refused = await call("files.tidy.apply.v1", { path: "site", by: "kind" });

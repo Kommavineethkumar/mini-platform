@@ -53,6 +53,8 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
+import { openWord, wordsIn } from "../state/teamWordsStore";
+import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { onRenewTokens } from "../state/frameTokens";
@@ -583,12 +585,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
     let sharedSent = "";
+    /** This document marks the team's words, and what it was told of them last. */
+    const wantsWords = signal(false);
+    let wordsSent = "[]";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
     let roomSent = "";
     /** The organisation this frame was last told it belongs to: "" while it was told none. */
     let teamSent = "";
     const teamNow = () => teamLook(reg.ctx.context, contexts.value);
     const scopePayload = () => frameCollabScopes(app.id, contexts.value, reg.ctx.context, appCollabMode.value[app.id]);
+    /** The words this view may mark: only for an app that came with Mini, in the workspace in front, and never in a personal copy. */
+    const wordsFor = () => { const scope = app.firstParty === true ? scopePayload()?.scope : null; return scope && scope.kind !== "personal" ? wordsIn(scope) : null; };
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
@@ -611,6 +618,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           glass.report([]); // ...and its glass panels went with it
           sharedSent = ""; sharedForgot(item.id); takesPages(item.id, null); // ...and the item it showed
           phonePadForgot(item.id); // ...and its pad on the phone
+          wantsWords.value = false; wordsSent = "[]"; // ...and the words it marked
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
           setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
@@ -728,6 +736,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
+          break;
+        case "words.want": wantsWords.value = true; break;
+        case "words.open": // a hidden view opens nothing, and no app opens the list that is not given it
+          if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
           if (!hid) askShared(it.id, msg.act);
@@ -1050,6 +1062,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       sharedSent = wire;
       post(reg.ctx, { type: "shared.info", ...info });
     });
+    // The team's words, for an app that marks them where people write to each other.
+    const stopWords = effect(() => {
+      if (!wantsWords.value) return;
+      const words = knownWords(wordsFor() ?? []), wire = JSON.stringify(words);
+      if (wire === wordsSent) return;
+      wordsSent = wire;
+      post(reg.ctx, { type: "words", words });
+    });
     // The desktop refused a lift (a window that cannot lift a page): the app's boxes stop counting and the app is told, so it
     // puts its own page away like for any other pop-up. `liftsAtRest` reads the signal, so this runs when it flips.
     const stopLive = effect(() => {
@@ -1127,7 +1147,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       markUnsaved(item.id, false);
-      stop(); stopScope(); stopShared(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);

@@ -1,14 +1,18 @@
-// Tidy a folder (Labs): every folder and every file is shown before anything moves, and any of them can be left out.
-import { useEffect, useMemo, useState } from "preact/hooks";
+// Tidy a folder: every folder and every file is shown before anything moves, and any of them can be left out.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, EmptyPanel, Icon, IconButton, Segmented, Sheet, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
 import { fileIcon } from "../core";
-import { existingFolders, groupFiles, looksLikeCode, looseFiles, movesOf, moveWords, NAME_GROUP, planTidy, plural, type Entry, type PlannedGroup, type TidyWay } from "./plan";
+import { parentPath } from "../policy";
+import { leaveWords } from "../tidy";
+import type { LastTidy } from "./run";
+import { existingFolders, fold, groupFiles, inUse, kindOf, looseFiles, monthOf, movesOf, moveWords, NAME_GROUP, planTidy, plural, type Entry, type PlannedGroup, type TidyWay } from "./plan";
 import "./tidy.css";
 
 const WAYS: { value: TidyWay; label: string }[] = [{ value: "kind", label: "By kind" }, { value: "month", label: "By month" }, { value: "name", label: "By name" }];
 /** Files listed under a folder before the rest wait behind one button. */
 const SHOWN = 5;
+const OTHER_WAY: Record<TidyWay, string> = { kind: "Try by month.", month: "Try by kind.", name: "Try by kind." };
 /** What to say when no file goes in any group this way. */
 const NO_GROUPS: Record<TidyWay, [title: string, body: string]> = {
   kind: ["Nothing to tidy by kind", "Files does not know the kind of these files, so they stay where they are. Try by month."],
@@ -19,8 +23,18 @@ const NO_GROUPS: Record<TidyWay, [title: string, body: string]> = {
 export interface TidyHow { way: TidyWay; asPlanned: boolean }
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-export function TidySheet({ folder, onTidy, onClose }: {
+/** "today", "yesterday" or "24 December". */
+const whenWords = (at: number, now = Date.now()) => {
+  const day = (time: number) => new Date(time).setHours(0, 0, 0, 0), days = Math.round((day(now) - day(at)) / 86_400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `on ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;
+};
+
+export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
   folder: string;
+  /** The newest tidy of this folder that can still be taken back. */
+  last: () => Promise<LastTidy | undefined>;
+  /** Start putting it back. Answers why it could not start, in words, or nothing. */
+  onBack: (tidy: LastTidy) => string | undefined;
   /** Start moving. Answers why it could not start, in words, or nothing. */
   onTidy: (moves: { path: string; to: string }[], how: TidyHow) => string | undefined;
   onClose: () => void;
@@ -35,6 +49,9 @@ export function TidySheet({ folder, onTidy, onClose }: {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [naming, setNaming] = useState<string>();
   const [refused, setRefused] = useState("");
+  /** Why this folder's files are left alone, and the tidy that can be taken back. */
+  const [alone, setAlone] = useState<string>();
+  const [before, setBefore] = useState<LastTidy>();
   const here = folder ? leaf(folder) : "Workspace";
 
   // Read now rather than taken from the list on screen, so a clash with a hidden or new item is found too.
@@ -42,16 +59,32 @@ export function TidySheet({ folder, onTidy, onClose }: {
     let live = true;
     setFailed(""); setEntries(undefined); setInside(new Map());
     // With ".git" too, which says that this is a project.
-    api.list(folder, true, true).then((reply) => {
+    const over: string[] = [];
+    for (let at = folder; at;) { at = parentPath(at); over.push(at); }
+    Promise.all([
+      api.list(folder, true, true),
+      // A folder above that cannot be read says nothing about this one.
+      Promise.all(over.map(async (path) => ({ path, names: (await api.list(path, true, true).catch(() => undefined))?.entries?.map((entry) => entry.name) ?? [] }))),
+    ]).then(([reply, above]) => {
       if (!live) return;
       if (!Array.isArray(reply?.entries)) throw new Error("Files could not read this folder.");
-      setEntries(reply.entries);
+      setAlone(leaveWords(folder, reply.entries, above)); setEntries(reply.entries);
     }).catch((e) => { if (live) setFailed(explain(e)); });
     return () => { live = false; };
   }, [folder, attempt]);
 
-  const loose = useMemo(() => looseFiles(entries ?? []), [entries]);
-  const groups = useMemo(() => groupFiles(loose, way), [loose, way]);
+  const lastOf = useRef(last);
+  lastOf.current = last;
+  useEffect(() => {
+    let live = true;
+    setBefore(undefined);
+    lastOf.current().then((it) => { if (live) setBefore(it); }, () => { /* Without the list there is nothing to offer. */ });
+    return () => { live = false; };
+  }, [folder]);
+
+  const home = folder && leaf(folder);
+  const loose = useMemo(() => looseFiles(alone ? [] : entries ?? []), [entries, alone]);
+  const groups = useMemo(() => groupFiles(loose, way, home), [loose, way, home]);
   // Folders that are there already are read before a file is promised a place in them.
   const standing = useMemo(() => existingFolders(groups, entries ?? [], names), [groups, entries, names]);
   const unread = standing.filter((path) => !inside.has(path)).join("\n");
@@ -74,7 +107,12 @@ export function TidySheet({ folder, onTidy, onClose }: {
   const plan = useMemo(() => planTidy(groups, folder, entries ?? [], inside, { names, out }), [groups, folder, entries, inside, names, out]);
   const moves = useMemo(() => movesOf(plan), [plan]);
   const grouped = new Set(groups.flatMap((group) => group.files.map((file) => file.path)));
-  const staying = loose.filter((file) => !grouped.has(file.path));
+  const isHome = (file: Entry) => !!home && fold(way === "kind" ? kindOf(file.name) : way === "month" ? monthOf(file.mtime) : "") === fold(home);
+  const staying = [
+    ...loose.filter((file) => !grouped.has(file.path)).map((file) => ({ ...file, why: isHome(file) ? "In the right folder already" : "" })),
+    ...(alone ? [] : entries ?? []).filter((file) => file.kind === "file" && !file.hidden && inUse(file.name)).map((file) => ({ ...file, why: "Still in use by another app" })),
+  ];
+  const settled = loose.length > 0 && loose.every(isHome), bare = !(entries ?? []).some((entry) => !entry.hidden);
   const wrong = plan.filter((group) => group.problem && group.files.some((file) => !file.out)).length;
   const ready = !failed && !unread && !!entries && moves.length > 0 && !wrong;
   const clashes = plan.reduce((n, group) => n + group.files.filter((file) => file.clash).length, 0);
@@ -105,7 +143,7 @@ export function TidySheet({ folder, onTidy, onClose }: {
                 if (e.key === "Escape") setNames((before) => { const next = new Map(before); next.delete(group.id); return next; });
                 if (e.key === "Escape" || !group.problem) { setNaming(undefined); e.currentTarget.closest("section")?.querySelector<HTMLElement>("input[type=checkbox]")?.focus(); }
               }} />
-          : <><h3>{title}</h3><IconButton icon="edit" size={14} label={`Rename the folder ${title}`} onClick={() => setNaming(group.id)} /></>}
+          : <><h3 title={title}>{title}</h3><IconButton icon="edit" size={14} label={`Rename the folder ${title}`} onClick={() => setNaming(group.id)} /></>}
         <span class="toolbar-grow" />
         <span class="tidy-count">{group.exists && !group.problem && <span class="tidy-exists">Existing folder</span>}{group.problem || group.moving === group.files.length ? plural(group.files.length, "file") : `${group.moving} of ${plural(group.files.length, "file")}`}</span>
       </div>
@@ -119,23 +157,24 @@ export function TidySheet({ folder, onTidy, onClose }: {
   };
 
   const say = wrong ? `${plural(wrong, "folder needs", "folders need")} another name first.`
-    : moves.length ? `Nothing has moved yet. One Undo puts it all back.${clashes ? ` ${plural(clashes, "file stays", "files stay")}, because the name is taken there.` : ""}`
-    : groups.length ? "Nothing is ticked, so nothing would move." : "";
-  return <Sheet title={`Tidy ${here}`} sub="Puts the loose files in this folder into folders. Folders, hidden files and blocked files stay as they are." width={520} scrim onClose={onClose}
-    footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves, { way, asPlanned: !names.size && !out.size && !looksLikeCode(entries ?? []) }) ?? ""); }}>{moveWords(moves)}</Button></>}>
-    <div class="tidy-way"><Segmented label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>
+    : moves.length ? `Nothing moves until you press Move. You can put it all back for 30 days.${clashes ? ` ${plural(clashes, "file stays", "files stay")}, because the name is taken there.` : ""}`
+    : !groups.length ? "" : clashes && clashes === groups.reduce((n, group) => n + group.files.length, 0) ? "Every name is taken there, so nothing would move." : "Nothing is ticked, so nothing would move.";
+  return <Sheet title={`Tidy ${here}`} sub="Puts the loose files in this folder into folders. Folders, links, hidden files and blocked files stay as they are." width={520} scrim onClose={onClose}
+    footer={entries && !loose.length ? <Button onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves, { way, asPlanned: !names.size && !out.size }) ?? ""); }}>{moveWords(moves)}</Button></>}>
+    {before && entries && <p class="tidy-before">Tidied {whenWords(before.at)}: {plural(before.count, "file")} moved. <Button size="sm" onClick={() => setRefused(onBack(before) ?? "")}>{before.count === 1 ? "Put it back" : "Put them back"}</Button></p>}
+    {loose.length > 0 && <div class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
     {!entries && !failed && <p class="tidy-wait" role="status"><Spinner /> Reading {here}…</p>}
     {entries && <>
-      {looksLikeCode(entries) && loose.length > 0 && <Banner tone="warn">This looks like the folder of a code project. Moving its files can stop it from working.</Banner>}
       {groups.length > 0 && <p class="tidy-say" role="status">{say}</p>}
-      {!loose.length ? <EmptyPanel size="compact" icon="folder" title="No loose files here" body="Everything in this folder is already in a folder." />
-        : !groups.length && <EmptyPanel size="compact" icon="folder" title={NO_GROUPS[way][0]} body={NO_GROUPS[way][1]} />}
+      {alone ? <EmptyPanel size="compact" icon="folder" title="This folder stays as it is" body={alone} />
+        : !loose.length ? <EmptyPanel size="compact" icon="folder" title={bare ? "This folder is empty" : "No loose files here"} body={bare ? "There is nothing to tidy." : "Everything here stays where it is."} />
+        : !groups.length && <EmptyPanel size="compact" icon="folder" title={settled ? "These files are in the right folder" : NO_GROUPS[way][0]} body={settled ? OTHER_WAY[way] : NO_GROUPS[way][1]} />}
       {plan.map(section)}
-      {groups.length > 0 && staying.length > 0 && <details class="tidy-stay">
-        <summary>{plural(staying.length, "file stays", "files stay")} where {staying.length === 1 ? "it is" : "they are"}, in no clear group</summary>
-        <ul>{staying.map((file) => <li key={file.path}>{file.name}</li>)}</ul>
+      {staying.length > 0 && !settled && <details class="tidy-stay">
+        <summary>{plural(staying.length, "file stays", "files stay")} where {staying.length === 1 ? "it is" : "they are"}</summary>
+        <ul>{staying.map((file) => <li key={file.path}>{file.name}{file.why && <span> · {file.why}</span>}</li>)}</ul>
       </details>}
     </>}
   </Sheet>;

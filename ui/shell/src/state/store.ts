@@ -2612,6 +2612,8 @@ export async function init() {
         newSession = false;
         void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
       } else broadcastEventsStatus(online);
+      // The first connection opens after the first reads: an app installed or a request made in between came in neither.
+      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },

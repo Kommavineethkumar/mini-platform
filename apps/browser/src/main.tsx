@@ -33,12 +33,14 @@ import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
+import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
 import { startOpenPdf } from "./openPdf";
 import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { startArticles } from "./articles";
+import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
@@ -164,6 +166,7 @@ async function start() {
     startHighlightsLive();
     startDuplicate();
     startWindowMemory();
+    startRefreshOnSave();
     startPdfLinks();
     startOpenPdf();
     startTellingRecipes();
@@ -172,6 +175,7 @@ async function start() {
     startArticles();
     // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
     watchNotices();
+    startPageLinks();
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

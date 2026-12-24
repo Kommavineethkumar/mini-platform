@@ -115,13 +115,13 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** Circles as they are kept: each once, written the way it is written already (`known`). */
 function parseCircles(v: unknown, known: readonly string[]): string[] {
-  if (!Array.isArray(v)) throw problem("Give the circles as a list of names, like Family.");
+  if (!Array.isArray(v)) throw problem("Give the groups as a list of names, like Family.");
   const out: string[] = [];
   for (const c of v) {
-    const name = text(c, CIRCLE_MAX, "A circle's name");
+    const name = text(c, CIRCLE_MAX, "A group's name");
     if (name && !out.some((o) => same(o, name))) out.push(known.find((k) => same(k, name)) ?? STARTER_CIRCLES.find((k) => same(k, name)) ?? name);
   }
-  if (out.length > CIRCLES_MAX) throw problem(`A person can be in at most ${CIRCLES_MAX} circles.`);
+  if (out.length > CIRCLES_MAX) throw problem(`A person can be in at most ${CIRCLES_MAX} groups.`);
   return out;
 }
 
