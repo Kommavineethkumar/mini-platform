@@ -211,7 +211,7 @@ const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
 /** The header's More menu, in pixels. */
-const MORE_WIDTH = 240;
+const MORE_WIDTH = 270;
 /** Rows the More menu shows in one list. With more than this, those about a person's own time fold under one name (docs/dev/SIMPLE_FIRST.md). */
 const MORE_ROWS = 10;
 /** How often other apps are asked again. */
@@ -2812,7 +2812,7 @@ export function App() {
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
-            {catchShown && <MenuItem icon="clock" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
+            {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
