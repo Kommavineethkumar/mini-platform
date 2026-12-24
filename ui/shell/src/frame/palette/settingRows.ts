@@ -5,7 +5,6 @@
 // Not here on purpose, since they always open their page: the lock, the vault, permissions, rules and what agents may do,
 // tokens, remote access, and anything Settings asks a question about first.
 import { TEXT_SIZES, setTextSize, type MotionPref, type TextSize } from "@mini/kit";
-import { saveSetting } from "../../pages/settings/core";
 import { FINISHED_SOUND_KEY, finishedSound, setFinishedSound } from "../../state/agentAttention";
 import { ACCENTS, ACCENT_KEY, CONTRAST_KEY, DENSITIES, DENSITY_KEY, TRANSPARENCY_KEY, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setReduceTransparency, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { presenting, setPresenting } from "../../state/audience";
@@ -24,7 +23,7 @@ import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "../../state/proactive
 import { DND_KEY, dndChoices, dndEndText, type DndChoiceId } from "../../state/proactiveModel";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
-import { startLabel, startOptions } from "../../state/startPage";
+import { startOptions } from "../../state/startPage";
 import { launchable, motionPref, resolvedTheme, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, themePref, topbarRelayChip, topbarSearchEntry, topbarVoiceButton, type ThemePref } from "../../state/store";
 import { packById, themePackPref } from "../../state/themePack";
 import { switchTheme } from "../../state/themeWipeShell";
@@ -185,7 +184,7 @@ const ALL: readonly SettingEntry[] = [
     at: { section: "notifications", row: "dnd" }, stored: { core: DND_KEY }, about: "Only urgent alerts come through until it ends.",
     value: () => (dnd.value ? "now" : "off"),
     options: () => {
-      const choices = dndChoices(Date.now()).map((c): SettingOption => ({ value: c.id, label: c.label, words: DND_WORDS[c.id] ?? [], ...(c.id === "on" ? { said: "On until you turn it off" } : { said: `On ${c.label[0]!.toLowerCase()}${c.label.slice(1)}` }) }));
+      const choices = dndChoices(Date.now()).map((c): SettingOption => ({ value: c.id, label: c.label, words: DND_WORDS[c.id] ?? [], ...(c.id === "on" ? { said: "On until you turn it off" } : { said: `On ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}` }) }));
       const off: SettingOption = { value: "off", label: "Off", words: OFF };
       return dnd.value ? [{ value: "now", label: `On ${dndEndText(dndEnds.value, dndNow.value)}` }, ...choices, off] : [off, ...choices];
     },
@@ -231,7 +230,6 @@ const ALL: readonly SettingEntry[] = [
     value: () => { const v = core<unknown>(START, "restore"); return !read() ? null : startChoices().some((o) => o.value === v) ? String(v) : "restore"; },
     options: startChoices,
     set: (v) => keepCore(START, v),
-    now: () => startLabel(core<unknown>(START, "restore"), startChoices()),
     locked: () => core<unknown>("general.startPageLocked", false) === true,
   },
   onOff({

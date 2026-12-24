@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); forgetSettingFacts(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const device = () => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).map((k) => [k, localStorage.getItem(k)]));
+const device = () => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? "").map((k) => [k, localStorage.getItem(k)]));
 /** Which keys a change wrote: core settings by name, and this device's. */
 async function wrote(change: () => unknown): Promise<string[]> {
   const before = device(); saved = [];
@@ -58,7 +58,7 @@ async function wrote(change: () => unknown): Promise<string[]> {
 const control = (row: string) => {
   const el = must(root.querySelector<HTMLElement>(`[data-setting="${row}"]`), `the row ${row} in Settings`);
   const toggle = el.querySelector<HTMLElement>('[role="switch"]'), list = el.querySelector<HTMLSelectElement>("select"), popup = el.querySelector<HTMLElement>(".mini-listbox"), radios = [...el.querySelectorAll<HTMLElement>('[role="radio"]')];
-  const reads = () => (toggle ? String(toggle.getAttribute("aria-checked")) : list ? must(list.selectedOptions[0]).textContent! : popup ? popup.textContent! : must(radios.find((r) => r.getAttribute("aria-checked") === "true")).textContent!);
+  const reads = () => (toggle ? String(toggle.getAttribute("aria-checked")) : list ? must(list.selectedOptions[0]).textContent : popup ? popup.textContent : must(radios.find((r) => r.getAttribute("aria-checked") === "true")).textContent);
   const pick = (label: string) => {
     if (toggle) toggle.click();
     else if (list) { list.value = must([...list.options].find((o) => o.textContent === label)).value; list.dispatchEvent(new Event("change", { bubbles: true })); }

@@ -113,7 +113,7 @@ describe("a setting in the launcher", () => {
 
   it("turns on Do Not Disturb for the time that is typed", async () => {
     await open("dnd 30 min");
-    expect(words(chosen())[0]).toBe("Do Not Disturb: For 30 minutes");
+    expect(words(chosen())[0]).toBe("Do Not Disturb: 30 minutes");
     const from = Date.now();
     await key("Enter");
     expect(dnd.value).toBe(true);

@@ -17,8 +17,8 @@ export interface SettingOption {
   said?: string;
 }
 
-/** `false`: the choice was not kept, and the person has been told why. */
-export type Kept = void | boolean | Promise<void | boolean>;
+/** What a setter answers, now or later. `false`: the choice was not kept, and the person has been told why. */
+export type Kept = unknown;
 
 /** One setting a person can change in the launcher. To add one, add it to `SETTINGS` (settingRows.ts). */
 export interface SettingEntry {
@@ -135,7 +135,7 @@ export function typedSetting(query: string, entries: readonly SettingEntry[], no
   }
   const v = VALUE_VERB.exec(text);
   const verb = v ? (v[1] ?? (v[2] ? (v[2] === "enable" ? "on" : "off") : v[3] === "show" ? "on" : "off")) : null;
-  const said = v ? v[4]! : text.replace(VERB, "");
+  const said = v?.[4] ?? text.replace(VERB, "");
   let best: { length: number; found: TypedSetting } | null = null;
   for (const e of entries) {
     // "Hide the clipboard history" is not a way to turn it off.

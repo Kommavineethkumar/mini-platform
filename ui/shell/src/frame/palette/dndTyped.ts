@@ -15,13 +15,15 @@ const STARTED = /^(?:for|until|till)(?: \d{0,2}(?::\d?)?)?$|^(?:for )?(?:\d{1,4}
 
 const amount = (s: string): number => (s === "a" || s === "an" ? 1 : s.startsWith("half") ? 0.5 : Number(s.replace(",", ".")));
 
+const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** "ms:<length>" counts from the press; "until:<time>" is a moment. */
 export function dndTyped(rest: string, now: number): SettingOption | null | "more" {
   const l = LENGTH.exec(rest);
   if (l) {
     const minutes = Math.round(l[1] ? amount(l[1]) * 60 + Number(l[2] ?? l[3] ?? 0) : Number(l[4]));
     if (minutes < 1 || minutes * MINUTE > LONGEST) return null;
-    return { value: `ms:${minutes * MINUTE}`, label: `For ${lengthSaid(minutes)}`, said: `On for ${lengthSaid(minutes)}` };
+    return { value: `ms:${minutes * MINUTE}`, label: lengthSaid(minutes), said: `On for ${lengthSaid(minutes)}` };
   }
   const c = CLOCK.exec(rest);
   if (c) {
@@ -31,9 +33,10 @@ export function dndTyped(rest: string, now: number): SettingOption | null | "mor
     const at = (hour: number, day = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + day, hour, m).getTime();
     // Without am or pm, the next time the clock shows it.
     const hours = half ? [(h % 12) + (half === "pm" ? 12 : 0)] : h > 12 || h === 0 ? [h] : [h % 12, (h % 12) + 12];
-    const until = hours.flatMap((x) => [at(x), at(x, 1)]).filter((t) => t > now).sort((a, b) => a - b)[0]!;
+    const until = hours.flatMap((x) => [at(x), at(x, 1)]).filter((t) => t > now).sort((a, b) => a - b)[0];
+    if (until === undefined) return null;
     const words = dndEndText(until, now);
-    return { value: `until:${until}`, label: words[0]!.toUpperCase() + words.slice(1), said: `On ${words}` };
+    return { value: `until:${until}`, label: upper(words), said: `On ${words}` };
   }
   return STARTED.test(rest) ? "more" : null;
 }

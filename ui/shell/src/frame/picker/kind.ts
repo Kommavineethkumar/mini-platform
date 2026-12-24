@@ -1,4 +1,5 @@
 // The quiet word at the right end of a launcher row: what kind of thing it is. Pure.
+import { SETTING_GROUP_TITLE } from "../palette/settingWords";
 import { KIND_TITLE, type PaletteItem, type PaletteKind } from "../../state/rank";
 
 const WORD: Record<PaletteKind, string> = {
@@ -16,5 +17,5 @@ const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], 
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
   const word = it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];
   if (!word || it.sub === word) return null;
-  return !typed && heading !== undefined && (heading === KIND_TITLE[it.kind] || heading === `${word}s`) ? null : word;
+  return !typed && heading !== undefined && (heading === KIND_TITLE[it.kind] || heading === `${word}s` || heading === SETTING_GROUP_TITLE) ? null : word;
 }

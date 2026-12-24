@@ -57,7 +57,12 @@ export function settingMenu(d: SettingMenuDeps) {
     if ((await kept) !== false && d.live()) d.say(`${s.entry.title}: ${said}.`);
   };
   const choose = (s: SettingData, o: SettingOption) => void keep(s, s.entry.set(o.value), o.said ?? o.label);
-  const turn = (s: SettingData) => { const t = s.entry.toggle!, on = !t.on(); void keep(s, t.turn(on), onOffWord(on, t.shows)); };
+  const turn = (s: SettingData) => {
+    const t = s.entry.toggle;
+    if (!t) return;
+    const on = !t.on();
+    void keep(s, t.turn(on), onOffWord(on, t.shows));
+  };
   const list = (s: SettingData) => {
     const now = s.entry.value();
     d.menu({ title: s.entry.title, find: `Choose: ${s.entry.title}`, actions: s.entry.options().map((o) => ({ id: `value-${o.value}`, title: o.label, on: o.value === now, run: () => choose(s, o) })) });

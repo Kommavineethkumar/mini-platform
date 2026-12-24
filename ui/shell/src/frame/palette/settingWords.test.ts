@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
+import { must } from "../../testSupport";
 import type { PaletteGroup } from "./bar";
 import { dndTyped } from "./dndTyped";
 import { LOCKED_LINE, SETTING_GROUP_KEY, flips, placeSettings, settingItems, settingOf, settingVerb, typedSetting, type SettingEntry } from "./settingWords";
@@ -18,6 +19,7 @@ const ENTRIES: SettingEntry[] = [
   { ...base, ...onOff(() => state.side, true), id: "command:toggleSidebar", title: "Sidebar", names: [], mainOnly: true },
   { ...base, id: "command:setting.dnd", title: "Do Not Disturb", names: ["dnd"], value: () => "off", options: () => [{ value: "off", label: "Off", words: ["off"] }, { value: "on", label: "Until I turn it off", words: ["on"] }], typed: dndTyped },
 ];
+const SIZE = must(ENTRIES[1]);
 const NOW = new Date(2026, 5, 10, 14, 0).getTime();
 const read = (q: string) => { const t = typedSetting(q, ENTRIES, NOW); return t && `${t.entry.title} = ${t.option?.label ?? "?"}`; };
 
@@ -26,7 +28,7 @@ describe("a typed setting", () => {
     ["dark mode on", "Dark mode = On"], ["Turn on dark mode", "Dark mode = On"], ["turn dark mode off", "Dark mode = Off"], ["theme: dark", "Dark mode = On"], ["light mode", "Dark mode = Off"], ["use light mode", "Dark mode = Off"],
     ["set the theme to system", "Dark mode = Match the system"], ["text size large", "Text size = Large"], ["font size to big", "Text size = Large"], ["accent green", "Accent colour = Green"], ["green accent", "Accent colour = Green"],
     ["accent color gre", "Accent colour = ?"], ["accent gra", "Accent colour = Graphite"], ["accent colour graphite", "Accent colour = Graphite"], ["hide the sidebar", "Sidebar = Hidden"], ["disable clipboard history", "Keep clipboard history = Off"],
-    ["dnd 30 min", "Do Not Disturb = For 30 minutes"], ["do not disturb for 1 hour", "Do Not Disturb = For 1 hour"], ["do not disturb off", "Do Not Disturb = Off"],
+    ["dnd 30 min", "Do Not Disturb = 30 minutes"], ["do not disturb for 1 hour", "Do Not Disturb = 1 hour"], ["do not disturb off", "Do Not Disturb = Off"],
   ])("%s", (q, says) => expect(read(q)).toBe(says));
 
   it("is not made of a search that only holds a setting's name", () => {
@@ -41,7 +43,7 @@ describe("a typed setting", () => {
 describe("how long Do Not Disturb is asked for", () => {
   const label = (s: string) => { const o = dndTyped(s, NOW); return o && o !== "more" ? o.label : o; };
   it.each([
-    ["30", "For 30 minutes"], ["45m", "For 45 minutes"], ["1h30", "For 1 hour 30 minutes"], ["1 hour and 15 minutes", "For 1 hour 15 minutes"], ["1.5 hours", "For 1 hour 30 minutes"], ["half an hour", "For 30 minutes"], ["an hour", "For 1 hour"], ["for 2 hours", "For 2 hours"],
+    ["30", "30 minutes"], ["45m", "45 minutes"], ["1h30", "1 hour 30 minutes"], ["1 hour and 15 minutes", "1 hour 15 minutes"], ["1.5 hours", "1 hour 30 minutes"], ["half an hour", "30 minutes"], ["an hour", "1 hour"], ["for 2 hours", "2 hours"],
   ])("%s", (s, says) => expect(label(s)).toBe(says));
   it("takes a clock time as the next one", () => {
     const at = (s: string) => { const o = dndTyped(s, NOW); return o && o !== "more" ? new Date(Number(o.value.slice("until:".length))).toString() : o; };
@@ -57,15 +59,16 @@ describe("how long Do Not Disturb is asked for", () => {
 });
 
 const rows = (q = "", main = true) => settingItems(ENTRIES, { main }, q, NOW);
-const row = (id: string, q = "", main = true) => rows(q, main).find((i) => i.id === id)!;
+const row = (id: string, q = "", main = true) => must(rows(q, main).find((i) => i.id === id), id);
+const data = (it: PaletteItem) => must(settingOf(it));
 
 describe("a setting's row", () => {
   it("says the present value, and what Return does with it", () => {
     expect(row("command:toggleTheme").sub).toBe("Off");
-    expect(settingVerb(settingOf(row("command:toggleTheme"))!)).toBe("turn on");
+    expect(settingVerb(data(row("command:toggleTheme")))).toBe("turn on");
     expect(row("command:setting.size").sub).toBe("Default");
-    expect(settingVerb(settingOf(row("command:setting.size"))!)).toBe("choose");
-    expect(settingVerb(settingOf(row("command:toggleSidebar"))!)).toBe("hide");
+    expect(settingVerb(data(row("command:setting.size")))).toBe("choose");
+    expect(settingVerb(data(row("command:toggleSidebar")))).toBe("hide");
   });
   it("carries the typed value under the same id, so there is one row for one setting", () => {
     const all = rows("text size large");
@@ -74,22 +77,22 @@ describe("a setting's row", () => {
     expect(row("command:setting.size", "text size default").sub).toBe("In use now");
   });
   it("does not flip off what throws something away", () => {
-    expect(flips(settingOf(row("command:setting.clip"))!)).toBe(false);
+    expect(flips(data(row("command:setting.clip")))).toBe(false);
     state.clip = false;
-    expect(flips(settingOf(row("command:setting.clip"))!)).toBe(true);
+    expect(flips(data(row("command:setting.clip")))).toBe(true);
     state.clip = true;
   });
   it("opens Settings when the organisation chose it, when it is not read yet, and from another window", () => {
-    const of = (e: Partial<SettingEntry>) => settingItems([{ ...ENTRIES[1]!, ...e }], { main: true }, "text size large", NOW)[0]!;
+    const of = (e: Partial<SettingEntry>) => must(settingItems([{ ...SIZE, ...e }], { main: true }, "text size large", NOW)[0]);
     expect(of({ locked: () => true }).sub).toBe(LOCKED_LINE);
     for (const it of [of({ locked: () => true }), of({ value: () => null }), row("command:toggleSidebar", "sidebar off", false)]) {
       expect(settingOf(it)).toMatchObject({ opens: true, route: "settings/appearance", row: "x" });
-      expect(settingOf(it)!.option).toBeUndefined();
-      expect(settingVerb(settingOf(it)!)).toBe("open");
+      expect(data(it).option).toBeUndefined();
+      expect(settingVerb(data(it))).toBe("open");
     }
   });
   it("is left out where Settings has no such row", () => {
-    expect(settingItems([{ ...ENTRIES[1]!, here: () => false }], { main: true }, "", NOW)).toEqual([]);
+    expect(settingItems([{ ...SIZE, here: () => false }], { main: true }, "", NOW)).toEqual([]);
   });
 });
 
