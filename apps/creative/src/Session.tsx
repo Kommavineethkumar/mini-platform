@@ -3734,6 +3734,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     followFocus.current = null;
     el.focus();
   });
+  // Opened from the list: the row or button pressed there went with the list, so the keyboard starts at this session's title.
+  useEffect(() => {
+    if (enter && focusLost()) screen.current?.querySelector<HTMLElement>(".heading h1")?.focus({ preventScroll: true });
+  }, []);
   useKeepFocus(screen, (lost) => {
     const lanes = lanesRef.current;
     const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);
