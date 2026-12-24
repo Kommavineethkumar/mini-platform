@@ -3,7 +3,8 @@
 // dropped when the launcher closes or is shown again, when the workspace changes and when Mini locks.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionInfo } from "@mini/types";
-import { dispatchPalettePayload, paletteFits, paletteSession } from "../../state/desktopBridge";
+import { paletteFits, paletteSession } from "../../state/desktopBridge";
+import { handOver as dispatchPalettePayload } from "./floating";
 import { protection, showsLock } from "../../state/lock";
 import type { PaletteItem } from "../../state/rank";
 import { activeWorkspaceId, navigate, openView } from "../../state/store";

@@ -309,10 +309,10 @@ export function fitting(text: string): string[] {
   return out.slice(0, OFFER_CAP);
 }
 
-/** With nothing typed: the tools that fit the selected text, at most `OFFER_CAP` rows. */
-export function offeredTools(c: TextContext): PaletteItem[] {
-  const sel = c.selection;
-  if (!sel || sel.text.length > TEXT_MAX) return [];
+/** With nothing typed: the tools that fit the selected text, at most `OFFER_CAP` rows. `copied`: those that fit what was copied, with nothing selected. */
+export function offeredTools(c: TextContext, copied = false): PaletteItem[] {
+  const text = c.selection?.text ?? (copied ? c.copied : null);
+  if (!text || text.length > TEXT_MAX) return [];
   const s = sourceFor("", c);
   if (s.part) return [];
   return fitting(s.text).flatMap((id) => {

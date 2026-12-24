@@ -5,7 +5,7 @@ import type { RefObject } from "preact";
 import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
 import { currentHits, searchWorkspace, type CrossHit } from "../../state/crossSearch";
-import { dispatchPalettePayload } from "../../state/desktopBridge";
+import { handOver as dispatchPalettePayload } from "./floating";
 import { hitOf, openedIn, openedList } from "../../state/openedLately";
 import type { PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";

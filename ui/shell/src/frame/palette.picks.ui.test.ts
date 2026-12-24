@@ -245,6 +245,7 @@ describe("the floating palette", () => {
     expect(p).toMatchObject({ kind: "hits", verb: "done", asked: true });
     for (const bad of [{ ...p, asked: undefined }, { ...p, verb: "delete" }, { ...p, hits: [] }, { ...p, hits: [null] }]) { handlePaletteDispatch(bad); await flush(20); }
     expect(wrote()).toEqual([]);
+    act(() => render(null, root)); // the main window has no floating launcher in it
     handlePaletteDispatch(p);
     await vi.waitFor(() => expect(toastNow()).toMatchObject({ text: "Marked 3 tasks as done.", action: "Undo" }));
     expect(wrote()).toHaveLength(3);
