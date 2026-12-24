@@ -34,7 +34,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 - **Add to People, from anywhere in Mini.** Text selected on a page, in a mail, a note or a PDF can be sent here (`share.text`),
   and so can a contacts file (`share.file`, for `.vcf` and `.csv` only, so it does not stand on every file). Text opens in the Add
   box, a file in the look before an import. Both go to the view, never to an action: nothing is kept before the person presses
-  the button there, and an agent gains nothing. What arrives is another app's word, so `core/handed.ts` checks it first.
+  the button there, and an agent gains nothing. The card of shortcuts beside a selection offers it by name when the text holds an
+  email address or a phone number (`ui/shell/src/state/lassoPeople.ts`). What arrives is another app's word, so `core/handed.ts` checks it first.
   Something half done stays: text that arrives while the Add box or its form is filled in waits above it with three answers
   (add it to this person, start over with it, leave it out), and an import being looked over is finished first. A file must come with what is
   in it: People cannot read the workspace, so for a path alone it asks the person to choose the file. The shell drops the
