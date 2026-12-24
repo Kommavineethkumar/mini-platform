@@ -1,8 +1,11 @@
 /* A pane from another workspace (OtherWorkspacePane.tsx): a quiet line over the app says whose it is. */
 .ow { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ow-bar { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--row); padding: 0 var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
-.ow-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ow-app { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--menu-row); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; white-space: nowrap; }
+.ow-name { min-width: 0; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ow-app { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--menu-row); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; white-space: nowrap; min-width: 0; overflow: hidden; }
+.ow-app > svg { flex: none; }
+.ow-app-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ow-bar > .btn { flex: none; }
 .ow-app:hover, .ow-app[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
 .ow-bar .grow { flex: 1; }
 .ow-body { position: relative; flex: 1; min-height: 0; }
