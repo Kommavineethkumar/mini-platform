@@ -5,8 +5,8 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, WhenFields, checkDraft, dra
 import { WEEKDAYS } from "@mini/types/reminderDays";
 import { dayOf } from "@mini/types/snoozeRepeat";
 import { MAX_GROUP_NAME } from "../core/groupName";
-import { SETS_MAX, SET_PAGES_MAX, nextSaid, opensAt, pagesToPick, setName } from "../core/pageSets";
-import { GROUP_COLORS, type PageSet } from "../core/types";
+import { SETS_MAX, SET_PAGES_MAX, nextSaid, opensAt, pagesToPick, setColor, setName } from "../core/pageSets";
+import type { PageSet } from "../core/types";
 import { displayHost, pageTitle } from "../core/url";
 import { pageSetAsk } from "../pageSetAsk";
 import { openPageSetNow, savePageSet, skipPageSet, stopPageSet } from "../pageSets";
@@ -57,7 +57,7 @@ function Ask({ id }: { id?: string }) {
     const check = checkDraft(draft, Date.now()), rule = check.ok ? check.repeat : null;
     if (!check.ok || !rule || !chosen.length) { setTried(true); return; }
     const next: PageSet = {
-      id: set?.id ?? group?.id ?? uid("g"), name: set?.name ?? group?.name ?? name.trim(), color: set?.color ?? group?.color ?? GROUP_COLORS[(tabs.peek().sets?.length ?? 0) % GROUP_COLORS.length]!,
+      id: set?.id ?? group?.id ?? uid("g"), name: set?.name ?? group?.name ?? name.trim(), color: set?.color ?? group?.color ?? setColor(tabs.peek().sets?.length ?? 0),
       pages: chosen, when: rule, day: dayOf(check.until), ...(set?.opened ? { opened: set.opened } : {}),
     };
     void run(() => savePageSet(next, set));
@@ -86,7 +86,7 @@ function Ask({ id }: { id?: string }) {
         <fieldset class="ps-pick" aria-label="Pages to open">
           {pages.map((p) => (
             <Checkbox key={p.id} checked={picked.has(p.id)} disabled={busy || (full && !picked.has(p.id))} onChange={(on) => tick(p.id, on)}
-              label={<span class="ps-ti" dir="auto">{pageTitle(p)}</span>} sub={<span class="ps-ho" title={p.url}>{displayHost(p.url)}</span>} />
+              label={<span class="ps-ti" dir="auto">{pageTitle(p)}</span>} sub={pageTitle(p) !== displayHost(p.url) && <span class="ps-ho" title={p.url}>{displayHost(p.url)}</span>} />
           ))}
         </fieldset>
         {!pages.length && <p class="muted ps-note">Open the web pages you want first, then come back here.</p>}

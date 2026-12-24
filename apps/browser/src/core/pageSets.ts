@@ -28,6 +28,8 @@ export const SET_QUIET_AFTER = 3;
 
 // ---------------------------------------------------------------- as it is kept
 
+/** The colour of the nth set that has no group to take one from. */
+export const setColor = (n: number): string => GROUP_COLORS[n % GROUP_COLORS.length] ?? "#2f6fe4";
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const TAB_ID = /^[A-Za-z0-9_-]{1,120}$/;
 const isDay = (v: unknown): v is string => typeof v === "string" && momentOf(v, "12:00") !== null;
@@ -50,7 +52,7 @@ export function restoreSets(raw: unknown): PageSet[] | undefined {
     const o = isObj(v.opened) && typeof v.opened.at === "number" && Number.isFinite(v.opened.at)
       ? { at: v.opened.at, unread: typeof v.opened.unread === "number" && v.opened.unread > 0 ? Math.floor(v.opened.unread) : 0 } : undefined;
     out.push({
-      id: v.id, name: typeof v.name === "string" ? v.name.slice(0, MAX_GROUP_NAME) : "", color: typeof v.color === "string" ? v.color : GROUP_COLORS[0]!,
+      id: v.id, name: typeof v.name === "string" ? v.name.slice(0, MAX_GROUP_NAME) : "", color: typeof v.color === "string" ? v.color : setColor(0),
       pages, when, day: v.day, ...(isDay(v.ready) ? { ready: v.ready } : {}), ...(o ? { opened: o } : {}),
     });
   }
