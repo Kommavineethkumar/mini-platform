@@ -320,6 +320,7 @@ export function App() {
   const openedVisit = useRef(0);
   useSettle(previewBody, openedVisit.current, SETTLE_SM);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
+  const placesNow = useRef<Pick<ReturnType<typeof useOpenPlaces>, "keep">>({ keep: () => {} });
   const resumeLinkedDraft = useRef<(file: string) => boolean>(() => false);
   const folderRequest = useRef(0);
   type FolderFailure = { folder: string; workspace?: string; message: string };
@@ -718,11 +719,12 @@ export function App() {
         try {
           const file = normalizePath(target);
           if (target !== next?.path) {
-            guard(() => { closeCheckpoints(); setPreviewError(undefined); setShowPreview(false); enterFolder(file); });
+            guard(() => { placesNow.current.keep({ kind: "folder", path: file }); closeCheckpoints(); setPreviewError(undefined); setShowPreview(false); enterFolder(file); });
             return;
           }
           if (!checkpoints && resumeLinkedDraft.current(file)) return;
           guard(() => {
+            placesNow.current.keep({ kind: "file", path: file });
             // Retire the previous file's history only after this navigation is accepted.
             closeCheckpoints();
             setAutoFile(null);
@@ -1690,6 +1692,7 @@ export function App() {
     create: () => setShowPreview(false),
     holdsDraft: () => dirtyRef.current || fileTextComposing(),
   });
+  placesNow.current = places;
 
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const memoJsonTree = useMemo(
