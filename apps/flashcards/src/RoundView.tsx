@@ -40,7 +40,8 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   const leads = !!round && !rs.readOnly && leader(round, playing) === me && (met || round.from === me);
   const chosen = playing.filter((p) => picks?.has(p)).length;
 
-  const write = (work: () => Promise<unknown> | undefined) => Promise.resolve(work()).then(() => setError(""), () => setError(`${team.place} cannot be reached right now. Try again in a moment.`));
+  // A conflict is no failure: another window went on with the round in the same moment, and this one follows it.
+  const write = (work: () => Promise<unknown> | undefined) => Promise.resolve(work()).then(() => setError(""), (e) => setError((e as { collabCode?: string }).collabCode === "collab_conflict" ? "" : `${team.place} cannot be reached right now. Try again in a moment.`));
   /** For a button: a second press waits for the first. */
   const once = async (work: () => Promise<unknown>) => {
     if (busy.current) return;
@@ -130,7 +131,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
         <div class="column first lobby">
           <h1 ref={title} tabIndex={-1}><Words>{name}</Words></h1>
           <p>{`${counted(round.cards, "card")}, the same one for everyone at a time. Choose the answer, then see it together.`}</p>
-          <p class="muted">Others see how many had a card, and only from three answers on. They never see who. Your reviews stay as they are.</p>
+          <p class="muted">Everyone sees how many had a card, never who. Your reviews stay as they are.</p>
           <p role="status">{others.length ? `${listOf([...others.map((p) => p.name), "you"])} are here.` : met ? "Only you are here so far." : ""}</p>
           <ErrorNote error={error} />
           <div class="do">{leads ? <Button kind="primary" size="lg" onClick={next}>{others.length ? "Start" : "Start alone"}</Button> : <p class="muted">{starter} starts the round.</p>}</div>

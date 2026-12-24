@@ -303,7 +303,9 @@ describe("a live round", () => {
   it("is over when its room is empty, and says so when it cannot be reached", async () => {
     ashas(words); team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() }); await open(); await press("Join the live round of Spanish");
     expect(title()).toBe("This round is over"); await press("Done"); expect(has("Join the live round of Spanish")).toBe(false);
-    ashasRound({ n: 0 }); await settle(); await press("Join the live round of Spanish"); team.state.refuse = new Error("no"); await key("1");
+    ashasRound({ n: 0 }); await settle(); await press("Join the live round of Spanish"); team.state.refuse = Object.assign(new Error("other window"), { collabCode: "collab_conflict" }); await key("1");
+    expect(text()).not.toContain("cannot be reached");
+    team.state.refuse = new Error("no"); await key("1");
     expect(text()).toContain("Studio cannot be reached right now. Try again in a moment.");
   });
   it("is not offered any more when it was left lying for hours, and ends with the workspace", async () => {
