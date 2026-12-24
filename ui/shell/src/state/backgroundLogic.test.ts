@@ -77,7 +77,7 @@ describe("pauseLine", () => {
     expect(pauseLine(backgroundOf(base), 1000, fmt)).toBeUndefined();
   });
 
-  it("offers the island only on the Mac desktop app, whatever the organization says about background Mini", () => {
+  it("offers the island only on your computer desktop app, whatever the organization says about background Mini", () => {
     expect(backgroundOf(base).island).toBe(false);
     expect(backgroundOf({ ...base, island: "yes" }).island).toBe(false);
     expect(islandView(backgroundOf(base))).toMatchObject({ on: false, disabled: false, locked: false });

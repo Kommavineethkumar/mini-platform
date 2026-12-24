@@ -405,7 +405,7 @@ describe("reactive bridge", () => {
     expect(hand.endHand).toHaveBeenCalledTimes(1);
     expect(hand.takeHandFromPhone).toHaveBeenCalledTimes(1);
     expect(store.openView).not.toHaveBeenCalled();
-    (hand.handDigest as unknown as { value: unknown }).value = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow once” needs your hand on the Mac." } };
+    (hand.handDigest as unknown as { value: unknown }).value = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow once” needs your hand on your computer." } };
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.remotehand", remotehand: { v: 1, last: { state: "refused" } } }] });
     // A Mini Relay shell never takes one and never publishes one.

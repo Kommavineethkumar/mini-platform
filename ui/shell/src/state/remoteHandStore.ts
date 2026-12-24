@@ -100,7 +100,7 @@ async function clickInFrame(frame: HTMLIFrameElement, x: number, y: number, pad?
   const done = await ask<{ done: boolean; act?: string; why?: string; say?: string }>(ctx, "done", { type: "hand.press", ...at, seq: n, expect: handSignature(target) }, n);
   if (!done) return OUTCOME.silent;
   if (done.done) return done.act === "caret" ? { state: "caret", say: "" } : { state: "clicked", say: "" };
-  if (done.why === "refused") return refused(done.say || "That needs your hand on the Mac.");
+  if (done.why === "refused") return refused(done.say || "That needs your hand on your computer.");
   return done.why === "changed" ? OUTCOME.changed : OUTCOME.missed;
 }
 
@@ -118,7 +118,7 @@ export async function handClickAt(doc: Document, x: number, y: number, pad?: str
   if (v.act === "none") return OUTCOME.missed;
   const r = pressAt(doc, x, y, handSignature(target));
   if (r.done) return r.act === "caret" ? { state: "caret", say: "" } : { state: "clicked", say: "" };
-  if (r.why === "refused") return refused(r.say ?? "That needs your hand on the Mac.");
+  if (r.why === "refused") return refused(r.say ?? "That needs your hand on your computer.");
   return r.why === "changed" ? OUTCOME.changed : OUTCOME.missed;
 }
 

@@ -401,7 +401,7 @@ describe("labs", () => {
     expect(labWaitsOn(tape, { tape: false })).toBeNull();
   });
 
-  it("Say it, land it is one core switch for the phone and the shell, off by default, and says what leaves the Mac", () => {
+  it("Say it, land it is one core switch for the phone and the shell, off by default, and says what leaves your computer", () => {
     const l = LABS.find((x) => x.id === "sayland");
     if (!l) throw new Error("no sayland lab");
     expect(l).toMatchObject({ name: "Send a thought from your phone", switch: { kind: "core", key: "labs.sayland" } });

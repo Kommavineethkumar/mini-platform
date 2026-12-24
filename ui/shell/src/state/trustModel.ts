@@ -463,8 +463,8 @@ function mcpStartCard(r: ApprovalRequest, m: McpStart, app?: string): ApprovalCa
   return {
     v: 1, kind: "other", risk: r.risk, title: middleEllipsis(numbersMasked(r.summary || `Start the ${m.server} tool`), 60),
     who: whoOf(r, app),
-    what: cell(`Start the ${m.server} tool`, stdio ? "Runs a program on this Mac" : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
-    where: cell(stdio ? "On this Mac" : m.host ?? "Over the network"),
+    what: cell(`Start the ${m.server} tool`, stdio ? "Runs a program on this computer" : m.host ? `Connects to ${m.host}` : "Connects over the network", {}, 60),
+    where: cell(stdio ? "On this computer" : m.host ?? "Over the network"),
     cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
     undo: undoCell("undoable", "Stop it in Settings"),
     preview: { kind: "command", text: visibleControls(linesMasked(safeText(text))) },
@@ -804,7 +804,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
         where = cell(`${App} · ${middleEllipsis(shownText(first), 32)}${n > 1 ? ` +${n - 1} others` : ""}`, undefined, {}, 60);
         if (n > 1) preview = { kind: "list", text: (s.to ?? []).map(shownText).join("\n") };
       } else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
-      undo = undoCell("no", "Can't be undone", "It leaves your Mac");
+      undo = undoCell("no", "Can't be undone", "It leaves your computer");
       mapped = "medium";
       break;
     }
@@ -843,9 +843,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       what = cell(s.command ? `Run: ${linesMasked(s.command)}` : "Run a command", undefined, s.command ? {} : { unknown: true });
       if (s.command) preview = { kind: "command", text: visibleControls(linesMasked(safeText(s.command))) };
       if (/(^|\s|;|&&|\|)sudo\s/.test(` ${s.command ?? ""}`)) flags.push("sudo");
-      where = cell(`Terminal · ${s.cwd ? numbersMasked(s.cwd) : "folder not shown"}`, "On this Mac", s.cwd ? {} : { unknown: true });
+      where = cell(`Terminal · ${s.cwd ? numbersMasked(s.cwd) : "folder not shown"}`, "On this computer", s.cwd ? {} : { unknown: true });
       if (!s.command) narrow = true;
-      undo = mapped === "low" ? undoCell("readonly", "Read only") : undoCell("no", "Can't be undone", "Commands can change anything on this Mac");
+      undo = mapped === "low" ? undoCell("readonly", "Read only") : undoCell("no", "Can't be undone", "Commands can change anything on this computer");
       break;
     }
     case "site": {
@@ -875,8 +875,8 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       if (target) where = cell(`${App} · ${middleEllipsis(shownText(target), 40)}`, undefined, {}, 60);
       else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
       // An unknown size is once only (spec 5.6 Share, "Unknown size").
-      if (s.bytes !== undefined) cost = cell(sizeWords(s.bytes), "Sends data off this Mac");
-      else { cost = cell("Size not stated", "Sends data off this Mac", { unknown: true }); narrow = true; }
+      if (s.bytes !== undefined) cost = cell(sizeWords(s.bytes), "Sends data off this computer");
+      else { cost = cell("Size not stated", "Sends data off this computer", { unknown: true }); narrow = true; }
       undo = undoCell("no", "Can't be undone");
       mapped = "medium";
       break;

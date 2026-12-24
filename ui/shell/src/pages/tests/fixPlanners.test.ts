@@ -239,7 +239,7 @@ describe("no fix, only true words", () => {
     const n = failureNote("Mini cannot reach its host. Check that it is running, then try again.", { canRetry: true })!;
     expect(n).toMatchObject({ kind: "link", retries: true, safe: "Nothing was lost. Mini will try again when it reconnects.", also: "Mini will try again when it reconnects." });
     expect(n.todo).toContain("Check that Mini is still running.");
-    expect(failureNote("Cannot reach Mini on this Mac. Is it still running?", { canRetry: true })?.kind).toBe("link");
+    expect(failureNote("Cannot reach Mini on this computer. Is it still running?", { canRetry: true })?.kind).toBe("link");
     const none = failureNote("Mini cannot reach its host.", { canRetry: false })!;
     expect(none.retries).toBe(false);
     expect(none.safe).toBeUndefined();
