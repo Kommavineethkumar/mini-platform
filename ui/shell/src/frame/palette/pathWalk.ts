@@ -6,7 +6,8 @@
 // credentials) taken out, so nothing it keeps back can be walked into by typing its name.
 import { FILES_APP, type CrossHit } from "../../state/crossSearch";
 import { fileKind } from "../../state/intents";
-import { bytes, clock, sameDay } from "../../pages/common/format";
+import { dateWords } from "../../state/dateWords";
+import { bytes, sameDay } from "../../pages/common/format";
 import type { PaletteItem } from "../../state/rank";
 import { ALIAS_GROUP_KEY } from "../picker/rows";
 import { SKILLS_GROUP_KEY } from "./agentSkills";
@@ -76,6 +77,8 @@ export function matching(entries: readonly Entry[], part: string): Entry[] {
   return [...found.filter(whole), ...found.filter((e) => starts(e) && !whole(e)), ...found.filter((e) => !starts(e))];
 }
 
+/** The same clock as every other found row. */
+const clock = dateWords({ hour: "numeric", minute: "2-digit" }, true);
 const day = (ms: number, now: number): string => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(new Date(ms).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 /** "Changed today at 10:20", "Changed 3 Dec". */
 export const changedWords = (ms: number, now: number): string => `Changed ${sameDay(ms, now) ? `today at ${clock(ms)}` : day(ms, now)}`;
