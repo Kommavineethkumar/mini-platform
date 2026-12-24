@@ -1,7 +1,6 @@
 # Ask without changing (Builder, Labs)
 
-Turned on with the Builder setting `labsAskAbout` (also in Settings › Labs). Off by default. The no-code view (`labsNoCode`)
-brings it too.
+Turned on with the Builder setting `labsAskAbout` (also in Settings › Labs). On while the no-code view (`labsNoCode`) is on, until the person moves this switch.
 
 ## What it does
 

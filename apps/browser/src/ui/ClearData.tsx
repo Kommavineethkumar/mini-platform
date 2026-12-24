@@ -124,7 +124,7 @@ export function ForgetSite({ tab, engine }: { tab: SiteTab; engine?: string }) {
               <Button size="sm" kind="ghost" describedBy={note} disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
             </div>
           </>
-        : <Button size="sm" kind="ghost" label={`Forget this site: ${host}`} onClick={() => { setOutcome(undefined); setAsking(true); }}>Forget this site</Button>}
+        : <Button size="sm" kind="ghost" class="forget-site-ask" label={`Forget this site: ${host}`} onClick={() => { setOutcome(undefined); setAsking(true); }}>Forget this site</Button>}
       {outcome && <div role={outcome.ok ? "status" : "alert"} style={{ fontSize: "var(--fs-sm)", color: outcome.ok ? undefined : "var(--danger-ink)" }}>{outcome.text}</div>}
     </div>
   );

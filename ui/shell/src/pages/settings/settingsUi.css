@@ -43,9 +43,10 @@
 .set-group-head + .lab-group { border-top: 0; }
 .set-layout .lab-group > summary { gap: var(--sp-2); min-height: max(40px, var(--row)); color: var(--ink); font-size: var(--fs-body); }
 .lab-group[open] > summary { position: sticky; top: 0; z-index: 2; /* style-ok: over its own rows as they scroll under it, below a row's open tip */ }
-/* The name takes the card's own colour, whatever the look made it, so the rows under it do not show through. Liquid glass
-   cards are see-through, and a colour laid on twice would show as a band: there only the open name is filled, solid. */
-:root:not([data-material="liquid"]) :is(.set-disc:has(> .lab-group), .lab-group, .lab-group[open] > summary) { background: inherit; }
+/* The open name is filled with the card's own colour, whatever the look made it, over the solid ground, so the rows under it do
+   not show through a see-through card. It names the colour: `inherit` finds nothing here, since a browser puts a summary in a
+   slot of its own and the slot, not the group, is what it inherits a background from. Liquid glass takes the pop-ups' solid. */
+.lab-group[open] > summary { background: linear-gradient(var(--c-group-c, var(--raised)) 0 0) var(--ground-solid); }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
