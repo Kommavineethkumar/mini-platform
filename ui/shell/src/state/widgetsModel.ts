@@ -325,7 +325,7 @@ export interface StatusLine {
   tone: "info" | "warn" | "danger";
   text: string;
   /** The button beside it, if any. */
-  action?: "resume" | "retry" | "install" | "enable" | "allow" | "choose";
+  action?: "resume" | "retry" | "install" | "enable" | "allow" | "choose" | "signin";
   actionLabel?: string;
   /** The open card's own words say it already: there only the button is drawn. */
   said?: boolean;
@@ -361,6 +361,8 @@ export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason
     }
     case "error": {
       const why = plainError(s.error), age = ageOf(s.updatedAt, now);
+      // The Portal's own words when this computer is signed out there: trying again would only say the same.
+      if (/^Sign in again\b/.test(why ?? "")) return { tone: "warn", text: `You are signed out.${age ? ` ${age}.` : ""}`, brief: "signed out", action: "signin", actionLabel: "Sign in" };
       const text = why ? `${why.startsWith("Could not ") ? "" : "Could not refresh: "}${why}${age ? ` ${age}.` : ""}` : age ? `Could not refresh. ${age}.` : "Could not refresh";
       return { tone: "warn", text, brief: briefly(age, "not refreshed"), action: "retry", actionLabel: "Retry" };
     }

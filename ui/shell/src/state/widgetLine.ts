@@ -1,7 +1,7 @@
 // What a widget says besides its data (out of date, paused, failing, stopped because an area was taken back) and the one thing that
 // puts it right. The sidebar's card and the top bar's card both ask this, so they say and do the same.
 import type { WidgetState } from "@mini/types";
-import { appById, openCore } from "./store";
+import { appById, openCore, openView } from "./store";
 import { readWidget, resumeWidget, widgetNow } from "./widgets";
 import { choiceLine, openChoices, placeOf } from "./widgetOptions";
 import { statusLine, type SidebarWidget, type StatusLine } from "./widgetsModel";
@@ -24,6 +24,7 @@ export function widgetLine(w: Placed, st: WidgetState | undefined): WidgetLine {
 export function fixWidget(w: Placed, { line, taken }: WidgetLine): void {
   if (line?.action === "resume") void resumeWidget(w);
   else if (line?.action === "retry") void readWidget(w, true);
+  else if (line?.action === "signin") openView({ appId: "core", viewId: "settings", params: { section: "accounts" } });
   else if (line?.action === "install") openCore("widgets");
   else if (line?.action === "enable") openCore("library", `app/${w.app}`);
   else if (line?.action === "choose") openChoices(placeOf(w), w.id);

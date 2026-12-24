@@ -80,3 +80,9 @@ it("stops asking a host that does not answer, and says nothing was added", async
   const why = await runWidgetMany(APP, lines("Milk", "Eggs", "Bread"), () => undefined);
   expect([why.length, why.every((w) => /Cannot reach Mini/.test(w ?? "")), invoke.mock.calls.length, toasts.value.length]).toEqual([3, true, 1, 0]);
 });
+
+it("a press while the Portal can't be reached says so in plain words, without what the network library said", async () => {
+  invoke.mockRejectedValue(new HostError(502, { code: "upstream_error", message: "Could not reach the portal: io: Connection refused (os error 111)" } as never));
+  expect(await runWidgetButton(APP, ADD, () => undefined)).toBe(false);
+  expect(toasts.value.at(-1)?.text).toBe("Could not reach the portal. Check your connection, then try again.");
+});
