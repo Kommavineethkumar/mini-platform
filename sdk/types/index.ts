@@ -551,7 +551,7 @@ export interface TrustLine {
   /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
   expiresAt: number | null;
   /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
-  endsWith?: "task" | "time" | "session" | "disconnect";
+  endsWith?: "task" | "time" | "session" | "disconnect" | "revoke";
   /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
   via?: "mcp";
   /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
