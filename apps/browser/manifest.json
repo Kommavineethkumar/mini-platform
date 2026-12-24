@@ -2789,7 +2789,7 @@
     },
     {
       "id": "browser.watch.plan.v1",
-      "title": "Say what a page watch would look for",
+      "title": "Say what Mini would look for on a page",
       "description": "Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up.",
       "input": {"type": "object", "properties": {"part": {"type": "object", "description": "Give it when only one part of the page is watched"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}}},
       "output": {"type": "object", "properties": {"rule": {"type": "object"}, "means": {"type": "string"}, "needsModel": {"type": "boolean"}, "modelReady": {"description": "Whether a model is set up; null when none is needed"}, "quietUntil": {"description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."}}},
@@ -2798,7 +2798,7 @@
     },
     {
       "id": "browser.watch.try.v1",
-      "title": "Try a page watch",
+      "title": "Try watching a page",
       "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.",
       "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "shop": {"type": "object", "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
       "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "shop": {"type": "object", "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
@@ -2820,21 +2820,21 @@
     },
     {
       "id": "browser.watch.edit.v1",
-      "title": "Change a page watch",
+      "title": "Change how a page is watched",
       "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on.",
       "input": {"type": "object", "properties": {"part": {"type": ["object", "null"], "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."}, "id": {"type": "string", "description": "The watch's id, from the list of watched pages"}, "url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "shop": {"description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."}, "title": {"type": "string", "description": "What to call the page. Default: its own title.", "maxLength": 120}, "every": {"type": "string", "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."}, "at": {"type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more."}, "once": {"type": "boolean", "description": "Stop after the first match. Default true, and false for any change."}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "How many days to keep watching. Default 90."}, "tell": {"type": "string", "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept.", "enum": ["summary", "notice", "quiet"]}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}},
-      "preview": {"kind": "text", "template": "Changes a page watch"},
+      "preview": {"kind": "text", "template": "Changes how a page is watched"},
       "sideEffect": "external",
       "handler": "worker"
     },
     {
       "id": "browser.watch.pause.v1",
-      "title": "Pause a page watch",
+      "title": "Pause a watched page",
       "description": "Stops checking a page until it is asked to go on (paused: false).",
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The watch's id, from the list of watched pages"}, "paused": {"type": "boolean", "description": "Default true"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}},
-      "preview": {"kind": "text", "template": "Pauses or goes on with a page watch"},
+      "preview": {"kind": "text", "template": "Pauses or resumes a watched page"},
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -2850,11 +2850,11 @@
     },
     {
       "id": "browser.watch.restore.v1",
-      "title": "Put back a removed page watch",
+      "title": "Put back a removed watched page",
       "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
       "input": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch as the list gave it"}, "checks": {"type": "array", "description": "Its last checks, newest first", "maxItems": 40, "items": {"type": "object"}}, "prices": {"type": "array", "description": "How its price has moved, oldest first", "maxItems": 365, "items": {"type": "object"}}}, "required": ["watch"]},
       "output": {"type": "object", "properties": {"restored": {"type": "boolean"}}},
-      "preview": {"kind": "text", "template": "Puts a page watch back"},
+      "preview": {"kind": "text", "template": "Puts a watched page back"},
       "sideEffect": "local",
       "handler": "worker"
     },

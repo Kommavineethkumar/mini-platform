@@ -1,7 +1,7 @@
 # Prices and stock on shop pages
 
 Mini reads what a thing costs and whether it can be bought from a shop's page, and asks when it is not sure. Three things use it: the price
-target and history in the Browser, the page watcher ("Tell me when", [page-watch.md](page-watch.md)), and Bills, which compares the public
+target and history in the Browser, the page watcher ("Watch this page", [page-watch.md](page-watch.md)), and Bills, which compares the public
 price page of a subscription with itself over time.
 
 The code is `apps/browser/src/shop/core/`. It is pure: no DOM, no storage, no network. The same reader serves an open tab and a page
@@ -64,7 +64,7 @@ is not about the thing.
 
 ## Waiting for a price
 
-"Tell me when" ([page-watch.md](page-watch.md)) understands a price and stock by itself, with no model: `watch/core/shop.ts` has the words, the
+"Watch this page" ([page-watch.md](page-watch.md)) understands a price and stock by itself, with no model: `watch/core/shop.ts` has the words, the
 judging and the history.
 
 | Words | Tells when |

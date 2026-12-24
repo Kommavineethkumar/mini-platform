@@ -19,7 +19,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Search history](#search-history) | Searches pages visited (private tabs are never recorded). | Reads |
 | [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. | Reads |
 | [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. | Reads |
-| [Say what a page watch would look for](#say-what-a-page-watch-would-look-for) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
+| [Say what Mini would look for on a page](#say-what-mini-would-look-for-on-a-page) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
 | [List watched pages](#list-watched-pages) | The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. | Reads |
 | [List watched pages to choose from](#list-watched-pages-to-choose-from) | The pages that are watched now, by name and address, for the person to choose one in Recipes. | Reads |
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
@@ -29,7 +29,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
 | [Import bookmarks from a file](#import-bookmarks-from-a-file) | Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. | Changes |
-| [Pause a page watch](#pause-a-page-watch) | Stops checking a page until it is asked to go on (paused: false). | Changes |
+| [Pause a watched page](#pause-a-watched-page) | Stops checking a page until it is asked to go on (paused: false). | Changes |
 | [Stop watching a page](#stop-watching-a-page) | Stops checking a page and forgets what was kept of it. | Changes |
 | [Send the page updates that are due](#send-the-page-updates-that-are-due) | Sends the daily summary of watched pages, or a page's own notice, when its time has come. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
@@ -46,9 +46,9 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
 | [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
-| [Try a page watch](#try-a-page-watch) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
+| [Try watching a page](#try-watching-a-page) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
 | [Watch a page](#watch-a-page) | Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
-| [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
+| [Change how a page is watched](#change-how-a-page-is-watched) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
 | [Read the prices on a page](#read-the-prices-on-a-page) | Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. | Sends |
 | [Close tabs the agent picked](#close-tabs-the-agent-picked) | Closes the person's open tabs by id, after they approve it. | Deletes |
@@ -522,7 +522,7 @@ It takes nothing.
 | `count` | number |  |
 | `untrusted` | object |  |
 
-## Say what a page watch would look for
+## Say what Mini would look for on a page
 
 `browser.watch.plan.v1`
 
@@ -801,7 +801,7 @@ const out = await ctx.invoke("browser.bookmarks.import.v1", { html: "…" });
 | `foldersAdded` | number |  |
 | `batch` | string or null |  |
 
-## Pause a page watch
+## Pause a watched page
 
 `browser.watch.pause.v1`
 
@@ -1324,7 +1324,7 @@ const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://examp
 | `says` | string |  |
 | `already` | boolean |  |
 
-## Try a page watch
+## Try watching a page
 
 `browser.watch.try.v1`
 
@@ -1342,6 +1342,7 @@ const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com
 | --- | --- | --- |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `shop` | object | For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |
@@ -1354,6 +1355,7 @@ const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com
 | `title` | string | The page's name, its own words, untrusted. |
 | `met` | any | Whether it is so now; null when that can't be told. |
 | `quote` | string | The line that shows it, the page's own words, untrusted. |
+| `shop` | object | For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted. |
 | `problem` | object | code, says, and lasting (a later check won't get past it) |
 | `page` | object | The page's lines, for the person's own form only. |
 
@@ -1376,7 +1378,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `part` | object | Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page. |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
-| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
@@ -1399,7 +1401,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `check` | object | at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted. |
 | `alreadyTrue` | boolean |  |
 
-## Change a page watch
+## Change how a page is watched
 
 `browser.watch.edit.v1`
 
@@ -1419,7 +1421,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `id` (needed) | string | The watch's id, from the list of watched pages. |
 | `url` | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
-| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
