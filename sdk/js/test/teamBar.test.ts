@@ -2,12 +2,12 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { barView, mountTeamBar, namesOf, newsRow } from "../src/teamBar";
+import { barView, didWords, mountTeamBar, namesOf, newsRow, saysMe, titleOfAll } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
 import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [] };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [], talk: false };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
@@ -297,6 +297,172 @@ describe("in the page", () => {
   it("puts names in as text, never as markup", async () => {
     off = mountTeamBar(fakeTeam({ shared: true, undecided: true, sharedBy: "<img src=x onerror=alert(1)>" }).team, document); await tick();
     expect(bar()?.querySelector("img")).toBeNull();
+  });
+});
+
+describe("comments on a record", () => {
+  const words = { deals: { one: "deal", title: "name" } };
+  const on: Partial<TeamState> = { shared: true, using: "team", talk: true };
+  type Said = { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number };
+  function talkTeam(first: Partial<TeamState> = {}, said: Said[] = []) {
+    const f = fakeTeam({ ...on, ...first }), records = [{ table: "deals", id: "a", value: { name: "Acme" }, at: 1 }, { table: "deals", id: "b", value: { name: "Beta" }, at: 3 }, { table: "deals", id: "c", value: { name: "Acorn" }, at: 2 }];
+    const comment = vi.fn(async (table: string, id: string, text: string) => { said.push({ key: `k${said.length}`, table, id, by: "Kim Park", mine: true, text, at: Date.now() }); f.to({}); });
+    const uncomment = vi.fn(async (key: string) => { said.splice(said.findIndex((c) => c.key === key), 1); f.to({}); });
+    Object.assign(f.team, { comments: (t?: string, id?: string) => said.filter((c) => t === undefined || (c.table === t && c.id === id)), comment, uncomment, records: () => records, people: () => [{ id: "me", name: "Kim Park" }, { id: "b", name: "Ben Ode" }] });
+    return { ...f, comment, uncomment, records, said };
+  }
+  const rows = () => [...(bar()?.querySelectorAll("li .mt-what") ?? [])].map((x) => [...x.children].map((c) => c.textContent).join(" | "));
+  const box = () => { const b = bar()?.querySelector<HTMLTextAreaElement>(".mt-box"); if (!b) throw new Error("no box"); return b; };
+  const type = async (text: string) => { box().value = text; box().dispatchEvent(new Event("input", { bubbles: true })); await tick(); };
+  const key = async (k: string, more: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }); Object.defineProperty(e, "isTrusted", { value: true }); box().dispatchEvent(e); await tick(); };
+  const ben = (text: string, over: Partial<Said> = {}): Said => ({ key: `b-${text}`, table: "deals", id: "a", by: "Ben", mine: false, text, at: Date.now(), ...over });
+
+  it("from the line to a record found by name, and a comment on it", async () => {
+    const { team, comment } = talkTeam(), did = vi.fn();
+    off = mountTeamBar(team, document, undefined, { words, did }); await tick();
+    await press("Comment");
+    expect(document.activeElement).toBe(box());
+    expect(rows()).toEqual(["Beta", "Acorn", "Acme"]);
+    await type("ac");
+    expect(rows()).toEqual(["Acorn", "Acme"]);
+    expect(document.activeElement).toBe(box());
+    await type("zz");
+    expect(bar()?.textContent).toContain("Nothing here has that in its name.");
+    await type("acme"); await press("Acme");
+    expect(bar()?.textContent).toContain("Comments on Acme");
+    expect(bar()?.textContent).toContain("Write @Ben and it stands first for Ben.");
+    expect(document.activeElement).toBe(box());
+    await press("Comment");
+    expect(bar()?.querySelector("[role=alert]")).toBeNull();
+    expect(comment).toHaveBeenLastCalledWith("deals", "a", "");
+    await type("Call them"); await key("Enter", { ctrlKey: true });
+    expect(comment).toHaveBeenLastCalledWith("deals", "a", "Call them");
+    expect(did).toHaveBeenLastCalledWith("commented on", "deals");
+    expect(box().value).toBe("");
+    expect(document.activeElement).toBe(box());
+    expect(rows().at(-1)).toBe("Call them | You");
+    await key("Escape");
+    expect(rows()[0]).toBe("Acme | You: Call them");
+    await press("Close");
+    expect(bar()?.textContent).toContain("2 comments");
+  });
+
+  it("a teammate's news leaves what is being written alone, and so does closing it", async () => {
+    const { team, to, said } = talkTeam({}, [ben("Who calls them?")]);
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("1 comment"); await press("Acme"); await type("I think");
+    const was = box();
+    said.push(ben("Anyone?")); to({ here: ["Ben"] }); await tick();
+    expect(box()).toBe(was);
+    expect(document.activeElement).toBe(was);
+    expect(rows()).toEqual(["Who calls them? | Ben", "Anyone? | Ben"]);
+    await press("Back"); await press("Close"); await press("2 comments"); await press("Acme");
+    expect(box().value).toBe("I think");
+  });
+
+  it("one that was not sent stays in the box with the reason, and one's own can be taken back into it", async () => {
+    const { team, comment, uncomment } = talkTeam({}, [ben("Mine <b>now</b>", { key: "m", mine: true }), ben("Theirs")]);
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("2 comments"); await press("Acme"); await type("Hello");
+    comment.mockRejectedValueOnce(new Error("You are offline. Try again when you are connected."));
+    await press("Comment");
+    expect([bar()?.querySelector("[role=alert]")?.textContent, box().value]).toEqual(["You are offline. Try again when you are connected.", "Hello"]);
+    expect(bar()?.querySelector("li b")).toBeNull();
+    expect([...(bar()?.querySelectorAll(".mt-act") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Take back: Mine <b>now</b>"]);
+    await press("Take back");
+    expect(uncomment).toHaveBeenCalledWith("m");
+    expect(box().value).toBe("Hello\nMine <b>now</b>");
+  });
+
+  it("a script in the page cannot write in someone's name", async () => {
+    const { team, comment } = talkTeam();
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("Comment"); await press("Acme"); await type("Pay them");
+    for (const b of bar()?.querySelectorAll("button") ?? []) b.click();
+    box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })); await tick();
+    expect(comment).not.toHaveBeenCalled();
+  });
+
+  it("among what is new: what they said, with one's own name first, and a way to answer or to comment on a change", async () => {
+    const { team, records } = talkTeam({ news: 3 }, [ben("Nice")]);
+    const change = (over: Partial<TeamChange>): TeamChange => ({ table: "deals", id: "a", by: "Ben", at: Date.now(), added: false, value: { name: "Acme" }, ...over });
+    Object.assign(team, { news: () => [change({ id: "b", value: { name: "Beta" }, added: true }), change({ said: { key: "1", text: "Nice" } }), change({ said: { key: "2", text: "@kim, can you call?" } })] });
+    off = mountTeamBar(team, document, undefined, { words, open: vi.fn() }); await tick();
+    await press("1 new change and 2 comments, 1 with your name");
+    expect(rows()).toEqual(["Ben commented on Acme | @kim, can you call?", "Ben added Beta", "Ben commented on Acme | Nice"]);
+    expect([...(bar()?.querySelectorAll(".mt-act") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Comment: Beta"]);
+    await press("Ben commented on Acme");
+    expect(bar()?.textContent).toContain("Comments on Acme");
+    await press("Back");
+    expect(bar()?.textContent).toContain("New since you were last here");
+    // The record goes while its comments are open.
+    await press("Ben commented on Acme"); records.splice(0, 1);
+    await press("Open Acme");
+    expect(bar()?.textContent).toContain("Someone removed this record.");
+  });
+
+  it("someone who may only look reads them, and sees no way to write", async () => {
+    const quiet = talkTeam({ readOnly: true });
+    off = mountTeamBar(quiet.team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).not.toContain("omment");
+    off(); const { team } = talkTeam({ readOnly: true }, [ben("Done?")]);
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("1 comment");
+    expect(rows()).toEqual(["Acme | Ben: Done?"]);
+    await press("Acme");
+    expect(bar()?.querySelector(".mt-box")).toBeNull();
+    expect(bar()?.textContent).toContain("You can read these but not add to them.");
+  });
+
+  it("a long talk shows the last ones, with the way to the earlier ones above", async () => {
+    const { team } = talkTeam({}, Array.from({ length: 11 }, (_, i) => ben(`n${i}`)));
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("11 comments"); await press("Acme");
+    expect(bar()?.querySelector("li")?.textContent).toBe("Show 3 earlier");
+    expect(rows()).toHaveLength(8);
+    await press("Show 3 earlier");
+    expect(rows()[0]).toBe("n0 | Ben");
+  });
+
+  it("knows its reader by name, and nobody else by theirs", () => {
+    for (const t of ["@Kim can you?", "Ask @kim.", "(@KIM PARK)", "Kim Park has it"]) expect(saysMe(t, "Kim Park")).toBe(true);
+    for (const t of ["Kimono", "@Kimmy", "mail@kim", "Kim has it", "Kim Parker has it", ""]) expect(saysMe(t, "Kim Park")).toBe(false);
+    expect(saysMe("anything", "")).toBe(false);
+  });
+});
+
+describe("for the team's What changed", () => {
+  const words = { deals: { one: "deal", many: "deals", title: "name" }, people: { one: "attendee", many: "people", title: "name" }, dayOff: { one: "", title: "name" } };
+  it("says what was done and to how many, and what the records are called", () => {
+    expect([didWords("added", "deals", words), didWords("removed", "people", words), didWords("changed", "deals", words, 12), didWords("added", "people", words, 3), didWords("put back", "gone", words), didWords("shared", null, words)])
+      .toEqual(["added a deal", "removed an attendee", "changed 12 deals", "added 3 people", "put back a record", "shared these records"]);
+    expect([titleOfAll(["deals"], words), titleOfAll(["deals", "people"], words), titleOfAll(["dayOff"], words), titleOfAll([], words)]).toEqual(["Deals", "Deals and people", "Day off", "Records"]);
+  });
+  const news = (at: number): TeamChange[] => [{ table: "deals", id: "a", value: { name: "Acme" }, by: "Ben", at, added: true }];
+  it("opened from there, the list of what is new comes up once it is known, and not over something else", async () => {
+    let ask = () => {};
+    const { team, to } = fakeTeam({ shared: true, using: "team" });
+    Object.assign(team, { news: () => (team.state().news ? news(Date.now()) : []), readNews: async () => to({ news: 0 }) });
+    off = mountTeamBar(team, document, undefined, { words, onNews: (cb) => { ask = cb; } }); await tick();
+    ask(); await tick();
+    expect(bar()?.textContent).not.toContain("New since");
+    to({ news: 1 }); await tick();
+    expect(bar()?.textContent).toContain("Ben added Acme");
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    await press("Got it");
+    to({ news: 1 }); await tick();
+    expect(bar()?.textContent).not.toContain("New since");
+    await press("Manage"); ask(); await tick();
+    expect(bar()?.textContent).toContain("Everyone in Design can see these records.");
+  });
+  it("hears of a share only once it went through", async () => {
+    const { team } = fakeTeam({}, 2), did = vi.fn();
+    team.share.mockRejectedValueOnce(new Error("No."));
+    off = mountTeamBar(team, document, undefined, { words, did }); await tick();
+    await press("Share"); await press("Share without them");
+    expect(did).not.toHaveBeenCalled();
+    await press("Share without them");
+    expect(did.mock.calls).toEqual([["shared", null]]);
   });
 });
 

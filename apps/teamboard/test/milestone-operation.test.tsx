@@ -748,7 +748,7 @@ it.each([
   const request = vi.fn(async () => reply);
   const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "acct", workspace: "work", project: "proj" });
   const changed = vi.fn(), close = vi.fn();
-  const message = "Team Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.";
+  const message = "Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.";
   try {
     await act(() => render(<MilestoneManager milestones={[]} tasks={[]} doneColumn={undefined} api={api}
       canWrite focus="new" onClose={close} onChanged={changed} onOpenTask={() => {}} />, root));
@@ -862,7 +862,7 @@ it.each([
       expect(changed).not.toHaveBeenCalled();
       expect(root.querySelector("#ms-desc")).toBe(details);
       expect(details.value).toBe("My unsaved launch notes");
-      expect(root.textContent).toContain("Team Board could not confirm this milestone deletion.");
+      expect(root.textContent).toContain("Board could not confirm this milestone deletion.");
       expect(button(root, "Save").disabled).toBe(false);
     }
   } finally {

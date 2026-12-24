@@ -58,7 +58,12 @@ export interface TeamState {
   news: number;
   /** Who else has the shared records open now, by name. */
   here: string[];
+  /** Comments on the shared records can be read here. */
+  talk: boolean;
 }
+
+/** What someone said about one shared record, for everyone who sees the records. */
+export interface TeamComment { key: string; table: string; id: string; by: string; mine: boolean; text: string; at: number; /** On this device only: the Portal has not answered yet. */ waiting?: true }
 
 /** One shared record that someone else added, changed or removed. */
 export interface TeamChange {
@@ -76,6 +81,8 @@ export interface TeamChange {
   back?: true;
   /** The record as it was before what is new, where this device had it. */
   was?: RecordValue;
+  /** Not a change: someone said this about the record. */
+  said?: { key: string; text: string };
 }
 
 export interface TeamRecords {
@@ -100,6 +107,14 @@ export interface TeamRecords {
   news(): TeamChange[];
   /** Brings back a record from `news` that someone removed, for everyone. Nothing happens when it is there again already. */
   putBack(table: string, id: string): Promise<void>;
+  /** What was said about the shared records that are there now, oldest first; about one record when it is named. */
+  comments(table?: string, id?: string): TeamComment[];
+  /** Say something about a shared record. Refused while the Portal is known to be away; when it goes at that moment, it waits like any change. */
+  comment(table: string, id: string, text: string): Promise<void>;
+  /** Take back something this person said. */
+  uncomment(key: string): Promise<void>;
+  /** The shared records with when they last changed, newest first. */
+  records(): { table: string; id: string; value: RecordValue; at: number }[];
   /** This person has read what is new: it counts from here again. */
   readNews(): Promise<void>;
   /** How many private records there are, over every table. */
@@ -145,6 +160,9 @@ const ROOM_ROWS = 2000, ENTRY_BYTES = 64 * 1024, ROOM_BYTES = 4 * 1024 * 1024;
 const WAS_ROWS = 100, WAS_CHARS = 512 * 1024;
 /** How long a record that this person removed is remembered, to say so when someone puts it back. */
 const OWN_MS = 7 * 24 * 60 * 60_000;
+/** The longest comment on a record. Within this many of a full room, the ones on records that are gone make place. */
+export const COMMENT_CHARS = 1000;
+const COMMENTS_SPARE = 50;
 const FULL = "There is no more room in this shared table. Remove records nobody needs.";
 
 export const READ_ONLY = "You can look at these records but not change them.";
@@ -214,6 +232,13 @@ function workspaceScope(s: CollabScope, role: CollabRole, canWrite: boolean): Co
   };
 }
 
+/** One comment as its room keeps it. Who said it is the Portal's word (`by` of the entry), not part of it. */
+function readComment(x: unknown): { table: string; id: string; text: string } | null {
+  if (!isRecord(x) || typeof x.t !== "string" || typeof x.r !== "string" || typeof x.text !== "string") return null;
+  const text = x.text.slice(0, COMMENT_CHARS).trim();
+  return text ? { table: x.t, id: x.r, text } : null;
+}
+
 export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions): Promise<TeamRecords> {
   const { key, tables } = opts;
   if (!KEY_RE.test(key)) throw new CollabError("collab_invalid", "An app's sharing key is 2 to 16 lower-case letters and digits.");
@@ -231,6 +256,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   /** Shared rooms that are open, one per table, while this person uses the team's records. */
   let rooms: Map<string, CollabRoom<RecordValue, unknown>> | null = null;
   let using: "mine" | "team" = "mine";
+  /** What people say about the records, in a room beside the tables. Null where it could not be opened: the records do without. */
+  let talk: CollabRoom<RecordValue, unknown> | null = null;
 
   const workspace = () => host.workspace?.() ?? host.scope().workspaceId;
   const memoryKey = (s: CollabScope) => `team/v1/${key}/${s.key}`;
@@ -238,7 +265,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   // Apart from what the person chose: this is written while they only look, and must never put an older choice back.
   const visitKey = (s: CollabScope) => `${memoryKey(s)}/visit`;
   const roomName = (table: string) => `${key}.t-${table}`;
-  const CONTROL = `${key}.sharing`;
+  const CONTROL = `${key}.sharing`, TALK = `${key}.comments`;
   const path = (s: CollabScope, room: string, action = "") => {
     const q = new URLSearchParams();
     if (s.account) q.set("account", s.account);
@@ -413,6 +440,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     return e instanceof Error ? e : new Error(String(e));
   }
   const live = (r: CollabRoom<RecordValue, unknown>) => r.status === "live";
+  /** The tables, and what is said about them. */
+  const everyRoom = () => [...(rooms?.values() ?? []), ...(talk ? [talk] : [])];
   async function openRooms(): Promise<Map<string, CollabRoom<RecordValue, unknown>>> {
     if (rooms) return rooms;
     if (team && !known.cached) await amend(team, (k) => ({ ...k, cached: true }));
@@ -439,6 +468,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       });
       room.subscribe("access", () => { call(stateSubs); call(tableSubs.get(t) ?? []); });
     }
+    const said = await createCollabRoom<RecordValue>(teamHost, TALK, { scope: "team", presenceMs: 0, validate: (_id, v) => (readComment(v) ? null : "not a comment") }).catch(() => null);
+    if (closed) { for (const r of opened.values()) r.close(); said?.close(); return opened; }
+    said?.subscribe("change", () => { call(stateSubs); look(); });
+    said?.subscribe("status", (e) => { if (e.status === "access-removed") void check(); look(); });
+    said?.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
+    talk = said;
     rooms = opened;
     look();
     return opened;
@@ -518,6 +553,19 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     return [...by].filter(([, name]) => name).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   };
   const toldOf = (w: Was | undefined) => (w && !w.gone && !w.fresh ? { was: w.value, ...(w.back ? { back: true as const } : {}) } : {});
+  /** On records that are there: one that was removed takes its comments out of sight, and brings them along when it is put back. */
+  const comments = (table?: string, id?: string): TeamComment[] => {
+    const self = team?.self?.id, out: TeamComment[] = [];
+    if (using !== "team" || !rooms || !talk) return out;
+    for (const e of talk.entries()) {
+      const c = readComment(e.value);
+      if (!c || (table !== undefined && (c.table !== table || c.id !== id)) || !rooms.get(c.table)?.get(c.id)) continue;
+      // On its way it carries no name yet: it is this person's.
+      const mine = e.pending === true || e.by === self;
+      out.push({ key: e.id, ...c, by: mine ? team?.self?.name ?? "" : nameOf(e.by), mine, at: e.at, ...(e.pending ? { waiting: true as const } : {}) });
+    }
+    return out.sort((a, b) => a.at - b.at);
+  };
   const news = (): TeamChange[] => {
     const v = visit, self = team?.self?.id;
     if (using !== "team" || !rooms || !v || v.round !== known.sharing?.at) return [];
@@ -530,6 +578,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const also = w?.back ? [] : [...new Set([...(w?.by ?? []), e.by])].filter((p) => p !== first && p !== self).map((p) => nameOf(p)).filter(Boolean);
       out.push({ table, id: e.id, by: nameOf(first, e.value), ...(also.length ? { also } : {}), at: e.at, ...toldOf(w), added, value: e.value });
     }
+    for (const c of comments()) if (!c.mine && c.at > v.since) out.push({ table: c.table, id: c.id, by: c.by, at: c.at, added: false, value: rooms.get(c.table)?.get(c.id)?.value ?? {}, said: { key: c.key, text: c.text } });
     for (const [k, w] of was) {
       const cut = k.indexOf("/");
       if (w.gone && w.gone.by !== self && w.at > v.since) out.push({ table: k.slice(0, cut), id: k.slice(cut + 1), by: nameOf(w.gone.by, w.value), at: w.at, added: false, value: w.value, gone: true });
@@ -541,10 +590,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
    * until the Portal tells of them they carry this device's time, which may run ahead of what others do next.
    */
   const last = (): number | undefined => {
-    if (!rooms || [...rooms.values()].some((r) => !live(r))) return undefined;
+    if (!rooms || everyRoom().some((r) => !live(r))) return undefined;
     const self = team?.self?.id;
     let at = 0;
-    for (const r of rooms.values()) for (const e of r.entries()) if (!e.pending && e.by !== self && e.at > at) at = e.at;
+    for (const r of everyRoom()) for (const e of r.entries()) if (!e.pending && e.by !== self && e.at > at) at = e.at;
     for (const w of was.values()) if (w.gone && w.gone.by !== self && w.at > at) at = w.at;
     return at;
   };
@@ -556,7 +605,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     queueMicrotask(() => {
       looking = false;
       if (closed) return;
-      const now = using === "team" ? JSON.stringify([news().map((n) => [n.id, n.at]), here()]) : "";
+      const now = using === "team" ? JSON.stringify([news().map((n) => [n.said?.key ?? n.id, n.at]), here()]) : "";
       if (now !== said) { said = now; call(stateSubs); }
       if (visible && using === "team" && !seeing) seeing = setTimeout(() => { seeing = null; void seen(); }, SEEN_MS);
     });
@@ -577,17 +626,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   /** The app is on screen again, or was opened: after a while away, what came since it was last on screen is what is new. */
   const arrive = (v: Visit | null): Visit | null => (v && Date.now() - v.left > AWAY_MS ? { ...v, since: Math.max(v.since, v.seen), left: Date.now() } : v);
   function closeRooms() {
-    const open = rooms;
+    const open = everyRoom();
     if (keeping) { clearTimeout(keeping); keeping = null; void keepWas(); }
-    rooms = null;
+    rooms = null; talk = null;
     shown = new Map(); was = new Map();
-    for (const r of open?.values() ?? []) r.close();
+    for (const r of open) r.close();
   }
   /** Take the shared records off this device. Changes that never reached the Portal stay, for the SDK to settle. */
   async function forget(s: CollabScope) {
     const ws = workspace();
-    for (const t of tables) {
-      const prefix = `collab/v1/t/${s.key}/${roomName(t)}`;
+    for (const room of [...tables.map(roomName), TALK]) {
+      const prefix = `collab/v1/t/${s.key}/${room}`;
       try {
         const rows = [...await readKvPrefix(host.kv, `${prefix}/e/`, ws), ...await readKvPrefix(host.kv, `${prefix}/a/`, ws)];
         await Promise.all([...rows.map(([k]) => host.kv.delete(k, ws)), host.kv.delete(`${prefix}/meta`, ws)]);
@@ -732,8 +781,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       canShare: canWrite, canStop: shared && canWrite && (known.canManage === true || s.by.id === me().id), canDelete: canWrite && known.canManage === true,
       kept: !!team && s?.on === false && !s.gone,
       ...(notice ? { notice } : {}),
-      unsent: open.reduce((n, r) => n + r.unsent().length, 0),
-      news: news().length, here: here().map((p) => p.name),
+      unsent: using === "team" ? everyRoom().reduce((n, r) => n + r.unsent().length, 0) : 0,
+      news: news().length, here: here().map((p) => p.name), talk: using === "team" && !!talk,
     };
   };
   const needTeam = (): CollabScope => {
@@ -780,7 +829,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
   async function erase(s: CollabScope) {
     const left = "Sharing is off, but the shared records could not be deleted. Press Share to find Delete the ones shared before.";
-    try { for (const t of tables) await request("DELETE", path(s, roomName(t))); } catch { throw new Error(left); }
+    try { for (const room of [TALK, ...tables.map(roomName)]) await request("DELETE", path(s, room)); } catch { throw new Error(left); }
     if (known.sharing && !(await write(s, { ...known.sharing, on: false, gone: true }).catch(() => false))) throw new Error(left);
     call(stateSubs);
   }
@@ -822,6 +871,32 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const code = Array.isArray(r.rejected) && isRecord(r.rejected[0]) ? String(r.rejected[0].code) : "";
       throw new Error(code === "conflict" ? CHANGED_FIRST : code === "forbidden" ? READ_ONLY : "The change was not saved. Try again.");
     },
+    comments,
+    async comment(t, id, said) {
+      const text = said.trim(), room = talk;
+      if (!text) throw new Error("Write your comment first.");
+      if (text.length > COMMENT_CHARS) throw new Error(`A comment takes ${COMMENT_CHARS.toLocaleString("en-US")} letters, and this one has ${text.length.toLocaleString("en-US")}. Make it shorter.`);
+      if (!room || using !== "team") throw new Error(using === "team" ? OPENING : "These records are not shared.");
+      if (room.readOnly) throw new Error(READ_ONLY);
+      // Said now or not at all: a question that arrives a day later answers nothing.
+      if (offline || !live(room)) throw new Error(OFFLINE);
+      if (!roomOf(t)?.get(id)) throw new Error("Someone removed this record.");
+      const all = room.entries();
+      if (all.length >= ROOM_ROWS - COMMENTS_SPARE && everyRoom().every(live)) {
+        const idle = all.filter((e) => { const c = readComment(e.value); return !c || !rooms?.get(c.table)?.get(c.id); }).sort((a, b) => a.at - b.at).slice(0, COMMENTS_SPARE);
+        if (idle.length) await room.batch(idle.map((e) => ({ op: "del" as const, id: e.id }))).catch(() => {});
+        else if (all.length >= ROOM_ROWS) throw new Error("There is no room for more comments here. Take back ones nobody needs.");
+      }
+      try { await room.update(`c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, { t, r: id, text }); } catch (e) { throw plain(e); }
+    },
+    async uncomment(k) {
+      const room = talk, e = room?.get(k);
+      if (!room || !e) return;
+      if (!e.pending && e.by !== team?.self?.id) throw new Error("Only the person who said it can take it back.");
+      if (offline || !live(room)) throw new Error(OFFLINE);
+      try { await room.remove(k); } catch (x) { throw plain(x); }
+    },
+    records: () => (using === "team" && rooms ? [...rooms].flatMap(([table, room]) => room.entries().map((e) => ({ table, id: e.id, value: e.value, at: e.at }))).sort((a, b) => b.at - a.at) : []),
     room: ROOM_ROWS,
     async many(t, ops, saved) {
       const room = roomOf(t);
@@ -921,7 +996,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     dismiss() { if (notice) { notice = undefined; call(stateSubs); } },
     resend: () => step(async () => {
       let newer = 0;
-      for (const room of rooms?.values() ?? []) for (const w of room.unsent()) {
+      for (const room of everyRoom()) for (const w of room.unsent()) {
         const there = room.get(w.id);
         // Someone changed that record later. What this change started from is not known any more, so theirs stays.
         if (there && there.at > w.at && there.by !== me().id) { newer++; continue; }
@@ -935,7 +1010,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       call(stateSubs);
     }),
     letGo: () => step(async () => {
-      for (const room of rooms?.values() ?? []) if (room.unsent().length) await room.discardUnsent();
+      for (const room of everyRoom()) if (room.unsent().length) await room.discardUnsent();
       notice = undefined;
       call(stateSubs);
     }),

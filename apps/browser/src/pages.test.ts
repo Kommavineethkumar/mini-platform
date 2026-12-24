@@ -320,6 +320,24 @@ describe("native webview placement", () => {
     expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ agent: true, private: false }));
   });
 
+  it("says a page's form is clean only when the page answers so in time", async () => {
+    const { FORM_CHECK_MS } = await import("./tabManager");
+    await open("ask", "https://ask.fixture.invalid/");
+    await vi.waitFor(() => expect(P.pages.value.ask?.wvId).toBeTruthy());
+    const previous = wv.eval.getMockImplementation();
+    const says = (answer: () => Promise<unknown>) => { wv.eval.mockImplementation(answer); return P.formIsClean("ask"); };
+    try {
+      expect(await says(async () => false)).toBe(true);
+      expect(await says(async () => true)).toBe(false);
+      expect(await says(async () => ({}))).toBe(false);
+      expect(await says(async () => { throw new Error("gone"); })).toBe(false);
+      vi.useFakeTimers();
+      const late = says(() => new Promise(() => {}));
+      await vi.advanceTimersByTimeAsync(FORM_CHECK_MS);
+      expect(await late).toBe(false);
+    } finally { vi.useRealTimers(); if (previous) wv.eval.mockImplementation(previous); }
+  });
+
   it("leaves a background tab awake when the mocked Host reports a same-address load during its clean-form check", async () => {
     const { FORM_DIRTY_SCRIPT } = await import("./tabManager");
     const url = "https://form.fixture.invalid/";

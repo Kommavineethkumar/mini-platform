@@ -21,6 +21,8 @@ export interface SnapshotFilter {
   quiet?: number;
   /** Since you last looked (Labs) is on: tasks that changed since the sharer's last visit. */
   since?: true;
+  /** Following is on: the tasks the sharer follows. */
+  following?: true;
   /** A day pressed on Due dates ahead (Labs): that day, or "past" for tasks past their date. */
   due?: DueOn;
   milestone?: "none" | Pick<Milestone, "id" | "title">;
@@ -56,6 +58,7 @@ export function describeFilter(f: SnapshotFilter): string {
   for (const q of QUICK_FILTERS) if (f.quick.includes(q.id)) parts.push(q.label);
   if (f.quiet) parts.push(`Gone quiet for ${f.quiet} days`);
   if (f.since) parts.push("Changed since the last visit");
+  if (f.following) parts.push("Followed by the sharer");
   if (f.due) parts.push(dueWords(f.due));
   if (f.field?.value) parts.push(`${f.field.name}: ${f.field.value}`);
   if (f.query.trim()) parts.push(`“${f.query.trim()}”`);
@@ -97,6 +100,7 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
       ...(i.filter.kind ? { kind: i.filter.kind } : {}),
       ...(i.filter.quiet ? { quiet: i.filter.quiet } : {}),
       ...(i.filter.since ? { since: true } : {}),
+      ...(i.filter.following ? { following: true } : {}),
       ...(i.filter.due ? { due: i.filter.due } : {}),
       ...(i.filter.milestone ? { milestone: i.filter.milestone } : {}),
     },

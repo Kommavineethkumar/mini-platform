@@ -54,6 +54,8 @@ the workspace, and nothing of a folder anywhere else. Coming into a project open
 
 The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
+The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
+copy of a download from one of the project's pages can go in its `downloads` folder.
 
 **An app made in Builder for a project** goes in it:
 
@@ -253,6 +255,38 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   shown while presenting, locked, or with someone beside the person. No app and no agent is told of it.
 * **From a project of one's own** in a team's workspace the same press asks which of the team's projects it goes in.
 
+## Copying a project to another workspace
+
+A project lives in one workspace. "Copy to another workspace…" in its menu, or "Copy Trip to another workspace…" in the palette, takes it to
+another one, so nobody starts over by hand. It is there only with another workspace, and not while presenting, locked, or with someone beside
+the person. A person's side of a team's project can be copied too, as a project of their own.
+
+| Goes along | Stays |
+| --- | --- |
+| Its name, colour and what it is for | Notes, chats, boards, files and the rest: they belong to that workspace |
+| Its pages, as links: the cleaned address and the name | The tabs themselves |
+| Its apps made in Builder, as copies ([builder-carry.md](builder-carry.md)) | What people put in those apps, the chats with Builder and earlier versions |
+| Its other apps, when they are on there | Apps that are off or not there, named in the window |
+| How the Agent should work in it | Which copies a team has, the team it belongs to, and the projects it may ask |
+| Its folder, variables and setup commands, on their own tick | |
+
+* **The window says it first.** Pages, apps and the environment each have a tick. The folder, variables and commands belong to the work on this
+  computer, so their tick starts off for a team's workspace and on for a personal one. What stays is counted by name. Nothing is written
+  before **Copy to Garden**.
+* **A project with that name there**, the team's own among them: "Add to it" puts in only what is missing and leaves that project's own words,
+  colour and environment. "Make another" gets "Trip 2".
+* **Apps** need the Builder setting `labsCarry` here and Builder on there. Without the setting they are only counted under what stays. With Builder
+  off there the window says so. A copy that is there already is brought to this version. One that was changed there is left as it is, put in
+  the project, and named afterwards.
+* **One that fails undoes nothing.** The project and its pages are kept first, then the apps one by one. When something did not go, the window
+  stays, lists what was copied and what was not, and "Try again" copies only what failed. Else it closes with "Trip is in Garden too" and
+  "Open it there".
+* **Who sees it.** Only the person. In a team's workspace it is on this device like every project, until they press Share on a thing.
+* **What is never written.** A file from a newer Mini there stays as it is, and the limits hold (60 projects, 300 things in one).
+
+Code: `state/carryProject.ts` (what goes and the words), `receiveProject` in `state/projects.ts`, `carryProjectTo` in `state/projectsStore.ts`,
+`frame/CarryProject.tsx`, and `builder.app.parcel.v1` in Builder's worker. Checked end to end by `tools/e2e/project-carry.e2e.mjs`.
+
 ## The sidebar
 
 * **The shelf.** Each project is a row: a tile in its own colour, with a line inside for each app, and under its name a band whose
@@ -260,6 +294,7 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   "more". In the tabs-only sidebar the shelf is one folded line, which opens by itself when a tab is held over it.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
+* **The home page** is the project's too while the window is in it: [home.md](home.md), "Inside a project".
 * **Adding.** From an app, see "From inside an app". Here: drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
   and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
