@@ -27,7 +27,19 @@ export class FakeRoom {
     return row;
   });
   remove = vi.fn(async (id: string) => { this.rows = this.rows.filter((r) => r.id !== id); this.tell(); });
-  batch = vi.fn(async () => {});
+  /** As the room does it on this device: in order, each against the version it was read at, and told of as it lands. */
+  batch = vi.fn(async (ops: { op: "set" | "del"; id: string; value?: unknown; ifSeq?: number }[], o?: { onApplied?: (i: number, seq: number) => void }): Promise<void> => {
+    let refused = false;
+    for (const [i, op] of ops.entries()) {
+      if (op.ifSeq !== undefined && op.ifSeq !== (this.get(op.id)?.seq ?? 0)) { refused = true; continue; }
+      const seq = ++this.seq;
+      const rest = this.rows.filter((r) => r.id !== op.id);
+      this.rows = op.op === "del" ? rest : [...rest, { id: op.id, value: op.value, seq }];
+      o?.onApplied?.(i, seq);
+    }
+    this.tell();
+    if (refused) throw new Error("Someone else changed it.");
+  });
   subscribe = () => () => {};
   close = () => {};
 }
@@ -65,6 +77,8 @@ export const lab = {
   /** What the installed apps can do. */
   actions: [] as { id: string }[],
   openView: vi.fn(),
+  /** What an intent answers. */
+  sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
   toast: undefined as ((text: string, action?: string) => void) | undefined,
   onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
@@ -127,6 +141,7 @@ export const sdkMock = (real: object) => ({
       lab.onViewParams.add(cb);
       return () => { lab.onViewParams.delete(cb); };
     },
+    intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
       room: async (name: string) => {
         lab.opened.push(name);
@@ -212,6 +227,7 @@ export function setUp(now: number, width = 1200) {
   lab.apps = [];
   lab.actions = [];
   lab.openView.mockReset();
+  lab.sendIntent.mockReset().mockResolvedValue({ ok: true, handler: null });
   lab.toast = undefined;
   root = document.createElement("div");
   document.body.append(root);

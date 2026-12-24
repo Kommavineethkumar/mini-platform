@@ -26,7 +26,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
   it("carries a page, its reason and its readers from one to the other", async () => {
     const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
     asha.askTeamPage({ url: "https://me:pw@tides.example/tables?access_token=abc&day=5", title: "Tide tables" });
-    const offer = asha.teamAsk.value!.offer;
+    const offer = asha.teamAsk.value?.offer;
+    if (!offer) throw new Error("no offer to add");
     expect(await asha.addTeamPage(offer, offer.title, "For the Friday sailing")).toBeNull();
     const row = await until("the page at Ben's", () => ben.teamPages.value[0], 20_000);
     expect(row).toMatchObject({ url: "https://tides.example/tables?day=5", title: "Tide tables", why: "For the Friday sailing", mine: false, read: false, by: { name: "Asha" } });
