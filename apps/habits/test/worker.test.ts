@@ -365,6 +365,6 @@ describe("the manifest", () => {
     }
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify", "actions.invoke"]);
     // It may ask two things of other apps, both of which only read.
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: Object.values(ASKS).map((a) => a.action) });
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: [...Object.values(ASKS).map((a) => a.action), "schedule.event.create.v1"] });
   });
 });

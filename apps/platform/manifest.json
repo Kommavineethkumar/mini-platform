@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.38.0",
+  "version": "1.40.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2785,6 +2785,10 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
@@ -3373,6 +3377,10 @@
                 "open": {
                   "type": "boolean",
                   "description": "It can still be answered."
+                },
+                "closes": {
+                  "type": "string",
+                  "description": "When it closes by itself, or did, where whoever asked said so."
                 },
                 "people": {
                   "type": "integer",
@@ -4105,6 +4113,9 @@
         "properties": {
           "query": {
             "type": "string"
+          },
+          "filter": {
+            "type": "string"
           }
         }
       },
@@ -4245,9 +4256,47 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
+                    }
+                  }
+                },
+                "answers": {
+                  "type": "object",
+                  "description": "The message this one answers. Empty when it is further back than this page.",
+                  "properties": {
+                    "seq": {
+                      "type": "integer"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "How it starts."
+                    }
+                  }
+                },
+                "marks": {
+                  "type": "array",
+                  "description": "What people put on it, with who. A 👍 or ✅ is often somebody's whole answer; say it as that and no more.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "mark": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }
@@ -4415,6 +4464,17 @@
             "type": "string",
             "maxLength": 128,
             "description": "The app's view that shows the item, for an item the team does not have yet."
+          },
+          "replyTo": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "To answer one comment: its seq in the discussion. The answer stands under it, and whoever wrote it is told. Give answering with it."
+          },
+          "answering": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "The words of the comment that replyTo is, exactly as they were read. The person sees them."
           }
         },
         "required": [
@@ -4720,6 +4780,10 @@
                   "type": "boolean",
                   "description": "It can still be answered."
                 },
+                "closes": {
+                  "type": "string",
+                  "description": "When it closes by itself, or did, where whoever asked said so."
+                },
                 "people": {
                   "type": "integer",
                   "description": "How many people picked something."
@@ -4801,6 +4865,11 @@
           "several": {
             "type": "boolean",
             "description": "true when each person may pick more than one. One each when left out."
+          },
+          "closes": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "When it closes by itself, at most 30 days from now, with the person's time zone. Left out, it stays open until they close it, or for 30 days."
           },
           "view": {
             "type": "string",
@@ -4942,6 +5011,10 @@
                 "type": "boolean",
                 "description": "It can still be answered."
               },
+              "closes": {
+                "type": "string",
+                "description": "When it closes by itself, or did, where whoever asked said so."
+              },
               "people": {
                 "type": "integer",
                 "description": "How many people picked something."
@@ -5052,6 +5125,10 @@
               "open": {
                 "type": "boolean",
                 "description": "It can still be answered."
+              },
+              "closes": {
+                "type": "string",
+                "description": "When it closes by itself, or did, where whoever asked said so."
               },
               "people": {
                 "type": "integer",
@@ -5253,6 +5330,10 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
@@ -5262,6 +5343,40 @@
                 "unread": {
                   "type": "boolean",
                   "description": "The person has not read it yet."
+                },
+                "answers": {
+                  "type": "object",
+                  "description": "The message this one answers. Empty when it is further back than this page.",
+                  "properties": {
+                    "seq": {
+                      "type": "integer"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "How it starts."
+                    }
+                  }
+                },
+                "marks": {
+                  "type": "array",
+                  "description": "What people put on it, with who. A 👍 or ✅ is often somebody's whole answer; say it as that and no more.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "mark": {
+                        "type": "string"
+                      },
+                      "by": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -5313,7 +5428,7 @@
     {
       "id": "platform.team.message.send.v1",
       "title": "Send a message",
-      "description": "Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. The person is asked first and sees who gets it and the words; the message says that it came through you. For something about an item use platform.team.discussion.reply.v1, and about a task the person gave platform.team.task.ask.v1, so that it stands beside it.",
+      "description": "Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. With replyTo it answers one message there, which is clearer than a new message where several things are talked about. The person is asked first and sees who gets it and the words; the message says that it came through you. For something about an item use platform.team.discussion.reply.v1, and about a task the person gave platform.team.task.ask.v1, so that it stands beside it.",
       "input": {
         "type": "object",
         "properties": {
@@ -5341,6 +5456,17 @@
             },
             "maxItems": 10,
             "description": "In a channel: who of the @names in the text is told, by name or email address."
+          },
+          "replyTo": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "To answer one message of that conversation: its seq. The answer stands under it, and whoever wrote it is told. Give answering with it."
+          },
+          "answering": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "The words of the message that replyTo is, exactly as they were read. The person sees them."
           }
         },
         "required": [
@@ -5389,7 +5515,7 @@
     {
       "id": "platform.team.message.correct.v1",
       "title": "Correct a message",
-      "description": "Gives a message that an agent sent for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.",
+      "description": "Gives a message, or a comment beside an item, that an agent wrote for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.",
       "input": {
         "type": "object",
         "properties": {
@@ -5397,12 +5523,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. For a comment: the item's title. The person sees it when they are asked."
           },
           "conversation": {
             "type": "string",
             "maxLength": 128,
-            "description": "The conversation it is in: its id from platform.team.messages.v1."
+            "description": "For a message in Messages: the id of the conversation it is in, from platform.team.messages.v1."
+          },
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "For a comment beside an item, in place of conversation: the id of the app the item is in. Give key with it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "With app: the item's key."
           },
           "seq": {
             "type": "integer",
@@ -5432,7 +5568,6 @@
         },
         "required": [
           "to",
-          "conversation",
           "seq",
           "was",
           "text"
@@ -5471,7 +5606,7 @@
     {
       "id": "platform.team.message.takeback.v1",
       "title": "Take a message back",
-      "description": "Takes back a message the person sent, or an agent sent for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.",
+      "description": "Takes back a message the person sent, or a comment of theirs beside an item, or one an agent wrote for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.",
       "input": {
         "type": "object",
         "properties": {
@@ -5479,12 +5614,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. For a comment: the item's title. The person sees it when they are asked."
           },
           "conversation": {
             "type": "string",
             "maxLength": 128,
-            "description": "The conversation it is in: its id from platform.team.messages.v1."
+            "description": "For a message in Messages: the id of the conversation it is in, from platform.team.messages.v1."
+          },
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "For a comment beside an item, in place of conversation: the id of the app the item is in. Give key with it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "With app: the item's key."
           },
           "seq": {
             "type": "integer",
@@ -5500,7 +5645,6 @@
         },
         "required": [
           "to",
-          "conversation",
           "seq",
           "was"
         ],
@@ -5804,6 +5948,10 @@
                       "type": "boolean",
                       "description": "It can still be answered."
                     },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
+                    },
                     "people": {
                       "type": "integer",
                       "description": "How many people picked something."
@@ -5998,6 +6146,10 @@
                     "open": {
                       "type": "boolean",
                       "description": "It can still be answered."
+                    },
+                    "closes": {
+                      "type": "string",
+                      "description": "When it closes by itself, or did, where whoever asked said so."
                     },
                     "people": {
                       "type": "integer",
@@ -6341,6 +6493,10 @@
               "open": {
                 "type": "boolean",
                 "description": "It can still be answered."
+              },
+              "closes": {
+                "type": "string",
+                "description": "When it closes by itself, or did, where whoever asked said so."
               },
               "people": {
                 "type": "integer",

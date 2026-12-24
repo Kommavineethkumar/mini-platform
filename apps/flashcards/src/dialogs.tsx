@@ -26,7 +26,7 @@ export function Ask({ title, sub, verb, typed, act, onClose, children }: { title
 /** Under the title, for a card that others have too. `who` wrote it last. */
 export const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
-export function EditCard({ card, sub, below, onSave, onClose }: { card: Card; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+export function EditCard({ card, sub, below, onSave, onClose }: { card: Pair; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
   const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
   return (

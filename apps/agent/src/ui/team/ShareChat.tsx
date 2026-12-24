@@ -1,6 +1,6 @@
 // "Share with <workspace>…": every message as it would go, word for word, each with its own tick, and one button that sends them.
 // Until that button nothing leaves this device.
-import { ago, Banner, Button, Checkbox, Dialog, EmptyPanel, Field, Icon, LinkButton, Spinner } from "@mini/kit";
+import { ago, Banner, Button, Checkbox, Dialog, EmptyPanel, Field, Icon, LinkButton, Select, Spinner } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Mine } from "../../core/team/device";
 import { shareWords, TOO_LONG } from "../../core/team/jobs";
@@ -12,12 +12,19 @@ import "./team.css";
 
 /** Past this a message is cut on screen, with a button that shows the rest: what goes can always be read in full. */
 const LONG = 420;
+/** How long it stays shared, in days. */
+const TERMS = [{ value: "1", label: "For a day" }, { value: "7", label: "For a week" }, { value: "30", label: "For a month" }] as const;
+const DAY_MS = 86_400_000;
+type Term = "open" | "as" | (typeof TERMS)[number]["value"];
+/** "2 January", with the hour when it is close. */
+export const endDay = (at: number, now = Date.now()): string => new Date(at).toLocaleString(undefined, at - now < 2 * DAY_MS ? { weekday: "long", hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "long" });
 type Ready = { title: string; choices: Extract<Choices, { ok: true }>; before?: { chat: SharedChat; mine: Mine }; from?: SharedChat };
 
 export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; chatId: string; onDone: (chat: SharedChat, updated: boolean, /** What did not go along, for the person. */ missed?: string) => void; onClose: () => void }) {
   const [found, setFound] = useState<Ready | string>();
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
+  const [term, setTerm] = useState<Term>("open");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   /** Undefined until the person changes it. */
   const [carries, setCarries] = useState<boolean>();
@@ -37,6 +44,7 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
       const { choices, before, from } = next, kept = new Set(before?.mine.kept);
       setTitle(before?.chat.title ?? (cleanLine(next.title, NAME_MAX) || "Chat"));
       setNote(before?.chat.note ?? "");
+      setTerm(before?.chat.until ? "as" : "open");
       setTicked(new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => !kept.has(id))));
       setFound({ title: next.title, choices, ...(before ? { before } : {}), ...(from ? { from } : {}) });
     }, () => { if (live) setFound("This chat can't be opened right now. Try again in a moment."); });
@@ -65,8 +73,8 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
     setSending(true);
     try {
       const plain = going.map(({ who, text, at }): SharedTurn => ({ who, text, ...(at ? { at } : {}) }));
-      const ids = going.map((t) => t.id);
-      const done = await host.send({ title: name, note: cleanLine(note, NOTE_MAX), turns: plain, ...(along ? { stands: along.items } : {}), mine: { chat: chatId, sent: along ? [...ids, STANDS] : ids, kept: [...turns.map((t) => t.id), STANDS].filter((id) => !ticked.has(id)) } }, before?.chat, mine.signal);
+      const ids = going.map((t) => t.id), until = term === "as" ? before?.chat.until : term === "open" ? undefined : Date.now() + Number(term) * DAY_MS;
+      const done = await host.send({ title: name, note: cleanLine(note, NOTE_MAX), ...(until ? { until } : {}), turns: plain, ...(along ? { stands: along.items } : {}), mine: { chat: chatId, sent: along ? [...ids, STANDS] : ids, kept: [...turns.map((t) => t.id), STANDS].filter((id) => !ticked.has(id)) } }, before?.chat, mine.signal);
       const chat = done ?? before?.chat;
       // The chat is shared by now. That it goes on from another one is worth saying, and no reason to call the rest a failure.
       const missed = chat && from ? await host.follow(chat, carry ? from : undefined).then(() => undefined, () => `“${from.title}” couldn't be linked. Update the shared chat to try again.`) : undefined;
@@ -86,6 +94,9 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
         : <div class="tc-share">
           <Field label="Name" value={title} onInput={(text) => setTitle(text.slice(0, NAME_MAX))} disabled={sending} />
           <Field label="Note (optional)" value={note} onInput={(text) => setNote(text.slice(0, NOTE_MAX))} placeholder="What to look at first" disabled={sending} />
+          <Select<Term> label="How long" value={term} disabled={sending} onChange={setTerm}
+            options={[...(before?.chat.until ? [{ value: "as" as const, label: `Until ${endDay(before.chat.until)}, as it is now` }] : []), { value: "open", label: "Until I stop sharing it" }, ...TERMS]}
+            hint={term === "open" ? undefined : `After that nobody in ${host.team} sees it, and the copy is removed the next time you open your Agent here. What someone added to a chat of their own stays with them.`} />
           <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. Steps, files, pictures and attachments stay with you.</p>
           {from && <section class={carry ? "tc-choice" : "tc-choice out"} aria-label="What it continues">
             <Checkbox checked={carry} disabled={sending} onChange={setCarries} label={<span class="tc-who"><strong>Continues “{from.title}”</strong><small>Shared by {from.by.name}</small></span>} />

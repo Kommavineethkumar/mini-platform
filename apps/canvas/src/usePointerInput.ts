@@ -28,7 +28,8 @@ import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { turnOf } from "./transform";
+import { checkAt, toggled } from "./checklist";
+import { apply as through, invert, turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
@@ -611,6 +612,21 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { store, vpRef, canvasRef } = hostRef.current;
     return labelUnder(store.current, at, vpRef.current.zoom, (text) => measureFor(fontOf(canvasRef.current))(text));
   };
+  /** The box of a checklist (checklist.ts) under a canvas point: its note, and which line it is on. Only where a press may tick it. */
+  const checkUnder = (at: Pt): { id: ShapeId; line: number } | null => {
+    const { store, vpRef, canvasRef, toolRef, annotating, roomRef, readOnly } = hostRef.current, layout = store.current;
+    if (readOnly || roomRef.current?.readOnly || toolRef.current !== "select" || annotating.current.picking) return null;
+    const id = hitTest(layout, at.x, at.y, 0, true), s = id ? layout.doc.get(id) : undefined, m = id ? layout.transform(id) : undefined;
+    if (!id || !m || isLocked(s)) return null;
+    const line = checkAt(s, through(invert(m), at), vpRef.current.zoom, (px) => measureFor(fontOf(canvasRef.current), px));
+    return line === null ? null : { id, line };
+  };
+  /** The box a press went down on, ticked when it is let go without having moved. */
+  const checking = useRef<{ id: ShapeId; line: number } | null>(null);
+  const tick = ({ id, line }: { id: ShapeId; line: number }) => {
+    const s = hostRef.current.store.current.doc.get(id), next = isBox(s) && s.text ? toggled(s.text, line) : null;
+    if (next && hostRef.current.commit([{ op: "update", id, patch: { text: next.text } }])) hostRef.current.sayMeasure?.(`${next.item}: ${next.done ? "done" : "not done"}.`);
+  };
   /** What a press at a canvas point takes hold of: a line by its label, the topmost shape there, or a frame by its name. */
   const shapeAt = (at: Pt): ShapeId | null => {
     const hit = labelAt(at) ?? hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
@@ -794,6 +810,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const turn = !handle && !end && e.button === 0 && !!turnUnder(at, wide);
     setTurnHot(null);
     const label = hit && hit === labelAt(at) ? layout.path(hit) : undefined;
+    checking.current = e.button === 0 && !e.shiftKey && !e.altKey && !spaceDown.current && !handle && !end && !turn ? checkUnder(at) : null;
     dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}), ...(hit && label ? { label: { id: hit, mid: label.mid } } : {}) });
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -821,7 +838,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const free = now.kind === "idle" && !cursor && toolRef.current === "select" && e.pointerType !== "touch" && !annotating.current.picking;
     const over = free ? shapeAt(at) : null;
     // An open hand over a line's label: it slides along its line.
-    const shows = over && !hostRef.current.readOnly && over === labelAt(at) ? "grab" : cursor;
+    const shows = over && !hostRef.current.readOnly && over === labelAt(at) ? "grab" : over && checkUnder(at) ? "pointer" : cursor;
     const el = canvasRef.current;
     if (el && el.style.cursor !== shows) el.style.cursor = shows;
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
@@ -921,7 +938,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (mode.current.kind === "connecting" && canvasRef.current) {
       const at = toWorld(local(e));
       dispatch({ type: "up", release: { at, ...aimAt(store.current, at, startOf(store.current, mode.current)) } });
-    } else dispatch({ type: "up" });
+    } else {
+      const m = mode.current, box = checking.current;
+      dispatch({ type: "up" });
+      if (box && (m.kind === "idle" || (m.kind === "dragging" && !m.moved))) tick(box);
+    }
+    checking.current = null;
     if (canvasRef.current) canvasRef.current.style.cursor = "";
     hover(null);
   };
@@ -942,6 +964,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const free = toolRef.current === "select" && mode.current.kind === "idle" && !annotating.current.picking && !laserRef?.current && !voteRef?.current;
     if (hit && free && hostRef.current.openThing?.(hit)) return;
     if (readOnly) return;
+    // Two quick presses on a checklist's box are two presses, not a way into the words.
+    if (free && checkUnder(at)) return;
     // On a frame's name: name the frame.
     const named = nameAt(at, hit);
     if (named) { dispatch({ type: "edit", id: named }); return; }

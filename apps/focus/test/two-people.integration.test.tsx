@@ -107,6 +107,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a note that can't wait reaches someone 
     // Ben's own block of a moment ago may still be on a list: it is Asha's line that counts, and hers alone.
     await until("Asha on the others' lists", () => [ben, cara, vic].every((p) => /^Asha until /.test(p.lines().join())));
     const spots = await ben.mini.collab.room("in-focus", { presenceMs: 0 });
+    await until("her entry in the room just opened", () => (spots.get(t.of("Asha").id)?.value as { reach?: string[] } | undefined)?.reach);
     expect((spots.get(t.of("Asha").id)?.value as { reach?: string[] } | undefined)?.reach).toEqual([t.of("Ben").id]);
 
     // Cara is not offered it, and even a mark that was written past her page changes nothing.
@@ -200,6 +201,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("leave a note for someone in focus", asy
     await until("cleared for both", () => !has(again, ".notes-for-me") && !has(ben, ".notes-left"));
     // Ben alone reads that she has read it, and what it said is nowhere any more.
     await until("Ben told", () => has(ben, ".notes-read")?.textContent === "Asha has read your note. OK");
+    // This is a connection of its own, and it can hear of it a moment after Ben's page does.
+    await until("the note gone here too", () => room.entries().every((e) => e.by !== id("Ben")));
     expect(room.entries().map((e) => [e.by, e.value])).toEqual([[id("Asha"), { read: id("Ben"), name: "Asha" }]]);
     for (const p of [again, cara, vic]) expect(has(p, ".notes-read")).toBeNull();
     await ben.press("OK");
