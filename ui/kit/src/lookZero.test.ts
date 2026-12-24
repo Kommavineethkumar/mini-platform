@@ -68,7 +68,7 @@ const ADDED_RULES: readonly string[] = [
   ".plan-times p{padding-bottom: var(--sp-1);}",
   ".plan-wait{height: var(--menu-row);display: flex;align-items: center;padding: 0 var(--sp-2);}",
   // Time set aside in Schedule (Labs): one button on a line of its own, whose words may take two lines (asideTime.css).
-  ".btn.mini-aside{align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
+  ".btn.mini-aside{margin-inline-start: calc(-1 * var(--sp-2));align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
