@@ -26,7 +26,7 @@ import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
-import type { PersonalHeld } from "./personal";
+import type { DeletedTask, PersonalHeld } from "./personal";
 
 const NEW_AGENT = "agent:+new";
 
@@ -47,7 +47,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   milestones?: Milestone[];
   /** Whether to offer "Approve for Agent" on a high risk task (admins, managers, approvers). The portal still decides. */
   canApprove?: boolean;
-  onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
+  onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void;
+  /** `was` is the task with its comments, when this board can put it back. */
+  onDeleted: (id: string, was?: DeletedTask) => void;
   onReviewCompletion?: (column: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
@@ -580,9 +582,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     sendingDelete.current = true;
     setDeletion({ ...deletionHere, phase: "sending" });
     try {
-      if (personal) await api.deleteTask(task.id);
+      let was: DeletedTask | undefined;
+      if (personal) was = (await api.deleteTask(task.id) as { was?: DeletedTask } | undefined)?.was;
       else await api.deleteReviewedTask!(task.id, review!.reviewedDeletion);
-      if (currentDeletion(generation)) { setDeletion(undefined); onDeleted(task.id); }
+      if (currentDeletion(generation)) { setDeletion(undefined); if (was) onDeleted(task.id, was); else onDeleted(task.id); }
     } catch (e) {
       if (!currentDeletion(generation)) return;
       const issue = e as { code?: string; status?: number };
@@ -1047,7 +1050,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           {deletionHere.phase === "loading" ? <p role="status">Checking the current shared task…</p>
             : deletionHere.phase === "expired" ? <p role="alert">The task or its shared records changed. Nothing was deleted. Close this dialog and review the task again.</p>
             : deletionHere.phase === "unknown" ? <p role="alert">Deletion wasn’t confirmed. Close and refresh the board to check whether the task is still there. Mini won’t send the request again.</p>
-            : personal ? <><span class="muted">It is removed from your personal board on this device, with its comments.</span>{deleteNote && <p class="muted tb-surface-delete">{deleteNote}</p>}</>
+            : personal ? <><span class="muted">It is removed from your personal board on this device, with its comments. You can undo this for a moment afterwards.</span>{deleteNote && <p class="muted tb-surface-delete">{deleteNote}</p>}</>
             : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.
                 Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
         </Dialog>
