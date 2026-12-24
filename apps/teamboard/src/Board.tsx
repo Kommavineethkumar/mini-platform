@@ -1155,6 +1155,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => window.clearTimeout(t);
   }, [undo]);
 
+  /** A deleted card takes the keyboard's place with it: the card after it (or before it) in its list gets the focus. */
+  const focusBeside = (id: string) => {
+    const gone = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
+    const list = [...(gone?.closest(".col, .tv, .tl-un, .tl-grid") ?? document).querySelectorAll<HTMLElement>("[data-task]")];
+    const at = gone ? list.indexOf(gone) : -1;
+    const beside = at < 0 ? undefined : list[at + 1] ?? list[at - 1];
+    window.setTimeout(() => { if (beside?.isConnected && document.activeElement === document.body) beside.focus({ preventScroll: true }); }, 0);
+  };
   /** Plain arrows on a card go to the card above or below, or to the one level with it in the next column that has any. */
   const onKeyGo = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || !(e.currentTarget instanceof HTMLElement)) return;
@@ -1573,7 +1581,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
-          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
+          onDeleted={(id) => { focusBeside(id); setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>

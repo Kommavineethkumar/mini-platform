@@ -42,12 +42,14 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
 }
 
 /** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
-export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns }: {
+export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns, doneColumn }: {
   task: Task; tasks: Task[]; api: Pick<BoardApi, "addDependency" | "removeDependency">; canEdit: boolean; onChanged: (t: Task) => void;
   /** Opens a blocker. Offered only for one on this board the reader can see (the portal lists no other). */
   onOpenTask?: (id: string) => void;
   /** Present only with the mounted Board's confirmed, non-optimistic task list. */
   confirmedColumns?: Column[];
+  /** Where finished work sits: it is offered last. */
+  doneColumn?: string | undefined;
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
@@ -93,7 +95,8 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     }
     return { column: column[0].name, due };
   };
-  const matches = useMemo(() => blockerCandidates(tasks, task, query).slice(0, 6), [tasks, task, query]);
+  const matches = useMemo(() => blockerCandidates(tasks, task, query)
+    .sort((a, b) => Number(a.column === doneColumn) - Number(b.column === doneColumn)).slice(0, 6), [tasks, task, query, doneColumn]); // finished work holds nothing up: it comes last
   const full = blockers.length >= MAX_DEPENDENCIES;
   const latestTask = useRef(task);
   latestTask.current = task;
@@ -164,6 +167,14 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
         <Icon name="search" size={13} />
         <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80} disabled={!finderAvailable}
           onInput={(e) => changeQuery(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            // Enter takes the first task found; Down goes into the list
+            if (e.isComposing || queryComposing || (e.key !== "Enter" && e.key !== "ArrowDown") || !query.trim()) return;
+            e.preventDefault();
+            const first = matches[0];
+            if (e.key === "ArrowDown") e.currentTarget.closest(".dep-add")?.querySelector<HTMLElement>(".dep-opt")?.focus();
+            else if (first && !busy && !e.repeat) void add(first);
+          }}
           onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
       </span>
       {!queryComposing && query.trim() && (

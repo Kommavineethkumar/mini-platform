@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd, modKey } from "@mini/kit";
 import type { Board, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { SHORTCUTS } from "./keys";
@@ -12,7 +12,7 @@ export function ShortcutsDialog({ canWrite, onClose }: { canWrite: boolean; onCl
   return (
     <Dialog title="Keyboard shortcuts" sub="They work when you are not typing in a field." width={400} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <dl class="tb-keys">
-        {SHORTCUTS.filter((s) => canWrite || !s.write).map((s) => (
+        {[...SHORTCUTS, { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
           <div class="tb-key" key={s.label}>
             <dt>{s.label}</dt>
             <dd>{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>
