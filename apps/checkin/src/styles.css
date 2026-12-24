@@ -36,6 +36,9 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .entry-head { margin-bottom: var(--sp-1); }
 .entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
 .entry time { font-size: var(--fs-sm); }
+.body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.body h3:first-child { margin-top: 0; }
+.body p { margin: 0; }
 .body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
 
 /* Release gates: crisp flat readiness chips */

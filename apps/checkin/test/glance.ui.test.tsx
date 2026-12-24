@@ -11,6 +11,8 @@ const list = [
   post("4", local(2026, 12, 10), long), post("3", local(2026, 12, 9), "Free <b>text</b>\n## as is"),
   post("2", local(2026, 12, 8), body("- <img src=x onerror=boom()>", "- Next one", "")), post("1", local(2026, 12, 7), body("", "", "")),
 ];
+/** As it was written, with the form's own headings drawn as headings. */
+const written = long.split("\n\n## ").map(p => { const [head = "", ...lines] = p.replace(/^## /, "").split("\n"); return `<h3>${head}</h3><p>${lines.join("\n")}</p>`; }).join("");
 const entry = (i: number) => must(root.querySelectorAll(".entry")[i], `entry ${i}`);
 const items = (i: number) => [...entry(i).querySelectorAll("li")].map(l => l.textContent);
 const search = async (text: string) => { await act(() => { const el = must(root.querySelector<HTMLInputElement>('input[placeholder="Search check-ins"]'), "search"); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
@@ -21,7 +23,8 @@ it("off: the text shows as it was written, and on it reads nothing more", async 
   await mount(App);
   expect(root.querySelector(".glance")).toBeNull();
   expect(root.querySelectorAll(".entry .body")).toHaveLength(4);
-  expect(entry(0).querySelector(".body")?.textContent).toBe(long);
+  expect(entry(0).querySelector(".body")?.innerHTML).toBe(written);
+  expect(entry(1).querySelector(".body")?.textContent).toBe("Free <b>text</b>\n## as is");
   const calls = cap.mock.calls.length;
   await reset();
   saveLocal(list);
@@ -81,7 +84,7 @@ it("copies the original text, and goes back to it at once when turned off", asyn
   expect(write).toHaveBeenCalledWith(long);
   await send("settings", {});
   expect(root.querySelector(".glance")).toBeNull();
-  expect(entry(0).querySelector(".body")?.textContent).toBe(long);
+  expect(entry(0).querySelector(".body")?.innerHTML).toBe(written);
 });
 
 it("sits beside the other experiments", async () => {
