@@ -642,6 +642,25 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 @media (forced-colors: active) { .ed .lines .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
 
+/* Changes since your last commit (Labs, gitchanges/): the panel in the look of Find in files, a word for each file. */
+.ed .gitc { outline: none; }
+.ed .gitc h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ed .gitc-branch { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 45%; font-size: var(--fs-sm); }
+.gitc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .gitc .fif-status { padding-bottom: var(--sp-1); }
+.ed .gitc-wait { padding: var(--sp-3) var(--sp-35); }
+.ed .gitc .qo-list { outline: none; }
+.ed .gitc .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .gitc .gone .n { text-decoration: line-through; }
+.ed .gitc :is(.gitc-here, .gitc-kind) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.ed .gitc .gitc-here { flex: none; color: var(--ink); font-weight: var(--fw-medium); }
+.ed .gitc .gitc-num { flex: none; min-width: 9ch; text-align: right; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ed .gitc .num .add { color: var(--ok-ink); }
+.ed .gitc .num .del { color: var(--danger-ink); }
+.ed .gitc .gitc-ask { margin-left: auto; }
+.ed .gitc-gone { display: flex; flex-direction: column; min-height: calc(120px * var(--text-scale)); overflow: auto; }
+.ed-was-next { margin-right: auto; min-width: 0; }
+
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
 .ed .welcome-rh { margin: 0 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
