@@ -89,6 +89,7 @@ import { CardEditor, besideCard } from "./CardEditor";
 import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./cards";
 import { isChatBoard } from "./chatBoard";
 import { fontOf } from "./textFit";
+import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
@@ -587,6 +588,7 @@ export function App() {
     nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
     place: () => placeOf(contextNow()),
     openingHidden: () => mini.visible === false && copyBoard === null && !error,
+    outside: () => { try { return outsideOn(mini.settings); } catch { return false; /* not hosted yet */ } },
     link: (frame) => encodeLink([frame], copyBoard, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);

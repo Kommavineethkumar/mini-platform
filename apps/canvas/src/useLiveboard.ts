@@ -12,12 +12,16 @@ import { ChatBoards } from "./chatBoards";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation, EditRevision } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, focusKey, frameLabel, isFocusEntry, isTaskEntry, markSent,
-  planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
-  type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, focusKey, frameLabel, isFocusEntry, isOutsideEntry, isTaskEntry, markSent,
+  outsideKey, planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
+  type ApplyInput, type ApplyOutput, type Detected, type FocusEntry, type LiveBoardDoc, type LiveEntry, type OutsideEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
+import {
+  DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
+  type DrawInput, type DrawOutput, type Drawing, type ReadBoardOutput,
+} from "./outside";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -69,6 +73,8 @@ export interface LiveboardHost {
   me?: () => { id: string; name: string } | undefined;
   /** A freshly mounted, hidden handler, not a personal copy or a failed open. */
   openingHidden?: () => boolean;
+  /** Whether agents from outside Mini may draw (Labs). Absent: they may not. */
+  outside?: () => boolean;
   /** A link that opens the board on this frame. */
   link: (frame: ShapeId) => string | null;
   /** `mini.call`: another app's action. Absent on a host that has none; edits are then kept, undelivered. */
@@ -114,6 +120,8 @@ export class LiveboardEngine {
   private readonly sending = new Set<string>();
   private readonly failed = new Map<string, number>();
   private turn: Promise<unknown> = Promise.resolve();
+  /** The calls of agents from outside Mini, one after the other: each builds on the description the one before it left. */
+  private drawing: Promise<unknown> = Promise.resolve();
   private quiet: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly off: Array<() => void> = [];
@@ -188,6 +196,49 @@ export class LiveboardEngine {
     if (this.closed || this.room.readOnly) return false;
     try { if (value === null) await this.room.remove(id); else await this.room.update(id, value); return true; }
     catch { return false; /* refused or offline: the board is still right, and the next look reads it again */ }
+  }
+
+  /** What an agent from outside Mini has described so far for this task. */
+  private described(task: string): OutsideEntry | undefined {
+    const v = isOutsideTask(task) ? this.room.get(outsideKey(task))?.value : undefined;
+    return isOutsideEntry(v) ? v : undefined;
+  }
+  private lastDoc(task: string): LiveBoardDoc | undefined {
+    const e = this.docs.has(task) ? undefined : this.described(task);
+    return e ? outsideDoc(e, task) : this.docs.get(task);
+  }
+  /** The task that this agent draws on this board, and whose agent it is where others see the board. */
+  private outsideOf(who: Drawing, board: string): { task: string; owner?: string } {
+    const self = isChatBoard(this.canvas.name) ? undefined : this.canvas.scope.self;
+    return { task: outsideTask(who, board, self?.id), ...(self?.name ? { owner: self.name } : {}) };
+  }
+
+  /** `canvas.board.draw.v1`, on this board. `ref` is how `apply` names it. */
+  draw(input: DrawInput, who: Drawing, board: string, ref: ApplyInput["board"]): Promise<DrawOutput> {
+    const run = this.drawing.then(() => this.drawNow(input, who, board, ref));
+    this.drawing = run.catch(() => undefined);
+    return run;
+  }
+  private async drawNow(input: DrawInput, who: Drawing, board: string, ref: ApplyInput["board"]): Promise<DrawOutput> {
+    const { task, owner } = this.outsideOf(who, board);
+    await this.next(() => this.look(task));
+    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who, task, now: this.now() });
+    if ("guide" in plan) { const changes = changesOf(this.entry(task)?.edits); return { applied: false, guide: plan.guide, note: `Send "picture" as the guide describes it. ${noteOn(changes)}`, ...(changes.length ? { changes } : {}) }; }
+    if ("problems" in plan) return { applied: false, problems: plan.problems, note: `Nothing was changed. Put this right and send it again. ${noteOn(changesOf(this.entry(task)?.edits))}`, changes: changesOf(this.entry(task)?.edits) };
+    const out = await this.apply({ doc: outsideDoc(plan.entry, task, owner), resolve: plan.resolve, ...(ref ? { board: ref } : {}) });
+    if (!out.applied) return { applied: false, note: "The board could not take the drawing: it may be read only, full, or was just closed. Nothing was kept; try once more." };
+    const kept = await this.keep(outsideKey(task), plan.entry), changes = changesOf(this.entry(task)?.edits);
+    return {
+      applied: true, note: `${kept ? "Drawn." : "Drawn, but Canvas could not keep the description: send the whole picture next time."} ${noteOn(changes)}`,
+      ...(out.link ? { link: out.link } : {}), ...(plan.fixed.length ? { fixed: plan.fixed } : {}), ...(changes.length ? { changes } : {}),
+    };
+  }
+  /** `canvas.board.read.v1`: the agent's own drawing as it stands, people's changes in it included. Writes nothing. */
+  readDrawing(who: Drawing, board: string): ReadBoardOutput {
+    const { task } = this.outsideOf(who, board), entry = this.entry(task);
+    if (!entry) return { outline: "", changes: [], note: "You have drawn nothing on this board yet." };
+    const changes = changesOf(this.found(task, entry).entry.edits), by = (id: ShapeId) => { const e = this.canvas.get(id); return e ? this.name(e.by) : "Someone"; };
+    return { outline: readFrames([[task, entry]], this.host().board(), by)[0]?.outline ?? "", changes, note: `Lines with a person's name on them are that person's words. ${noteOn(changes)}` };
   }
 
   private canApply(): boolean {
@@ -319,8 +370,11 @@ export class LiveboardEngine {
   private async look(task: string): Promise<void> {
     const entry = this.entry(task);
     if (!entry) return;
-    const d = detect(entry, { board: this.host().board(), info: this.info, gone: (id) => this.gone.get(id), name: this.name, sending: (id) => this.sending.has(id), placed: (id) => this.placed.get(id), last: this.docs.get(task), now: this.now() });
+    const d = this.found(task, entry);
     if (d.changed) await this.keep(taskKey(task), d.entry);
+  }
+  private found(task: string, entry: TaskEntry): Detected {
+    return detect(entry, { board: this.host().board(), info: this.info, gone: (id) => this.gone.get(id), name: this.name, sending: (id) => this.sending.has(id), placed: (id) => this.placed.get(id), last: this.lastDoc(task), now: this.now() });
   }
 
   /**
@@ -329,6 +383,7 @@ export class LiveboardEngine {
    * for the next apply (`again`), which is the Agent saying it is there.
    */
   private async deliver(task: string, again = false): Promise<void> {
+    if (isOutsideTask(task)) return; // it has no run in Mini: its agent hears of them when it calls
     const call = this.host().call, entry = this.entry(task);
     if (!call || !entry || this.closed || !this.running.has(task)) return;
     if (again) for (const e of unsent(entry)) this.failed.delete(e.id);
@@ -366,6 +421,9 @@ export interface Liveboard {
   /** Before a board is opened on screen: lets go of a chat's board this view was drawing off screen. */
   makeWay: (board: string | null) => Promise<void>;
 }
+
+const OFF = "Drawing by agents from outside Mini is off. The person can turn it on in Settings › Labs, Boards for outside agents.";
+const NO_SHARED = 'No shared board is open here: it needs a team workspace or project, with its shared board open in Canvas. Leave out "shared" to draw on a board of your own.';
 
 /** Waits until the board on screen can draw, for as long as a final apply may wait. */
 async function shown(engine: () => LiveboardEngine | null, board: string, still: () => boolean): Promise<LiveboardEngine | null> {
@@ -479,7 +537,22 @@ export function useLiveboard(
         return await ready.apply(input, (scope) => valid && performance.now() <= end && engine.current === ready && current(scope));
       } finally { clearTimeout(timer); pending.current = null; off(); }
     };
+    /** The board an outside agent means: its own, or the shared one on screen. A hidden Canvas may still be opening it. */
+    const outsideEngine = async (who: Drawing, board: string, shared: boolean): Promise<LiveboardEngine | null> => {
+      if (!shared) return await chatEngine(sessionFor(who, board));
+      for (const end = performance.now() + FINAL_OPEN_MS; !engine.current && !hostRef.current.shows?.() && performance.now() < end;) await new Promise((go) => setTimeout(go, 50));
+      return hostRef.current.shows?.() ? null : engine.current;
+    };
+    const outside = async <T,>(input: DrawInput | undefined, ctx: UiHandlerCtx | undefined, no: (note: string) => T, use: (e: LiveboardEngine, who: Drawing, board: string, ref: ApplyInput["board"]) => T | Promise<T>): Promise<T> => {
+      if (!hostRef.current.outside?.()) return no(OFF);
+      const who = whoDraws(ctx?.actor), board = boardName(input?.board), shared = input?.shared === true;
+      if (!who) return no("Canvas could not tell who is drawing, so nothing was drawn.");
+      const e = await outsideEngine(who, board, shared);
+      return e ? await use(e, who, board, shared ? undefined : { session: sessionFor(who, board) }) : no(shared ? NO_SHARED : "The board could not be opened. Open Canvas in Mini and try again.");
+    };
     const offs = [
+      handle(DRAW_ACTION, (input: DrawInput, ctx?: UiHandlerCtx) => outside<DrawOutput>(input, ctx, (note) => ({ applied: false, note }), (e, who, board, ref) => e.draw(input ?? {}, who, board, ref))),
+      handle(READ_BOARD_ACTION, (input: DrawInput, ctx?: UiHandlerCtx) => outside<ReadBoardOutput>(input, ctx, (note) => ({ outline: "", changes: [], note }), (e, who, board) => e.readDrawing(who, board))),
       handle(APPLY_ACTION, apply),
       // A cold completion is not readable until its receipts settle. The SDK can expose the
       // optimistic book row while the Portal is still deciding whether to accept that write.
