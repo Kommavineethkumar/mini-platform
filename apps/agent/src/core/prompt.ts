@@ -150,6 +150,9 @@ function dayPlanGuide(actions: readonly ActionInfo[]): string[] {
     `- Show the plan as a short list with times. Then say what did not fit, why, and when it could be done, and ask about anything in passed.${save ? ` Call ${save} once the person agrees, or at once when they already said to put it on their schedule.` : ""}`,
     "- When something moved, took longer, got done or is not for today, plan again with that and say only what changes. A meeting or another event is never yours to move.",
     ...(focus ? [`- To start on it, call ${focus} with what the plan gave as focus.`] : []),
+  ];
+}
+
 /** From a folder of files to what they come to, with every fact leading back to its file (docs/design/folder-facts.md). */
 function folderGuide(actions: readonly ActionInfo[], mode: Mode): string[] {
   const can = (id: string) => actions.some((a) => a.id === id && (mode !== "read" || a.sideEffect === "none"));
