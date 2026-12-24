@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Three people with a real Portal and a real Mini each: Asha shares part of a chat from the Agent's own page, Ben reads it, Vic may
-// only look, and Asha then updates it and stops. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
+// Three people with a real Portal and a real Mini each: Asha shares part of a chat from the Agent's own page, Ben and Vic, who may
+// only look, read it and go on in chats of their own, and Asha then updates it and stops. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
 import { render } from "preact";
 import { expect, it } from "vitest";
@@ -14,7 +14,7 @@ import { pickMore } from "./headerMore";
 const APP = "dev.mini.agent", AT = Date.now() - 60_000;
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 const run = { id: "r1", conversationId: "c1", title: "t", prompt: "p", status: "done", startedAt: AT, endedAt: AT, mode: "ask", research: false, maxSteps: 10, steps: [], segments: [{ type: "text", text: "**Tuesday** is free." }], tokens: { input: 0, output: 0 }, grantsUsed: [], sources: [], origin: "ui" } as unknown as Run;
-const conv = { id: "c1", title: "Launch plan", createdAt: AT, updatedAt: AT, history: [], items: [{ kind: "user", id: "u1", text: "Is Tuesday right?", at: AT }, { kind: "run", id: "i1", runId: "r1", at: AT }, { kind: "user", id: "u2", text: "Keep this to myself", at: AT }] } as unknown as Conversation;
+const conv = { id: "c1", title: "Launch plan", createdAt: AT, updatedAt: AT, history: [], todo: [{ id: "1", text: "Book the hall", status: "blocked", blockedReason: "Waits for Finance" }], items: [{ kind: "user", id: "u1", text: "Is Tuesday right?", at: AT }, { kind: "run", id: "i1", runId: "r1", at: AT }, { kind: "user", id: "u2", text: "Keep this to myself", at: AT }] } as unknown as Conversation;
 
 const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
 const press = async (text: string) => (await until(`the button ${text}`, () => (all("button") as HTMLButtonElement[]).find((b) => !b.disabled && (b.textContent?.trim() === text || b.getAttribute("aria-label") === text)))).click();
@@ -46,7 +46,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await asha.close();
     asha = await openAgent(ma, "c1");
     await asha.pick("Share with Studio…");
-    (await until("the third message's tick", () => document.querySelectorAll<HTMLInputElement>(".tc-choice input[type=checkbox]")[2])).click();
+    (await until("the third message's tick", () => document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]")[2])).click();
     expect(list.entries()).toEqual([]);
     await press("Share chat");
     await until("the chat with Vic", () => list.entries().length === 1);
@@ -60,7 +60,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("its two messages", () => page.turns().length === 2);
       expect(page.turns().join(" ")).toMatch(/Asha.*Is Tuesday right\?.*Agent.*Tuesday is free\./);
       expect(document.body.textContent).not.toContain("Keep this to myself");
-      expect(all("button").some((b) => /Stop sharing|Update…/.test(b.textContent ?? "")), String(may)).toBe(false);
+      expect(all(".tc-stood").map((e) => e.textContent).join()).toContain("Blocked: Waits for Finance");
+      expect(all("button").some((b) => /Stop sharing|Update…|Hand over…/.test(b.textContent ?? "")), String(may)).toBe(false);
+      // Going on with it is a chat of their own: a chip there, and nothing sent.
+      await press("Continue in my own chat");
+      expect(page.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
+      expect(page.c.state.attachments[0]?.text).toMatch(/Blocked: Book the hall \(Waits for Finance\)[^]*Asha: Is Tuesday right\?/);
+      expect(page.c.state.conv).toBeUndefined();
       await page.close();
       // Nothing of it stays on a reader's device.
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
@@ -70,7 +76,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await asha.pick("Shared chats");
     (await until("the row", () => all(".tc-row")[0])).click();
     await press("Update…");
-    (await until("what she kept back, still unticked", () => { const ticks = document.querySelectorAll<HTMLInputElement>(".tc-choice input[type=checkbox]"); return ticks.length === 3 && !ticks[2]?.checked ? ticks[0] : undefined; })).click();
+    (await until("what she kept back, still unticked", () => { const ticks = document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]"); return ticks.length === 3 && !ticks[2]?.checked ? ticks[0] : undefined; })).click();
     await press("Update shared chat");
     await until("version 2 with Vic", () => (list.entries()[0]?.value as { version?: number })?.version === 2);
     await until("one message", () => asha.turns().length === 1);

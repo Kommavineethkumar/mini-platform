@@ -81,6 +81,8 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
+import { carryChat } from "../core/team/carry";
+import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
@@ -8733,6 +8735,18 @@ export class Controller {
     const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
     if (brought.cut) this.cutAttachments.set(chip, brought.length);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
+  }
+
+  /**
+   * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
+   * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
+   */
+  continueShared(chat: SharedChat, copy: SharedCopy): void {
+    if (this.disposed) return;
+    if (this.openId()) this.newChat();
+    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
+    if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */

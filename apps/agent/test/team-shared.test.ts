@@ -18,7 +18,7 @@ const pick = (c: Conversation, runs: Run[] = [run()], children: Run[] = [], plac
 const why = (r: ReturnType<typeof choicesOf>) => r.ok ? "" : r.message;
 
 async function chat(over: Partial<SharedChat> = {}, turns = [{ who: "person" as const, text: "Hi" }]): Promise<SharedChat> {
-  const bytes = encodeCopy(turns), id = newToken();
+  const bytes = encodeCopy({ turns }), id = newToken();
   return { v: 1, id, title: "Trip", by: { id: "u-ben", name: "Ben" }, at: AT, updatedAt: AT, version: 1, turns: turns.length, size: bytes.length, sha256: await sha256(bytes), pieces: piecesFor(bytes.length), copy: newToken(), ...over };
 }
 
@@ -51,6 +51,14 @@ describe("what may go", () => {
     expect(kindRefusal({})).toBeUndefined();
     expect(why(pick(conv({}, []), []))).toMatch(/nothing in this chat/);
   });
+  it("offers the checklist while something on it is left, with keys replaced and no field but its words", () => {
+    const todo = [{ id: "1", text: "Book the hall", status: "done" }, { id: "2", text: "Call\nthe caterer", status: "in_progress", note: "secret note", owner: "Scout" },
+      { id: "3", text: "Pay with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", status: "blocked", blockedReason: "Waits for the bank" }, { id: "4", text: "Send invites", status: "pending", blockedReason: "old" }] as never;
+    const got = pick(conv({ todo }));
+    expect(got.ok && got.stands).toEqual({ hidden: 1, items: [{ state: "done", text: "Book the hall" }, { state: "now", text: "Call the caterer" }, { state: "stuck", text: "Pay with [redacted]", why: "Waits for the bank" }, { state: "left", text: "Send invites" }] });
+    const over = pick(conv({ todo: [{ text: "Book the hall", status: "done" }] as never }));
+    expect(over.ok && over.stands).toBeUndefined();
+  });
   it("keeps a project's chat with that project", () => {
     const c = conv({ projectId: "prj_1", projectWorkspace: "acc_1/ws_1" } as never);
     expect(why(pick(c))).toMatch(/belongs to a project\. Open that project/);
@@ -63,22 +71,26 @@ describe("what may go", () => {
 describe("a copy", () => {
   it("comes back word for word through its pieces, and is refused when a byte differs or a piece is missing", async () => {
     const turns = [{ who: "person" as const, text: "Hé 👋\nline two", at: AT }, { who: "agent" as const, text: "x".repeat(60_000) }];
-    const bytes = encodeCopy(turns), value = await chat({ size: bytes.length, sha256: await sha256(bytes), pieces: piecesFor(bytes.length) });
+    const bytes = encodeCopy({ turns }), value = await chat({ size: bytes.length, sha256: await sha256(bytes), pieces: piecesFor(bytes.length) });
     const held = new Map(splitPieces(bytes).map((d, i) => [pieceId(i), { d }]));
     expect(held.size).toBe(3);
     for (const [id, piece] of held) { expect(checkPiece(id, piece)).toBeNull(); expect(piece.d.length).toBeLessThanOrEqual(PIECE_CHARS); }
     const back = await joinPieces(value, (id) => held.get(id));
     expect(back).toBeInstanceOf(Uint8Array);
-    expect(parseCopy(back as Uint8Array<ArrayBuffer>)).toEqual(turns);
+    expect(parseCopy(back as Uint8Array<ArrayBuffer>)).toEqual({ turns });
     expect(await joinPieces({ ...value, sha256: "0".repeat(64) }, (id) => held.get(id))).toBe("broken");
     held.delete(pieceId(1));
     expect(await joinPieces(value, (id) => held.get(id))).toBe("waiting");
   });
   it("shows only what it knows, without the marks that turn text round", () => {
     const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
-    expect(parseCopy(enc({ v: 1, extra: "x", turns: [{ w: "a", t: "ab\u202ecd\u0007", tool: "rm -rf" }] }))).toEqual([{ who: "agent", text: "abcd" }]);
+    expect(parseCopy(enc({ v: 1, extra: "x", turns: [{ w: "a", t: "ab\u202ecd\u0007", tool: "rm -rf" }] }))).toEqual({ turns: [{ who: "agent", text: "abcd" }] });
     for (const bad of [{ v: 2, turns: [] }, { v: 1, turns: [] }, { v: 1, turns: [{ w: "system", t: "x" }] }, { v: 1, turns: [{ w: "a", t: 1 }] }, [], "x"]) expect(parseCopy(enc(bad))).toBeUndefined();
     expect(parseCopy(new Uint8Array([0xff, 0xfe]))).toBeUndefined();
+    // Where it stands: a line that can't be read goes, and the messages still open.
+    const turn = { w: "p", t: "Hi" };
+    expect(parseCopy(enc({ v: 1, turns: [turn], stands: [{ s: "stuck", t: "a\u202eb", why: "c", run: "x" }, { s: "approved", t: "x" }, { s: "left", t: "d", why: "e" }, 4] }))).toEqual({ turns: [{ who: "person", text: "Hi" }], stands: [{ state: "stuck", text: "a b", why: "c" }, { state: "left", text: "d" }] });
+    expect(parseCopy(enc({ v: 1, turns: [turn], stands: "all done" }))).toEqual({ turns: [{ who: "person", text: "Hi" }] });
   });
 });
 
