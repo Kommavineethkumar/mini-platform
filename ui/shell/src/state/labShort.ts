@@ -234,6 +234,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focustasks: "Pick one of your own tasks to focus on, and open it when you finish.",
   parkthought: "Put a thought aside during a block, and deal with it after.",
   besthours: "Shows the hours and days when most of your focus blocks ran.",
+  // Board
+  walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
+  whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
+  quietcards: "Marks the started cards that nobody has touched for a few days.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

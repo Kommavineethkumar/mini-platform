@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
