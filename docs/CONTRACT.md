@@ -295,6 +295,7 @@ on other systems `supported` is `false` and nothing can be installed.
 | `install` | `{id}` | the catalog, with the item `installing` | `external` (a download from a fixed address; nothing of the person's is sent) |
 | `cancel` | `{id}` | the catalog | `local` |
 | `remove` | `{id}` | the catalog | `destructive` |
+| `warm` | `{role?}` (`transcribe` or `speak`; both when absent) | `{ready: [id], bytes}` | `none` |
 
 `role` is `transcribe` or `speak`. `state` is `available`, `installing`, `installed`, `failed` (with `error`; cleared by the
 next `install`) or `unsupported`. `bytes` is what an install would fetch now: the model, plus the engine while it is not there.
@@ -303,6 +304,12 @@ that stops part way continues from where it stopped on the next `install`; a fil
 never unpacked; only the files the catalog names are unpacked, and none outside the pack's folder. `remove` while the same
 item is installing is `conflict` (cancel first); removing the last model also removes the engine. Unknown `id`: `not_found`.
 Not enough free disk space: `conflict`.
+
+`warm` is for the moment before speech is needed (the Voice app calls it as a call rings). It reads the engine and the
+installed models once, so the system has them in memory when the next request starts the engine; it starts no process and
+keeps none, and the system takes the memory back when it needs it. `ready` names the models that are installed and read,
+and is empty when nothing is installed, which is no error. What was read in the last minute is not read again (`bytes` is
+then 0). An older host does not know the op; callers carry on without it.
 
 **How installed models are used.** They appear in `model/models` under a built-in provider `on-device` of kind
 `local_speech`, with `speech: {transcribe?, speak?}`; the provider is absent until something is installed and has no chat
