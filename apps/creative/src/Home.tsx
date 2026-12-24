@@ -23,6 +23,7 @@ import { landOn } from "./landing";
 import { useWaitingFor } from "./WaitingLine";
 import type { Waiting } from "./waitingFor";
 import { TitleForm, type TitleDraft } from "./SessionTitle";
+import { Elsewhere, LookElsewhere, useElsewhere, type WhenWords } from "./ElsewhereList";
 import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "./WelcomeHome";
 import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Template, type TemplateSeed } from "./welcome";
 import { KudosWallButton } from "./KudosWall";
@@ -111,6 +112,7 @@ export const KIND_EXAMPLES: Record<Kind, string> = {
 };
 const RENAME_FAILED = "The title was not changed";
 const NONE: ReadonlySet<string> = new Set();
+const NO_SESSIONS: SessionList = { now: [], next: [], earlier: [] };
 const ROW_MENU_WIDTH = 220;
 /** Welcome home (Labs): at most this many sessions on now show as tiles; more stay a list. */
 const TILE_CAP = 6;
@@ -155,15 +157,15 @@ export function plannedText(starts: number, ends: number, now: number): string {
 }
 
 /** When a session without set times was started, in the plainest words that fit: a few minutes ago, today, yesterday,
- *  else the date. */
-export function startedText(at: number, now: number): string {
+ *  else the date. `said` is what it opens with: a session of another project was not started here. */
+export function startedText(at: number, now: number, said = "Started here"): string {
   const ago = now - at;
-  if (ago >= 0 && ago < 60_000) return "Started here just now";
-  if (ago >= 0 && ago < 60 * 60_000) return `Started here ${Math.floor(ago / 60_000)} min ago`;
+  if (ago >= 0 && ago < 60_000) return `${said} just now`;
+  if (ago >= 0 && ago < 60 * 60_000) return `${said} ${Math.floor(ago / 60_000)} min ago`;
   const days = daysAway(at, now);
-  if (days === 0) return `Started here today at ${dateText(at, TIME)}`;
-  if (days === -1) return "Started here yesterday";
-  return `Started here ${dateText(at, DAY)}`;
+  if (days === 0) return `${said} today at ${dateText(at, TIME)}`;
+  if (days === -1) return `${said} yesterday`;
+  return `${said} ${dateText(at, DAY)}`;
 }
 
 function whenText(row: Listed, now: number): string {
@@ -410,6 +412,9 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  // Sessions in your other projects (Labs, ElsewhereList.tsx): once looked at, the search and the chips go over them too.
+  const other = useElsewhere(room?.scope.key ?? null, now);
+  const total = other.groups.reduce((n, g) => n + sessionCount(g.list), count);
   const waiting = useWaitingFor(room, all, now);
   // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
   const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
@@ -429,8 +434,11 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const mine = !rs.readOnly && unfinished ? unfinished : NONE;
   const unfinishedCount = useMemo(() => sessionCount(onlyUnfinished(all, mine)), [all, mine]);
   // Keep a way to clear either filter even when another person makes the list shorter.
-  const searchable = count > SEARCH_FROM || query !== "" || only !== null || left;
-  const kindCounts = useMemo(() => countKinds(all), [all]);
+  const searchable = total > SEARCH_FROM || query !== "" || only !== null || left;
+  const kindCounts = useMemo(() => {
+    const each = [all, ...other.groups.map((g) => g.list)].map(countKinds);
+    return Object.fromEntries(KINDS.map((k) => [k, each.reduce((n, c) => n + c[k], 0)])) as Record<Kind, number>;
+  }, [all, other.groups]);
   // The chips show beside the search when the list holds more than one kind or an unfinished card, and stay while one is chosen.
   const kinds = KINDS.filter((k) => kindCounts[k] > 0 || only === k);
   const chips = searchable && (kinds.length > 1 || only !== null || unfinishedCount > 0 || left);
@@ -439,6 +447,9 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     return left ? onlyUnfinished(kept, mine) : kept;
   }, [all, query, only, left, mine]);
   const found = sessionCount(list);
+  // An unfinished card is known only for the sessions here, so that chip leaves the other projects' rows out.
+  const narrowOther = useCallback((l: SessionList) => (left ? NO_SESSIONS : onlyKind(filterSessions(l, query), only)), [query, only, left]);
+  const foundAll = useMemo(() => other.groups.reduce((n, g) => n + sessionCount(narrowOther(g.list)), found), [other.groups, narrowOther, found]);
   const searching = query.trim() !== "" || only !== null || left;
   const searchBox = useRef<HTMLElement>(null);
   const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
@@ -784,6 +795,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     );
   };
 
+  const noMatch = count > 0 && searching && foundAll === 0;
+  const lookInEmpty = noMatch && !left && other.offer && other.look === null;
+  const whenThere: WhenWords = (row, live) => ({
+    text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
+    title: exactText(row),
+  });
+
   // Welcome home (Labs): the sessions on now leave the list for tiles, unless a search is narrowing the list or there are
   // more than a screenful of them; who else has Creative open shows in the greeting.
   // Sessions someone made a few minutes ago join them as "Just started", and the ones starting within 12 hours show as
@@ -881,7 +899,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
               : <span class="kbd key-hint search-key" aria-hidden="true" title="Press / to search">/</span>} />
           {chips && (
             <div class="kind-filter" role="group" aria-label="Show only some sessions">
-              <button type="button" class="filter-chip" aria-pressed={only === null && !left} onClick={() => { setOnly(null); setLeft(false); }}>All<span class="n">{count}</span></button>
+              <button type="button" class="filter-chip" aria-pressed={only === null && !left} onClick={() => { setOnly(null); setLeft(false); }}>All<span class="n">{total}</span></button>
               {(kinds.length > 1 || only !== null) && kinds.map((k) => (
                 <button key={k} type="button" class={`filter-chip ${k}`} data-kind={k} aria-pressed={only === k} onClick={() => setOnly(only === k ? null : k)}>
                   <Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}<span class="n">{kindCounts[k]}</span>
@@ -896,7 +914,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           )}
           {/* While a search or a chip narrows the list, how many sessions are left is said under it; with none left, the
               empty note below says so instead. */}
-          <p class={searching && found > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : found === 0 ? "No sessions match" : found < count ? `${found} of ${count} sessions match` : found === 1 ? "1 session matches" : `${found} sessions match`}</p>
+          <p class={searching && foundAll > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : foundAll === 0 ? "No sessions match" : foundAll < total ? `${foundAll} of ${total} sessions match` : foundAll === 1 ? "1 session matches" : `${foundAll} sessions match`}</p>
         </search>
       )}
       <div ref={lists} class="session-lists">
@@ -906,9 +924,9 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         {section("Earlier", untiled(earlier.rest))}
       </div>
       {launchOn && room && <LaunchShelf onOpen={(o) => onOpen(o)} />}
-      {count > 0 && searching && found === 0 && (
+      {noMatch && (
         <div class="no-match">
-          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
+          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<><Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>{lookInEmpty && <LookElsewhere second onLook={other.read} />}</>} />
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && !(welcome && !rs.readOnly) && (
@@ -935,6 +953,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           </section>
         )
       )}
+      <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenThere} />
     </main>
     {teamOpen && teamable && room && (
       <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}

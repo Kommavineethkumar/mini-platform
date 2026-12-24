@@ -12,6 +12,8 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "Sun and moon on the home page": "lab-deskhour",
   "Tree view by talking": "lab-moldtalk",
   "Footnotes in the margin": "lab-typeset",
+  "Picture of my screen": "lab-winpicture",
+  "Capture the screen": "lab-winpicture",
   "One digest after a focus block": "lab-focusdim",
   "Pointer names in a crowd": "lab-pointers",
   "Decided stamp": "lab-decide",

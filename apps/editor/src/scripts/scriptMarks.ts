@@ -13,6 +13,8 @@ export interface RunLine {
   end?: number;
   what: "script" | "test" | "group" | "file";
   name: string;
+  /** The groups around a test. */
+  path?: readonly string[];
   /** The exact line for the shell, and the folder it is for, inside the workspace folder. */
   command: string;
   folder: string;
