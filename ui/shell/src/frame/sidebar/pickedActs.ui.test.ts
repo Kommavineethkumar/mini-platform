@@ -54,6 +54,20 @@ it("offers only what can be done to all of them, each row saying how many", () =
   expect(words()).toEqual(["Make a group of 3 tabs…", "Pin 3 tabs", "Copy 3 links", "Snooze 3 tabs…", "Move to Trip", "Close 3 tabs"]);
 });
 
+it("sets the picked tabs side by side when the Browser can compare them, and only then", async () => {
+  const can = { actions: [...ACTS, { id: "comparePages", label: "Compare pages" }] };
+  act(() => { sidebarEntries.value = [tab("a", 0, can), tab("b", 1, can), tab("c", 2, { ...can, actions: ACTS })]; });
+  pick("a", "b", "c");
+  rightClick("b");
+  expect(words()).toContain("Compare 2 pages");
+  press("Compare 2 pages");
+  await flush();
+  expect(sent()).toEqual([["a", "activate"], ["a", "action", { action: "comparePages", ids: ["a", "b"] }]]);
+  // A tab's own menu never lists it: one page is nothing to compare.
+  rightClick("a");
+  expect(words().join()).not.toContain("Compare");
+});
+
 it("a menu on a tab that is not picked, or with one tab picked, is about that tab alone", () => {
   pick("a", "b");
   rightClick("c");

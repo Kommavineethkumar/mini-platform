@@ -14,7 +14,7 @@ export function TeamSection() {
     <SettingGroup id="team-sees">
       <Setting id="show-open-to-team" title="Show teammates what I have open"
         sub="The app in front of you, and the name of what is open in it when your team shares it. Off, they only see that you are online."
-        help="Mini sends this only in a team workspace or project, while its window is on your screen. File names, links and private apps are never sent, and nothing is kept."
+        help="Mini sends this only in a team workspace or project, while its window is on your screen. File names, links and private apps are never sent, and nothing is kept. When you ask teammates to join you, they learn of that one item even with this off."
         control={<Toggle label="Show teammates what I have open" on={showOpen.value !== false} onChange={setShowOpen} />} />
     </SettingGroup>
   );

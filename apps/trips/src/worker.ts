@@ -1,3 +1,4 @@
+import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { nextWidget, openScreen, type Glimpse } from "./cards";
@@ -6,8 +7,10 @@ import {
   type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Trip, type TripFields, type TripRow,
 } from "./core";
 import { dateText, dayTitle, localDay, localTime } from "./days";
+import { keptTrips } from "./kept";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
-import { byStart, isOver, layOut, nextEntries, whenText, type Entry, type Layout } from "./plan";
+import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
+import { remind } from "./remind";
 import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOne, readTrips, removeList, restoreTrip, writeList } from "./store";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -42,6 +45,8 @@ export type Actions = {
   "trips.packing.forget.v1": { input: { list: string }; output: { forgotten: { id: string; name: string }; undo: Undo } };
   "trips.remove.v1": { input: Which & { items: string[] }; output: { removed: string[]; undo: Undo } };
   "trips.putback.v1": { input: { trip: string; key: string }; output: { trip: string } };
+  "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -297,6 +302,18 @@ export default defineWorker<Actions>({
   async "trips.putback.v1"(input, ctx) {
     const { id } = await named(ctx, input?.trip);
     return change(ctx, id, (_trip, c) => ({ contents: putBack(c, input.key), out: { trip: id } }));
+  },
+
+  async "trips.kept.list.v1"(input, ctx) {
+    const day = today();
+    return keptTrips((await readTrips(ctx)).map((t) => rowOf(t, day)).sort(compareTrips), input);
+  },
+
+  async "trips.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day) => {
+      const near = (await readTrips(ctx)).map((t) => rowOf(t, day)).filter((r) => r.status === "now" || r.status === "ahead"), inside = await readIn(ctx, near.map((r) => r.id));
+      return reminderText(near.map((row) => ({ row, contents: inside.get(row.id) ?? emptyContents() })), day);
+    });
   },
 
   async "trips.widget.next.v1"(_input, ctx) {
