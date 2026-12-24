@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1609,7 +1609,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -1626,7 +1626,9 @@
         "teamboard.fields.list.v1",
         "teamboard.task.create.v1",
         "portal.page.publish.v1",
-        "portal.page.takeDown.v1"
+        "portal.page.takeDown.v1",
+        "files.picture.keep.v1",
+        "files.picture.read.v1"
       ]
     }
   ],
@@ -1695,6 +1697,13 @@
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
       "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPictures",
+      "type": "boolean",
+      "title": "Labs: Pictures in notes",
+      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
