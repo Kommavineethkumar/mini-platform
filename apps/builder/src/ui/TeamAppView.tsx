@@ -9,7 +9,7 @@ import { pinLabel, readPointed } from "../core/point";
 import { MAX_COMMENT, type TeamApp, type TeamApps, type TeamPage, type TeamPart } from "../core/teamApps";
 import type { Draft } from "../core/types";
 import { FaceTile } from "./AppFace";
-import { TeamComments } from "./TeamComments";
+import { TeamAnswers, TeamComments } from "./TeamComments";
 import { useEnterSend } from "./useEnterSend";
 import { usePreview } from "./usePreview";
 import "./TeamApps.css";
@@ -63,6 +63,14 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy }: TeamA
   };
   const app = now ?? open?.app;
   const canSay = Boolean(now && open) && team.canWrite();
+  const answers = app ? team.answers(app.key) : [];
+  // The person's own answer counts for the version on screen only: another version asks again.
+  const mine = open && answers.find((a) => a.mine && a.version === open.app.version);
+  const answer = (good: boolean) => {
+    if (!open || !canSay || busy) return;
+    const back = mine?.good === good;
+    void run("say", async () => { await team.answer(open.app, back ? null : good); if (live.current && !good && !back) setFocus((n) => n + 1); });
+  };
   const send = () => {
     if (!open || !canSay || !text.trim() || busy) return;
     void run("say", async () => { await team.say(open.app, text, part ?? undefined); if (live.current) { setText(""); setPart(null); } });
@@ -96,12 +104,20 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy }: TeamA
         {app && (
           <aside class="bd-team-side" aria-label="What people say">
             {app.question && <p class="bd-team-question"><b>{app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}</p>}
+            <TeamAnswers answers={answers} version={open?.app.version ?? app.version} />
             <div class="bd-team-list">
               {comments.length
                 ? <TeamComments comments={comments} number={number} onPart={(c) => { if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
                   {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)) } : {})} />
                 : <p class="muted small">No comments yet. Try the app, then say what works and what doesn't.</p>}
             </div>
+            {team.canWrite() && !app.mine && (
+              // biome-ignore lint/a11y/useSemanticElements: two buttons that answer one question; a fieldset is for form fields
+              <div class="bd-team-answer" role="group" aria-label="What do you think of this version?">
+                <Button size="sm" icon="check" pressed={mine?.good === true} disabled={!canSay} onClick={() => answer(true)}>Looks good</Button>
+                <Button size="sm" icon="edit" pressed={mine?.good === false} disabled={!canSay} onClick={() => answer(false)}>Needs changes</Button>
+              </div>
+            )}
             {team.canWrite() ? (
               <Composer text={text} onText={setText} part={part} onUnpart={() => setPart(null)} off={!canSay} busy={busy === "say"} pointing={pointing} onPointing={setPointing} onSend={send} focus={focus}
                 placeholder={part ? "What about this part?" : app.mine ? "Add a comment" : `Tell ${app.by} what you think`} />

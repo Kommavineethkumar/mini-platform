@@ -45,6 +45,20 @@
       "storage.person": {}
     }
   },
+  "dev.mini.articles": {
+    "version": "0.2.0",
+    "permissions": {
+      "condense": {},
+      "net.fetch": {
+        "hosts": [
+          "*"
+        ],
+        "publicOnly": true
+      },
+      "schedule": {},
+      "storage.kv": {}
+    }
+  },
   "dev.mini.belongings": {
     "version": "0.2.0",
     "permissions": {
@@ -69,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.27.0",
+    "version": "1.29.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -463,6 +477,23 @@
       "host.metrics": {
         "manage": true
       }
+    }
+  },
+  "dev.mini.tables": {
+    "version": "0.3.0",
+    "permissions": {
+      "host.fs": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "model": {},
+      "shell.sidebar": {
+        "create": "Open a table",
+        "privacy": "private"
+      },
+      "storage.kv": {}
     }
   },
   "dev.mini.teamboard": {
