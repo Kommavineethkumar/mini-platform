@@ -16,8 +16,9 @@ import { showSpot } from "../placeView";
 import { dayOf } from "../todos/model";
 import type { Announce, NotesRefs, Ref, Sel } from "../ui/types";
 import { AskPage } from "./AskPage";
-import { ANSWER_TOKENS, REPLY_MAX, WORDS_TOKENS, answerNote, answerPrompt, howMany, named, plural, readAnswer, readWords, titleLine, wordsPrompt, type Answer, type Sent } from "./answer";
+import { ANSWER_TOKENS, WORDS_TOKENS, answerNote, answerPrompt, howMany, named, plural, readAnswer, readWords, titleLine, wordsPrompt, type Answer, type Sent } from "./answer";
 import { cleanQuestion, findLines, isThin, placeOf, rareWords, readNote, type Doc, type Found, type NoteIn, type Passage } from "./model";
+import { complete } from "./complete";
 import { modelTrouble } from "./trouble";
 import "./ask.css";
 
@@ -139,15 +140,7 @@ export function useAsk(
     const put = (next: Partial<Asked>) => { now = { ...now, ...next }; if (live()) setAsked(now); };
     setQuery(""); setTyped(q); setNotice(null); setMark(undefined); setOpen({}); put({});
     announce("Looking through your notes.");
-    const model = async (prompt: string, maxTokens: number) => {
-      let text = "", cut = false;
-      for await (const c of mini.model.complete({ messages: [{ role: "user", content: prompt }], maxTokens }, { signal: abort.signal })) {
-        if (c.type === "text" && typeof c.text === "string") { cut ||= text.length + c.text.length > REPLY_MAX; text = (text + c.text).slice(0, REPLY_MAX); }
-        else if (c.type === "error") throw Object.assign(new Error(c.error?.message ?? c.message ?? ""), { code: c.error?.code ?? "upstream_error" });
-        else if (c.type === "done") cut ||= c.stopReason === "max_tokens";
-      }
-      return { text, cut };
-    };
+    const model = (prompt: string, maxTokens: number) => complete(prompt, maxTokens, abort.signal);
     const only = (why: string) => { put({ phase: "lines", why }); if (live()) announce(why); };
     try {
       const all = await library(q);

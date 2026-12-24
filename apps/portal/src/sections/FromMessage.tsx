@@ -12,6 +12,7 @@ import { toast } from "../kitx";
 import { isoDay } from "../projects";
 import type { Session } from "../session";
 import { openBoard } from "./Projects";
+import { StatusSays } from "./StatusSays";
 
 const WIDTH = 340;
 export interface PlaceOption { value: string; label: string }
@@ -122,6 +123,7 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
           <Select label="For" value={who} options={[{ value: "", label: "No one yet" }, ...people.map((a) => ({ value: a as string, label: whoText(a, names, me) }))]} onChange={(v) => { setError(""); setWho(v); }} />
           <DateField label="Due (optional)" value={d.day} min={isoDay()} onInput={(day) => change({ day })} />
         </div>
+        {who && who !== me && <StatusSays s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} place={here?.workspace} />}
         {say && <Checkbox checked={show} onChange={setShow} label="Show the task in this conversation" />}
       </>}
       {as === "event" && <div class="brief-keep-when">
