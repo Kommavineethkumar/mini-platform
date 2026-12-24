@@ -319,6 +319,10 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (max-width: 480px) { .tb-head-done { display: none; } }
 .tb-pointer { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .task-wrap { position: relative; flex: none; }
+/* Where a task came from, as the sender's icon in the corner. It makes way for the button that shows there under the pointer. */
+.t-from { position: absolute; top: 11px; right: 11px; display: inline-flex; color: var(--muted); opacity: .85; transition: opacity 120ms ease; }
+.task-wrap:hover .t-from, .task-wrap:focus-within .t-from, .task-wrap.can-pick[data-picking] .t-from { opacity: 0; }
+@media (hover: none) { .t-from { right: 36px; } .task-wrap:has(.t-from) .t-title { padding-right: var(--sp-12); } }
 .task-wrap.dragging .t-run { visibility: hidden; }
 /* Only the title's first line steps aside for the corner's buttons; the lines under it use the card's whole width. */
 .task-wrap .t-title::before { content: ""; float: right; width: 22px; height: 1.35em; }
