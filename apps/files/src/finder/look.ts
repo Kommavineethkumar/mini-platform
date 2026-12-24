@@ -229,14 +229,14 @@ export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
 export function lookedWords(s: LookState, words: boolean): { main: string; more: string[] } {
   const files = plural(s.seen, "file");
   const main = s.phase === "listing" ? `Looked at ${files} so far` : s.phase === "reading" ? `Looking inside files, ${s.read.toLocaleString("en-US")} of ${s.toRead.toLocaleString("en-US")}`
-    : s.stopped ? `Stopped after ${files}` : s.ended === "items" || s.ended === "time" ? `Looked at the first ${files}` : `Looked at ${files}${words && s.read ? ` and inside ${s.read.toLocaleString("en-US")}` : ""}`;
+    : s.stopped ? `Stopped after ${files}` : s.ended === "items" || s.ended === "time" ? `Looked at the first ${files}` : `Looked at ${files}${words && s.read ? `, ${s.read.toLocaleString("en-US")} of them inside` : ""}`;
   const more: string[] = [];
   if (s.phase !== "idle") return { main, more };
   if (s.ended === "items" || s.ended === "time") more.push("There is more here than that. Look in a folder inside it for the rest.");
   if (words && s.left.large) more.push(`${plural(s.left.large, "large file was", "large files were")} not read.`);
   if (words && s.left.rest) more.push(`${plural(s.left.rest, "text file was", "text files were")} not read, to keep this quick.`);
-  if (words && s.left.documents) more.push(`Words inside ${plural(s.left.documents, "PDF, Word or similar file", "PDF, Word and similar files")} cannot be read here.`);
+  if (words && s.left.documents) more.push(`${plural(s.left.documents, "PDF or Office file was", "PDF and Office files were")} not read inside.`);
   if (s.left.failed + s.shut) more.push(`${plural(s.left.failed + s.shut, "item")} could not be read.`);
-  if (s.parts) more.push(`${plural(s.parts, "folder")} of program parts ${s.parts === 1 ? "was" : "were"} left out.`);
+  if (s.parts) more.push(`${plural(s.parts, "folder of program parts was", "folders of program parts were")} left out.`);
   return { main, more };
 }

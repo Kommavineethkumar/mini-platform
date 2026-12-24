@@ -23,6 +23,8 @@ export interface FinderNeeds {
   covered: boolean;
   /** The open file. */
   selection: string | null;
+  /** The open folder's own list: a new one each time it was read, as when something in it changed. */
+  listed: unknown;
   /** Another panel took the list's place. */
   taken: boolean;
   /** Show the list's side again, and close what else stands there. */
@@ -88,7 +90,7 @@ export function useFinder(needs: FinderNeeds): Finder {
     setShown({ at: here, turn: ++turns.current });
   };
   const host: FinderHost | undefined = open && held.current ? {
-    held: held.current, folder, narrow: needs.narrow, covered: needs.covered, selection: needs.selection, unsaved: () => now.current.unsaved(),
+    held: held.current, folder, listed: needs.listed, narrow: needs.narrow, covered: needs.covered, selection: needs.selection, unsaved: () => now.current.unsaved(),
     open: (path, words) => now.current.open(path, words),
     show: (path) => { sent.current = path.split("/").slice(0, -1).join("/"); setShown(undefined); now.current.show(path); },
     close: () => {

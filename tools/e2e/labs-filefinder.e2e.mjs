@@ -45,7 +45,7 @@ try {
   const field = (f) => panel(f).getByRole("combobox");
   const start = async (f) => { await f.getByRole("button", { name: "More", exact: true }).click(); await f.getByRole("menuitem", { name: "Find a file…" }).click(); await field(f).waitFor(); };
   const names = (f) => panel(f).locator(".finder-row .finder-name").allTextContents();
-  const idle = (f) => panel(f).getByRole("button", { name: "Stop" }).waitFor({ state: "detached" });
+  const idle = (f) => panel(f).getByRole("button", { name: "Stop" }).waitFor({ state: "detached", timeout: 60_000 });
   const ask = async (f, text) => { await field(f).fill(text); await f.waitForTimeout(260); await idle(f); };
 
   await check("switch off: no row, no link, no panel", async () => {

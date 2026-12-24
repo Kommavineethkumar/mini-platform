@@ -19,6 +19,7 @@ import "./finder.css";
 export interface FinderHost {
   held: Held;
   folder: string;
+  listed: unknown;
   narrow: boolean;
   covered: boolean;
   selection: string | null;
@@ -105,9 +106,12 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     // The host tells of changes in the folder itself; the folders inside it are looked at again when the window comes back.
     const back = () => { if (document.visibilityState !== "hidden" && Date.now() - look.listedAt() > STALE_MS) look.recheck(); };
     document.addEventListener("visibilitychange", back);
-    const off = followFolder(root, { watch: (path, fn) => mini.fs.watch(path, fn), refresh: () => { if (Date.now() - look.listedAt() > 500) look.recheck(); }, listing: () => look.state.phase === "listing" });
+    // Files already follows the open folder; another one is followed here. The host allows an app only so many.
+    const off = root === host.folder ? () => {} : followFolder(root, { watch: (path, fn) => mini.fs.watch(path, fn), refresh: () => { if (Date.now() - look.listedAt() > 500) look.recheck(); }, listing: () => look.state.phase === "listing" });
     return () => { document.removeEventListener("visibilitychange", back); off(); };
   }, [look, root]);
+  const seen = useRef(host.listed);
+  useEffect(() => { if (seen.current !== host.listed) { seen.current = host.listed; if (root === host.folder && Date.now() - look.listedAt() > 500) look.recheck(); } }, [host.listed]);
   useEffect(() => { field.current?.focus({ preventScroll: true }); field.current?.select(); }, []);
 
   // ---- kept searches
@@ -136,6 +140,8 @@ export function FinderPanel({ host }: { host: FinderHost }) {
   // ---- the results
   const rows = useMemo(() => start ? [] : arrange(found.hits, sort, clock), [start, found.hits, sort, today]);
   const paths = useMemo(() => rows.flatMap((r) => r.t === "hit" ? [r.hit.file.path] : []), [rows]);
+  // A month may have been found in the name, so it is marked there too. A lone "3" would be marked everywhere.
+  const marks = useMemo(() => [...query.words, ...(query.when?.or ?? []).filter((w) => w.length > 2)], [query]);
   const lines = useMemo(() => new Map(found.hits.map((h) => [h.file.path, h.line])), [found.hits]);
   const waiting = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(waiting.current), []);
@@ -195,6 +201,7 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     return all.sort((a, b) => b.n - a.n).slice(0, 4);
   }, [blank, working, paths.length, known, query]);
 
+  const onlyWords = !query.kinds.length && !query.when && !query.size;
   const words = lookedWords(found, query.words.length > 0);
   const again = () => { look.recheck(); };
   const menus = menu && ({
@@ -228,7 +235,7 @@ export function FinderPanel({ host }: { host: FinderHost }) {
 
   const run = useCallback((next: Asked & { root?: string }) => { setAsked({ text: next.text, kinds: next.kinds, when: next.when, size: next.size }); if (next.root !== undefined) setRoot(next.root); field.current?.focus({ preventScroll: true }); }, []);
   const saved = kept.map((k, i) => <li key={k.id} class="finder-saved">
-    <button type="button" class="finder-pick" onClick={() => run(k)}><Icon name="bookmark" size={14} /><span class="finder-what"><bdi class="finder-name">{k.name}</bdi><bdi class="finder-where">{[summaryOf(k, clock), k.root && `in ${placeName(k.root)}`].filter(Boolean).join(", ")}</bdi></span></button>
+    <button type="button" class="finder-pick" onClick={() => run(k)}><Icon name="bookmark" size={14} /><span class="finder-what"><bdi class="finder-name">{k.name}</bdi><bdi class="finder-where">{[summaryOf(k, clock).replace(/^\p{L}/u, (c) => c.toUpperCase()), k.root && `in ${placeName(k.root)}`].filter(Boolean).join(", ")}</bdi></span></button>
     <IconButton icon="x" size={13} label={`Remove ${k.name}`} onClick={() => void store((all) => all.filter((x) => x.id !== k.id)).then((ok) => { if (ok) setGone({ one: k, at: i }); })} /></li>);
   if (gone) saved.splice(gone.at, 0, <li key="gone" class="finder-undo"><span role="status">“{gone.one.name}” is removed</span><LinkButton onClick={() => void store((all) => all.length >= MAX_KEPT ? undefined : [...all.slice(0, gone.at), gone.one, ...all.slice(gone.at)]).then((ok) => { if (ok) { setGone(undefined); field.current?.focus({ preventScroll: true }); } })}>Undo</LinkButton></li>);
   const failed = found.failed !== undefined;
@@ -250,17 +257,17 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     <span class="sr-only" role="status">{said}</span>
     {failed ? <div class="finder-body"><EmptyPanel size="compact" kind="error" title="Files could not look in this folder" body={explain(found.failed)} action={{ label: "Try again", icon: "refresh", onClick: again }} secondary={root ? { label: "Look everywhere here", onClick: () => setRoot("") } : undefined} /></div>
       : start ? <div class="finder-body mini-scroll-fade">
-        <p class="finder-hint">A part of the name, a word inside it, what kind of file it was, or when it changed. Plain words do: <em>pdf from last week</em>, <em>pictures over 5 MB</em>, <em>spreadsheet invoice march</em>.</p>
+        <p class="finder-hint">A part of the name, a word inside it, what kind of file it was, or when it changed. You can say it plainly: <em>“pdf from last week”</em>, <em>“pictures over 5 MB”</em> or <em>“spreadsheet invoice march”</em>.</p>
         {saved.length > 0 && <section aria-label="Kept searches"><h3>Kept</h3><ul>{saved}</ul></section>}
         {begin.length > 0 ? <section aria-label="Ways to begin"><h3>Start with</h3><ul>{begin.map((s) => <li key={s.label}><button type="button" class="finder-pick" onClick={() => run({ text: "", kinds: s.kinds, when: s.when, size: s.size })}><Icon name={s.icon} size={14} /><span class="finder-name">{s.label}</span><span class="finder-count">{plural(s.count, "file")}</span></button></li>)}</ul></section>
           : found.phase === "listing" && <p class="finder-wait"><Spinner size={12} label="" /> Looking at what is here…</p>}
       </div>
       : paths.length ? <>
         <div class="finder-bar"><span class="num">{tally}{found.phase !== "idle" ? " so far" : ""}</span><span class="toolbar-grow" /><span data-finder="sort"><LinkButton tone="muted" haspopup="menu" expanded={menu?.at === "sort"} trailingIcon="down" label={`Order: ${SORTS.find((s) => s.id === sort)?.label}`} onClick={(e) => openMenu("sort", e)}>{SORTS.find((s) => s.id === sort)?.label}</LinkButton></span></div>
-        <Results id={`${id}-list`} rows={rows} words={query.words} root={root} cursor={cursor} moved={moved} open={host.selection} onPick={open} onKey={onKey} />
+        <Results id={`${id}-list`} rows={rows} words={marks} root={root} cursor={cursor} moved={moved} open={host.selection} onPick={open} onKey={onKey} />
       </>
       : <div class="finder-body">{working || found.root !== root ? <p class="finder-wait"><Spinner size={12} label="" /> {found.phase === "reading" ? "Nothing by name. Looking inside files…" : "Looking…"}</p>
-        : <EmptyPanel size="compact" icon="search" title={found.seen ? "No file fits all of this" : "There are no files here"} body={!found.seen ? undefined : ways.length ? "Leave one thing out:" : "Try another word, or only a part of it."}
+        : <EmptyPanel size="compact" icon="search" title={!found.seen ? "There are no files here" : onlyWords ? `No file with “${phrase.words.map((w) => w.text).join(" ")}”` : "No file fits all of this"} body={!found.seen ? undefined : ways.length ? "Leave one thing out:" : "Try another word, or only a part of it."}
           actions={<>{ways.map((w) => <Button key={w.key} size="sm" onClick={() => { w.go(); field.current?.focus({ preventScroll: true }); }}>{w.label}<span class="finder-n num">{w.n.toLocaleString("en-US")}</span></Button>)}{root && <Button size="sm" icon="layers" onClick={() => { setRoot(""); field.current?.focus({ preventScroll: true }); }}>Look everywhere here</Button>}</>} />}</div>}
     {!failed && <footer class="finder-foot">
       <p>{found.phase !== "idle" && <Spinner size={12} label="" />}<span>{found.seen || found.phase !== "idle" ? `${words.main}.` : ""}{!start && words.more.length > 0 && ` ${words.more.join(" ")}`}{found.stopped && found.phase === "idle" && <> <LinkButton size="inline" onClick={again}>Look again</LinkButton></>}</span></p>

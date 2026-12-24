@@ -100,6 +100,8 @@ export function arrange(hits: readonly Hit[], by: SortBy, clock: Clock): Row[] {
   const today = midnight(clock.now), week = unitSpan("week", 0, clock).from ?? today;
   const groups: { label: string; hits: Hit[] }[] = [{ label: "Today", hits: [] }, { label: "This week", hits: [] }, { label: "Earlier", hits: [] }];
   for (const hit of sorted) groups[hit.file.mtime >= today ? 0 : hit.file.mtime >= week ? 1 : 2]?.hits.push(hit);
+  // One heading that says "Earlier" over everything says nothing.
+  if (hits.length && groups[2]?.hits.length === hits.length) return sorted.map((hit) => ({ t: "hit", hit }));
   return groups.flatMap((g): Row[] => g.hits.length ? [{ t: "head", label: g.label, count: g.hits.length }, ...g.hits.map((hit): Row => ({ t: "hit", hit }))] : []);
 }
 

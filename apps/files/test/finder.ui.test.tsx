@@ -28,7 +28,7 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toastError: vi.fn(), refuse: false, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toastError: vi.fn(), refuse: false, changed: undefined as ((changes: unknown[]) => void) | undefined, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>() }));
 const at = vi.hoisted(() => (path: string) => disk.fake.files.get(path.replace(/^\$\{workspace\}\//, "")));
 vi.mock("@mini/sdk", () => ({ mini: {
   get context() { return sdk.context; },
@@ -40,7 +40,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     return () => { all.delete(fn); };
   },
   handle: () => () => {},
-  fs: { watch: async () => () => {}, stat: async () => ({ exists: true, kind: "file" }), read: async (path: string) => {
+  fs: { watch: async (_: string, fn: (changes: unknown[]) => void) => { sdk.changed = fn; return () => {}; }, stat: async () => ({ exists: true, kind: "file" }), read: async (path: string) => {
     const file = at(path);
     if (!file) throw new Error("no file");
     return Buffer.from(file.content, "utf8").toString("base64");
@@ -103,7 +103,7 @@ it("a sentence becomes filters, words are found in names and inside files, and a
   expect(names()).toEqual(["Invoices sent.csv", "Notes.txt"]);
   expect(panel()?.querySelector(".finder-line")?.textContent).toBe("The invoice for the sign is paid.");
   expect([...(panel()?.querySelectorAll("mark") ?? [])].map((m) => m.textContent)).toEqual(expect.arrayContaining(["Invoice", "invoice"]));
-  expect(panel()?.querySelector(".finder-foot")?.textContent).toContain("Looked at 6 files and inside 2.");
+  expect(panel()?.querySelector(".finder-foot")?.textContent).toContain("Looked at 6 files, 2 of them inside.");
   await type("spreadsheet with invoice");
   expect(names()).toEqual(["Invoices sent.csv"]);
   await press(button("Remove Spreadsheets"));
@@ -207,6 +207,15 @@ it("waits for an input method to finish a word", async () => {
   await act(() => { field().value = "請求書"; field().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
   await settle(260);
   expect(names()).toEqual(["請求書.pdf"]);
+});
+
+it("a file that arrives in the open folder joins the results", async () => {
+  await mount(); await open(); await type("readme");
+  expect(names()).toEqual(["readme.md"]);
+  await settle(600);
+  disk.fake.files.set("readme too.md", { content: "x", kind: "file", mtime: Date.now() });
+  await act(() => { sdk.changed?.([{ kind: "created", name: "readme too.md" }]); }); await settle(700);
+  expect(names()).toEqual(["readme too.md", "readme.md"]);
 });
 
 it("another folder, another workspace or the switch closes it", async () => {

@@ -5,7 +5,7 @@ import { createLook, isParts, LIMITS, lookedWords, type LookIo } from "../src/fi
 import { arrange, fitsFilters, kindOf, kindWords, starters, whenOf, type FileFact } from "../src/finder/model";
 import { understand, without } from "../src/finder/phrases";
 import { MAX_KEPT, addKept, readKept, sameSearch, summaryOf, type Kept } from "../src/finder/kept";
-import { bitsOf, fold, lineWith, spansOf } from "../src/finder/words";
+import { bitsOf, fold, lineWith, nameBits, spansOf } from "../src/finder/words";
 
 // Wednesday 16 December 2026, 15:00, where weeks start on Monday and the day comes first.
 const NOW = new Date(2026, 11, 16, 15).getTime();
@@ -126,6 +126,11 @@ describe("words", () => {
     expect(spansOf("İstanbul trip", ["stan"])).toEqual([[1, 5]]);
     expect(bitsOf("फ़ोटो 請求書.pdf", ["請求書"]).find((b) => b.hit)?.text).toBe("請求書");
   });
+  it("shows the part of a long name where the word is", () => {
+    const text = (name: string, word: string) => nameBits(name, [word]).map((b) => b.text).join("");
+    expect(text("A scan of the second page of the letter about the roof and the invoice for it.pdf", "invoice")).toBe("A scan of the se…the invoice for it.pdf");
+    expect(text("Invoice 2041.pdf", "invoice")).toBe("Invoice 2041.pdf"); expect(text(`${"x".repeat(90)}.pdf`, "invoice")).toBe(`${"x".repeat(90)}.pdf`);
+  });
   it("shows the line that holds most of the words, cut to fit", () => {
     const text = `First invoice\r\n${"x ".repeat(100)}the invoice for Marta is here ${"y ".repeat(200)}\nlast`;
     const line = lineWith(text, ["invoice", "marta"]);
@@ -165,6 +170,7 @@ describe("which files fit", () => {
     expect(arrange(hits, "date", GB).map((r) => r.t === "head" ? r.label : r.hit.file.name)).toEqual(["Today", "now", "This week", "monday", "Earlier", "old"]);
     expect(arrange(hits, "size", GB).map((r) => r.t === "hit" && r.hit.file.name)).toEqual(["monday", "old", "now"]);
     expect(arrange([], "date", GB)).toEqual([]);
+    expect(arrange(hits.slice(0, 1), "date", GB)).toEqual([{ t: "hit", hit: hits[0] }]);
   });
   it("starters come from what is there, and never show nothing or everything", () => {
     expect(starters([], GB)).toEqual([]);
@@ -222,7 +228,7 @@ describe("the look through a folder", () => {
     await idle(look);
     expect(names(look)).toEqual(["2041.pdf", "Invoice March.xlsx", "letter.txt"]);
     expect(look.state.hits.find((h) => h.file.name === "letter.txt")?.line).toBe("the invoice is paid");
-    expect(lookedWords(look.state, true).main).toBe("Looked at 4 files and inside 2");
+    expect(lookedWords(look.state, true).main).toBe("Looked at 4 files, 2 of them inside");
     // Another word needs no listing again, and no reading again.
     const { list } = d.calls, reads = d.calls.read.length;
     look.ask("", query("marta"));
@@ -241,7 +247,7 @@ describe("the look through a folder", () => {
     look.ask("", query("rent this month"));
     await idle(look);
     expect(d.calls.read).toEqual(["a.txt"]);
-    expect(lookedWords(look.state, true).more).toEqual(["1 large file was not read.", "Words inside 1 PDF, Word or similar file cannot be read here."]);
+    expect(lookedWords(look.state, true).more).toEqual(["1 large file was not read.", "1 PDF or Office file was not read inside."]);
     expect(names(look)).toEqual(["a.txt"]);
   });
 

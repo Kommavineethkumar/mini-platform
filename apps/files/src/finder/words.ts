@@ -67,6 +67,15 @@ export const holds = (folded: string, word: string): boolean => formsOf(word).so
 /** What of the words to mark in this text: the word as typed where it is there, else its shorter form. */
 export const marksFor = (text: string, words: readonly string[]): string[] => { const folded = fold(text); return words.flatMap((w) => formsOf(w).find((form) => folded.includes(form)) ?? []); };
 
+/** A long name whose found word would be cut off at the end of a row: its beginning, then the part around the word. */
+export function nameBits(name: string, words: readonly string[], room = 40): Bit[] {
+  const bits = bitsOf(name, words), at = bits.findIndex((b) => b.hit), before = bits.slice(0, at).reduce((n, b) => n + b.text.length, 0);
+  if (at < 1 || before + (bits[at]?.text.length ?? 0) <= room) return bits;
+  // Letters, not halves of them, and a word or two before the one that was found.
+  const letters = [...bits.slice(0, at).map((b) => b.text).join("")];
+  return [{ text: `${letters.slice(0, 16).join("").trimEnd()}…${letters.slice(-8).join("").replace(/^\S* /, "")}` }, ...bits.slice(at)];
+}
+
 const CLIP = 160, LEAD = 28;
 /** The line of `text` that says most of what was asked, cut to a length that fits a row. */
 export function lineWith(text: string, words: readonly string[]): string {

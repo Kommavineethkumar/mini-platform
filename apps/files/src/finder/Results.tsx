@@ -4,7 +4,7 @@ import { Icon, useScrollEdges } from "@mini/kit";
 import { fileTone, formatBytes, relativeTime } from "../core";
 import { parentPath } from "../policy";
 import { KINDS, kindOf, type Row } from "./model";
-import { bitsOf, fold, holds, marksFor, type Bit } from "./words";
+import { bitsOf, fold, holds, marksFor, nameBits, type Bit } from "./words";
 
 const ICON = Object.fromEntries(KINDS.map((k) => [k.id, k.icon]));
 const Marked = ({ bits }: { bits: readonly Bit[] }) => <>{bits.map((b, i) => b.hit ? <mark key={i}>{b.text}</mark> : b.text)}</>;
@@ -109,7 +109,7 @@ export function Results({ id, rows, words, root, cursor, moved, open, onPick, on
           onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => { box.current?.focus({ preventScroll: true }); onPick(file.path); }}>
           <span class={`ficon tone-${fileTone({ kind: "file", name: file.name })}`} aria-hidden="true"><Icon name={ICON[kindOf(file.name)] ?? "file"} size={14} /></span>
           <span class="finder-what">
-            <bdi class="finder-name"><Marked bits={bitsOf(file.name, marksFor(file.name, words))} /></bdi>
+            <bdi class="finder-name"><Marked bits={nameBits(file.name, marksFor(file.name, words))} /></bdi>
             <bdi class="finder-where"><Marked bits={bitsOf(folder, marksFor(folder, words))} /></bdi>
             {line && <bdi class="finder-line"><Marked bits={bitsOf(line, marksFor(line, words))} /></bdi>}
           </span>

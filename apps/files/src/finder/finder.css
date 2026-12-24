@@ -6,7 +6,7 @@
 .finder-top { display: flex; align-items: center; gap: var(--sp-15); flex: none; height: 38px; padding: 0 var(--sp-15) 0 var(--sp-3); }
 .finder h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .finder-kept { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.finder-field { height: 34px; margin: 0 var(--sp-3) var(--sp-2); }
+.finder .finder-field { height: 34px; margin: 0 var(--sp-3) var(--sp-2); }
 .finder-chips { flex: none; padding: 0 var(--sp-3) var(--sp-25); }
 .finder-chip { display: inline-flex; min-width: 0; max-width: 100%; }
 /* A filter that is set: the ink of a chosen thing, with its own way out. */
@@ -16,7 +16,7 @@
 /* Before anything is asked. */
 .finder-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-4); }
 .finder-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.55; }
-.finder-hint em { font-style: normal; color: var(--ink2); white-space: nowrap; }
+.finder-hint em { font-style: normal; color: var(--ink2); }
 .finder-body h3 { margin: 0; padding: var(--sp-4) 0 var(--sp-1); font-family: inherit; letter-spacing: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .finder-body ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style-type: ""; }
 .finder-saved { display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-sm)); }
