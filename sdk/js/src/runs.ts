@@ -34,6 +34,9 @@
 // Two more, each in brackets of its own at the end of the line: `(for each {{steps.0.output.files}})` does the step once for
 // each thing in a list a step before it found, with `{{item}}`, `{{item.name}}` and `{{itemNumber}}` in its input, and
 // `(only if some {{steps.0.output.files}})` leaves it out when there is nothing to do: `some`, `none`, `above 5` or `below 5`.
+// The same condition can be written as a sentence, which has more to ask: `(only if {{steps.0.output.text}} contains "In stock")`
+// (`WHEN_WORDS`; words and a number in quotes, or a plain number). `; otherwise stop here` at its end ends the run instead.
+// What each asks is Recipes' (apps/recipes/src/stepEach.ts).
 //
 // `(go on if it fails)` at the end lets the run go on without the step.
 //
@@ -116,7 +119,20 @@ export type RecipeMode = "read" | "ask" | "full";
 export interface RecipeNoteInput {
   name: string; label: string; type: RecipeInputType; required?: boolean; default?: string; options?: string[]; multiline?: true;
 }
-export interface RecipeNoteWhen { value: string; is: "some" | "none" | "above" | "below"; than?: number }
+/** What a step's condition asks of a value, in the words the editor and a note have for it. */
+export const WHEN_WORDS = {
+  some: "has something", none: "is empty", contains: "contains", lacks: "does not contain", equals: "is", above: "is more than", below: "is less than",
+} as const;
+export type WhenIs = keyof typeof WHEN_WORDS;
+export interface RecipeNoteWhen {
+  /** What is looked at: a template, like `{{steps.0.output.files}}` or `{{topic}}`. */
+  value: string;
+  is: WhenIs;
+  /** What it is compared with (not for `some` and `none`): words, or a number as a number or as text. The text may use templates. */
+  than?: number | string;
+  /** It does not fit: the run ends here, as done. Absent: only this step is left out. */
+  otherwise?: "stop";
+}
 export interface RecipeNoteStep {
   action: string; label?: string; input?: Record<string, unknown>; ask?: boolean;
   /** One template naming the list the step goes through. Checked by the engine. */
@@ -149,24 +165,96 @@ const GO_ON = /\s*\((?:go|goes) on if it fails\)\s*$/i;
 const FOR_EACH = /\s*\(for each\s+(\{\{[^{}()]{1,200}\}\})\)\s*$/i;
 const ONLY_IF = /\s*\(only if\s+(?:(some|none)|(above|below)\s+(-?\d+(?:\.\d+)?))\s+([^()\n]{1,500})\)\s*$/i;
 
+/** The condition as a sentence: one template, what must be so, and what it is compared with. */
+const ONLY_IF_SAYS = new RegExp(`\\s*\\(only if\\s+(\\{\\{[^{}]{1,200}\\}\\})\\s+(${Object.values(WHEN_WORDS).sort((a, b) => b.length - a.length).join("|")})(?:\\s+("(?:[^"\\\\]|\\\\.)*"|-?\\d+(?:\\.\\d+)?))?(?:\\s*[;,]\\s*otherwise (stop|skip)(?: here| it)?)?\\s*\\)\\s*$`, "i");
+/** The start of one, to say so when the rest of it can't be read. */
+const ONLY_IF_START = /\(only (?:if|when)\b/i;
+
+function saidWhen(m: RegExpExecArray): RecipeNoteWhen {
+  const words = (m[2] ?? "").toLowerCase();
+  const is = (Object.keys(WHEN_WORDS) as WhenIs[]).find((k) => WHEN_WORDS[k] === words) ?? "some";
+  let than: number | string | undefined = m[3];
+  if (than?.startsWith('"')) { try { than = String(JSON.parse(than)); } catch { /* as it is written */ } } else if (than !== undefined) than = Number(than);
+  return { value: (m[1] ?? "").trim(), is, ...(than !== undefined ? { than } : {}), ...(m[4]?.toLowerCase() === "stop" ? { otherwise: "stop" as const } : {}) };
+}
+/** A step's condition as a note writes it. The short form says all there is to say of the ones it knows. */
+function whenText(w: RecipeNoteWhen): string {
+  const short = !w.otherwise && (w.is === "some" || w.is === "none" || ((w.is === "above" || w.is === "below") && typeof w.than !== "string"));
+  if (short) return ` (only if ${w.is}${w.than !== undefined ? ` ${w.than}` : ""} ${w.value.replace(/[()\s]+/g, " ").trim()})`;
+  return ` (only if ${w.value} ${WHEN_WORDS[w.is]}${w.than !== undefined ? ` ${JSON.stringify(w.than)}` : ""}${w.otherwise === "stop" ? "; otherwise stop here" : ""})`;
+}
+
 /** What a step's line says about it in brackets at its end, in any order, each once; `body` without them. */
 function stepMarks(text: string): { body: string } & Pick<RecipeNoteStep, "ask" | "each" | "when" | "onFail"> {
   const out: { body: string } & Pick<RecipeNoteStep, "ask" | "each" | "when" | "onFail"> = { body: text };
   for (;;) {
     const each = out.each === undefined ? FOR_EACH.exec(out.body) : null;
     const when = out.when === undefined ? ONLY_IF.exec(out.body) : null;
+    const said = out.when === undefined && !when ? ONLY_IF_SAYS.exec(out.body) : null;
     const ask = !out.ask && ASKS_FIRST.test(out.body);
     if (each) { out.each = each[1] ?? ""; out.body = out.body.slice(0, each.index); }
     else if (when) {
-      const is = (when[1] ?? when[2] ?? "some").toLowerCase() as RecipeNoteWhen["is"];
+      const is = (when[1] ?? when[2] ?? "some").toLowerCase() as WhenIs;
       out.when = { value: (when[4] ?? "").trim(), is, ...(when[3] !== undefined ? { than: Number(when[3]) } : {}) };
       out.body = out.body.slice(0, when.index);
-    } else if (!out.onFail && GO_ON.test(out.body)) { out.onFail = "carry"; out.body = out.body.replace(GO_ON, ""); }
+    } else if (said) { out.when = saidWhen(said); out.body = out.body.slice(0, said.index); }
+    else if (!out.onFail && GO_ON.test(out.body)) { out.onFail = "carry"; out.body = out.body.replace(GO_ON, ""); }
     else if (ask) { out.ask = true; out.body = out.body.replace(ASKS_FIRST, ""); }
     else return out;
   }
 }
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+// ---- a condition in words, the same in Recipes and in Notes
+
+type Named = readonly Pick<RecipeNoteInput, "name" | "label">[];
+const DATE_NAMES: Readonly<Record<string, string>> = { today: "today’s date", yesterday: "yesterday’s date", tomorrow: "tomorrow’s date", weekday: "the day of the week", now: "the date and time" };
+const PATHS = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+/** Results a step is asked for by what it found, not by their name: a list, a count, its text. */
+const WHAT_IT_FOUND = /^(?:text|markdown|content|count|total|\d+|todos|people|children|.*[^su]s)$/;
+
+export type WhenSubject = { step: number; /** One value of it that has a name: “Price” from step 1. */ named?: string } | { name: string };
+/** What a condition looks at: a step (it finds things), one value of it, or an input by its label (it is filled in). */
+export function whenSubject(value: string, inputs: Named): WhenSubject {
+  const whole = /^\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}$/.exec(value)?.[1];
+  for (const m of value.matchAll(PATHS)) {
+    const [head, n, , ...inside] = (m[1] ?? "").split(".");
+    if (head !== "steps" || !/^\d{1,2}$/.test(n ?? "")) continue;
+    const key = whole ? inside[inside.length - 1] : undefined;
+    const named = key && !WHAT_IT_FOUND.test(key) ? fieldName(key) : undefined;
+    return { step: Number(n), ...(named ? { named: named.charAt(0).toUpperCase() + named.slice(1) } : {}) };
+  }
+  const path = whole?.replace(/^inputs\./, "");
+  const label = inputs.find((i) => i.name === path)?.label;
+  return { name: label ? `“${label}”` : (path !== undefined && DATE_NAMES[path]) || `“${path || value}”` };
+}
+/** The subject of a sentence: "what step 1 found", "“Price” from step 1", "“Topic”". */
+export const subjectWords = (l: WhenSubject): string => ("name" in l ? l.name : l.named ? `“${l.named}” from step ${l.step + 1}` : `what step ${l.step + 1} found`);
+
+/** What a condition compares with: “In stock”, or what a template stands for, by name. Never what that holds: it can be a secret, or a page's text. */
+export function thanWords(w: Pick<RecipeNoteWhen, "is" | "than">, inputs: Named): string {
+  const than = w.than ?? 0;
+  if (typeof than === "number") return String(than);
+  const text = than.replace(/\s+/g, " ").trim();
+  if (/^\{\{\s*[a-zA-Z0-9_.]+\s*\}\}$/.test(text)) { const said = subjectWords(whenSubject(text, inputs)); return said.startsWith("“") && !/ step \d+$/.test(said) ? `what is in ${said}` : said; }
+  const plain = text.replace(PATHS, (_, p: string) => `[${subjectWords(whenSubject(`{{${p}}}`, inputs)).replace(/[“”]/g, "")}]`);
+  const cut = plain.length > 60 ? `${plain.slice(0, 59).trimEnd()}…` : plain;
+  return w.is === "above" || w.is === "below" ? cut : `“${cut}”`;
+}
+
+/** "only if step 1 found something", as part of a step's line. With `at` (the step's index), one about the step just before is "only if there are any". */
+export function whenInWords(w: RecipeNoteWhen, inputs: Named = [], at?: number): string {
+  const l = whenSubject(w.value, inputs);
+  const than = w.is === "some" || w.is === "none" ? "" : thanWords(w, inputs);
+  const amount = `${w.is === "above" ? "more" : "fewer"} than ${than}`;
+  const words = w.is === "contains" || w.is === "lacks" || w.is === "equals";
+  const own = words || "name" in l || (l.named && w.is !== "some" && w.is !== "none");
+  const asks = own
+    ? `${subjectWords(l)} ${"name" in l && w.is === "some" ? "is filled in" : WHEN_WORDS[w.is]}${than && ` ${than}`}`
+    : at !== undefined && !l.named && l.step === at - 1 ? `there are ${w.is === "some" ? "any" : w.is === "none" ? "none" : amount}`
+    : `step ${l.step + 1} found ${w.is === "some" ? "something" : w.is === "none" ? "nothing" : amount}`;
+  return `only if ${asks}${w.otherwise === "stop" ? ", otherwise the run ends here" : ""}`;
+}
 
 type Section = "prose" | "inputs" | "steps" | "agent";
 function sectionOf(name: string): Section {
@@ -338,7 +426,10 @@ export function parseRecipeNote(text: unknown): RecipeNoteParse {
     }
     if (after) {
       const v = stepJson(after);
-      if (typeof v === "string") { problems.push({ line: at, message: v }); continue; }
+      if (typeof v === "string") {
+        problems.push({ line: at, message: ONLY_IF_START.test(after) ? "the step's condition can't be read (write it at the end of the line, like (only if {{steps.0.output.text}} contains \"words\"))" : v });
+        continue;
+      }
       if (Object.keys(v).length) input = v;
     }
     if (recipe.steps.length >= MAX_STEPS) { problems.push({ line: at, message: `a recipe can have at most ${MAX_STEPS} steps` }); continue; }
@@ -380,7 +471,7 @@ export function recipeNoteText(r: {
     r.steps.forEach((s, k) => {
       const label = s.label && !ACTION_IN_LINE.test(s.label) ? `${s.label.replace(/\s+/g, " ").trim()}: ` : "";
       const input = s.input && Object.keys(s.input).length ? ` ${JSON.stringify(s.input)}` : "";
-      out.push(`${k + 1}. ${label}\`${s.action}\`${input}${s.each ? ` (for each ${s.each})` : ""}${s.when ? ` (only if ${s.when.is}${s.when.than !== undefined ? ` ${s.when.than}` : ""} ${s.when.value.replace(/[()\s]+/g, " ").trim()})` : ""}${s.onFail === "carry" ? " (go on if it fails)" : ""}${s.ask ? " (asks first)" : ""}`);
+      out.push(`${k + 1}. ${label}\`${s.action}\`${input}${s.each ? ` (for each ${s.each})` : ""}${s.when ? whenText(s.when) : ""}${s.onFail === "carry" ? " (go on if it fails)" : ""}${s.ask ? " (asks first)" : ""}`);
     });
   }
   if (r.prompt?.trim()) out.push("", "## Ask the Agent", r.prompt.trim());
@@ -464,6 +555,10 @@ example("the sizes add up", () => {
 export type StepState = "ok" | "error" | "skipped" | "denied";
 export interface RecipeRunStep {
   action: string; label?: string; status: StepState; error?: string; note?: string;
+  /** Left out by its own condition, or because there was nothing to do (`error` says why): the run is none the worse. */
+  quiet?: true;
+  /** The run ended here, as the recipe says. */
+  ended?: true;
   /** The output as one text (strings as they are, anything else as JSON), cut short. */
   output?: string;
   /** The output as the run block draws it (`stepOutputView`). */
@@ -537,7 +632,7 @@ export function parseRecipeRun(raw: unknown): RecipeRunView | null {
     const output = outputText(s.output);
     const view = output ? stepOutputView(s.output) : undefined;
     const ms = num(s.ms);
-    steps.push({ action: runText(s.action, 120) ?? "", ...(label ? { label } : {}), status: st, ...(error ? { error } : {}), ...(note ? { note } : {}), ...(output ? { output } : {}), ...(view ? { view } : {}), ...(ms !== undefined ? { ms } : {}) });
+    steps.push({ action: runText(s.action, 120) ?? "", ...(label ? { label } : {}), status: st, ...(error ? { error } : {}), ...(note ? { note } : {}), ...(s.quiet === true ? { quiet: true as const } : {}), ...(s.ended === true ? { ended: true as const } : {}), ...(output ? { output } : {}), ...(view ? { view } : {}), ...(ms !== undefined ? { ms } : {}) });
   }
   const out: RecipeRunView = {
     id: typeof raw.id === "string" && RUN_ID.test(raw.id) ? raw.id : "run",

@@ -2,7 +2,9 @@
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
+import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed, templateVars } from "../core";
+import { whenWords } from "../stepEach";
+import { foretell } from "../stepGate";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
@@ -159,7 +161,14 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   }, [recipe, values]);
 
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
-  const asking = askSteps(recipe);
+  // One whose condition is known not to hold is not asked about; one that depends on the run says so.
+  const asks = askSteps(recipe);
+  const told = useMemo(() => {
+    if (!asks.length || !recipe.steps.some((s) => s.when)) return null;
+    try { return foretell(recipe, templateVars(resolveInputs(recipe, values), Date.now(), deviceTzOffset())); } catch { return null; }
+  }, [recipe, values]);
+  const asking = asks.filter((i) => !told || told[i] === "runs" || told[i] === "maybe");
+  const mayNot = (i: number) => { const w = recipe.steps[i]?.when; return w ? `${whenWords(w, recipe.inputs)}, so it may not be needed` : "it may not be needed, going by what the steps before it find"; };
   const [review, setReview] = useState<symbol | null>(null);
   const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
@@ -358,7 +367,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       {review !== null && (
         <fieldset ref={ask} tabIndex={-1} class="rc-ask">
           <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
-          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
+          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}{told?.[i] === "maybe" && <span class="rc-sub"> · {mayNot(i)}</span>}</li>)}</ul>
           <div class="rc-sub">{recipe.builtin ? "Mini asks at every run." : `You confirmed ${asking.length === 1 ? "it" : "them"} when you did ${asking.length === 1 ? "it" : "them"}, so the recipe asks again each run.`} Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button kind="primary" onClick={() => void run(asking, review)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>

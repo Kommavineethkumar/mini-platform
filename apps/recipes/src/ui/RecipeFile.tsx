@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, type RecipeInput, BUILTIN, MODE_INFO, appInfo } from "../core";
 import { type OpenedRecipe, type RecipeReview, type ReviewApp, type ReviewDoes, type ReviewUse, DOES_WORDS, FILE_ENDING, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, readRecipeFile, recipeToAdd, reviewRecipe, stepRows } from "../recipeFile";
 import { isLong } from "../readable";
+import { extrasLine } from "../stepEach";
 import { api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { LongText } from "./Readable";
@@ -99,7 +100,7 @@ function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) 
           <div class="rc-more-body">
             {shared.steps.map((s, i) => {
               const rows = stepRows(s.input);
-              return <div key={i} class="rf-part"><div class="pr-cap">{i + 1}. {s.label ?? s.action}</div>{rows.length ? <Rows rows={rows} /> : <span class="rc-sub">No details.</span>}</div>;
+              return <div key={i} class="rf-part"><div class="pr-cap">{i + 1}. {s.label ?? s.action}</div>{(s.each || s.when) && <div class="rc-sub rv-text">{extrasLine(s, shared.inputs, i)}.</div>}{rows.length ? <Rows rows={rows} /> : <span class="rc-sub">No details.</span>}</div>;
             })}
             {shared.prompt.trim() && <div class="rf-part"><div class="pr-cap">What the agent is asked</div><Prompt text={shared.prompt} /></div>}
           </div>

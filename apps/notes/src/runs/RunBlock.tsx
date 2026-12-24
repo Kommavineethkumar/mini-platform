@@ -7,7 +7,7 @@ import { mini } from "@mini/sdk";
 import { Button, Checkbox, Field, Icon, IconButton, Pill, Select, Spinner, TextArea, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  RUN_ACTIONS, definitionDigest, parseNotebookNote, parseRecipeNote,
+  RUN_ACTIONS, definitionDigest, parseNotebookNote, parseRecipeNote, whenInWords,
   type NoteScheduleForm, type NoteScheduleView, type NotebookRunCell, type NotebookRunView, type RecipeNoteDraft, type RecipeRunStep, type RecipeRunView, type RunKind, type RunProblem,
 } from "@mini/sdk/runs";
 import { newRunKey, type RunFailure, type RunsClient } from "./client";
@@ -50,10 +50,14 @@ export function runVerdict(run: AnyRun): { text: string; kind: "ok" | "warn" | "
   }
 }
 
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** One step's state line after a run. */
 export function stepState(s: RecipeRunStep | undefined): { text: string; tone: "ok" | "warn" | "danger" | "muted" } {
   if (!s) return { text: "Not run yet", tone: "muted" };
   if (s.status === "ok") return { text: s.note ? `Finished · ${s.note}` : "Finished", tone: "ok" };
+  // Its own condition left it out, or there was nothing for it to do: nothing went wrong.
+  if (s.status === "skipped" && s.quiet) return { text: `${s.ended ? "The run ended here" : "Not needed"}: ${s.error ?? "nothing to do"}`, tone: "muted" };
   if (s.status === "skipped") return { text: s.error === "you stopped the run" ? "Stopped before this step" : `Skipped: ${s.error ?? "not run"}`, tone: "warn" };
   if (s.status === "denied") return { text: `Not allowed: ${s.error ?? "a rule said no"}`, tone: "danger" };
   return { text: `Failed: ${s.error ?? "it stopped with an error"}`, tone: "danger" };
@@ -263,7 +267,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
           <fieldset class="run-ask">
             <legend class="sr-only">{askTitle}</legend>
             <div class="run-card-title" aria-hidden="true">{askTitle}</div>
-            <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe?.recipe.steps[i]?.label ?? recipe?.recipe.steps[i]?.action}</li>)}</ul>
+            <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe?.recipe.steps[i]?.label ?? recipe?.recipe.steps[i]?.action}{recipe?.recipe.steps[i]?.when ? " (it may not be needed, going by its “only if”)" : ""}</li>)}</ul>
             <div class="run-ask-actions">
               <Button size="sm" kind="primary" onClick={() => void run(asking)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
               <Button size="sm" onClick={() => void run([])}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
@@ -365,6 +369,7 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
                 <span class="run-num" aria-hidden="true">{i + 1}</span>
                 <div class="run-step-body">
                   <div class="run-step-top"><strong>{s.label ?? s.action}</strong><span class="run-kind">{actionWords(s.action)}{s.ask ? " · asks first" : ""}</span></div>
+                  {s.when && <span class="run-state tone-muted">{sentence(whenInWords(s.when, recipe.inputs))}</span>}
                   <span class={`run-state tone-${st.tone}`}>{st.text}</span>
                   {got?.view ? <StepOutput view={got.view} label={`step ${i + 1}`} /> : got?.output ? <Clip text={got.output} label={`step ${i + 1}`} /> : null}
                 </div>

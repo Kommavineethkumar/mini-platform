@@ -76,6 +76,15 @@ const mount = async (props: Partial<Omit<Parameters<typeof RunBlock>[0], "client
   await tick();
 };
 
+describe("a step with a condition", () => {
+  it("says it in words under the step, and that it may not be needed when the step asks first", async () => {
+    await mount({ client: fake(), text: TWO_STEPS.replace("(asks first)", '(only if {{steps.0.output.text}} contains "old"; otherwise stop here) (asks first)') });
+    expect(states()).toContain("Only if what step 1 found contains “old”, otherwise the run ends here");
+    await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Run")?.click(); });
+    expect(host.querySelector(".run-ask li")?.textContent).toBe("Step 2: Clean up (it may not be needed, going by its “only if”)");
+  });
+});
+
 describe("the run block", () => {
   it("never run: shows the steps and inputs from the note's text, and Run", async () => {
     const client = fake();
@@ -516,6 +525,8 @@ describe("the words for a state", () => {
     expect(stepState({ action: "a", status: "denied" }).text).toBe("Not allowed: a rule said no");
     expect(stepState({ action: "a", status: "skipped", error: "not confirmed" }).text).toBe("Skipped: not confirmed");
     expect(stepState({ action: "a", status: "ok", note: "dry run" }).text).toBe("Finished · dry run");
+    expect(stepState({ action: "a", status: "skipped", quiet: true, error: "step 1 found nothing" })).toEqual({ text: "Not needed: step 1 found nothing", tone: "muted" });
+    expect(stepState({ action: "a", status: "skipped", quiet: true, ended: true, error: "step 1 found nothing" }).text).toBe("The run ended here: step 1 found nothing");
     expect(cellState({ index: 1, kind: "script", status: "stopped" }).text).toBe("Stopped before this script");
     expect(cellState({ index: 1, kind: "script", status: "error", error: "TypeError: x", line: 3 }).text).toBe("Failed: TypeError: x (line 3)");
     expect(cellState({ index: 1, kind: "example", status: "ok", examples: [{ name: "a", status: "pass" }, { name: "b", status: "pass" }] }).text).toBe("Finished · 2 of 2 examples pass");

@@ -111,7 +111,7 @@ import { SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
 import { todayWords } from "./away";
 import { CHAT_BUSY, RAN_ALREADY, WHEN_NEEDED, tellAsked, tellAtFirst, tells } from "./tellWhen";
 import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
-import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
+import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun, whenAsks } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { activityOfRun, showRun } from "./runActivity";
 import { type EachOutput, runEach } from "./runEach";
@@ -565,7 +565,8 @@ async function callBot(ctx: WorkerCtx, ref: BotRef, key: string, label?: string)
 }
 
 /** The routine's own Bot trigger, after its run. Counted as one more step of the record. */
-async function routineBot(ctx: WorkerCtx, routine: Routine, rec: RunRecord, mode: Mode, vars: Record<string, unknown>, slot: number | undefined): Promise<RunRecord> {
+async function routineBot(ctx: WorkerCtx, routine: Routine, run: RunRecord, mode: Mode, vars: Record<string, unknown>, slot: number | undefined): Promise<RunRecord> {
+  const { quiet: _quiet, ...rec } = run; // the Bot is asked: that is something to tell
   const ref = routine.botTrigger!;
   const rendered = cleanBotRef({ ...ref, ...(ref.payload ? { payload: renderDeep(ref.payload, vars) } : {}) }, ROUTINE_EVENT);
   const key = dedupeKey({ ...(rec.via === "schedule" && slot !== undefined ? { routineId: routine.id, slot } : {}), runId: rec.id });
@@ -625,7 +626,9 @@ async function fireForFiles(ctx: WorkerCtx, routine: Routine, facts: EventFacts,
   }
   const total = Math.max(facts.count ?? 0, files.length);
   const all = filesRan(runs, total);
-  const rec: RunRecord = { ...(runs.at(-1) as RunRecord), ...all, at: started, durationMs: Date.now() - started };
+  // One that had nothing to do for the last file may have done something for the others.
+  const { quiet: _last, ...last } = runs.at(-1) as RunRecord;
+  const rec: RunRecord = { ...last, ...(runs.every((r) => r.quiet) ? { quiet: true as const } : {}), ...all, at: started, durationMs: Date.now() - started };
   await notify(ctx, routine.notify, rec, routine.label);
   if (all.status === "error" && !again) throw Object.assign(new Error(all.summary), { code: "upstream_error", detail: { routine: routine.id } });
   return { ...rec, runs };
@@ -1163,6 +1166,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const quiet = new Set<number>(); // left out because there was nothing to do (stepEach.ts)
   /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
   let idle: string | undefined, changed = false;
+  /** A step was left out as there was nothing for it to do; and whether the run ended at one, as the recipe says. */
+  let left = false, ended = false;
   const reasons = new Map<number, string>();
   const passOver = (index: number, r: StepResult) => {
     steps.push({ ...r, status: "error", passedOver: true, note: failNote({ tries: 1, carried: true }) });
@@ -1178,6 +1183,14 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       steps.push({ ...base, status: "skipped", error: STOPPED, ms: 0 });
       done.push({ error: "skipped" });
       continue;
+    }
+    // Its condition (stepGate.ts). One that ends the run is answered before anything else is: the steps after it wait on it too.
+    const gate = gateStep(step, vars, { quiet, passed, unrun: new Set(steps.flatMap((s, i) => (s.status === "skipped" && !s.quiet && !passed.has(i) ? [i] : []))) }, recipe.inputs);
+    if (gate.does === "nothing" && gate.ends) {
+      ended = true;
+      left ||= gate.after === undefined || reasons.get(gate.after - 1) !== NOT_HERE;
+      steps.push({ ...base, status: "skipped", quiet: true, ended: true, error: (gate.after !== undefined && reasons.get(gate.after - 1)) || gate.why, ms: 0 });
+      break;
     }
     if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
       steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
@@ -1219,19 +1232,19 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
-    // Nothing to do (stepGate.ts): left out quietly, before anything is asked or missed.
-    const gate = gateStep(step, vars, { quiet, passed, unrun: new Set(steps.flatMap((s, i) => (s.status === "skipped" && !s.quiet && !passed.has(i) ? [i] : []))) }, recipe.inputs);
     if (gate.does === "skip") {
       steps.push({ ...base, status: "skipped", error: needsRun(gate.needs), ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
+    // Nothing to do: left out quietly, before anything is asked or missed.
     if (gate.does === "nothing") {
       steps.push({ ...base, status: "skipped", quiet: true, error: gate.why, ms: 0 });
       // For the run's own line, the first reason is what there is to know: "step 1 found nothing", not "step 2 was not needed".
       const root = (gate.after !== undefined && reasons.get(gate.after - 1)) || gate.why;
       reasons.set(index, root);
       if (side !== "none") idle ??= root;
+      left ||= root !== NOT_HERE;
       // An empty list was gone through, with nothing done: a later step can say so. Any other has no result.
       if (gate.empty) done.push({ output: { count: 0, done: 0, items: [] } satisfies EachOutput });
       else { quiet.add(index); done.push({ error: "skipped" }); }
@@ -1248,7 +1261,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
-    const needs = needOf([step.each, step.when?.value, takesGaps(step.action) ? undefined : step.input], passed);
+    const needs = needOf([step.each, ...whenAsks(step.when), takesGaps(step.action) ? undefined : step.input], passed);
     if (needs !== undefined) {
       steps.push({ ...base, status: "skipped", error: needsFailed(needs), ms: 0 });
       passed.add(index);
@@ -1330,9 +1343,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   let status: RunRecord["status"] = failed ? (steps.some((s) => s.status === "ok" || s.times?.done) ? "partial" : "error") : skipped ? "partial" : "ok";
   const out: RunOutput = { id: runId, recipeId: recipe.id, ...(o.routineId ? { routineId: o.routineId } : {}), at: started, durationMs: 0, via: o.via, status, summary: "", steps };
 
-  if (!stopped && recipe.prompt.trim() && await stopAsked(ctx, o.stopKey)) stopped = true;
+  if (!stopped && !ended && recipe.prompt.trim() && await stopAsked(ctx, o.stopKey)) stopped = true;
   if (stopped) out.stopped = true;
-  if (recipe.prompt.trim() && !failed && !stopped) {
+  if (recipe.prompt.trim() && !failed && !stopped && !ended) {
     // The prompt names a value from an event and never says it; the event itself follows, quoted, and is not a template.
     const ev = o.event;
     const own = recipe.inputs.some((i) => i.name === "event");
@@ -1363,8 +1376,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   out.durationMs = Date.now() - started;
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
   // Every step that would have changed something had nothing to do, and that is all there is to say.
-  if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
+  if (status === "ok" && idle !== undefined && !changed && !ended && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
   out.summary = watchSaid(out)?.summary ?? out.summary;
+  // It only looked, and had nothing to do: nobody needs to be told of that every time (`fireRoutine`).
+  if (status === "ok" && left && !changed && !out.prompt) out.quiet = true;
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }

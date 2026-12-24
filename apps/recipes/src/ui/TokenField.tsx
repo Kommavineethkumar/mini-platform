@@ -144,7 +144,8 @@ export function TokenField({ label, name, value, onInput, place, offers, long, n
   );
 }
 
-function InsertMenu({ x, y, label, offers, onPick, onClose }: { x: number; y: number; label: string; offers: Offers; onPick: (o: Offer) => void; onClose: () => void }) {
+/** What can stand for something: the recipe's inputs, earlier results and dates. `onOther`: a last row for what is not among them. */
+export function InsertMenu({ x, y, label, offers, onPick, onOther, onClose }: { x: number; y: number; label: string; offers: Offers; onPick: (o: Offer) => void; onOther?: () => void; onClose: () => void }) {
   const [all, setAll] = useState(false);
   // "More…" makes way for the rows it was hiding, so focus goes to the first of them.
   const rest = useRef<HTMLDivElement>(null);
@@ -160,7 +161,7 @@ function InsertMenu({ x, y, label, offers, onPick, onClose }: { x: number; y: nu
       {inputs.length > 0 && <MenuSep />}
       {near.map((o) => row(o, "history"))}
       {row(date, "cal")}
-      {!all ? <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem> : <div ref={rest} role="none"><MenuSep />{[...older, ...more].map((o) => row(o, o.path.startsWith("steps.") ? "history" : "cal"))}</div>}
+      {!all ? <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem> : <div ref={rest} role="none"><MenuSep />{[...older, ...more].map((o) => row(o, o.path.startsWith("steps.") ? "history" : "cal"))}{onOther && <MenuItem icon="code" onClick={onOther}>Something else…</MenuItem>}</div>}
     </Popover>
   );
 }

@@ -14,8 +14,10 @@ import { eachAsks, eachLong, whenWords } from "./stepEach";
 import { hidesValue, keyLabel, keyWords, maskSecrets, secretKey, secretPair } from "./readable";
 
 export const FILE_FORMAT = "mini.recipe";
-/** 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way. */
-export const FILE_VERSION = 2;
+/** 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way.
+ *  3 only for a condition that compares words or a text, or ends the run: a Mini that reads 2 would not end it. */
+export const FILE_VERSION = 3;
+const versionOf = (steps: readonly RecipeStep[]): number => (steps.some((s) => s.when && (s.when.otherwise || typeof s.when.than === "string")) ? 3 : steps.some((s) => s.each || s.when) ? 2 : 1);
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -101,11 +103,11 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
       if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, k)]));
       return v;
     };
-    return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: { ...s.when, value: words(s.when.value, at) } } : {}) };
+    return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: { ...s.when, value: words(s.when.value, at), ...(typeof s.when.than === "string" ? { than: words(s.when.than, at) } : {}) } } : {}) };
   });
   const out = {
     format: FILE_FORMAT,
-    version: recipe.steps.some((s) => s.each || s.when) ? FILE_VERSION : 1,
+    version: versionOf(recipe.steps),
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,

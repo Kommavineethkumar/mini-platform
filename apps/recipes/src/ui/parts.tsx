@@ -218,7 +218,7 @@ function stepLine(s: StepResult) {
   return (
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={12} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
-      <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.quiet ? `${s.ended ? "Ended here" : "Not needed"}: ` : ""}{s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
       {s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
     </div>
   );
@@ -252,7 +252,7 @@ export function RunResult({ run, actions = [], onUndone, share }: { run: RunReco
 
 /** A recipe's steps as a numbered plain-text list, for "Copy steps": one line each, the agent's part last. */
 export function stepsText(recipe: Recipe): string {
-  const lines = recipe.steps.map((s, i) => `${i + 1}. ${s.label ?? s.action}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).toLowerCase()}` : ""}${s.ask ? " (asks you first)" : ""}`);
+  const lines = recipe.steps.map((s, i) => `${i + 1}. ${s.label ?? s.action}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).replace(/^./, (c) => c.toLowerCase())}` : ""}${s.ask ? " (asks you first)" : ""}`);
   if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
   return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
 }

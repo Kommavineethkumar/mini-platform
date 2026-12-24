@@ -532,7 +532,50 @@
         "properties": {
           "recipe": {
             "type": "object",
-            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first)."
+            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below' | 'contains' | 'lacks' | 'equals', than?, otherwise?: 'stop' } (left out quietly when it doesn't fit, or the run ends there; see steps.when) and ask: true (asks the person first).",
+            "properties": {
+              "steps": {
+                "items": {
+                  "properties": {
+                    "when": {
+                      "description": "The step's condition, as plain data and never an expression. When it doesn't hold, the step is left out and the run is still ok. Whatever can't be told counts as not so.",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "description": "What is looked at, as one template: the result of a step before this one ({{steps.0.output.text}}; steps count from 0), an input ({{url}}) or a date ({{weekday}})"
+                        },
+                        "is": {
+                          "enum": [
+                            "some",
+                            "none",
+                            "above",
+                            "below",
+                            "contains",
+                            "lacks",
+                            "equals"
+                          ],
+                          "description": "some: there is something (not blank, 0, no or an empty list); none: there is nothing; above, below: more, less than a number, or that many things in a list; contains, lacks, equals: compares words, whatever their capitals"
+                        },
+                        "than": {
+                          "description": "What it is compared with, not for some and none: words, or a number. Text may use templates. As text ('50'), a value written as money ('$1,299') is read as a number too"
+                        },
+                        "otherwise": {
+                          "enum": [
+                            "skip",
+                            "stop"
+                          ],
+                          "description": "skip (the default) leaves out this step; stop ends the run there, as done"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "is"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "required": [

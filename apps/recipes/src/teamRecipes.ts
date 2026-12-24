@@ -296,7 +296,8 @@ function lines(r: Recipe): Map<string, string> {
   for (const i of r.inputs) put(`What it asks you for, ${i.label}`, inputHolds(i));
   for (const s of r.steps) {
     const step = put(`Step “${s.label ?? s.action}”`, [s.action, s.ask ? "asks first" : "", s.onFail === "retry" ? "tries again" : s.onFail ? "carries on" : ""].filter(Boolean).join(", "));
-    put(`${step}, when it runs`, [s.each ? eachLong(s.each) : "", s.when ? whenWords(s.when, r.inputs) : ""].filter(Boolean).join(", "));
+    // Long words are cut in the sentence, so they are said whole beside it: a change at their end is a change.
+    put(`${step}, when it runs`, [s.each ? eachLong(s.each) : "", s.when ? whenWords(s.when, r.inputs) : "", typeof s.when?.than === "string" && s.when.than.length > 60 ? s.when.than : ""].filter(Boolean).join(", "));
     for (const row of stepRows(s.input)) if (row.value) put(`${step}, ${row.label}`, row.value);
   }
   put("What the agent is asked", r.prompt);

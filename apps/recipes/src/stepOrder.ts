@@ -6,7 +6,7 @@
 import { rewriteSteps } from "./stepWords";
 
 /** A step as the editor holds it (`StepDraft`, ui/Editor.tsx), as far as this cares. */
-export interface PlacedStep { input: string; each?: string; when?: { value: string }; bot?: { extra: Record<string, unknown> } }
+export interface PlacedStep { input: string; each?: string; when?: { value: string; than?: number | string }; bot?: { extra: Record<string, unknown> } }
 
 export type Change = { kind: "up" | "down" | "copy" | "remove"; at: number };
 
@@ -32,7 +32,7 @@ export function reorder<T extends PlacedStep>(steps: readonly T[], prompt: strin
       const s = steps[old];
       if (!s) return [];
       const input = move(s.input), extra = s.bot && JSON.stringify(s.bot.extra), moved = extra && move(extra);
-      return [{ ...s, input, ...(s.each ? { each: move(s.each) } : {}), ...(s.when ? { when: { ...s.when, value: move(s.when.value) } } : {}), ...(s.bot && moved !== extra ? { bot: { ...s.bot, extra: JSON.parse(moved ?? "{}") as Record<string, unknown> } } : {}) }];
+      return [{ ...s, input, ...(s.each ? { each: move(s.each) } : {}), ...(s.when ? { when: { ...s.when, value: move(s.when.value), ...(typeof s.when.than === "string" ? { than: move(s.when.than) } : {}) } } : {}), ...(s.bot && moved !== extra ? { bot: { ...s.bot, extra: JSON.parse(moved ?? "{}") as Record<string, unknown> } } : {}) }];
     }),
     prompt: move(prompt),
   };

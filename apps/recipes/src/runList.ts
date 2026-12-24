@@ -8,6 +8,7 @@
 // Pure: no DOM, no calls.
 import { type Recipe, type RecipeInput, type RunRecord, resolveInputs, runFailed, stepName } from "./core";
 import { readable } from "./readable";
+import { NOTHING_TO_DO } from "./stepEach";
 
 /** The most runs one list makes. */
 export const LIST_MAX = 50;
@@ -135,7 +136,10 @@ export const ROW_WORD: Record<RowState, string> = { waiting: "Waiting", running:
 /** A row after its run. Partly done: a step was left out on purpose (the recipe's mode, say), so trying again changes nothing. */
 export function rowAfter(row: ListItem, run: RunRecord): ListRow {
   const state: RowState = runFailed(run) ? "failed" : run.status === "partial" ? "partly" : "done";
-  return { value: row.value, inputs: row.inputs, state, run, ...(state === "done" ? {} : { why: run.summary.replace(/^Failed: /, "") }) };
+  // Done, though its last step had nothing to do: then that is what to say of it.
+  const last = run.steps[run.steps.length - 1];
+  const why = state !== "done" ? run.summary.replace(/^Failed: /, "") : last?.quiet && last.error ? `${last.ended ? "Ended early" : NOTHING_TO_DO}: ${last.error}` : undefined;
+  return { value: row.value, inputs: row.inputs, state, run, ...(why === undefined ? {} : { why }) };
 }
 
 export const rowsIn = (rows: readonly ListRow[], ...states: RowState[]): number => rows.filter((r) => states.includes(r.state)).length;

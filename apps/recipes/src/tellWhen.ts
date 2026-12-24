@@ -23,9 +23,11 @@ export const RAN_ALREADY = "This window already ran, so it did not run again.";
 export const CHAT_BUSY = "The chat is busy with another run, so this one was skipped.";
 
 /** `finished`: it did what it was made for. `news`: it found what the person asked to hear about (a page that changed). */
-export function tells(how: TellHow, run: Pick<RunRecord, "status" | "summary" | "event">, finished: boolean, news = false): boolean {
+export function tells(how: TellHow, run: Pick<RunRecord, "status" | "summary" | "event" | "via" | "quiet">, finished: boolean, news = false): boolean {
   // A failure is always told. The host does it for a scheduled run (its "Routine failed" card), so the rest is said here.
   if (how === "none") return !finished && run.status !== "skipped" && !!run.event;
+  // It ran by itself, only looked, and had nothing to do: that is in its history, or one that looks every hour would say so every hour.
+  if (run.quiet && finished && !news && (run.via !== "manual" || run.event)) return false;
   if (how !== WHEN_NEEDED) return true;
   return news || (!finished && !(run.status === "skipped" && (run.summary === RAN_ALREADY || run.summary === CHAT_BUSY)));
 }

@@ -54,7 +54,7 @@ export function RunBody({ run, history, tz, did, share }: { run: RunRecord; hist
             const kept = keptOutput(s.output);
             return (
               <li key={i} class="pr-step" data-fate={FATE[s.status]}>
-                <div class="pr-head"><Icon name={STEP[s.status].icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : STEP[s.status].word}</span></div>
+                <div class="pr-head"><Icon name={STEP[s.status].icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.ended ? "Ended here" : s.quiet ? "Not needed" : STEP[s.status].word}</span></div>
                 {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
                 {(s.status === "ok" || s.times) && s.output !== undefined && <ReadableValue value={kept.value} />}
                 {kept.cut && <div class="rc-sub">Only the start was kept.</div>}

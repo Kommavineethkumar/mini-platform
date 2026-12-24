@@ -10,7 +10,7 @@ import { UNDO } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
-import { PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
+import { PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords, whenOf } from "./StepCard";
 import { StepFail } from "./StepFail";
 import { StepMore } from "./StepMore";
 import type { StepWhen } from "../stepEach";
@@ -210,13 +210,14 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     for (const a of base.apps) if (picked.some((p) => p.startsWith(`${a.split(".").pop()}.`))) apps.add(a);
     const hasBotStep = steps.some((s) => s.bot);
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
+      const when = whenOf(s, i, stepWords);
       if (s.bot) {
         const payload = { ...s.bot.extra, ...Object.fromEntries(s.bot.send.filter((n) => inputs.some((x) => x.name === n)).map((n) => [n, `{{${n}}}`])) };
-        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.when ? { when: s.when } : {}) };
+        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...when };
       }
       const input = inputOf(s, i, stepWords);
       if (!allowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: tick this action under “Actions it may use” first.`);
-      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each?.trim() ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}) };
+      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each?.trim() ? { each: s.each } : {}), ...when };
     });
     const made = validateRecipe({
       ...base,
@@ -342,7 +343,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           {steps.map((s, n) => (
             <StepCard key={list.keys[n]} list={list} at={n} words={stepWords} actions={known} choices={stepActions} title={actionTitle} inputs={inputs} error={stepError?.at === n ? stepError : undefined}>
               {failLab && <StepFail n={n + 1} action={s.action} actions={known} value={s.onFail} onChange={(onFail) => list.patch(list.keys[n] ?? "", { onFail })} />}
-              <StepMore n={n + 1} steps={steps} inputs={inputs} actions={known} bot={!!s.bot} onChange={(patch) => list.patch(list.keys[n] ?? "", patch)} />
+              <StepMore n={n + 1} steps={steps} words={stepWords} actions={known} bot={!!s.bot} problem={stepError?.at === n ? stepError.field : undefined} onChange={(patch) => list.patch(list.keys[n] ?? "", patch)} />
             </StepCard>
           ))}
           <div class="sr-only" role="status">{list.said}</div>

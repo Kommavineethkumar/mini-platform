@@ -3,32 +3,53 @@
 //
 //   each   "{{steps.0.output.files}}": the step runs once for each thing in a list a step before it found, with that thing in
 //          its input as {{item}}, {{item.name}} … and {{itemNumber}} (from 1). At most 50 in a run (runEach.ts).
-//   when   the step runs only if a value fits: there is some, there is none, more than or fewer than a number. When it doesn't,
-//          the step is left out quietly: there was nothing to do, which is not a failure and not "partly done".
+//   when   the step runs only if a value fits: there is some, there is none, more than or fewer than a number, it contains
+//          some words, does not contain them, or is them. When it doesn't, the step is left out quietly: there was nothing to
+//          do, which is not a failure and not "partly done". With `otherwise: "stop"` the run ends there, as done.
+//          Plain data and never an expression, so nothing here runs what somebody wrote.
+//
+//   is                 fits when the value is                                                    compared with (`than`)
+//   some, none         something: not blank, not 0, not no, not an empty list; `none` the rest   nothing
+//   above, below       more, less: a number, or how many things a list has                      a number, or a text (*)
+//   contains, lacks    in it, not in it (compare.ts)                                             words
+//   equals             it and nothing else (compare.ts)                                          words
+//
+//   (*) As a text it may use a template ("{{limit}}"), and what is looked at may then be written as people write it: "$1,299.50".
+//
+// Whatever can't be told does not fit: no words or no number to compare with, or a long result that was given only in part and
+// has not got the words in the part there is.
 //
 // Pure: values and words only. Nothing here is imported from core.ts at run time (core.ts imports this).
 import type { RecipeInput, RecipeStep, SideEffect } from "./core";
+import { type WhenIs, WHEN_WORDS, subjectWords, thanWords, whenInWords, whenSubject } from "@mini/sdk/runs";
+import { hasWords, numberIn, plainWords, sameAs } from "./compare";
 import { keyLabel } from "./readable";
 
 /** The most things one step goes through in a run. The rest are left out, and the run says how many. */
 export const MAX_EACH = 50;
 
-export type WhenIs = "some" | "none" | "above" | "below";
-export interface StepWhen { value: string; is: WhenIs; than?: number }
+export type { WhenIs };
+export { WHEN_WORDS };
+export interface StepWhen {
+  value: string; is: WhenIs; than?: number | string;
+  /** It does not fit: the run ends here, as done. Absent: only this step is left out. */
+  otherwise?: "stop";
+}
+/** Does it compare with a number? With words? */
+export const withNumber = (is: WhenIs): is is "above" | "below" => is === "above" || is === "below";
+export const withWords = (is: WhenIs): is is "contains" | "lacks" | "equals" => is === "contains" || is === "lacks" || is === "equals";
+/** All the texts of a condition that may use what a step before it gave. */
+export const whenAsks = (w: StepWhen | undefined): unknown[] => (w ? [w.value, w.than] : []);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const WHOLE = /^\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}$/;
 const ANY = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+const ANY_IN = /\{\{\s*[a-zA-Z0-9_.]+\s*\}\}/;
 /** The path in a text that is one template and nothing else, or undefined. */
 export const wholePath = (text: string): string | undefined => WHOLE.exec(text)?.[1];
 /** The step (0-based) a template path reads, or undefined. */
 export const stepOfPath = (path: string): number | undefined => { const m = /^steps\.(\d{1,2})(?:\.|$)/.exec(path); return m ? Number(m[1]) : undefined; };
-/** The first step (0-based) a text's templates read, or undefined. */
-function firstStep(text: string): number | undefined {
-  for (const m of text.matchAll(ANY)) { const n = stepOfPath(m[1] ?? ""); if (n !== undefined) return n; }
-  return undefined;
-}
 
 /** The first of `steps` (as a 1-based number) that a value's templates read, or undefined. `{{steps}}` alone reads all of them. */
 export function needOf(v: unknown, steps: ReadonlySet<number>): number | undefined {
@@ -58,20 +79,36 @@ function cleanEach(raw: unknown, at: number): string {
   return `{{${path}}}`;
 }
 
+const MAX_THAN = 500;
 function cleanWhen(raw: unknown, at: number): StepWhen {
   const n = `Step ${at + 1}`;
   if (!isRecord(raw) || typeof raw.value !== "string" || !raw.value.trim()) throw new Error(`${n} runs only if something fits, so say what to look at, like {{steps.0.output.count}}.`);
   if (raw.value.length > 500) throw new Error(`${n}: what it looks at is longer than 500 characters.`);
-  const is = raw.is;
-  if (is !== "some" && is !== "none" && is !== "above" && is !== "below") throw new Error(`${n} runs only if something fits: say some, none, above or below.`);
-  for (const m of raw.value.matchAll(ANY)) {
+  const is = (Object.keys(WHEN_WORDS) as WhenIs[]).find((k) => k === raw.is);
+  if (!is) throw new Error(`${n} runs only if something fits: say some, none, above, below, contains, lacks or equals.`);
+  const { otherwise } = raw;
+  if (otherwise !== undefined && otherwise !== null && otherwise !== "stop" && otherwise !== "skip") throw new Error(`${n}: when it doesn’t fit, the step is left out (otherwise: skip) or the run ends there (otherwise: stop).`);
+  const ends = otherwise === "stop" ? { otherwise: "stop" as const } : {};
+  const value = raw.value.trim();
+  let than: number | string | undefined;
+  if (withNumber(is)) {
+    than = typeof raw.than === "string" ? raw.than.trim() : (raw.than as number);
+    if (typeof than === "string" ? !ANY_IN.test(than) && numberIn(than) === undefined : typeof than !== "number" || !Number.isFinite(than)) throw new Error(`${n} runs only ${is} a number, so say which number.`);
+  } else if (withWords(is)) {
+    than = typeof raw.than === "number" || typeof raw.than === "boolean" ? String(raw.than) : typeof raw.than === "string" ? raw.than : "";
+    if (!than.trim()) throw new Error(`${n} runs only if something ${WHEN_WORDS[is]} some words, so say which.`);
+  }
+  if (typeof than === "string" && than.length > MAX_THAN) throw new Error(`${n}: what it compares with is longer than ${MAX_THAN} characters.`);
+  for (const m of `${value} ${typeof than === "string" ? than : ""}`.matchAll(ANY)) {
     const from = stepOfPath(m[1] ?? "");
     if (from !== undefined && from >= at) throw new Error(`${n} looks at step ${from + 1}, which runs after it. Pick a step before it.`);
   }
-  const value = raw.value.trim();
-  if (is === "some" || is === "none") return { value, is };
-  if (typeof raw.than !== "number" || !Number.isFinite(raw.than)) throw new Error(`${n} runs only ${is} a number, so say which number.`);
-  return { value, is, than: raw.than };
+  if (typeof than !== "string" && !ends.otherwise) return { value, is, ...(than !== undefined ? { than } : {}) };
+  // A sentence is about one thing: a note writes it so, and reads it back.
+  const path = wholePath(value);
+  if (!path) throw new Error(`${n} looks at one thing, like {{steps.0.output.text}} or {{url}}.`);
+  if (/\{\{\s*steps\.removed\b/.test(`${value} ${than ?? ""}`)) throw new Error(`${n} looks at a step that was removed. Pick another.`);
+  return { value: `{{${path}}}`, is, ...(than !== undefined ? { than } : {}), ...ends };
 }
 
 /** The step's `each` and `when`, checked, to keep with it. Nothing for a step that has neither. */
@@ -113,11 +150,24 @@ function some(v: unknown): boolean {
   return typeof v !== "object" || Object.keys(v).length > 0;
 }
 
-export function whenFits(w: StepWhen, value: unknown): boolean {
+/** What is looked at, as a number. Compared with a text, it may be written as people write one. */
+const asNumber = (w: StepWhen, value: unknown): number | undefined => amount(value) ?? (typeof w.than === "string" && typeof value === "string" ? numberIn(value) : undefined);
+
+/**
+ * Does it fit? `than`: the words or the number to compare with, with its templates filled in. `part`: only part of the value
+ * was given, so what is not in it may still be in the rest.
+ */
+export function whenFits(w: StepWhen, value: unknown, than: number | string | undefined = w.than, part = false): boolean {
   if (w.is === "some") return some(value);
   if (w.is === "none") return !some(value);
-  const n = amount(value);
-  return n !== undefined && w.than !== undefined && (w.is === "above" ? n > w.than : n < w.than);
+  if (withNumber(w.is)) {
+    const n = asNumber(w, value), limit = typeof than === "string" ? numberIn(than) : than;
+    return n !== undefined && limit !== undefined && (w.is === "above" ? n > limit : n < limit);
+  }
+  const words = plainWords(String(than ?? ""));
+  if (!words) return false;
+  if (w.is === "equals") return sameAs(value, words);
+  return hasWords(value, words) ? w.is === "contains" : w.is === "lacks" && !part;
 }
 
 // ---------------------------------------------------------------- in words
@@ -143,39 +193,24 @@ export const eachWords = (each: string): string => `for each ${eachThing(each)}`
 export const eachLong = (each: string): string => `for each ${eachThing(each)} step ${(stepOfPath(wholePath(each) ?? "") ?? 0) + 1} finds, up to ${MAX_EACH}`;
 
 type Named = readonly Pick<RecipeInput, "name" | "label">[];
-/** What a condition looks at: "step 1" (it finds things) or an input by its label (it is filled in). */
-function looksAt(value: string, inputs: Named): { step: number } | { name: string } {
-  const step = firstStep(value);
-  if (step !== undefined) return { step };
-  const path = wholePath(value)?.replace(/^inputs\./, "");
-  return { name: inputs.find((i) => i.name === path)?.label || path || value };
-}
+/** "only if step 1 found something": one wording for the editor, a recipe's steps, a preview and a note (`@mini/sdk/runs`). */
+export const whenWords: (w: StepWhen, inputs?: Named, at?: number) => string = whenInWords;
 
-/** Does a condition look at one thing a step says ("changed", a note), rather than at what it found: a list, a count, a text? */
-function saysSo(value: string): boolean {
-  const field = (wholePath(value) ?? "").split(".").slice(3).pop();
-  return field !== undefined && !/^(?:text|markdown|content|body|count|total|size|\d+)$/i.test(field) && !/s$/.test(field);
-}
-
-/** "only if step 1 found something", as part of a step's line. With `at` (the step's index), one about the step just before is "only if there are any". */
-export function whenWords(w: StepWhen, inputs: Named = [], at?: number): string {
-  const l = looksAt(w.value, inputs);
-  const than = String(w.than ?? 0);
-  if ("name" in l) {
-    const n = `“${l.name}”`;
-    return `only if ${n} is ${w.is === "some" ? "filled in" : w.is === "none" ? "empty" : `${w.is} ${than}`}`;
+/** What was there instead, for a step that was left out (or, where it fits, why it runs): "step 1 found nothing". `than`, `part`: as `whenFits`. */
+export function whenFound(w: StepWhen, value: unknown, inputs: Named = [], than: number | string | undefined = w.than, part = false): string {
+  const l = whenSubject(w.value, inputs), subject = subjectWords(l);
+  if (withWords(w.is)) {
+    const called = thanWords(w, inputs);
+    if (!plainWords(String(than ?? ""))) return `${called.replace(/^what is in /, "")} is empty, so there was nothing to compare ${subject} with`;
+    if (w.is === "equals") return `${subject} is ${sameAs(value, plainWords(String(than))) ? "" : "not "}${called}`;
+    const has = hasWords(value, plainWords(String(than)));
+    return !has && part ? `only part of ${subject} was given, and ${called} is not in that part` : `${subject} ${has ? "contains" : "does not contain"} ${called}`;
   }
-  if (w.is === "some" || w.is === "none") { if (saysSo(w.value)) return `only if step ${l.step + 1} ${w.is === "some" ? "says so" : "does not say so"}`; }
-  if (at !== undefined && l.step === at - 1) return `only if there are ${w.is === "some" ? "any" : w.is === "none" ? "none" : `${w.is === "above" ? "more" : "fewer"} than ${than}`}`;
-  return `only if step ${l.step + 1} found ${w.is === "some" ? "something" : w.is === "none" ? "nothing" : `${w.is === "above" ? "more" : "fewer"} than ${than}`}`;
-}
-
-/** What was there instead, for a step that was left out (or, `fits`, why it runs): "step 1 found nothing". */
-export function whenFound(w: StepWhen, value: unknown, inputs: Named = []): string {
-  const l = looksAt(w.value, inputs);
-  const n = w.is === "above" || w.is === "below" ? amount(value) : undefined;
-  if ("name" in l) return `“${l.name}” is ${n !== undefined ? n : some(value) ? "filled in" : "empty"}`;
-  if (n === undefined && saysSo(w.value)) return `step ${l.step + 1} ${some(value) ? "says so" : "had nothing to say"}`;
+  const n = withNumber(w.is) ? asNumber(w, value) : undefined;
+  if (typeof than === "string" && withNumber(w.is) && numberIn(than) === undefined) return `${thanWords(w, inputs).replace(/^what is in /, "")} is not a number`;
+  if (withNumber(w.is) && n === undefined && some(value)) return `${subject} is not a number`;
+  if ("name" in l) return `${subject} is ${n !== undefined ? n : some(value) ? "filled in" : "empty"}`;
+  if (l.named && n !== undefined) return `${subject} is ${n}`;
   return `step ${l.step + 1} found ${n ? n : some(value) ? "something" : "nothing"}`;
 }
 /** Why a step was left out quietly after one it needs was. */

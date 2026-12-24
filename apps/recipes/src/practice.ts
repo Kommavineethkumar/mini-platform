@@ -17,7 +17,7 @@
 // Pure: the host's list and the calls are handed in.
 import { type OnFail, type Recipe, type RecipeStep, type SideEffect, ASK_SKIPPED, BOT_TRIGGER, allowed, composePrompt, eventContextBlock, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, takesGaps, templateVars } from "./core";
 import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
-import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
+import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenAsks, whenWords } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { fitInput, schemaOf } from "./fitInput";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
@@ -287,11 +287,20 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   let changedFirst: number | undefined;
   /** Where a step that did not run may change something, and the first such step (1-based). */
   const changed = new Map<string, number>();
-  let ends = false;
+  let ends = false, calm = false; // calm: it ends as a step's condition says (`otherwise`)
 
   for (const [i, step] of recipe.steps.entries()) {
     if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice." }); continue; }
-    if (ends) { put(i, { fate: "after", why: "A real run would stop before this step." }); continue; }
+    if (ends) { put(i, { fate: "after", why: calm ? "A real run would have ended before this step." : "A real run would stop before this step." }); continue; }
+    const gate = gateStep(step, vars, { quiet, passed, unknown, unrun: new Set(steps.flatMap((s, k) => (s.fate === "skipped" && !quiet.has(k) && !passed.has(k) && results[k]?.error ? [k] : []))) }, recipe.inputs);
+    if (gate.does === "nothing" && gate.ends) {
+      ends = true;
+      calm = true;
+      quiet.add(i);
+      results.push({ error: "skipped" });
+      put(i, { fate: "skipped", quiet: true, why: `A real run would end here now: ${gate.why}.` });
+      continue;
+    }
     const skip = (why: string) => { results.push({ error: "skipped" }); put(i, { fate: "skipped", why: `A real run skips it: ${why}.` }); };
     const leave = (fate: "held" | "asks" | "waits" | "screen", why: string, input: unknown, mayChange = fate === "held") => {
       results.push({});
@@ -314,7 +323,6 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
     const { side } = known;
     if (!mayRun(recipe.mode, side === "unknown" ? undefined : side)) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
-    const gate = gateStep(step, vars, { quiet, passed, unknown, unrun: new Set(steps.flatMap((s, k) => (s.fate === "skipped" && !quiet.has(k) && !passed.has(k) && results[k]?.error ? [k] : []))) }, recipe.inputs);
     if (gate.does === "skip") { skip(needsRun(gate.needs)); continue; }
     if (gate.does === "nothing") {
       if (gate.empty) results.push({ output: { count: 0, done: 0, items: [] } satisfies EachOutput });
@@ -324,7 +332,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     }
     if (eachAsks(step, side)) { skip(EACH_ASKS); continue; }
     if (ev && step.ask) { skip(ASK_SKIPPED); continue; }
-    const lost = needOf([step.each, step.when?.value, takesGaps(step.action) ? undefined : step.input], passed);
+    const lost = needOf([step.each, ...whenAsks(step.when), takesGaps(step.action) ? undefined : step.input], passed);
     if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(named(step), false)); continue; }
     // For a step that goes through a list: how many times it would run and for what, and its input for the first of them.
     const list = Array.isArray(gate.list) ? gate.list : undefined;

@@ -6,7 +6,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type RecipeInput, STEP_EVENT } from "../core";
 import { type FieldProblem, carryOver, fieldProblem, fieldsOf, offersFor, readInput, refProblems } from "../stepFields";
 import { type Change, orderAfter, reorder } from "../stepOrder";
+import { type StepWhen, whenAsks, withNumber, withWords } from "../stepEach";
 import { type WordsFor, pathProblem, pathsIn } from "../stepWords";
+import { whenProblem } from "../whenCheck";
 import { BotPicker } from "./BotPicker";
 import type { BotDraft, StepDraft } from "./Editor";
 import { StepFields } from "./StepFields";
@@ -88,7 +90,7 @@ export function useSteps(start: StepDraft[], prompt: () => string, setPrompt: (t
       goTo.current = kind === "remove" ? { key: nextKeys[Math.min(at, nextKeys.length - 1)] } : kind === "copy" ? { key: nextKeys[at + 1] } : { key, act: kind };
       put({ steps: next.steps, keys: nextKeys });
       if (next.prompt !== prompt()) setPrompt(next.prompt);
-      const short = next.steps.flatMap((s, i) => (stepRefs([s.input, s.bot?.extra], i, next.steps.length).length ? [i + 1] : []));
+      const short = next.steps.flatMap((s, i) => (stepRefs([s.input, s.bot?.extra, s.each, ...whenAsks(s.when)], i, next.steps.length).length ? [i + 1] : []));
       setSaid([DONE[kind](at + 1), ...short.map((n) => `Step ${n} uses a result it can’t have.`)].join(" "));
     },
   };
@@ -115,6 +117,15 @@ export function inputOf(s: StepDraft, at: number, w: WordsFor): Record<string, u
   const input = readInput(s.input);
   if (!input) throw new StepError(at, undefined, `${stepAt(at, w.steps[at])}: the text under Technical details can’t be read. Check its quotes, commas and brackets.`);
   return input;
+}
+
+/** The step's condition as it is kept. Throws in words when it says nothing, or looks at something that isn't there. */
+export function whenOf(s: StepDraft, at: number, w: WordsFor): { when?: StepWhen } {
+  if (!s.when) return {};
+  const wrong = whenProblem(s.when, at, w);
+  if (wrong && !wrong.warn) throw new StepError(at, `when.${wrong.at}`, `${stepAt(at, w.steps[at])}: ${wrong.text}`, { key: `when.${wrong.at}`, text: wrong.text });
+  const { than, ...rest } = s.when;
+  return { when: { ...rest, ...((withNumber(s.when.is) || withWords(s.when.is)) && than !== undefined ? { than } : {}) } };
 }
 
 /**

@@ -302,7 +302,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
             {bot.id && <Field label="Event" value={botEvent} onInput={setBotEvent} placeholder={ROUTINE_EVENT} mono />}
             {bot.id && recipe.inputs.map((i) => <Checkbox key={i.name} checked={botSend.includes(i.name)} label={`Send ${i.label || i.name}`} sub={`{{${i.name}}}`} onChange={(v) => setBotSend((c) => (v ? [...new Set([...c, i.name])] : c.filter((x) => x !== i.name)))} />)}
           </div>
-          <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={tellChoices(notify, setting)} />
+          <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={tellChoices(notify, setting)}
+            hint={(notify === "toast" || notify === "island") && recipe?.steps.some((s) => s.when || s.each) ? "When it finds nothing to do, that stays in the history." : undefined} />
 
           {choices.length > 0 && (
             <div class="rc-group">

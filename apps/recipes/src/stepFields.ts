@@ -187,15 +187,16 @@ const NO_USE = new Set(["ok", "undo", "untrusted", "injection", "prompts", "dial
 /**
  * What "Insert" offers in a field: the recipe's inputs, today's date and one result for each earlier step, then the rest.
  * The result is the one with the field's own name when there is one (a tab for a tab), else what reads best, else all of it.
+ * `lists`: for something that can look at a list or a yes or no as it is (a condition), which a text can't use.
  */
-export function offersFor(key: string, at: number, w: WordsFor & { inputs: readonly RecipeInput[] }, outputs: readonly unknown[]): Offers {
+export function offersFor(key: string, at: number, w: WordsFor & { inputs: readonly RecipeInput[] }, outputs: readonly unknown[], lists = false): Offers {
   const offer = (path: string): Offer => ({ path, label: pathWords(path, w) });
   const results: Offer[] = [], more: Offer[] = DATES.slice(1).map(offer);
   for (let n = 0; n < at; n++) {
     const schema = outputs[n];
     const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
     const base = `steps.${n}.output`;
-    const names = Object.entries(props).filter(([k, p]) => /^\w+$/.test(k) && !NO_USE.has(k) && isRecord(p) && ["string", "number", "integer"].includes(String(p.type))).map(([k]) => k);
+    const names = Object.entries(props).filter(([k, p]) => /^\w+$/.test(k) && !NO_USE.has(k) && isRecord(p) && ["string", "number", "integer", ...(lists ? ["array", "boolean"] : [])].includes(String(p.type))).map(([k]) => k);
     const main = ((k) => (k ? `${base}.${k}` : base))([key, ...READS_WELL].find((k) => names.includes(k)));
     results.push(offer(main));
     more.push(...[...names.map((k) => `${base}.${k}`), base].filter((p) => p !== main).map(offer));

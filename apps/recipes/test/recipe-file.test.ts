@@ -94,7 +94,7 @@ describe("reading", () => {
     for (const t of ["", "{", "null", "[]", "{}", file({ format: "other" }), file({ version: "1" }), file({ version: 0 }), JSON.stringify(RECIPE), JSON.stringify({ format: "mini.recipe", version: 1, recipe: [] })]) {
       expect(() => readRecipeFile(t)).toThrow("This file isn’t a recipe saved from Mini.");
     }
-    expect(() => readRecipeFile(file({ version: 3 }))).toThrow("newer Mini");
+    expect(() => readRecipeFile(file({ version: 4 }))).toThrow("newer Mini");
     expect(() => readRecipeFile(file({}, { title: "" }))).toThrow("title");
     expect(() => readRecipeFile(file({}, { steps: [{ action: "mail.send.v1" }] }))).toThrow("not in the recipe's list");
     expect(() => readRecipeFile(file({}, { steps: Array.from({ length: 11 }, () => ({ action: "notes.list.v1" })) }))).toThrow("at most 10 steps");

@@ -245,6 +245,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-step :is(button, select, textarea) { scroll-margin-block: var(--sp-10); } /* clear of the sheet's faded edges when focus goes there */
 .rc-step-refs { margin: 0; padding: var(--sp-2) var(--sp-25); list-style: none; border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); }
 .rc-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+/* "Only if…": its sentence stands under its tick, two fields to a line where there is room (ui/OnlyIf.tsx). */
+.rc-fields.rc-only { gap: var(--sp-2); }
+.rc-only-body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding-left: var(--sp-6); }
+.rc-only-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-15); align-items: start; }
+.rc-only-of { display: flex; align-items: center; gap: var(--sp-15); width: 100%; height: auto; min-height: var(--field-h); padding-block: var(--sp-1); text-align: start; overflow-wrap: anywhere; }
+.rc-only-of > span { flex: 1; min-width: 0; }
+.rc-only-of > svg { flex: none; color: var(--muted); }
 .rc-need { color: var(--muted); font-weight: var(--fw-regular, 400); }
 .rc-texts { gap: var(--sp-15); }
 .rc-texts > .lbl { padding: 0; }

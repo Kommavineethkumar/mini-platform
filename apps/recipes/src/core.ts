@@ -222,6 +222,8 @@ export interface StepResult {
   takenBack?: number;
   /** Left out because there was nothing to do (`when`, or an empty list): "skipped", and the run is none the worse. */
   quiet?: true;
+  /** …and the run ended here, as its condition says (`when.otherwise`). */
+  ended?: true;
   ms: number;
 }
 
@@ -253,6 +255,8 @@ export interface RunRecord {
   retryAt?: number;
   /** The person stopped it (a recipe note's Stop): the steps after the one running did not run. */
   stopped?: boolean;
+  /** It only read, and a step that would have done more had nothing to do: a routine keeps this to its history and tells nobody. */
+  quiet?: true;
   /** What "Undo this run" took back, and what it left and why (runUndo.ts). */
   undone?: RunUndone;
   /** What it was for, kept when it did not finish, to run it again on the same thing (whenAgain.ts). */
@@ -1452,6 +1456,7 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
   const again = steps.filter((s) => s.status === "ok" && s.tries).map((s) => `${stepName(s)} tried ${s.tries} times, then worked`);
   const listed = (some: boolean) => steps.filter((s) => s.status === "ok" && s.times && (s.times.done < s.times.of) === some).map((s) => `${stepName(s)}: ${s.note}`);
   const skipped = steps.filter((s) => s.status === "skipped" && !s.quiet).map((s) => `Skipped ${stepName(s)}: ${s.error ?? "not run"}`);
+  const ended = steps.filter((s) => s.ended).map((s) => `Ended at ${stepName(s)}: ${s.error}`);
   const asked = steps.filter((s) => !s.quiet).length;
   const head = asked ? `${ok}/${asked} steps done` : "";
   switch (status) {
@@ -1459,10 +1464,10 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
     case "skipped": return "Skipped";
     case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : skipped[0] ?? `${recipe.title} failed`;
     case "partial": {
-      const notes = [...passed, ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
+      const notes = [...passed, ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again, ...ended];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
-    default: { const notes = [...listed(false), ...again], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
+    default: { const notes = [...listed(false), ...again, ...ended], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")}${ended.length ? "" : ` (${head})`}` : head || "Done"; }
   }
 }
 

@@ -34,16 +34,15 @@ const show = (steps: RecipeStep[]) => act(() => render(<Editor recipe={recipe(st
 const control = (label: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === label); return l ? document.getElementById(l.htmlFor) as HTMLSelectElement | HTMLInputElement | null : null; };
 const set = (label: string, v: string) => act(() => { const c = control(label); if (!c) throw new Error(`No ${label}`); c.value = v; c.dispatchEvent(new Event(c.tagName === "SELECT" ? "change" : "input", { bubbles: true })); });
 const options = (label: string) => [...(control(label) as HTMLSelectElement).options].map((o) => o.textContent);
-const press = (text: string) => act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === text)?.click(); await new Promise((r) => setTimeout(r, 0)); });
+const press = (text: string) => act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button, [role=menuitem]")].find((x) => x.textContent?.trim() === text)?.click(); await new Promise((r) => setTimeout(r, 0)); });
 const folds = () => [...document.querySelectorAll("details")].filter((d) => d.querySelector("summary")?.textContent?.startsWith("More for this step"));
 
 it("offers the lists of the steps before in words, folded until used, and nothing for a first step with nothing to go by", async () => {
   await show([FIND, { action: "files.write.v1", input: {} }]);
   expect(folds().map((d) => [d.open, d.querySelector("summary")?.textContent])).toEqual([[false, "More for this step"]]);
   expect(options("Do step 2 for each…")).toEqual(["Do it once", "Each file step 1 finds", "Something else…"]);
-  expect(options("Do step 2 only if…")).toEqual(["Always do it", "Step 1 found something", "Step 1 found nothing", "Something else…"]);
   await set("Do step 2 for each…", EACH);
-  await set("Do step 2 only if…", `some ${EACH}`);
+  await act(() => { [...document.querySelectorAll("label")].filter((l) => l.textContent?.startsWith("Only if…")).pop()?.querySelector("input")?.click(); });
   expect(folds()[0]?.querySelector("summary")?.textContent).toBe("More for this step · For each file, only if there are any");
   expect(document.body.textContent).toContain("{{item.name}} its name. At most 50 in a run.");
   await press("Save");
@@ -53,15 +52,17 @@ it("offers the lists of the steps before in words, folded until used, and nothin
 it("shows the text for anything else, and turns both off again", async () => {
   await show([FIND, { action: "files.write.v1", input: {}, each: "{{steps.0.output.parts}}", when: { value: "{{steps.0.output.count}}", is: "above", than: 3 } }]);
   expect(folds()[0]?.open).toBe(true);
-  expect([control("The list to go through")?.value, control("What to look at")?.value, control("Do it if this")?.value, control("Number")?.value]).toEqual(["{{steps.0.output.parts}}", "{{steps.0.output.count}}", "above", "3"]);
-  await set("Number", "");
-  await press("Save");
-  expect(document.querySelector("[role=alert]")?.textContent).toContain("Step 2 runs only above a number, so say which number.");
-  await set("Do it if this", "none");
+  expect([control("The list to go through")?.value, control("Number (required)")?.value]).toEqual(["{{steps.0.output.parts}}", "3"]);
+  await press("Count from step 1: Back up notes as files");
+  await press("More…");
+  await press("Something else…");
+  expect(control("What to look at")?.value).toBe("{{steps.0.output.count}}");
+  const is = document.querySelector<HTMLSelectElement>('select[aria-label="What must be so"]');
+  await act(() => { if (is) { is.value = "none"; is.dispatchEvent(new Event("change", { bubbles: true })); } });
   await press("Save");
   expect(save.mock.calls[0]?.[0].steps[1]?.when).toEqual({ value: "{{steps.0.output.count}}", is: "none" });
   await set("Do step 2 for each…", "once");
-  await set("Do step 2 only if…", "always");
+  await act(() => { [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Only if…"))?.querySelector("input")?.click(); });
   await press("Save");
   expect(save.mock.calls[1]?.[0].steps[1]).toEqual({ action: "files.write.v1", input: {} });
 });
