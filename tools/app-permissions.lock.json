@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.27.0",
+    "version": "0.27.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -365,7 +365,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.59.0",
+    "version": "1.59.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -639,7 +639,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.41.0",
+    "version": "1.41.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
