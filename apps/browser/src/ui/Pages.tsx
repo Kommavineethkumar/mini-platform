@@ -51,6 +51,7 @@ import { UNPLACED_STAY, placeWords, unplacedLine } from "../core/historyWhere";
 import { setEveryWorkspace, workspaceNames } from "../historyWhere";
 import type { TrailTaken } from "../projectTrail";
 import { useLinkedByName, useRowLinks } from "./RowLinks";
+import { useDrawnRows } from "./drawnRows";
 import { LookAgainForget } from "./LookAgainForget";
 import { ClosedGroupsList } from "./ClosedGroupsList";
 import type { ClosedGroupRow } from "../core/closed";
@@ -1151,7 +1152,9 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     day && { since: day.day, until: day.end }, named ?? undefined), [visits, q, by, limit, site, day, named]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
-  const groups = useMemo(() => groupByDay(rows), [rows]);
+  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
+  const { drawn, rest } = useDrawnRows(rows.length, `${by}\u0001${q}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}\u0001${where.hereOnly}`, olderFocus.current ? olderFocus.current.at + 1 : 0);
+  const groups = useMemo(() => groupByDay(rows.slice(0, drawn)), [rows, drawn]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const links = useRowLinks(viewer, rows, named, words);
   const narrowed = !!words.length || by !== "all" || !!site || !!day;
@@ -1209,7 +1212,6 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   }, [busy, rows]);
   const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
   // "Show older pages" gives its focus to the first page it brings in, so the keyboard goes on from there.
-  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
   useLayoutEffect(() => {
     const from = olderFocus.current;
     olderFocus.current = undefined;
@@ -1342,6 +1344,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
           </ul>
         </section>
       ))}
+      {rest}
       {older && <div style={{ display: "flex", justifyContent: "center" }}><Button size="sm" kind="ghost" onClick={showOlder}>Show older pages</Button></div>}
       {byWords && q.trim() && onOpenWords && <LazyPageWordsResults asked={{ q, site: site || undefined, since: day?.day, until: day?.end }} onOpen={onOpenWords} onOpenBackground={onOpenBackground}
         onFound={(n, open) => setSaid({ n, open })} onKey={rowKey} />}
