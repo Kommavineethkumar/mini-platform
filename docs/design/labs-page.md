@@ -46,6 +46,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * A person who has not moved a switch yet is offered three labs to try first (`TRY_FIRST` in `labsGroups.ts`): easy to see at
   work, nothing to set up, easy to turn off. The card goes away on the next visit after the first switch is moved.
 * An app's own page in the Library links to its group here.
+* Settings search finds a group by name ("Canvas experiments") and opens it (`LAB_GROUP_WORDS` in `state/labPlaces.ts`).
 * The command bar finds a lab by name and opens its switch here (`frame/labsPalette.ts`): three rows at most, from three letters on.
   It never turns the switch.
 * **New** keeps only the labs that arrived with a newer Mini, for two weeks from the first visit that shows them. The days are in

@@ -125,7 +125,10 @@ describe("the Dashboard's tiles in call view", () => {
     expect(chip()?.textContent).toContain(`mini call mail.send.v1 '{"to":"sam@example.com","password":"<password>","body":"<body>"}'`);
     expect(chip()?.textContent).not.toContain("hunter2");
     expect(root.querySelector("[data-testid=dash-call-hint]")?.textContent).toBe("A press copies this line. Esc stops showing calls.");
-    expect(tileButton().getAttribute("aria-describedby")).toBe("dash-call-line");
+    // The tile's own description (whose action it is) is still read, and the line after it.
+    const described = tileButton().getAttribute("aria-describedby")!.split(" ");
+    expect(described.at(-1)).toBe("dash-call-line");
+    expect(described.slice(0, -1).map((id) => root.ownerDocument.getElementById(id)?.textContent).join("")).not.toBe("");
     await act(async () => { tileButton().click(); await Promise.resolve(); });
     expect(store.pressTile).not.toHaveBeenCalled();
     expect(writes).toEqual([`mini call mail.send.v1 '{"to":"sam@example.com","password":"<password>","body":"<body>"}'`]);
