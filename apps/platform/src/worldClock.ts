@@ -43,7 +43,7 @@ export function withoutCity(all: readonly City[], zone: string, label?: string):
 
 /** How to take one change of the list back. Null when nothing changed, nothing at all when more than one city went. */
 export function clockBack(was: readonly City[], now: readonly City[]): { action: string; input: Record<string, unknown>; title: string } | null | undefined {
-  const same = (a: readonly City[], b: readonly City[]) => a.length === b.length && a.every((c, i) => c.zone === b[i]!.zone && c.label === b[i]!.label);
+  const same = (a: readonly City[], b: readonly City[]) => a.length === b.length && a.every((c, i) => c.zone === b[i]?.zone && c.label === b[i]?.label);
   if (same(was, now)) return null;
   const without = (all: readonly City[], c: City) => all.filter((x) => x.zone !== c.zone || x.label !== c.label);
   const added = now.find((c) => without(was, c).length === was.length);
