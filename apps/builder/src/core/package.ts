@@ -47,7 +47,8 @@ export function installPackage(draft: Draft): Uint8Array {
 /**
  * An html app (build plan E12): the manifest, the icon, and the app's own page with the kit stylesheet and one boot script
  * before anything of its own. The boot is the ?mb= theme, `appBootSource()` and installedAppRuntime, which binds the
- * storage shim to Mini; the app's script then runs through `__mb.start` as in the preview. No worker.
+ * storage shim to Mini; the app's script then runs through `__mb.start` as in the preview. The charset is said here, since a
+ * model may leave it out and "·" or "₹" would then show as two wrong characters.
  */
 function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const asked = appCapabilities(app);
@@ -55,15 +56,16 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   // The sites the runtime lets `mini.fetch` reach are the manifest's own `net.fetch` hosts, so the two cannot differ.
   const reach = { sites: asked.find((c) => c.id === "net.fetch")?.hosts ?? [], ask: caps.includes("model"), live: true };
   const use = usedActions(app.html).ids.filter(actionIdOk).slice(0, MAX_USES);
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}) };
+  const surfaces = surfacesOf(app.html);
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(surfaces.tables ? { watch: true } : {}) };
   const worker = appWorkerSource(draft, app);
-  const boot = `${MB_BOOT}\n${appBootSource(surfacesOf(app.html))}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  const boot = `${MB_BOOT}\n${appBootSource(surfaces)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   const page = sanitize(app.html).html;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
     "icon.svg": appIcon(app.header.icon),
     ...(worker ? { "worker.js": worker } : {}),
-    "ui/index.html": appPage(page, `\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
+    "ui/index.html": appPage(page, `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });
 }
 

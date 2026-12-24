@@ -8,6 +8,19 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 Start asks one question, `What do you want to make?`, with one box and `Make it`, a few starters, `Continue <name>` and
 `Your apps`. The box has the keyboard when Start opens. Enter makes the app; Shift+Enter starts a new line.
 
+## The working screen
+
+The app is on the right and the chat about it on the left. The header has `Apps` (back to Start, where the other apps and a new
+one are), the app's name with the version on screen, `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
+to use them on.
+
+Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
+`Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
+ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`.
+
+Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
+can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
+
 ## Hand-offs with Canvas and Creative
 
 The same words and icons name each destination in Canvas, Creative and Builder

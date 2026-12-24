@@ -15,7 +15,7 @@ import { FOLLOW_UPS } from "../src/core/examples";
 import { type KvLike, Store } from "../src/core/persist";
 import type { Draft, Turn } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
-import { BuildSteps, stepOf } from "../src/ui/BuildProgress";
+import { BuildStage, BuildSteps, stepOf } from "../src/ui/BuildProgress";
 import { StartScreen, editedAgo } from "../src/ui/StartScreen";
 import { Thread } from "../src/ui/Thread";
 import { shortcutOf } from "../src/ui/useShortcuts";
@@ -151,6 +151,18 @@ describe("Start › Your apps", () => {
   });
 });
 
+describe("the stage while the first version is made", () => {
+  it("says what the app will do once the plan is known, from the plan's own lines", async () => {
+    const plan = "APP: Team leave\nFEATURES:\n- Book time off\n- See who is away\nDATA:\n- app:leave holds the rows";
+    await act(async () => { render(h(BuildStage, { step: "writing", plan }), root); });
+    expect([...root.querySelectorAll(".bd-build-plan li")].map((l) => l.textContent)).toEqual(["Book time off", "See who is away"]);
+    expect(root.textContent).not.toContain("app:leave");
+    await act(async () => { render(h(BuildStage, { step: "reading" }), root); });
+    expect(root.querySelector(".bd-build-plan")).toBeNull();
+    expect(root.querySelector(".bd-build-ghost")).toBeTruthy();
+  });
+});
+
 describe("Store rename and remove", () => {
   it("renames in the payload and the list, and removes both", async () => {
     const store = new Store(memoryKv());
@@ -281,7 +293,8 @@ describe("keyboard shortcuts and the stage", () => {
     await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
     await until(() => root.querySelector(".bd-stage-view") !== null, "the stage");
     const tab = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === n);
-    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("Full width");
+    // Wide is the whole pane, which the switch says already; a phone or a tablet says its width.
+    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("");
     // The label and the switch it names are one unit, so a narrow bar never puts them on different rows.
     const device = root.querySelector(".bd-stage-device");
     expect(device?.querySelector(".bd-stage-size")).toBeTruthy();

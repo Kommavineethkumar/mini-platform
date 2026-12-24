@@ -12,6 +12,46 @@ Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the e
 | D121 | Setting a portal up from a browser | The portal serves its own `/setup` page and prints a link to it. The page is two steps (your account; your team and who may join), then invitations. What the operator chose is stored in the portal and changed there or in the Portal app; a flag or variable given at start wins and shows as fixed. The one-time code stays the only way to become the operator. | A server needs no config file and no restart to be set up, and a configured one keeps doing what its file says. The page selects "People you invite", while a portal nobody set up in a browser keeps today's default (anyone may sign up), so existing servers do not change. The address comes from the browser that opened the page, unless that is only this computer. |
 | D122 | The portal's front page | `/` says what the address is and links to Mini's downloads; it leads to `/setup` while there is no operator. It showed the help for using Mini from another device, which stays at `/remote`. | Someone who is sent a team's address sees what to do with it. |
 
+## 2026-12-24: The menu bar window (see `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner chose the layout from a clickable design: "Ask, see, start", the control panel with it, "Ask" named "Chat", and the conversation as its own view.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+
+## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
+
+Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D103 | Two workspaces side by side | (1) One pane can show an app of another workspace of the person's. The window stays in its own workspace: the sidebar, the palette, agents and the layout keep working in the one in front. (2) The pane is a page of the shell that hosts the app's frame, not an app pane with a mark on it. So a row, an open or an agent's action that looks for "the Notes pane" can only find this workspace's. (3) The app's token is bound to the other workspace's address, as in its own window, and the host checks each call against it. Nothing is carried across: what the person copies or drags by hand is what moves. (4) A line above the app always says whose workspace it is, and has the way there. (5) What the app opens stays in its workspace, in the same pane or one beside it. (6) A workspace the person loses shows as gone and its app stops. (7) It opens from the workspace menu ("Show another workspace beside this") and the palette ("Show beside this: …"). | `state/otherWorkspaceModel.ts`, `state/otherWorkspace.ts` (`openOtherWorkspace`), `frame/OtherWorkspacePane.tsx`. Saved with the layout as an address (account, organisation, workspace, project). A shared layout carries no address, so the pane asks which workspace. The learning pane can call `openOtherWorkspace({context, app, view, params})`. The pane is not offered in a separate window or where only one pane fits. |
+
+## 2026-12-23: Tabs, chats and sessions share the same actions (see `docs/dev/SIMPLE_FIRST.md`)
+
+Builder's calls, made while making the sidebar's rows work together. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D102 | What every Browser tab, Agent chat and Terminal session can do from its row | (1) Two actions, in the same words for all three: "Open beside" (a pane of its own beside what is in front, with Undo) and "Ask the Agent beside it" (for a chat, "Ask about it in a new chat"). (2) The Agent gets the page's address, the session's latest 200 lines, or the other chat's text, as a chip in the composer. Nothing is sent until the person asks. (3) Only the person's press reads anything, only the row they pressed is read, and a private or hidden row is never handed over. (4) These two are ordinary menu rows now. The drags stay in the Pair lab, which also takes a chat or a session dropped on the Agent's icon. (5) No row acts on another app by itself: there is no "run this in Terminal" from a chat's row, because the Agent already asks before it runs a command. | `frame/sidebar/tabActions.ts`. Another app joins by naming its row kind in `sharedKind` and what its view opens with in `besideParams`. The Browser's own "Open in Split Pane" is not listed twice when "Open beside" is there. |
+
+## 2026-12-23: Rooms remember more, and can be shared (see `docs/design/mini-vision/ROOMS-SPEC.md`, `docs/superpowers/specs/2026-11-21-shareable-layouts-design.md`)
+
+Builder's calls, made while finishing what Rooms left for later. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D101 | Coming back to a room | (1) Entering a room, or showing one of its panes alone, puts each pane back on the tab it was on. The shell asks that pane with the `sidebar.activate` every app already answers, so nothing changes in the app contract. (2) Only a tab that is still open comes back: a closed one is not opened again, a private one was never remembered, and a tab another pane on screen shows stays there. (3) It is quiet: no toast when an app cannot do it, and focus returns to where the room was left. (4) A room is shared as a layout, from its row's menu or the palette, through the same dialog as a saved layout: its panes and widths only, never its tabs, chats, files or members. There is no second kind of shared thing. | `state/roomTabs.ts`, `state/rooms.ts` (`tabsToRestore`, `restoreStep`), `frame/sidebar/roomShare.ts`. While a pane is being put back (8 seconds at most), autosave keeps what the room remembers for it. Which tab a pane shows is read from the pane's own toolbar first, because two Browser panes each publish the whole tab list. |
+
+## 2026-12-23: Gestures are set like keys (Settings › Shortcuts)
+
+The owner asked for assignable gestures and left the design to the builder ("do this unattended").
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D100 | What a gesture may do, and where | A gesture is one more way to run a command that already exists, as a key is: it adds no command and skips no question. Mini hears gestures only on its own sidebar, top bar and pane names; a gesture over an app or a web page stays the page's. Only the sidebar swipe does something by default (switch workspace, as before); the rest do nothing until they are assigned. | `ui/shell/src/state/gesturesModel.ts`, core setting `gestures`, `frame/useShellGestures.ts`. Not built: gestures over apps and pages, more than two fingers (the system has them), and recording a shape. |
+
 ## 2026-12-23: Voice messages from chat apps
 
 | # | Topic | Decision | Consequence |

@@ -489,6 +489,8 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "layoutColumns.2", title: "Two panes", keywords: ["pane", "layout", "columns", "split"] },
   { name: "layoutColumns.3", title: "Three panes", keywords: ["pane", "layout", "columns", "split"] },
   { name: "closeView", title: "Close view", keywords: ["close", "tab", "view"] },
+  { name: "pane.focusNext", title: "Focus the next pane", keywords: ["pane", "focus", "next", "switch"] },
+  { name: "pane.focusPrevious", title: "Focus the previous pane", keywords: ["pane", "focus", "previous", "back", "switch"] },
   { name: "layoutEdit.toggle", title: "Edit layout", keywords: ["layout", "edit"] },
   { name: "toggleSkin", title: "Fill window (Full skin)", keywords: ["full", "skin", "fill"] },
   { name: "commons.toggle", title: "Stand in the Commons, or go back to the panes", sub: "Standing in the Commons (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
