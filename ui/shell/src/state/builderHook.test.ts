@@ -173,6 +173,8 @@ describe("an app asked to settle in", () => {
       post(ask, frameOf(BUILDER_APP));
       expect(builderSettleRequest.value).toBeNull();
     }
+  });
+});
 
 describe("an app handed over to be copied to another workspace", () => {
   const parcel = { type: "mini.builder.carry", project: "p1", name: "Tally", about: "", picture: "", header: { name: "Tally" }, html: "<h1>x</h1>", number: 2, version: "a".repeat(64), keeps: false, uses: [], fromTeam: false, shown: false };
