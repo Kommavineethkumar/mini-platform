@@ -75,6 +75,15 @@ describe("in a frame without storage of its own", () => {
     expect(kind()).toBe("brainstorm");
   });
 
+  it("lets go of what a session came to once it has left the list, also while Creative was closed", async () => {
+    const key = (s: string) => `creative.kept.v1:["me"]:creative.cameTo.w:a/o/ws.${s}`;
+    for (const s of ["x1", "gone"]) fx.kv.set(key(s), { v: '{"line":"1 decided"}', at: 1 });
+    // A session that cannot be read keeps what it had.
+    fx.rooms.set("*", { ...fakeRoom([]), status: "closed" });
+    await openCreative();
+    expect([fx.kv.has(key("x1")), fx.kv.has(key("gone"))]).toEqual([true, false]);
+  });
+
   it("a kind chosen before the reading came back is not changed by it", async () => {
     fx.kv.set('creative.kept.v1:["me"]:mini.creative.newKind', { v: "review", at: 1 });
     let arrive = () => {};

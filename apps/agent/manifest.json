@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.46.0",
+  "version": "1.48.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -12,7 +12,8 @@
   "category": "agent",
   "entry": {
     "ui": "ui/index.html",
-    "worker": "worker.js"
+    "worker": "worker.js",
+    "widgetWorker": "widget-worker.js"
   },
   "skills": "skills/",
   "views": [
@@ -4529,7 +4530,7 @@
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -4637,8 +4638,8 @@
     {
       "key": "costBudgetUsd",
       "type": "string",
-      "title": "Cost budget per run (USD)",
-      "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+      "title": "Spending limit per run (USD)",
+      "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
       "default": ""
     },
     {

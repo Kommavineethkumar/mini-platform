@@ -9,6 +9,8 @@ import type { SbEntry } from "../state/sidebarModel";
 import { presenting } from "../state/audience";
 import { emptyLayout, type ShellLayout } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
+import { glanceManual } from "../state/glanceSafeStore";
+import { labGlance } from "../state/labSignals";
 import { NOW_SHOWN } from "../state/home";
 import { homeRequests } from "../state/homeShown";
 import { now } from "../state/sidebar";
@@ -150,6 +152,17 @@ it("a session comes, counts down and goes with the clock, then is a place to go 
   expect(seen()[0]?.[2]).toBe("Creative · Brainstorm · 1 min left");
   tick(50);
   expect([sections(), rows("recent").length]).toEqual([["recent", "apps"], 1]);
+});
+
+it("a session to go back to says what it came to, but not with someone beside", () => {
+  apps.value = [app(CREATIVE, "Creative")];
+  sb.entries.value = [session("Names", -300, -240, { lastActiveAt: NOW - 2 * 3_600_000, about: { line: "3 decided, 5 actions" } })];
+  show();
+  const line = () => rows("recent")[0]?.querySelector(".home-row-sub")?.textContent;
+  expect(line()).toMatch(/^Creative · 3 decided, 5 actions · 2 hr? ago$/);
+  act(() => { labGlance.value = true; glanceManual.value = "beside"; });
+  expect(line()).toMatch(/^Creative · 2 hr? ago$/);
+  act(() => { labGlance.value = false; glanceManual.value = "you"; });
 });
 
 it("a session open in the pane beside the page is not offered again", () => {
