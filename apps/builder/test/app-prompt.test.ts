@@ -60,7 +60,7 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("shows examples until the person has a record of their own");
     expect(prompt).toContain("Keep settings and single values under app: keys with load() and save().");
     // The declaration it is shown is one the checks take.
-    const shown = /<script type="application\/json"[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
+    const shown = /<script type="application\/json" data-mini-tables>[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
     expect(tableProblems(shown, 'mini.table("leads"); mini.table("contacts");')).toEqual([]);
   });
 

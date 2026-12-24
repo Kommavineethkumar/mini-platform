@@ -75,9 +75,12 @@ depth and a clear early error, not a fence: a hostile script could tamper with t
 
 The preview runs the app in a sandboxed frame with no network (`default-src 'none'`) and no host.
 
-- **`mini.fetch` in the preview** always rejects with "Live data shows once the app is added to Mini. This preview
-  cannot reach the internet." Builder holds no `net.fetch` to lend, and routing the call through Builder would let a
-  draft reach sites nobody has reviewed.
+- **`mini.fetch` and `mini.use` in the preview** answer with a sample the app brings for that address or action
+  (`<script type="application/json" data-mini-sample="https://…">`, `samples.ts`), and the page then says "Sample data. The
+  real data shows once the app is in your Mini." Without one they reject with "Live data shows once the app is added to
+  Mini. This preview cannot reach the internet." The test run uses the samples too, so a worked example about live data can be
+  tried, except in its last pass, which checks that the app copes when a site is away. An installed app never uses them. A
+  sample is what the model remembers of a site's answer: it does not prove that the site still answers that way.
 - **`mini.ask` in the preview** is answered by Builder's own model (Builder's manifest has `model`) over the preview's
   message channel, only when the app's kept permissions include the AI model (the person pressed Allow). Builder
   bounds it: one question at a time, 20 per loaded preview, 600 tokens an answer, thinking off. Elsewhere (Rapid, Fan
