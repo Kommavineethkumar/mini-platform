@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Desk, type Done, type ToastExtra, type WeekPlan, words } from "./api";
 import { addDays, dayAndMonth, rangeWords, weekName } from "./days";
 import type { Planned } from "./dinners";
-import { type DishRow, LIMITS } from "./dish";
+import { type DishRow, flat, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
 import { weekNote } from "./note";
 import { PlanDialog } from "./PlanDialog";
@@ -15,6 +15,8 @@ import { counted, leftOutText } from "./sentences";
 import { capital } from "./shopping";
 import type { NeededMeal } from "./worker";
 
+/** Nobody has to cook on a day out. */
+const EATING_OUT = flat("Eating out");
 /** Faces beside "Asha and Ben cook"; the words name everyone. */
 const FACES = 3;
 
@@ -91,7 +93,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                         {m.shoppedFor !== null && <span class="meal-shopped muted" title="On the shopping list"><Icon name="check" size={13} />On the list</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
                       </button>
-                      {takeOn && mayWrite && !m.cooks?.people.length && d.date >= desk.today && <Button size="sm" label={`I’ll cook ${m.name}`} onClick={() => void say(m, true)}>I’ll cook</Button>}
+                      {takeOn && mayWrite && !m.cooks?.people.length && d.date >= desk.today && flat(m.name) !== EATING_OUT && <Button size="sm" label={`I’ll cook ${m.name}`} onClick={() => void say(m, true)}>I’ll cook</Button>}
                       {(mayWrite || m.dish) && <More label={`More for ${m.name}`} items={menu(m)} />}
                     </li>
                   ))}

@@ -110,16 +110,17 @@ describe("whose week", () => {
 
 describe("who cooks", () => {
   it("offers it while nobody does, shows who says so, and lets go of it", async () => {
-    await dinner("a1", "Dal", { serves: 4 }, dal);
+    await dinner("a1", "Dal", { serves: 4 }, dal); await dinner("a2", "Eating out", { date: "2026-12-26" });
     await open();
+    expect(has("I’ll cook Eating out")).toBe(false);
     await press("I’ll cook Dal");
-    expect(meals()).toEqual(["Thursday: Dal, for 4, You cook"]);
+    expect(meals()).toEqual(["Thursday: Dal, for 4, You cook", "Saturday: Eating out"]);
     expect(team.all("dinners").find((e) => e.id === cookKey("a1", "me1"))?.value).toEqual({ name: "Ben" });
     expect(has("I’ll cook Dal")).toBe(false);
     await press("More for Dal"); await press("Let someone else cook");
-    expect(meals()).toEqual(["Thursday: Dal, for 4"]);
+    expect(meals()[0]).toBe("Thursday: Dal, for 4");
     await press("Undo");
-    expect(meals()).toEqual(["Thursday: Dal, for 4, You cook"]);
+    expect(meals()[0]).toBe("Thursday: Dal, for 4, You cook");
   });
   it("lets two cook together", async () => {
     await dinner("a1", "Dal"); await put(cookKey("a1", "asha"), { name: "Asha" });
