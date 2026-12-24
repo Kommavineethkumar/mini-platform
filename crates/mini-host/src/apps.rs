@@ -863,6 +863,10 @@ pub fn review_json(r: &PendingReview) -> Value {
         "capabilities": caps,
         "expiresAt": r.created_at + REVIEW_TTL_MS,
     });
+    // The icon the package brings, so the person sees the app they are adding: it is not installed, so nothing serves it yet.
+    if let Some(icon) = package_icon(r) {
+        out["icon"] = json!(icon);
+    }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
         let fp = crate::bgwork::first_party_source(m, &r.source);
@@ -882,6 +886,17 @@ pub fn review_json(r: &PendingReview) -> Value {
         ));
     }
     out
+}
+
+/// The icon file inside a package under review, as the app's icon address will serve it once it is installed. The page draws it as an
+/// image, never as markup. `None` when it is missing, over the size of a layer or not an SVG.
+fn package_icon(r: &PendingReview) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(&r.bytes)).ok()?;
+    let file = zip.by_name(r.manifest.icon.as_deref().unwrap_or("icon.svg")).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ICON_LAYER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    let svg = icon_layer_text(bytes)?;
+    Some(if is_first_party_source(&r.source) { svg } else { crate::icon_tile::tiled(&r.manifest.id, &svg).unwrap_or(svg) })
 }
 
 /// Where a package came from, for takeover checks. Sources are identities, not display names: the bundled catalogue and any

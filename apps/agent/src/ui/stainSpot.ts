@@ -7,6 +7,7 @@
 // Round one hundred and thirteen: a note Notes lists in its Trash (the controller's `stainNoteInTrash`, asked on a press) reads
 // "Note “Ferry refund” is in Trash", as on Mini's own What Stain kept sheet (ui/shell/src/state/stainPlaces.ts), and is not
 // opened.
+import { pathName } from "@mini/kit/src/nativePath";
 import type { CarriedSpot } from "../core/stain-carry";
 import { NOTES_APP_ID } from "../core/replay-note-look";
 import { EDITOR_APP } from "./common";
@@ -18,7 +19,7 @@ export const FILES_APP_ID = "dev.mini.files";
 export const spotAppName = (s: CarriedSpot): string => (s.app === "notes" ? "Notes" : s.app === "editor" ? "Editor" : "Files");
 
 /** A file's own name: the last part of its path. */
-const baseName = (path: string): string => path.split("/").pop() || path;
+const baseName = (path: string): string => pathName(path) || path;
 
 /** Notes' own read-only action that lists the notes in its Trash (apps/notes/src/worker.ts). */
 export const NOTES_TRASH_ACTION = "notes.trash.list.v1";

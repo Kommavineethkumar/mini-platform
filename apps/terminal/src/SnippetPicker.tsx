@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, Kbd, LinkButton, useFocusScope } from "@mini/kit";
+import { Button, Checkbox, Chip, Kbd, LinkButton, useFocusScope, formatShortcut } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, snippetParts, type Snippet } from "./profiles";
 
 /** `autofocus` works once per page, so a form's first field takes the keyboard itself. One function, so only a new field does. */
@@ -175,7 +175,7 @@ export function SnippetPicker(props: {
               </div>
             ))}
           </div>
-          <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>
+          <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>
         </>
       )}
     </div>

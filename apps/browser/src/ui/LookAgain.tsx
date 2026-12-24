@@ -43,7 +43,7 @@
 // first removed paragraph, so that page can be settled by stepping too.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
-import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
+import { LOOK_AGAIN_LABEL, lookAgainTitle, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
 import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
@@ -80,7 +80,7 @@ export function ReloadControl({ tab, loading, disabled, reload, stop, onError }:
   if (!tab || disabled || !hasKeptReading(tab)) return <IconButton icon="refresh" label="Reload" onClick={() => { if (tab) reload(tab.id).catch(onError); }} disabled={disabled} />;
   return (
     <span class="la-rl">
-      <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={LOOK_AGAIN_TITLE}
+      <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={lookAgainTitle()}
         onClick={(e) => { reloadOrLookAgain(tab.id, reload, e.altKey).catch(onError); }} />
       <span class="la-rl-dot" aria-hidden="true" />
     </span>

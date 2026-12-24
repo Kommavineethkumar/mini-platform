@@ -5,7 +5,7 @@
 // Keys, while it is open: Left and Right step, Space plays and pauses, Home and End jump, Escape leaves. The board's own
 // keys do not reach it underneath.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton } from "@mini/kit";
+import { Button, Dialog, IconButton, platformKind } from "@mini/kit";
 import { boundsOfAll, fitViewport } from "./fit";
 import { diffDocs, diffText, type MomentId, type MomentInfo, type Timeline, unreadWords } from "./history";
 import type { Doc, ShapeId } from "./model";
@@ -13,6 +13,7 @@ import { readPalette } from "./palette";
 import { draw } from "./render";
 import { Layout, hitTest } from "./spatial";
 import type { Viewport } from "./tools";
+import { wheelZoom } from "./wheelZoom";
 
 /** How long each moment is shown while playing. */
 export const PLAY_MS = 900;
@@ -194,7 +195,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (!(e.ctrlKey || e.metaKey)) { setVp({ ...vp, x: vp.x + e.deltaX / vp.zoom, y: vp.y + e.deltaY / vp.zoom }); return; }
-    const p = local(e), z = clampZoom(vp.zoom * Math.exp(-e.deltaY * 0.01));
+    const p = local(e), z = clampZoom(vp.zoom * wheelZoom(e.deltaY, platformKind()));
     setVp({ zoom: z, x: vp.x + p.x / vp.zoom - p.x / z, y: vp.y + p.y / vp.zoom - p.y / z });
   };
   const onDown = (e: PointerEvent) => { if (e.button === 0) drag.current = { x: e.clientX, y: e.clientY, vp, moved: false }; };

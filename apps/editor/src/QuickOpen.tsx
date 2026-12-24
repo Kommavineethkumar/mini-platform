@@ -96,7 +96,7 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
         {/* The two editor keys wait in the tooltip so the footer stays at three hints; Go to line is also in the path bar's More menu. */}
-        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open {onBeside && <><Kbd>{formatShortcut("Mod+Enter")}</Kbd> beside </>}<Kbd>esc</Kbd> close</div>
+        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open {onBeside && <><Kbd>{formatShortcut("Mod+Enter")}</Kbd> beside </>}<Kbd>esc</Kbd> close</div>
       </div>
     </>
   );

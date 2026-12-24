@@ -54,6 +54,7 @@ describe("paths", () => {
     expect(() => requirePdfPath("a/readme.md")).toThrow(/not a PDF/);
     expect(isBlockedPath("keys/server.pem")).toMatch(/private-key/);
     expect(isBlockedPath("Library/Application Support/Mini/x.pdf")).toMatch(/Mini's private/);
+    expect(isBlockedPath("AppData/Roaming/Mini/x.pdf")).toMatch(/Mini's private/);
     expect(() => requirePdfPath(".ssh/x.pdf")).toThrow(/Credential/);
   });
 });
