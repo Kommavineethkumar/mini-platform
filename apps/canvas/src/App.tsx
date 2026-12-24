@@ -1652,8 +1652,9 @@ export function App() {
     else setToast("Select two shapes to join them.");
     return true;
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
+  const putToolDown = (): boolean => { if (toolRef.current === "select") return false; setTool("select"); return true; };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
