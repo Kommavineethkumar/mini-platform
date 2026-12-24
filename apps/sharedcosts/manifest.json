@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.12.0",
+ "version": "0.12.1",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -44,6 +44,9 @@
   }
  ],
  "launcher": {
+  "search": {
+   "action": "sharedcosts.launcher.find.v1"
+  },
   "commands": [
    {
     "id": "add",
@@ -6144,6 +6147,25 @@
    "input": {
     "type": "object",
     "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.launcher.find.v1",
+   "title": "Find a group in the launcher",
+   "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    }
    },
    "output": {
     "type": "object",
