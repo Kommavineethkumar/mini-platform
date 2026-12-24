@@ -5,16 +5,21 @@
 // person decides with the page still there. Who always wants the tab gone ticks "Close the tab when I save a page" once on the Read
 // later page; then the press closes it too, and "Reopen tab" brings the tab back as it was and takes the page off the list.
 //
-// Only a person's press ends up here (a menu, a key, the command bar). No agent action reads or writes the list, and no other app
-// is told of it, with one exception: while the person has the Articles app on, the page is kept there too (articles.ts `keepCopy`), and
-// the toast says so. A private tab is refused in words: its address would outlive it.
+// The page's words are saved with it, as Reader mode finds them (laterCopies.ts), so it can be read without the internet. They stay
+// on this device, no agent and no other app is given them, and they go when the row goes.
+//
+// Only a person's press ends up here (a menu, a key, the command bar). No agent action reads or writes the list; Notes' list of
+// what the person keeps may show the titles that wait (core/kept.ts). A private tab is refused in words: its address would outlive it.
+// While the person has the Articles app on, the page is kept there too (articles.ts `keepCopy`), and the toast says so.
 import { signal } from "@preact/signals";
-import { addLater, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, readLaterList, readLaterPrefs, setLaterMinutes, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
+import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
 import { knownTitle } from "./core/knownTitle";
-import { isReadable } from "./core/reader";
+import { isReadable, type Article } from "./core/reader";
+import { laterCopyOf, type LaterPlace } from "./core/laterCopy";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { KV, type Tab } from "./core/types";
 import { isWebUrl, pageTitle } from "./core/url";
+import { deleteLaterCopy, followLaterCopies, sweepLaterCopies, writeLaterCopy } from "./laterCopies";
 import { mini } from "./mini";
 import { fetchArticle, pages } from "./pages";
 import { allHistory, bookmarks, tabs, uid } from "./state";
@@ -32,8 +37,8 @@ export const PRIVATE_REFUSED = "Pages in private tabs are not saved to Read late
 const NO_PAGE = "Open a web page first.";
 const FULL = `Read later is full (${LATER_MAX} pages). Mark some as read, or remove some, then save this one.`;
 const UNCONFIRMED = "Couldn’t save that to Read later. Check the list before trying again.";
-/** The longest a close waits for the page's own text, to say how long it takes to read. */
-const COUNT_MS = 800;
+/** The longest a close waits for the page's own text: once the tab is gone its words can no longer be saved. */
+const TEXT_MS = 2_000;
 
 // ---------------------------------------------------------------- store
 
@@ -74,6 +79,7 @@ export function changeReadLater(fn: (s: LaterList) => LaterList): Promise<LaterL
       same();
       readLater.value = next;
       readLaterStatus.value = "ready";
+      if (next !== cur) await followLaterCopies(cur, next, ws).catch(() => {}); // the list stands; a copy left over goes at the next start
       return next;
     }
     throw new Error("Read later kept changing while saving.");
@@ -94,12 +100,26 @@ export function setLaterPrefs(patch: Partial<LaterPrefs>): void {
   void serial(() => mini.kv.set(KV.readLaterPrefs, next, ws)).catch(() => { fail("Couldn’t keep that choice. It holds until you close Mini."); });
 }
 
+/** The row a tab is reading from its saved copy, by tab id. The Read later page shows the list for any other tab. */
+export const laterReading = signal<Record<string, string>>({});
+export const setLaterReading = (tabId: string, id: string | null): void => {
+  const { [tabId]: _was, ...rest } = laterReading.peek();
+  laterReading.value = id ? { ...rest, [tabId]: id } : rest;
+};
+
+/** The tab as the page it shows: with a saved copy open in it, the page that copy is of. */
+export function laterPageOf<T extends Pick<Tab, "id" | "url" | "title">>(t: T | null | undefined): T | null | undefined {
+  const id = t && t.url === "mini://readlater" ? laterReading.peek()[t.id] : undefined;
+  const row = id ? readLater.peek().items.find((x) => x.id === id) : undefined;
+  return t && row ? { ...t, url: row.url, title: shownName(row) } : t;
+}
+
 /** Read the list now, and again when another view changes it or the workspace switches. */
 export function startReadLater(): () => void {
   const load = () => { void loadReadLater(); };
   const stops = [
     mini.on?.("context", () => {
-      readLater.value = emptyLater(); readLaterStatus.value = "loading"; laterPrefs.value = readLaterPrefs(undefined);
+      readLater.value = emptyLater(); readLaterStatus.value = "loading"; laterPrefs.value = readLaterPrefs(undefined); laterReading.value = {};
       load(); void loadPrefs();
     }),
     mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
@@ -113,6 +133,8 @@ export function startReadLater(): () => void {
   ];
   load();
   void loadPrefs();
+  const ws = workspaceNow();
+  void sweepLaterCopies(async () => readLaterList(await mini.kv.get<unknown>(KV.readLater, ws)), ws).catch(() => {});
   return () => { for (const stop of stops) stop?.(); offers = []; };
 }
 
@@ -127,6 +149,7 @@ export const BUTTONS = {
   close: (page?: string) => (page ? `Close “${page}”` : "Close tab"),
   reopen: (page?: string) => (page ? `Reopen “${page}”` : "Reopen tab"),
   unsave: (page?: string) => (page ? `Take off “${page}”` : "Take it off the list"),
+  closeGroup: (name?: string) => (name ? `Close group “${name}”` : "Close group"),
   unread: (page?: string) => (page ? `Keep “${page}” unread` : "Mark as unread"),
 } as const;
 interface Offer { label: string; at: number; run(): void }
@@ -174,21 +197,54 @@ export const waitingRow = (t: Pick<Tab, "private" | "url"> | null | undefined): 
 /** Closing goes with saving only for the person's ordinary tab: a pinned tab was kept on purpose, and an agent's tab is the agent's. */
 const mayClose = (t: Tab | undefined): t is Tab => !!t && !t.private && !t.agent && !t.pinned && !t.peek;
 
-/** About how long the tab's page takes, from its own text, on this device. Only the number leaves this function. */
-async function countMinutes(tabId: string, url: string): Promise<number | undefined> {
+/** The article in the tab's page, read on this device; undefined for a page that is not loaded, or is no article. */
+async function articleIn(tabId: string, url: string): Promise<Article | undefined> {
   const p = pages.peek()[tabId];
   if (!p?.wvId || p.loading) return undefined;
   try {
     const article = await fetchArticle(tabId);
-    return laterKey(article.url) === laterKey(url) && isReadable(article) ? article.minutes : undefined;
+    return laterKey(article.url) === laterKey(url) && isReadable(article) ? article : undefined;
   } catch { return undefined; }
 }
 
-/** The person read `url` in Reader, which counted its words: remember how long it takes, if it is on the list without a time. */
-export function learnMinutes(t: Pick<Tab, "private" | "url">, minutes: number): void {
-  const row = waitingRow(t);
-  if (row && !row.minutes) void changeReadLater((s) => setLaterMinutes(s, t.url, minutes)).catch(() => {});
+/** Why a page was saved without its words. */
+const NO_COPY = {
+  full: `Saved, but ${LATER_COPIES_MAX} pages waiting to be read already have a saved copy. Mark some as read to make room.`,
+  failed: "Saved the page, but not its words. It opens on the web, not offline.",
+};
+
+/**
+ * Save the article's words beside its row, with how long it takes to read. Copies of pages read longest ago make room. Answers why
+ * there is no copy, if there is none: the page is on the list either way.
+ */
+async function keepWords(id: string, url: string, article: Article): Promise<keyof typeof NO_COPY | null> {
+  const ws = workspaceNow(), at = Date.now();
+  const copy = laterCopyOf(article, url, at);
+  let problem: keyof typeof NO_COPY | null = null, there = false;
+  if (!copy) problem = "failed";
+  else if (!copiesToDrop(readLater.peek(), id)) problem = "full";
+  else await writeLaterCopy(id, copy, ws).catch(() => { problem = "failed"; });
+  if (workspaceNow() !== ws) return problem;
+  await changeReadLater((s) => {
+    there = s.items.some((x) => x.id === id);
+    const drop = problem ? [] : copiesToDrop(s, id);
+    if (!drop) problem = "full";
+    const base = (drop ?? []).reduce((l, x) => setLaterCopy(l, x, null), s);
+    return setLaterMinutes(problem ? base : setLaterCopy(base, id, at), url, article.minutes);
+  }).catch(() => { problem = "failed"; });
+  // Taken off the list meanwhile, or no room after all: its words go too, unless an earlier copy is still the row's.
+  if (copy && (!there || (problem && !readLater.peek().items.some((x) => x.id === id && x.copyAt)))) await deleteLaterCopy(id, ws).catch(() => {});
+  return problem;
 }
+
+/** The person opened `t` in Reader, which read its words: save them, if the page is on the list without them. */
+export function learnArticle(t: Pick<Tab, "private" | "url" | "agent">, article: Article): void {
+  const row = t.agent ? undefined : waitingRow(t);
+  if (row && !(row.minutes && row.copyAt)) void keepWords(row.id, row.url, article).catch(() => {});
+}
+
+/** Keep where the person stopped in a saved copy. A place that could not be kept costs nothing but the place. */
+export const keepLaterPlace = (id: string, place: LaterPlace): Promise<void> => changeReadLater((s) => setLaterPlace(s, id, place)).then(() => {}, () => {});
 
 async function put(url: string, title: string, profile: string | undefined): Promise<Exclude<LaterAdded, { kind: "full" }> | null> {
   const clean = laterUrl(url);
@@ -222,20 +278,23 @@ export async function saveTabForLater(id: string | null | undefined): Promise<bo
   try {
     const { url } = t, page = pageTitle(t);
     // A page an agent is working in is left alone: its text is not asked for.
-    const count = t.agent ? Promise.resolve(undefined) : countMinutes(t.id, url);
+    const text = t.agent ? Promise.resolve(undefined) : articleIn(t.id, url);
     const done = await put(url, t.title, t.profile);
     if (!done) return false;
+    const kept = text.then(async (article) => {
+      const problem = article && await keepWords(done.item.id, done.item.url, article);
+      if (problem) say(NO_COPY[problem]);
+    }).catch(() => {});
     // With the Articles app on, the page itself is kept as well, before its tab may close.
     const copying = t.agent ? Promise.resolve(null) : keepCopy(t.id);
     const copy = await Promise.race([copying, new Promise<null>((go) => setTimeout(() => go(null), COPY_MS))]);
-    const learned = count.then((minutes) => (minutes ? changeReadLater((s) => setLaterMinutes(s, url, minutes)) : undefined)).catch(() => {});
     const still = () => tabs.peek().tabs.find((x) => x.id === t.id && x.url === url);
     if (!mayClose(still())) { say(savedText(done, copy)); return true; }
     if (!laterPrefs.peek().closeTab) {
       say(savedText(done, copy), { words: BUTTONS.close, page, run: () => { if (mayClose(still())) void closeSaid(t.id, page); else say("That tab shows another page now, so it stays open."); } });
       return true;
     }
-    await Promise.race([learned, new Promise((go) => setTimeout(go, COUNT_MS))]);
+    await Promise.race([kept, new Promise((go) => setTimeout(go, TEXT_MS))]);
     if (!mayClose(still())) { say(savedText(done, copy)); return true; }
     const closed = await closeTabOutcome(t.id);
     const words = wasWaiting(done) ? "Moved to the top of Read later and closed the tab." : "Saved to Read later and closed the tab.";
@@ -250,6 +309,47 @@ async function undoSaveAndClose(tabId: string, done: Exclude<LaterAdded, { kind:
   const back = await undoCloseTab(tabId).catch(() => null);
   if (!back) { fail("That tab can’t be brought back now. Its page is still on Read later."); return; }
   await changeReadLater((s) => undoAddLater(s, done)).catch(() => { fail("The tab is back. Its page is still on Read later."); });
+}
+
+/** The tabs of a group whose pages can go on the list, in the group's order. */
+const groupPages = (groupId: string) => tabs.peek().tabs.filter((t) => t.group === groupId && !t.agent && canReadLater(t));
+
+/**
+ * "Read this group later": every page of the group, the first on top, then an offer to close the group (`close`). A tab that is
+ * asleep has no text to read, so its page is saved without its words. Answers how many pages were saved.
+ */
+export async function saveGroupForLater(groupId: string, close: () => void): Promise<number> {
+  const list = groupPages(groupId);
+  if (!list.length) { say("There are no web pages in this group to save."); return 0; }
+  const at = Date.now(), rows: { id: string; url: string; tab: Tab }[] = [];
+  let left = 0;
+  try {
+    const ids = list.map(() => uid("l"));
+    await changeReadLater((s) => {
+      rows.length = 0; left = 0;
+      return list.reduceRight((now, t, i) => {
+        const url = laterUrl(t.url);
+        const done = url ? addLater(now, { id: ids[i] ?? uid("l"), url, title: t.title, at: at + list.length - i, profile: t.profile }) : undefined;
+        if (!done || done.kind === "full") { left++; return now; }
+        rows.push({ id: done.item.id, url: done.item.url, tab: t });
+        return done.list;
+      }, s);
+    });
+  } catch { fail(UNCONFIRMED); return 0; }
+  if (!rows.length) { fail(FULL); return 0; }
+  const words = (async () => {
+    for (const { id, url, tab } of rows) {
+      const article = await articleIn(tab.id, tab.url);
+      if (article) await keepWords(id, url, article);
+    }
+  })().catch(() => {});
+  const saved = `${rows.length} ${rows.length === 1 ? "page" : "pages"}`;
+  const name = tabs.peek().groups.find((g) => g.id === groupId)?.name.trim() ?? "";
+  say(left ? `Saved ${saved} to Read later. ${left} did not fit.` : `Saved ${saved} to Read later.`, {
+    words: BUTTONS.closeGroup, page: name || "group",
+    run: () => { void Promise.race([words, new Promise((go) => setTimeout(go, TEXT_MS))]).then(close); },
+  });
+  return rows.length;
 }
 
 /** Save a link of the page in tab `from` without opening it. */

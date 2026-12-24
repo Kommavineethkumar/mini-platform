@@ -1642,6 +1642,8 @@ export interface ChatForkInput {
   /** The last item to keep. Absent: the whole chat. */
   itemId?: string;
   title?: string;
+  /** Live board (Labs): go on from this moment of one of its tasks instead (core/liveboard/moments.ts). */
+  moment?: { task: string; id: string };
 }
 export interface ChatForkOutput {
   conversationId: string;
@@ -2097,7 +2099,9 @@ export interface Run { unresolved?: string[] }
 /** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
 export interface Conversation { boardTold?: "may" | "on" }
 /** Labs (Live board): what the person set for this chat on its board: percent of the window to compact at, and helpers at once. */
-export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[] } }
+export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[]; /** Stop points that nobody has let it past yet. */ gates?: import("./liveboard/gates").StopPoint[]; /** USD that one task may cost before it asks. */ spendAt?: number } }
+/** Labs (Live board): the board that the chat's first run starts from: another way from an earlier moment of another chat. */
+export interface Conversation { boardSeed?: import("./liveboard/moments").BoardSeed }
 /** Labs (Live board): how full the run's window is, what its last compaction kept, and the helpers on its board (core/liveboard/tune.ts). */
 export interface Run { tune?: import("./liveboard/tune").RunTune }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
@@ -2105,6 +2109,9 @@ export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {
   /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
   liveBoard?: import("./liveboard/types").LiveBoardOptions;
+  /** Set for a sub-agent by the run that started it: the person's stop points and spending limit hold for it too. */
+  atStopPoint?: (risk: string, title: string, call: { key: string; input: unknown }) => Promise<string | undefined>;
+  withinSpend?: () => Promise<boolean>;
 }
 
 /**
@@ -2207,4 +2214,17 @@ export interface AgentPlatform {
    * answer. `offered` says whether there is something to look up. Headless platforms omit it.
    */
   projectNames?: { offered(): boolean; look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null> };
+}
+
+// ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsCompare`): answer "Compare these 3 sources." with a table whose quotes are checked. */
+  labsCompare?: boolean;
+}
+export interface Run {
+  /** What a running comparison was asked; taken off when the run ends. */
+  comparing?: import("./compare").CompareAsk;
+  /** The finished table, every quote already looked for in its source on this device. */
+  comparison?: import("./compare").Comparison;
 }

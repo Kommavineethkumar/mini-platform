@@ -5,11 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
-import { localDay } from "./days";
-import { type Picture, readPicture } from "./image";
-import { type AskRow, itemKey, needsMe, type Row as SharedRow, stateText } from "./equipment";
+import { dateText, localDay } from "./days";
+import { type Picture, readPictures } from "./image";
+import { type AskRow, booked, type Booking, itemKey, needsMe, type Row as SharedRow, spanText, stateText } from "./equipment";
 import { coming, search, type Filter, type ThingRow } from "./rows";
-import { AskDialog, DayDialog, TellDialog } from "./SharedDialogs";
+import { AskDialog, BookDialog, DayDialog, TellDialog } from "./SharedDialogs";
 import { SharedList } from "./SharedList";
 import { SharedPage } from "./SharedPage";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
@@ -35,7 +35,7 @@ const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty",
 const NONE: readonly string[] = [];
 
 type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" }
-  | { kind: "tell"; thing?: ThingRow } | { kind: "retell" | "day" | "ask"; shared: SharedRow };
+  | { kind: "tell"; thing?: ThingRow } | { kind: "retell" | "day" | "ask" | "book"; shared: SharedRow };
 
 const thingOf = (params: unknown): string | null => {
   const id = (params as { thing?: unknown } | null | undefined)?.thing;
@@ -118,8 +118,8 @@ export function App() {
     const actions = [...(show ? [{ label: "Open", run: () => { drop(id); show(); } }] : []), ...(back ? [{ label: "Undo", run: () => void undo() }] : [])];
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(actions.length ? { actions } : {}) }]);
   }
-  const say = (text: string, undo?: Undo, show?: string) =>
-    tell(text, undo && (async () => { try { await mini.call(undo.action, undo.input); } finally { await reload(); } }), show ? () => openThing(show, true) : undefined);
+  const say = (text: string, undo?: Undo | Undo[], show?: string) =>
+    tell(text, undo && (async () => { try { for (const u of [undo].flat()) await mini.call(u.action, u.input); } finally { await reload(); } }), show ? () => openThing(show, true) : undefined);
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); await reload(); } };
 
@@ -165,14 +165,16 @@ export function App() {
   async function addPictures(row: ThingRow, files: File[]) {
     if (adding) return;
     setAdding(true);
-    const room = PHOTOS_MAX - row.photos;
-    for (const file of files.slice(0, room)) {
-      await attempt(async () => {
-        const { undo } = await belongings.call("belongings.photo.add.v1", { id: row.id, ...await readPicture(file) });
-        say(`Photo added: ${row.name}`, undo);
-      });
-    }
-    if (files.length > room) failed(new Error(`A thing can have ${PHOTOS_MAX} photos. The others were left out.`));
+    const undos: Undo[] = [];
+    await attempt(async () => {
+      const { pictures, left } = await readPictures(files, PHOTOS_MAX - row.photos);
+      for (const words of left) failed(new Error(words));
+      for (const p of pictures) {
+        const { undo } = await belongings.call("belongings.photo.add.v1", { id: row.id, ...p });
+        if (undo) undos.push(undo);
+      }
+    });
+    if (undos.length) say(`${undos.length === 1 ? "Photo" : `${undos.length} photos`} added: ${row.name}`, undos);
     await reload();
     setAdding(false);
   }
@@ -201,16 +203,19 @@ export function App() {
   // The team's things. A change made from a form closes it once the team has it; a problem stays in the form.
   const quick = (work: () => Promise<Back | undefined>, words: string) => void (async () => { try { tell(words, await work()); } catch (e) { failed(e); } })();
   const named = (r: SharedRow) => r.item.name;
+  /** Said to whoever takes a thing: who has it next. */
+  const then = (r: SharedRow) => { const b = booked(r.item, today).find((x) => x.id !== me.id); return b ? `. ${b.name} has booked it from ${dateText(b.from, today)}.` : ""; };
   const onShared = {
     onOpen: (r: SharedRow, keyboard: boolean) => openTeams(r.key, keyboard),
     onAdd: () => setDialog({ kind: "tell" }),
-    onTake: (r: SharedRow) => quick(() => shared.take(r), `You have it: ${named(r)}`),
+    onTake: (r: SharedRow) => quick(() => shared.take(r), `You have it: ${named(r)}${then(r)}`),
+    onUnbook: (r: SharedRow, b: Booking) => quick(() => shared.unbook(r, b), `No longer booked ${spanText(b, today)}: ${named(r)}`),
     onBack: (r: SharedRow) => quick(() => shared.returned(r), `Back: ${named(r)}`),
     onHand: (r: SharedRow, to: AskRow) => quick(() => shared.hand(r, to), `${to.name} has it: ${named(r)}`),
     onNotNow: (r: SharedRow, to: AskRow) => quick(async () => { await shared.notNow(to); return undefined; }, `${to.name} sees “not now”: ${named(r)}`),
     onUnask: (r: SharedRow) => quick(() => shared.unask(r), `You no longer ask for it: ${named(r)}`),
     onStop: (r: SharedRow) => quick(async () => { const back = await shared.stop(r); setSharedKey(null); focusRow(undefined); return back; }, `No longer shared: ${named(r)}`),
-    onDay: (r: SharedRow) => setDialog({ kind: "day", shared: r }), onAsk: (r: SharedRow) => setDialog({ kind: "ask", shared: r }), onEdit: (r: SharedRow) => setDialog({ kind: "retell", shared: r }),
+    onDay: (r: SharedRow) => setDialog({ kind: "day", shared: r }), onAsk: (r: SharedRow) => setDialog({ kind: "ask", shared: r }), onBook: (r: SharedRow) => setDialog({ kind: "book", shared: r }), onEdit: (r: SharedRow) => setDialog({ kind: "retell", shared: r }),
   };
   async function kept(work: Promise<Back>, words: string) { const back = await work; close(); tell(words, back); }
 
@@ -220,7 +225,7 @@ export function App() {
   const page = open && <ThingPage key={open.id} row={open} today={today} version={version} currency={currency} adding={adding}
     {...(team ? { team: { name: team, can: shared.can, onShare: () => setDialog({ kind: "tell", thing: open }), onOpen: () => openTeams(itemKey(open.id), true), ...(theirs ? { sees: stateText(theirs.item, me, today) } : {}) } } : {})}
     onEdit={(row) => setDialog({ kind: "edit", row })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
-    onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onFail={(m) => failed(new Error(m))} />;
+    onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onSaved={(words) => say(words)} onFail={(m) => failed(new Error(m))} />;
   const form = { places: list?.places ?? [], today, currency, onClose: close };
   const dialogs = dialog && (
     dialog.kind === "add" ? <ThingForm {...form} name={dialog.name} onSave={add} />
@@ -232,8 +237,9 @@ export function App() {
     }} />
     : dialog.kind === "retell" ? <TellDialog team={team ?? ""} item={dialog.shared.item} onSave={(told) => kept(shared.change(dialog.shared, told), `Saved: ${told.name.trim()}`)} onClose={close} />
     : dialog.kind === "day" ? <DayDialog item={dialog.shared.item} today={today} onSave={(day) => kept(shared.dueBack(dialog.shared, day), `${day ? "The team sees when it is back" : "The day is taken away"}: ${named(dialog.shared)}`)} onClose={close} />
+    : dialog.kind === "book" ? <BookDialog row={shared.rowOf(dialog.shared.key) ?? dialog.shared} me={me} today={today} onSave={(from, to) => kept(shared.book(dialog.shared, from, to), `Booked ${spanText({ from, to }, today)}: ${named(dialog.shared)}`)} onClose={close} />
     : dialog.kind === "ask" ? <AskDialog row={dialog.shared} onSave={(note) => kept(shared.ask(dialog.shared, note), `You asked for it: ${named(dialog.shared)}`)} onClose={close} />
-    : dialog.kind === "insurance" ? <InsuranceDialog today={today} onClose={close} />
+    : dialog.kind === "insurance" ? <InsuranceDialog today={today} onSaved={(words) => say(words)} onClose={close} />
     : dialog.kind === "currency" ? <CurrencyDialog currency={currency} onSave={setCurrency} onClose={close} />
     : dialog.kind === "morning" ? <MorningDialog morning={morning} onSave={remind} onClose={close} />
     : <DeletedDialog onRestore={async (id) => { await belongings.call("belongings.restore.v1", { id }); setToasts([]); await reload(); }} onClear={async () => { await belongings.call("belongings.deleted.clear.v1", {}); setToasts([]); await reload(); }} onClose={close} />

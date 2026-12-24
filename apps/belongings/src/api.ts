@@ -20,8 +20,8 @@ export async function copyText(text: string): Promise<boolean> {
   return done;
 }
 
-/** Hands the person a file to save. */
-export function saveFile(name: string, data: BlobPart, type: string): void {
+/** Hands the person a file to save, and answers with what to tell them: nothing else shows that it went. */
+export function saveFile(name: string, data: BlobPart, type: string): string {
   const url = URL.createObjectURL(new Blob([data], { type })), a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -29,5 +29,6 @@ export function saveFile(name: string, data: BlobPart, type: string): void {
   document.body.append(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return `Saving “${name}” to your downloads.`;
 }

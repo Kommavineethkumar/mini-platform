@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  MARKS_MAX, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
+  MARKS_MAX, afterRead, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, linkParts, wireBody } from "./itemThreadLogic";
 
@@ -20,6 +20,14 @@ describe("an index entry, written by a teammate", () => {
   it("reads back what was written", () => {
     const e = applyChange(applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya }), base, { kind: "resolve", at: 60, by: priya });
     expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })).toEqual(e);
+  });
+
+  it("carries the agent that handed it over, cleaned, and drops a name that is none", () => {
+    const e = applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya, via: "Claude" });
+    expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })?.with?.via).toBe("Claude");
+    const raw = entryValue(e) as { with: Record<string, unknown> };
+    const via = (v: unknown) => parseEntry({ id: e.id, value: { ...raw, with: { ...raw.with, via: v } }, seq: 0 })?.with?.via;
+    expect([via("Cl\u202eaude\n"), via("x".repeat(200))?.length, via(3), via(" ")]).toEqual(["Claude", 80, undefined, undefined]);
   });
 
   it("is dropped when a part that matters is not usable", () => {
@@ -101,6 +109,20 @@ describe("the index as it is read", () => {
   it("a whole read replaces what is known, but not what came after it was made", () => {
     const now = patchIndex(new Map(), doc(9, [raw("old", 2), raw("live", 9)]));
     expect(keys(patchIndex(now, doc(5, [raw("a", 5), raw("live", 4)], { whole: true })))).toEqual(["a@5", "live@9"]);
+  });
+
+  it("leaves an answer aside that events have already passed: it would bring back what was deleted since", () => {
+    // Asked for what came after 4; the events for "b" being written (5) and deleted (6) came first.
+    const held = { head: 6, entries: patchIndex(new Map(), doc(6, [raw("a", 4)])) };
+    expect(afterRead(held, 4, doc(5, [raw("b", 5)]), parseEntry)).toBe(held);
+    const next = afterRead(held, 6, doc(7, [raw("b", 7)]), parseEntry);
+    expect([next.head, keys(next.entries)]).toEqual([7, ["a@4", "b@7"]]);
+  });
+
+  it("starts over when a room that was asked for changes answers with everything", () => {
+    const held = { head: 9, entries: patchIndex(new Map(), doc(9, [raw("a", 9), raw("b", 2)])) };
+    const next = afterRead(held, 9, doc(3, [raw("a", 3)], { whole: true }), parseEntry);
+    expect([next.head, keys(next.entries)]).toEqual([3, ["a@3"]]);
   });
 
   it("knows when an event's changes start too far on", () => {
@@ -191,6 +213,7 @@ describe("text", () => {
     expect(withWords({ to: priya, by: sara, at: 1 }, "usr_x")).toBe("With Priya, from Sara");
     expect(withWords({ to: priya, by: sara, at: 1 }, "usr_p")).toBe("With you, from Sara");
     expect(withWords({ to: priya, by: sara, at: 1 }, "usr_s")).toBe("With Priya, from you");
+    expect(withWords({ to: priya, by: sara, at: 1, via: "Claude" }, "usr_p")).toBe("With you, from Sara via Claude");
   });
 
   it("names the count button", () => {
@@ -206,5 +229,8 @@ describe("text", () => {
     expect(continuesRun(m("user:a", at), m("user:a", at + 6 * 60_000))).toBe(false);
     expect(continuesRun(m("user:a", at), m("user:a", at + 1, { subject: "handover" }))).toBe(false);
     expect(continuesRun(undefined, m("user:a", at))).toBe(false);
+    // What her agent wrote does not run on from what she wrote, or its name would not show.
+    expect(continuesRun(m("user:a", at), m("user:a", at + 1, { via: "external:Claude" }))).toBe(false);
+    expect(continuesRun(m("user:a", at, { via: "external:Claude" }), m("user:a", at + 1, { via: "external:Claude" }))).toBe(true);
   });
 });
