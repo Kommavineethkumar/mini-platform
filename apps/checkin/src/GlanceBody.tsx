@@ -1,16 +1,25 @@
 // "Read it at a glance" (Labs): one check-in's text as three lists. See glance.ts.
-import type { ComponentChildren, RefObject } from "preact";
+import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, afterUnfold, beforeUnfold, useListMotion, type Unfold } from "@mini/kit";
-import { writtenParts } from "./checkinBody";
+import { answersIn, writtenParts } from "./checkinBody";
 import { findsHidden, glance, hiddenCount, shownLines } from "./glance";
 
 /** Draws the blockers with what can be done with each, or `plain` as they show otherwise (BlockerLines.tsx). `glance`: how many lines show at a glance, without their bullets. */
 export type DrawBlockers = (plain: ComponentChildren, glance?: number) => ComponentChildren;
 
-/** A check-in as it was written, with its three headings drawn as headings and not as "## Completed". Any other text shows untouched. */
+/** A check-in as it was written, with its headings (the usual three, and the project's own questions) drawn as headings and not as "## Completed". Any other text shows untouched. */
 export function WrittenBody({ body, blockers }: { body: string; blockers?: DrawBlockers }) {
-  if (!writtenParts(body)) return <p class="body">{body}</p>;
+  const parts = writtenParts(body), answers = answersIn(body);
+  if (!parts) return <p class="body">{body}</p>;
+  if (answers.length) {
+    const inTheWay = parts.blockers.join("\n").trim(), words = (text: string) => <p dir="auto">{text}</p>;
+    return <div class="body">
+      <h3>Completed</h3>{words(parts.done.join("\n").trim())}<h3>Up next</h3>{words(parts.next.join("\n").trim())}
+      <h3>Blockers</h3>{blockers ? blockers(words(inTheWay)) : words(inTheWay)}
+      {answers.map((a, i) => <Fragment key={i}><h3 dir="auto">{a.asked}</h3>{words(a.lines.join("\n"))}</Fragment>)}
+    </div>;
+  }
   // The line breaks stay in the text, so copying the card gives the same lines.
   return <div class="body">{body.trim().split(/(^## .*$)/m).map((piece, i, all) => {
     if (piece.startsWith("## ")) return <h3 key={i}>{piece.slice(3)}</h3>;
@@ -35,7 +44,7 @@ export function GlanceBody({ body, query, marked, blockers }: { body: string; qu
   // Closing, the check-in is short at once and only those below it slide up: its own last lines would be drawn outside it on the way.
   const opens = useRef(false);
   const [parted] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return opens.current ? box.current : null; } }));
-  useListMotion(parted, ["1", "2", "3", "4"], { selector: ":scope > *", layout: String(all) });
+  useListMotion(parted, [...parts?.keys() ?? [], "more"].map(String), { selector: ":scope > *", layout: String(all) });
   useLayoutEffect(() => {
     const was = pressed.current;
     pressed.current = null;
@@ -46,8 +55,8 @@ export function GlanceBody({ body, query, marked, blockers }: { body: string; qu
   const hidden = hiddenCount(parts);
   const toggle = () => { opens.current = !all; if (box.current) pressed.current = beforeUnfold(box.current, all); if (found) setSearched({ query, open: !all }); else setOpen(!all); };
   return <div ref={box} class="glance">
-    {parts.map(part => { const lines = shownLines(part, all), first = shownLines(part, false).length, list = <ul>{lines.map((l, i) => <li key={i} data-level={l.level || undefined} data-more={all && i >= first ? "" : undefined}>{l.text}</li>)}</ul>; return <section key={part.id} class="glance-part" data-part={part.id}>
-      <h3>{part.id === "blockers" && <Icon name="warn" size={12} />}{part.title} <span class="glance-count">{part.count}</span></h3>
+    {parts.map(part => { const lines = shownLines(part, all), first = shownLines(part, false).length, list = <ul>{lines.map((l, i) => <li key={i} data-level={l.level || undefined} data-more={all && i >= first ? "" : undefined} dir={part.asked ? "auto" : undefined}>{l.text}</li>)}</ul>; return <section key={part.id} class="glance-part" data-part={part.id}>
+      <h3>{part.id === "blockers" && <Icon name="warn" size={12} />}{part.asked ? <span dir="auto">{part.title}</span> : <>{part.title} <span class="glance-count">{part.count}</span></>}</h3>
       {part.id === "blockers" && blockers ? blockers(list, lines.length) : list}
     </section>; })}
     {hidden > 0 && <Button size="sm" kind="ghost" class="lab-fold" expanded={all} onClick={toggle}>{all ? "Show fewer lines" : `Show all, ${hidden} more ${hidden === 1 ? "line" : "lines"}`}</Button>}

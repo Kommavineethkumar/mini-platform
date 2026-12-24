@@ -423,7 +423,7 @@ function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string;
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
       <Mark it={it} size={grid ? 44 : 24} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>
-      {!grid && it.tags?.map((t, i) => <span key={i} class="lp-item-tag"><Pill kind={TONE[t.tone ?? "neutral"]}>{t.icon && <Icon name={t.icon} size={11} />}{t.text}</Pill></span>)}
+      {!grid && it.tags?.map((t, i) => <span key={i} class="lp-row-tag"><Pill kind={TONE[t.tone ?? "neutral"]}>{t.icon && <Icon name={t.icon} size={11} />}{t.text}</Pill></span>)}
     </button>
   );
 }
