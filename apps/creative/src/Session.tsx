@@ -72,7 +72,7 @@ import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickNext, pickRange, togglePick, tooFewVotes, type Picks } from "./picked";
-import { PickedBar } from "./PickedBar";
+import { PickedBar, type SendPicked } from "./PickedBar";
 import { unsentKey, type CardDraft } from "./unfinished";
 import { onDevice } from "./kept";
 import { keepOrder, keptOrder, type Order } from "./cardOrder";
@@ -87,7 +87,7 @@ import { useFlipSettled } from "./flipSettled";
 import { RecapSent } from "./RecapSent";
 import { appOfHandler, keepCame, readCame, type Came } from "./cameOf";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
-import { APP_ID, APP_NAME, cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
+import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
 import { recapNote, toNotes } from "./recapNote";
 import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
@@ -176,7 +176,7 @@ import { FindCards } from "./FindCards";
 import { useBoardBack } from "./BoardBack";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
-import { cardShare, followUpShare, pickedTaskCards, recapShare, taskCards, tasksShare, weekOn, type NextCard, type Share } from "./nextJobs";
+import { cardShare, followUpShare, pickedShare, pickedTaskCards, recapShare, taskCards, tasksShare, weekOn, type NextCard, type Share } from "./nextJobs";
 import { OPEN_FOLLOW_UP, PLAN_FOLLOW_UP, WhatNext, type NextJobs } from "./WhatNext";
 import { useMakeTasks } from "./MakeTasks";
 import { marksOf, outcomeLine, outcomesOf, type Outcomes, type TaskOutcome } from "./taskOutcome";
@@ -4182,6 +4182,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!lane || !now) return Promise.resolve(false);
     return sendNext(cardShare(sessionBack(), lane.lane.title, now));
   };
+  // Send to, for the cards selected on the board (PickedBar.tsx): stickies or slides in Canvas, a note, or a list for any app.
+  const sendPicked = async (to: SendPicked) => {
+    const ids = new Set(pickedNow.current.map((c) => c.id)), read = readBoard(), shown = veiled ? veil(read) : read;
+    const share = pickedShare(sessionBack(), shown, ids);
+    if (!share) return;
+    if (to === "app") { await sendNext(share, true, { what: "sent" }); return; }
+    if (to === "note") { await sendFromSession("notes", () => toNotes({ session: opening.session, title: share.data.title ?? "" }, "text" in share.data ? share.data.text : "")); return; }
+    if (await sendFromSession("canvas", () => withTrail(pickedToCanvas(sessionBack(), shown, ids, veiled, handoffId(), Date.now(), to === "slides"), trail))) cameOf({ what: "board" }, APP_ID.canvas);
+  };
   const nextTasks = useMemo(() => taskCards(kind, board, veiled), [kind, board, veiled]);
   // Make a note (recapNote.ts): Notes' "Save to Notes" sheet opens with the recap in it, and saves nothing until the person says
   // so there. What Copy summary leaves out (hidden votes, their awards) is left out here too.
@@ -4194,8 +4203,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addToTask = () => sendFromSession("board", () => toTask(sessionBack(), Date.now()));
   // The tasks it is on already (OnTasks.tsx), asked for with the way back exactly as that link holds it.
   const onTasks = useOnTasks(room && canCopy() ? toTask(sessionBack(), 0, "").addWork.back : null, room?.scope.key ?? "");
-  const handoffNow = useRef({ putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp, sendCard, copy });
-  handoffNow.current = { putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp, sendCard, copy };
+  const handoffNow = useRef({ putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp, sendCard, sendPicked, copy });
+  handoffNow.current = { putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp, sendCard, sendPicked, copy };
   const onRecapSend = useCallback(() => { void handoffNow.current.sendRecap(); }, []);
   // Make tasks… (MakeTasks.tsx): on the session's own Board where there is one, or sent as words to any app.
   const makeTasks = useMakeTasks({
@@ -4203,6 +4212,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     said: setSaid, failed: (text) => setNotice({ tone: "error", text }),
   });
   const onRecapTasks = useCallback(() => makeTasks.open(), []);
+  const onPickedSend = useCallback((to: SendPicked) => { void handoffNow.current.sendPicked(to); }, []);
   const onPickedTasks = useCallback(() => makeTasks.open(new Set(pickedNow.current.map((c) => c.id))), []);
   const onRecapFollowUp = useCallback(() => { void handoffNow.current.planFollowUp(); }, []);
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
@@ -5674,7 +5684,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           </BoardZoom>
           </InkScope>
           {picking && (
-            <PickedBar count={picked.length} lanes={lanesToGo} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onTake={carryOn && canCopy() ? () => { void takeAway(pickedNow.current); } : undefined} onMove={act.moveMany} onLabel={act.labelMany} onTasks={copyable ? onPickedTasks : undefined} voted={picked.every((c) => c.mine)} left={left} onVote={act.voteMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
+            <PickedBar count={picked.length} lanes={lanesToGo} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onTake={carryOn && canCopy() ? () => { void takeAway(pickedNow.current); } : undefined} onMove={act.moveMany} onLabel={act.labelMany} onSend={copyable ? onPickedSend : undefined} onTasks={copyable ? onPickedTasks : undefined} voted={picked.every((c) => c.mine)} left={left} onVote={act.voteMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
           )}
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}
