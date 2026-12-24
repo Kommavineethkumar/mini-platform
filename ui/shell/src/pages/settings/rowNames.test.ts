@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sectionEntries } from "./nav";
 import { hitName, ROW_NAMES } from "./rowNames";
-import { noSettingFor, searchSettings } from "./search";
+import { noSettingFor, ROW_IDS, searchSettings } from "./search";
 
 const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon }));
 
@@ -47,6 +47,20 @@ describe("words a person would try first", () => {
   });
   it.each(["language", "printer", "Bluetooth"])("says that Mini has no setting for %s, and offers no experiment instead", (q) => {
     expect(noSettingFor(all, q)).toMatchObject({ say: expect.stringMatching(/^Mini has no /), hits: [] });
+  });
+  it.each([
+    ["default browser", "cannot be your computer's default browser", ["Default engine for new tabs"]], ["search engine", "Browser's own settings", []], ["pdf", "Browser's own settings", []],
+    ["incognito", "New private tab", []], ["ad blocker", "no ad blocker", [undefined]], ["camera", "no camera setting", []], ["date format", "the way your computer does", []], ["24 hour", "the way your computer does", []],
+    ["scroll", "no scroll setting", ["Gestures"]], ["cursor", "your computer's own settings", ["Cursor"]], ["spell check", "no spell check setting", [undefined]], ["print", "choose Print in Browser's menu", []],
+    ["full screen", "The window's own button", ["Sidebar"]],
+  ] as const)("answers %s in a line, with only what comes closest", (q, say, rows) => {
+    const found = noSettingFor(all, q);
+    expect(found?.say).toContain(say);
+    expect(found?.hits.map((h) => hitName(h))).toEqual(rows);
+    for (const h of found?.hits ?? []) expect(Object.values(ROW_IDS[h.value] ?? {}), h.row).toContain(h.row);
+  });
+  it.each(["microphone", "mic"])("%s opens the microphone to record from", (q) => {
+    expect(searchSettings(all, q)[0]).toMatchObject({ value: "voice", row: "voice-input" });
   });
   it("offers what comes closest to battery and sync", () => {
     expect(noSettingFor(all, "battery")?.hits.map((h) => hitName(h))).toEqual(["Sleep idle tabs after"]);
