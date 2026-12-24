@@ -105,11 +105,12 @@ function NavRow({ icon, label, count, on, onClick, expanded, controls }: {
 
 /** The side nav's Admin row and, under it when open, the admin items (and the operator's, under "Operator"). Closed, the
  *  items stay in the page but hidden; the row's count is what waits in them. */
-export function AdminFold({ open, onToggle, admin, operator, current, badge, onOpen }: {
+export function AdminFold({ open, onToggle, admin, operator, current, badge, total, onOpen }: {
   open: boolean; onToggle: () => void; admin: NavItem[]; operator: NavItem[]; current: NavId | undefined;
-  badge: (n: NavItem) => number | undefined; onOpen: (id: NavId) => void;
+  badge: (n: NavItem) => number | undefined;
+  /** What waits behind the fold, each thing once: two rows may count the same device. */
+  total: number; onOpen: (id: NavId) => void;
 }) {
-  const total = [...admin, ...operator].reduce((sum, n) => sum + (badge(n) ?? 0), 0);
   const list = (items: NavItem[]) => items.map((n) => <NavRow key={n.id} icon={n.icon} label={n.label} count={badge(n)} on={n.id === current} onClick={() => onOpen(n.id)} />);
   return (
     <div class="portal-navadmin">

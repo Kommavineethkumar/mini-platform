@@ -16,6 +16,8 @@ import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type B
 import { DayParts } from "./dayPartsState";
 import { Captures } from "./capturesState";
 import { Pins } from "./pinState";
+import { LOG_ROWS, readRecent } from "./recentState";
+import { isDone } from "./core/recent";
 import { pinTitle } from "./core/pins";
 import { LIVE_SEC } from "./core/livePins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
@@ -149,8 +151,8 @@ export class Store {
     const stop = this.stopped(ACTIVITY_CAP);
     if (stop) return Promise.reject(stop);
     const now = this.now();
-    if (limit < 200) {
-      const full = this.dedupeCache.get("activity:200");
+    if (limit < LOG_ROWS) {
+      const full = this.dedupeCache.get(`activity:${LOG_ROWS}`);
       if (full && now - full.at < Store.DEDUPE_TTL_MS) {
         return (full.promise as Promise<ActivityRow[]>).then((rows) => rows.slice(0, limit));
       }
@@ -742,7 +744,7 @@ export class Store {
     const r = inst.ref;
     // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
     if (this.pins.refOf(inst)) return this.pins.read(inst);
-    if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
+    if (r.t === "builtin") return look && r.id === "activity" ? readRecent(this, await this.host.activity(LOG_ROWS)) : this.loadBuiltin(r.id);
     if (r.t === "app") {
       const d = this.decl(inst);
       if (!d) {
@@ -802,7 +804,7 @@ export class Store {
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.cachedActivity(30);
+      case "activity": return readRecent(this, await this.cachedActivity(LOG_ROWS));
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
@@ -829,11 +831,11 @@ export class Store {
       case "summary": {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
-          this.host.summary(), this.cachedActivity(200).catch(() => null),
+          this.host.summary(), this.cachedActivity(LOG_ROWS).catch(() => null),
           org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
-        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= 200 : false, org, tasks: taskPulse(tasks, this.now()) };
+        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => isDone(a) && a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= LOG_ROWS : false, org, tasks: taskPulse(tasks, this.now()) };
       }
       default: return null;
     }
@@ -1138,7 +1140,7 @@ export class Store {
   }
 
   async loadPulse(): Promise<void> {
-    const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
+    const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(LOG_ROWS).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
     this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
     // Only while the first card shows, and only until the answer is yes: a model connected meanwhile ticks its step.
     if (this.firstRead.value && !this.setup.value?.dismissed && this.agentModel.value !== true) void this.loadAgentModel();

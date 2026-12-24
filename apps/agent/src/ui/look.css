@@ -36,6 +36,7 @@
   align-self: stretch; max-width: none; background: transparent;
   border-radius: 0; border-left: 2px solid var(--agent-line); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3);
 }
+:root[data-ag-messages="flat"] .msg-user-acts { position: static; background: transparent; box-shadow: none; }
 
 /* ---- side columns: a width each, dragged at the edge (ColumnResizer) and remembered as a setting. The drawer and
    the inspector sheet keep their own widths; neither column may crowd the chat out of its workspace. */
@@ -59,8 +60,8 @@
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled) { background: var(--hover); }
 }
-.ag-hero.ag-plain .composer.hero { box-shadow: var(--card-lift); }
-.ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--agent-line), var(--card-lift); }
+.ag-hero.ag-plain .composer.hero { box-shadow: var(--field-ring), var(--card-lift); }
+.ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring), var(--card-lift); }
 
 /* ---- the column edge (ColumnResizer) */
 .ag-resizer { flex: none; width: 0; position: relative; z-index: 5; touch-action: none; outline: none; } /* style-ok: the resizer sits above the panes it divides */
@@ -93,6 +94,7 @@
 .ag-aside-q { font-weight: var(--fw-semibold); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-aside-a { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-aside-err { color: var(--danger-ink); font-size: var(--fs-meta); }
+.ag-aside-edit { margin-top: var(--sp-1); }
 .ag-aside-held { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-aside-form { display: flex; gap: var(--sp-15); align-items: flex-end; }
 /* Two lines tall (the kit's field is one), so the words sit inside it; it has no grip, which covered them. */

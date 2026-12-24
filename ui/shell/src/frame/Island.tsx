@@ -9,7 +9,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import type { ApprovalRequest } from "@mini/types";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
-import { activityNow, activityState, routeAct } from "../state/islandActivities";
+import { activityNow, activityState, givenBack, routeAct } from "../state/islandActivities";
 import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -73,7 +73,7 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   // Idle, the island is a quiet dot (SIMPLE_FIRST): the word "Mini" stays for screen readers and tests, not for the eye.
   if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t sr-only">Mini</span></>;
   const ls = legacyState(a);
-  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
+  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span class="isl-act" style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
   if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "var(--r-round)", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
   // A tick is for a run that got to its end; one that failed or was stopped has its own mark.
   if (ls === "done") {
@@ -147,7 +147,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
       <button type="button" class="isl-run" aria-label={`${said}${pctWords(a, said)}`} onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
         <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
-        <span style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(a.appId)}</span>
+        <span dir="auto" style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, maxWidth: "50%", flex: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(a.appId)}</span>
         <Bar a={a} />
         <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
         <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{status}</span>
@@ -357,7 +357,7 @@ export function IslandView() {
           </button>
         )}
       </div>
-      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e ? text : ""}</div>
+      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e && !givenBack.value.has(e.key) ? text : ""}</div>
     </>
   );
 }

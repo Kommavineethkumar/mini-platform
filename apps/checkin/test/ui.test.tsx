@@ -1174,7 +1174,7 @@ it("local milestone add lives in a fold once a milestone exists", async () => {
   const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add milestone");
   await act(async () => { render(<App />, host); });
   await act(() => view("Release gates").click());
-  await vi.waitFor(() => expect(host.textContent).toContain("No active milestones."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No active milestones"));
   expect(add()?.className).toContain("primary");
   render(null, host);
 

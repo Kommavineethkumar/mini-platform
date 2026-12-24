@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.12.1",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1047,6 +1047,26 @@
               "required": [
                 "name",
                 "for"
+              ]
+            }
+          },
+          "goesShopping": {
+            "type": "array",
+            "description": "Who said they go shopping for the shared list, the first to go first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “today at 6:00 PM”"
+                }
+              },
+              "required": [
+                "who",
+                "when"
               ]
             }
           },

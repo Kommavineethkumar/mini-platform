@@ -263,3 +263,8 @@ builder-reads-apps.api.e2e.mjs
 # side on the real host, each in a page of its own, then a project in a real Portal with Board's tasks. 13 of 13 checks, seven times in a
 # row against a debug binary. About 45 seconds. Needs packed apps (`pnpm build`).
 canvas-plan-time.e2e.mjs
+
+# Added 2026-12-24 with a board for a meeting ("Time on the board", Labs): from an event in Schedule to its frame on the board and
+# back, a new name, last time's frame, Undo, narrow and dark, and nothing with it off. 9 of 9 checks, three runs in a row. Needs
+# packed apps. About 80 seconds.
+canvas-meeting-board.e2e.mjs

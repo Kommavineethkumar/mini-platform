@@ -128,6 +128,9 @@ body { background: var(--ground); color: var(--ink); }
 .not-for { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
 .eaters { display: grid; gap: var(--sp-2); }
 .eaters li { overflow-wrap: anywhere; }
+/* A dish for each empty day, with the way to another one beside it. */
+.fills li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.fills .mini-check { flex: 1; min-width: 0; }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
@@ -136,6 +139,13 @@ body { background: var(--ground); color: var(--ink); }
 .picked { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- shopping */
+/* Who goes shopping, above the shared list. */
+.trips { display: grid; gap: var(--sp-1); }
+.trips ul { display: grid; gap: var(--sp-2); }
+.trips li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.trips .trip-text { min-width: 0; overflow-wrap: anywhere; }
+.trips li[data-mine] .trip-text { font-weight: var(--fw-semibold); }
+.trips .do { margin-inline-start: auto; }
 .add-line { display: flex; gap: var(--sp-2); }
 .add-line > :first-child { flex: 1; min-width: 0; }
 .add-line > .inp { min-height: var(--hit-lg); height: auto; }

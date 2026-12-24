@@ -2,8 +2,8 @@
 // context for the Agent, as stickies on a board, or as Markdown to paste. Every quote keeps where it came from, so Notes and the Agent can open the PDF
 // at it again (docs/design/sources.md). Nothing is saved here: a note goes through Notes' own capture sheet, where the person
 // presses Save, and the Agent's question is a draft they send. Pure: the view sends what these build.
-import { boardQuote, parseSource, type BoardNote, type BoardPutInput, type SourceRef } from "@mini/sdk";
-import { NOTES_APP, textWithWeb } from "../notesHandoff";
+import { boardQuote, parseSource, type BoardNote, type BoardPutInput, type SessionCardsSend, type SourceRef } from "@mini/sdk";
+import { NOTES_APP, passageSource, textWithWeb } from "../notesHandoff";
 import { mapOrder, oneLine, studyMap, type Excerpt, type MapBranch } from "./model";
 
 /** One PDF's excerpts as they are to be sent: under its chapters, in reading order. */
@@ -76,6 +76,15 @@ export const excerptsFile = (docs: readonly ShareDoc[]): string => {
 /** "Copy with source" on one card. */
 export const excerptMarkdown = (title: string, e: Excerpt): string => excerptsMarkdown([{ title, path: "", chapters: [{ title: "", excerpts: [e] }] }]);
 
+/** What the set is called: its PDF, or how many PDFs it is from. */
+const setTitle = (docs: readonly ShareDoc[]): string => (docs.length > 1 ? `Excerpts from ${docs.length} PDFs` : oneLine(docs[0]?.title ?? "") || docs[0]?.path || "");
+
+/** "Talk about these in a session": a card for each passage, in order, with its PDF and page. The person's own words stay. Null with nothing. */
+export function sessionSend(docs: readonly ShareDoc[]): SessionCardsSend | null {
+  const cards = docs.flatMap((d) => all(d).map((e) => { const from = passageSource(d, e.page, e.quote); return { text: oneLine(e.quote), ...(from ? { from } : {}) }; }));
+  return cards.length ? { from: "reader", title: setTitle(docs), cards } : null;
+}
+
 export interface NotesTarget { app: string; view: "capture"; slot: "pane"; params: { capture: Record<string, unknown> } }
 
 /**
@@ -86,7 +95,7 @@ export function notesCapture(docs: readonly ShareDoc[]): { target: NotesTarget; 
   const first = docs[0], n = countOf(docs);
   if (!first || !n) return null;
   const to = (capture: Record<string, unknown>): NotesTarget => ({ app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { app: "Reader", ...capture } } });
-  const title = (docs.length > 1 ? `Excerpts from ${docs.length} PDFs` : oneLine(first.title) || first.path).slice(0, 300);
+  const title = setTitle(docs).slice(0, 300);
   const only = n === 1 ? docs.flatMap(all)[0] : undefined;
   if (only) return { target: to({ title, selection: cardText(only), quoted: true, path: first.path, page: only.page, ...(first.web ? { web: first.web } : {}), prefer: "clip" }), left: 0 };
   const md = markdown(docs, (d, e) => `\n\n${sourceLine(d, e.page)}`, SHARE_LIMITS.note);

@@ -18,7 +18,7 @@ import { Team, TeamRoom } from "./fakeTogether";
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(), invoke: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
-  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
+  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(), did: vi.fn(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
-  shared: { show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
+  shared: { did: mocks.did, show: (item: unknown) => { mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
 } }));
 
@@ -98,7 +98,7 @@ beforeEach(() => {
   disk = { "plan.txt": PLAN, "other.txt": "first of other\n", ".env": "KEY=abc\n" };
   team = new Team(); mine = []; bens = []; onScope = new Set(); readOnly = false;
   scope = scopeOf("workspace");
-  mocks.shown.length = 0; mocks.openers.clear(); mocks.heard.clear(); mocks.toast.mockClear(); mocks.toastError.mockClear(); mocks.kept.clear(); mocks.context.workspace = "ws-a"; mocks.invoke.mockReset(); mocks.write.mockReset();
+  mocks.shown.length = 0; mocks.did.mockClear(); mocks.openers.clear(); mocks.heard.clear(); mocks.toast.mockClear(); mocks.toastError.mockClear(); mocks.kept.clear(); mocks.context.workspace = "ws-a"; mocks.invoke.mockReset(); mocks.write.mockReset();
   mocks.settings = { labsTogether: true };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   const rel = (p: string) => p.replace(/^.*\//, "");
@@ -140,6 +140,7 @@ describe("starting", () => {
     await until(() => expect(text(bar())).toContain("Editing together. Ben Ito is here."));
     expect(await row()).toEqual([]);
     await until(() => expect(mocks.shown.at(-1)).toMatchObject({ key: `live:${spaceOf()}`, title: "plan.txt, together" }));
+    await until(() => expect(mocks.did.mock.calls).toEqual([["opened it for typing together"]]));
   });
   it("is not offered for a file that holds keys, a draft, or a text that is too large", async () => {
     disk["big.txt"] = "x".repeat(300_000);
@@ -384,6 +385,39 @@ describe("a teammate's file", () => {
     await press(button("Create copy"));
     await until(() => expect(mocks.invoke).toHaveBeenCalledWith("host.fs", "create", expect.objectContaining({ content: PLAN })));
     expect(bar()).not.toBeNull();
+  });
+  it("asks before it is closed with words that have not gone out", async () => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await act(async () => { room?.line(false); });
+    await type(0, "offline ");
+    const asked = "What you typed last reached nobody. It will be lost if you don't save a copy.";
+    for (const close of [() => button("Leave"), () => button("Close cart.js")]) {
+      await press(close());
+      expect(text(dialog())).toContain(asked);
+      await press(button("Cancel"));
+      expect(doc()).toBe(`offline ${PLAN}`);
+    }
+    await press(button("Leave"));
+    await press(button("Save a copy…", dialog() ?? document));
+    await until(() => expect(dialog()?.querySelector("input")?.value).toBe("cart.js"));
+    await press(button("Cancel"));
+    expect(doc()).toBe(`offline ${PLAN}`);
+    // Once they have gone out there is nothing to ask.
+    await act(async () => { room?.line(true); });
+    await until(() => expect(ben.text).toBe(`offline ${PLAN}`));
+    await settle(50);
+    await press(button("Leave"));
+    expect(dialog()).toBeNull();
+    expect(bar()).toBeNull();
+  });
+  it.each(["Leave", "Close cart.js"])("still sends the last words when it is closed right after them (%s)", async (how) => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await type(0, "Ada ");
+    await press(button(how));
+    expect([dialog(), bar()]).toEqual([null, null]);
+    await until(() => expect(ben.text).toBe(`Ada ${PLAN}`));
+    await until(() => expect(room?.status).toBe("closed"));
+    expect(mocks.toast).not.toHaveBeenCalled();
   });
   it("pauses typing while its owner is away, and goes on when they are back", async () => {
     const { ben, lobby } = await joined();
