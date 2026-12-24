@@ -76,7 +76,7 @@ function Find({ want }: NonNullable<typeof teamFindAsk.value>) {
       footer={<><Button disabled={busy} onClick={leave}>Cancel</Button><Button kind="primary" disabled={busy || !typed.trim()} onClick={save}>Share</Button></>}>
       <div ref={body} class="tp-ask">
         <p class="tl-page tp-small"><b dir="auto">{want.want}</b></p>
-        <Field label="Address" value={typed} onInput={(v) => { setTyped(v); setTitle(""); setError(""); }} onEnter={save} disabled={busy} placeholder="https://" hint={ready && title ? title : undefined} />
+        <Field label="Address" type="url" value={typed} onInput={(v) => { setTyped(v); setTitle(""); setError(""); }} onEnter={save} disabled={busy} placeholder="https://" hint={ready && title ? title : undefined} />
         {mine.length > 0 && (
           <div>
             <h3 class="tk-head" id="team-find-tabs">Your open tabs that may be it</h3>

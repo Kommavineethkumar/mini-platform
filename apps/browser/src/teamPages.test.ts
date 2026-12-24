@@ -873,6 +873,10 @@ describe("asking the team for a page", () => {
     const d = need(dialog());
     expect(d.textContent).toContain("Ben is looking for it");
     expect([...d.querySelectorAll(".tn-tabs .ti")].map((x) => x.textContent)).toEqual(["Winter ferries"]);
+    // Written a letter at a time, the start of an address is not one yet.
+    await type(d.querySelector("input"), "https://");
+    await press("Share", d);
+    expect(d.textContent).toContain("That is not the address of a web page.");
     await type(d.querySelector("input"), "http://localhost:3000/");
     await press("Share", d);
     expect(d.textContent).toContain("Only this computer can open that page.");
