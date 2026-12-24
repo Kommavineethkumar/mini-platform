@@ -137,6 +137,39 @@ describe("a closed hour's way back", () => {
   });
 });
 
+describe("a changed hour's way back", () => {
+  it("moves the hour or renames it, keeps the rest, and puts it back", async () => {
+    const {store, run, back} = fake();
+    const made = await run("capital.hour.plan.v1", plan);
+    const moved = await run("capital.hour.update.v1", {id: made.hour.id, date: "2026-12-13", startTime: "09:30"});
+    offerable(moved.undo);
+    const row = () => store.get(`capital.hours.${made.hour.id}`);
+    expect(row()).toMatchObject({date: "2026-12-13", startTime: "09:30", intention: "Write the Q3 summary", status: "planned"});
+    await back(moved);
+    expect(row()).toMatchObject({date: "2026-12-12", startTime: "14:00"});
+    const renamed = await run("capital.hour.update.v1", {id: made.hour.id, intention: " Write the Q4 summary "});
+    expect(row()).toMatchObject({intention: "Write the Q4 summary", startTime: "14:00"});
+    await run("capital.hour.update.v1", {id: made.hour.id, intention: "Something else"});
+    await expect(back(renamed)).rejects.toThrow(CHANGED_SINCE);
+  });
+
+  it("refuses half a move, an empty name, nothing at all, and another workspace", async () => {
+    const {run} = fake();
+    const {hour: {id}} = await run("capital.hour.plan.v1", plan);
+    await expect(run("capital.hour.update.v1", {id, startTime: "09:00"})).rejects.toThrow(/date is required/);
+    await expect(run("capital.hour.update.v1", {id, date: "2026-12-13", startTime: "25:00"})).rejects.toThrow(/Invalid date or time/);
+    await expect(run("capital.hour.update.v1", {id, intention: "  "})).rejects.toThrow(/intention is required/);
+    await expect(run("capital.hour.update.v1", {id})).rejects.toThrow(/Nothing to change/);
+    await expect(run("capital.hour.update.v1", {id, intention: "x", expectedWorkspace: "local:two"})).rejects.toThrow(/Workspace changed/);
+  });
+
+  it("offers no way back for a record it could not put back", async () => {
+    const {store, run} = fake();
+    store.set("capital.hours.old", {id: "old", date: "2026-01-01", intention: "From an old backup", status: "planned"});
+    expect(await run("capital.hour.delete.v1", {id: "old"})).toEqual({deleted: true});
+  });
+});
+
 describe("a backlog opportunity's way back", () => {
   it("covers add, update, complete and delete", async () => {
     const {store, run, back} = fake();

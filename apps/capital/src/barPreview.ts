@@ -31,10 +31,11 @@ export interface CapitalDryContext {
   today: string;
 }
 
-export type CapitalDryAction = "plan" | "close" | "deleteHour" | "add" | "complete" | "update" | "deleteItem" | "queue" | "task";
+export type CapitalDryAction = "plan" | "close" | "updateHour" | "deleteHour" | "add" | "complete" | "update" | "deleteItem" | "queue" | "task";
 export type CapitalDryRun =
   | { kind: "plan"; intention: string; date: string; startTime: string; category: string; workMode: string; others: number; undo: boolean }
   | { kind: "close"; hour: Row; score: number; focus: number; energy: string; interruptions: number; followUp: boolean; again: boolean; undo: boolean }
+  | { kind: "updateHour"; hour: Row; renamed: string | null; to: { date: string; startTime: string } | null; others: number; undo: boolean }
   | { kind: "deleteHour"; hour: Row; undo: boolean }
   | { kind: "add"; title: string; minutes: number; energy: string; category: string; undo: boolean }
   | { kind: "complete"; item: Row; already: boolean; undo: boolean }
@@ -51,6 +52,7 @@ export type DryResult = { run: CapitalDryRun; label: string };
 const ACTIONS: Record<string, CapitalDryAction> = {
   "capital.hour.plan.v1": "plan",
   "capital.hour.close.v1": "close",
+  "capital.hour.update.v1": "updateHour",
   "capital.hour.delete.v1": "deleteHour",
   "capital.backlog.add.v1": "add",
   "capital.backlog.complete.v1": "complete",
@@ -78,7 +80,7 @@ const NEEDS: Record<string, string> = {
 const REQUIRED: Record<CapitalDryAction, readonly string[]> = {
   plan: ["intention", "category", "workMode", "date", "startTime"],
   close: ["id", "actualActivity", "score", "focus", "energy", "interruptions"],
-  deleteHour: ["id"], add: ["title", "category", "energy", "minutes"], complete: ["id"], update: ["id"], deleteItem: ["id"],
+  updateHour: ["id"], deleteHour: ["id"], add: ["title", "category", "energy", "minutes"], complete: ["id"], update: ["id"], deleteItem: ["id"],
   queue: ["title"], task: ["id", "status"],
 };
 /** The fields of an opportunity an update can change, as the strip names them. */
@@ -194,6 +196,32 @@ function closeRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): 
   return { run, label };
 }
 
+/** Move an hour or say something else about it, as the worker would: a date and a start time go together. */
+function updateHourRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): DryResult {
+  const needs = stillNeeds("updateHour", input);
+  if (needs) return needs;
+  if (input.intention !== undefined && !str(input.intention).trim()) return refused("updateHour", "The intention can't be empty.");
+  const moves = input.date !== undefined || input.startTime !== undefined;
+  const date = str(input.date).trim(), startTime = str(input.startTime).trim();
+  if (moves && (!DATE.test(date) || !TIME.test(startTime))) return refused("updateHour", "To move an hour it needs both a date like 2026-12-14 and a time like 14:00.");
+  if (input.intention === undefined && !moves) return refused("updateHour", "It still needs an intention, or a date and a start time.");
+  if (!ctx.loaded) return notRead("updateHour");
+  const found = find("updateHour", ctx.hours, str(input.id).trim(), "hour", ctx.hours.length >= ctx.hourLimit);
+  if (isResult(found)) return found;
+  const name = str(input.intention).trim();
+  const renamed = name && name !== found.intention ? name : null;
+  const to = moves && (date !== found.date || startTime !== found.startTime) ? { date, startTime } : null;
+  const others = to ? ctx.hours.filter((h) => h.id !== found.id && h.date === date && h.startTime === startTime).length : 0;
+  const next = asSaved({ ...(renamed ? { intention: renamed } : {}), ...(to ?? {}) }, found);
+  const run: CapitalDryRun = { kind: "updateHour", hour: found, renamed, to, others, undo: !!undoChanged("hour", found, next, ws) };
+  const when = whenOf(found, ctx.today);
+  const moved = to ? `at ${startTime} ${dayWords(date, ctx.today)}` : "";
+  const label = to
+    ? fitLabel(`Would move the hour ${when} to ${moved.slice(3)}${renamed ? " and change its intention" : ""}`, `Would move an hour to ${moved.slice(3)}`)
+    : fitLabel(renamed ? `Would change the intention of the hour ${when}` : "The hour would stay as it is");
+  return { run, label };
+}
+
 /** Delete an hour or an opportunity, as `remove` in the worker would. */
 function deleteRun(action: "deleteHour" | "deleteItem", input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): DryResult {
   const needs = stillNeeds(action, input);
@@ -293,6 +321,7 @@ export function capitalDryRun(ask: DryAsk, ctx: CapitalDryContext): DryResult | 
   switch (op) {
     case "plan": return planRun(ask.input, ctx, ws);
     case "close": return closeRun(ask.input, ctx, ws);
+    case "updateHour": return updateHourRun(ask.input, ctx, ws);
     case "deleteHour": case "deleteItem": return deleteRun(op, ask.input, ctx, ws);
     case "add": return addRun(ask.input, ws);
     case "complete": return completeRun(ask.input, ctx, ws);
@@ -310,6 +339,7 @@ export function dryCaption(run: CapitalDryRun): string {
   switch (run.kind) {
     case "plan": return `${quoted(run.intention, "An hour")} would go on the plan`;
     case "close": return run.again ? `${hourName(run.hour)} would get a new close-out` : `${hourName(run.hour)} would be closed`;
+    case "updateHour": return `${hourName(run.hour)} would ${run.to ? "move" : run.renamed ? "change" : "stay as it is"}`;
     case "deleteHour": return `${hourName(run.hour)} would come off the plan`;
     case "add": return `${quoted(run.title, "An opportunity")} would join the backlog`;
     case "complete": return run.already ? `${itemName(run.item)} is already completed` : `${itemName(run.item)} would be completed`;
@@ -337,6 +367,13 @@ export function dryDetail(run: CapitalDryRun, today: string): string[] {
       if (run.followUp) lines.push("The follow-up is kept with the hour; nothing is sent anywhere.");
       return lines;
     }
+    case "updateHour": {
+      const lines: string[] = [];
+      if (run.to) lines.push(`${whenOf(run.hour, today).replace(/^at/, "From")} to ${run.to.startTime} ${dayWords(run.to.date, today)}.`);
+      if (run.renamed) lines.push(`It would be called ${quoted(run.renamed, "the new intention")}.`);
+      if (run.others) lines.push(`${plural(run.others, "other hour starts", "other hours start")} then too; Capital keeps both.`);
+      return lines.length ? lines : ["What you typed is what it already has."];
+    }
     case "deleteHour": return [`${whenOf(run.hour, today).replace(/^at/, "At")}, ${str(run.hour.status) === "completed" ? "closed, with its close-out" : "still planned"}.`];
     case "add": return [`${plural(run.minutes, "minute", "minutes")}, ${run.energy} energy, ${run.category}. It would be open.`];
     case "complete": return run.already ? ["Nothing would change but when it was last saved."] : ["It would leave the open backlog and its filters."];
@@ -360,6 +397,7 @@ export function dryUndo(run: CapitalDryRun): string | null {
   switch (run.kind) {
     case "plan": return run.undo ? can("take it off the plan again") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "close": return run.undo ? can("put the hour back as it was") : "Undo in the bar can't take this back: the hour is too large to keep a way back.";
+    case "updateHour": if (!run.to && !run.renamed) return null; return run.undo ? can("put the hour back as it was") : "Undo in the bar can't take this back: the hour is too large to keep a way back.";
     case "deleteHour": return run.undo ? "For 10 minutes, Undo in the bar can put it back on the plan." : "Undo in the bar can't take this back: the hour is too large to keep a way back.";
     case "add": return run.undo ? can("take it off the backlog again") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "complete": if (run.already) return null; return run.undo ? can("put it back as it was") : "Undo in the bar can't take this back: it is too large to keep a way back.";
@@ -375,7 +413,7 @@ export interface DryTarget { tab: "Today" | "Backlog" | "Agent queue"; id: strin
 export function dryTarget(run: CapitalDryRun, today: string): DryTarget | null {
   switch (run.kind) {
     case "plan": return run.date === today ? { tab: "Today", id: null, ghost: true } : null;
-    case "close": case "deleteHour": return str(run.hour.date) === today ? { tab: "Today", id: run.hour.id, ghost: false } : null;
+    case "close": case "updateHour": case "deleteHour": return str(run.hour.date) === today ? { tab: "Today", id: run.hour.id, ghost: false } : null;
     case "add": return { tab: "Backlog", id: null, ghost: true };
     case "complete": case "update": case "deleteItem": return { tab: "Backlog", id: run.item.id, ghost: false };
     case "queue": return { tab: "Agent queue", id: null, ghost: true };
