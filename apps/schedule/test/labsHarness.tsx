@@ -43,6 +43,9 @@ export const lab = {
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string }[],
   openView: vi.fn(),
+  /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
+  toast: undefined as ((text: string, action?: string) => void) | undefined,
+  onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
@@ -66,6 +69,7 @@ export const sdkMock = (real: object) => ({
     get settings() { return lab.settings; },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
       if (name === "visibility") { lab.onVisibility = cb as unknown as (v: boolean) => void; return () => { lab.onVisibility = undefined; }; }
+      if (name === "command") { lab.onCommand = cb as unknown as (c: { name: string; args?: unknown }) => void; return () => { lab.onCommand = undefined; }; }
       if (name !== "settings") return () => {};
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
@@ -80,7 +84,7 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    ui: { setTitle: () => {}, openView: lab.openView },
+    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast } : {}) }; },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
@@ -126,6 +130,7 @@ export function setUp(now: number, width = 1200) {
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
   lab.openView.mockReset();
+  lab.toast = undefined;
   root = document.createElement("div");
   document.body.append(root);
 }
