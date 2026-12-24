@@ -28,6 +28,7 @@ import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/wid
 import { WIDGETS_FOLD } from "../../state/sidebar";
 import { ChoiceName } from "../ChoiceName";
 import { RedactedView, WidgetView } from "../WidgetView";
+import { RestWords } from "./RestWords";
 import { SectionHead, useOpen } from "./rows";
 import { WidgetStack, type OneCard } from "./WidgetStack";
 import { ageLine, failedTogether, WidgetsFailed } from "./WidgetsFailed";
@@ -99,11 +100,7 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
       <span class="sw-text">
         <span class="t" data-cut-tip=""><ChoiceName w={w} title={def?.title ?? w.widget} place="sidebar" still={!expanded} /></span>
         {(detailText || lineText) && (
-          <span class="sw-subtitle" data-cut-tip="">
-            {detailText}{detailText && lineText && <span aria-hidden="true"> · </span>}
-            {/* Heard once, from the status below. */}
-            {lineText && <span class={`sw-line ${inline?.tone}`} aria-hidden="true">{lineText}</span>}
-          </span>
+          <RestWords words={detailText} line={lineText} tone={inline?.tone} whole={expanded} />
         )}
       </span>
     </>

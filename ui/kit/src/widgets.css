@@ -437,3 +437,10 @@ button.wv-foot:hover { color: var(--wv-ink); }
 @media (forced-colors: active) {
   .wv-days { forced-color-adjust: none; --wv-ink: CanvasText; --wv-ink-2: CanvasText; --d-done: CanvasText; --d-now: Highlight; --d-bar: CanvasText; }
 }
+/* A small card with a state line: its words need the icon's room, and the ring's label stands beside the ring, not under it. */
+.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg { display: none; }
+.wg[data-wsize="s"] .wv-state-s { display: inline; }
+.wg[data-wsize="s"] .wv-state { gap: var(--sp-05); padding-inline-end: var(--sp-05); }
+.wg-body:has(+ .wv-state) .wv-small.center { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--sp-2); }
+.wg-body:has(+ .wv-state) .wv-small.center > .wv-cap { white-space: normal; }
+.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring { display: none; }
