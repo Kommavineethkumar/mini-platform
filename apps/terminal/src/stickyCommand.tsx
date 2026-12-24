@@ -5,10 +5,12 @@ import { Icon } from "@mini/kit";
 import type { Terminal } from "@xterm/xterm";
 import { render } from "preact";
 import { ending, endingLine, shortCommand, untoldReason, type CmdEntry } from "./cmdLog";
+import { maskedText } from "./secretCover";
 import type { SessionLog } from "./sessionLog";
 import "./stickyCommand.css";
 
-function StickyLine({ entry, onGo }: { entry: CmdEntry; onGo(): void }) {
+function StickyLine({ entry: e, cover, onGo }: { entry: CmdEntry; /** Cover secrets on screen counts here too. */ cover: boolean; onGo(): void }) {
+  const entry = cover && e.command !== null ? { ...e, command: maskedText(e.command) } : e;
   const { kind, icon } = ending(entry);
   const name = shortCommand(entry), how = endingLine(entry);
   return (
@@ -28,7 +30,7 @@ export class StickyCommand {
   private frame = 0;
   private offs: { dispose(): void }[];
 
-  constructor(private readonly host: HTMLElement, private readonly term: Terminal, private readonly log: SessionLog, private readonly went: () => void) {
+  constructor(private readonly host: HTMLElement, private readonly term: Terminal, private readonly log: SessionLog, private readonly went: () => void, private readonly covering: () => boolean = () => false) {
     const again = () => this.schedule();
     this.offs = [term.onScroll(again), term.onResize(again), term.buffer.onBufferChange(again)];
     host.classList.add("has-sticky");
@@ -54,7 +56,7 @@ export class StickyCommand {
     const screen = this.host.querySelector<HTMLElement>(".xterm-screen");
     const cell = screen && this.term.rows ? screen.getBoundingClientRect().height / this.term.rows : 0;
     if (cell > 0) this.box.style.setProperty("--sticky-row", `${cell}px`);
-    render(<StickyLine entry={entry} onGo={() => { this.log.goTo(entry); this.went(); }} />, this.box);
+    render(<StickyLine entry={entry} cover={this.covering()} onGo={() => { this.log.goTo(entry); this.went(); }} />, this.box);
   }
 
   private wheel = (e: WheelEvent) => {

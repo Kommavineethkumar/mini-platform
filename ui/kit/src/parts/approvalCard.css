@@ -42,7 +42,7 @@
   font-family: var(--font); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
   letter-spacing: var(--track-title); overflow-wrap: anywhere; text-wrap: balance;
 }
-.mini-approval-title svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.mini-approval-title svg { flex: none; margin-top: var(--icon-top-14); color: var(--muted); }
 .mini-approval[data-kind="delete"] .mini-approval-title svg, .mini-approval[data-kind="pay"] .mini-approval-title svg { color: var(--danger-ink); }
 
 .mini-approval-because {
@@ -61,7 +61,7 @@
 .mini-approval-cell:nth-child(-n+2) { border-bottom: var(--bw) solid var(--hair); }
 .mini-approval-cell dt { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-micro); }
 .mini-approval-cell dd { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.mini-approval-cell dd svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.mini-approval-cell dd svg { flex: none; margin-top: var(--icon-top-12); color: var(--muted); }
 .mini-approval-val { display: grid; gap: var(--sp-05); min-width: 0; }
 .mini-approval-sub { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .mini-approval-cell[data-undo="partly"] dd svg { color: var(--warn-ink); }
@@ -95,7 +95,7 @@
 .mini-approval-status[data-result="allow"] { color: var(--ok-ink); }
 .mini-approval-status[data-result="deny"] { color: var(--muted); }
 .mini-approval-error { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--danger-ink); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.mini-approval-error svg { flex: none; margin-top: var(--sp-05); }
+.mini-approval-error svg { flex: none; margin-top: var(--icon-top-12); }
 .mini-approval-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere; }
 
 @media (forced-colors: active) {

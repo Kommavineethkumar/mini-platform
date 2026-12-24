@@ -343,14 +343,14 @@ export function settingDefault(d: SettingDef): unknown {
 export function initialValues(defs: SettingDef[], saved: Record<string, unknown> | undefined): Record<string, string | boolean> {
   const out: Record<string, string | boolean> = {};
   for (const d of defs) {
-    if (d.type === "secret") { out[d.key] = ""; continue; }
+    if (d.type === "secret" || d.type === "json") { out[d.key] = ""; continue; } // json: typedFields.ts, as its own text
     const v = saved && saved[d.key] !== undefined ? saved[d.key] : settingDefault(d);
     out[d.key] = d.type === "boolean" ? Boolean(v) : v === undefined || v === null ? "" : String(v);
   }
   return out;
 }
 
-/** Validate form values and produce the object to PUT. Secrets are only sent when typed. */
+/** Validate form values and produce the object to PUT. Secrets are only sent when typed, and a JSON setting only by typedFields.ts. */
 export function buildSettings(defs: SettingDef[], values: Record<string, string | boolean>): { payload: Record<string, unknown>; errors: Record<string, string> } {
   const payload: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
@@ -373,6 +373,7 @@ export function buildSettings(defs: SettingDef[], values: Record<string, string 
         break;
       }
       case "secret": { const s = String(raw ?? ""); if (s) payload[d.key] = s; break; }
+      case "json": break;
       default: payload[d.key] = String(raw ?? "");
     }
   }

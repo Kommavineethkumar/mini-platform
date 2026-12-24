@@ -111,7 +111,7 @@ describe("the island card's request row", () => {
 
   it("offers Go to Browser; only the press moves focus and closes the card, and nothing is answered", async () => {
     draw();
-    expect(labels(row())).toEqual(["Go to Browser", "Not now", "Deny", "Approve"]);
+    expect(labels(row())).toEqual(["Go to Browser", "Not now", "Don't allow", "Allow once"]);
     await press(button(row(), "Go to Browser"));
     expect(focusedId.value).toBe("b1");
     expect(islandOpen.value).toBe(false);
@@ -123,17 +123,17 @@ describe("the island card's request row", () => {
   it("goes once the pane is in front, and starts Approve's guard again when it comes or goes", async () => {
     draw();
     wait(CLICK_GUARD_MS + 10);
-    expect(button(row(), "Approve")?.disabled).toBe(false);
+    expect(button(row(), "Allow once")?.disabled).toBe(false);
     act(() => { focusedId.value = "b1"; });
-    expect(labels(row())).toEqual(["Not now", "Deny", "Approve"]);
-    expect(button(row(), "Approve")?.disabled).toBe(true);
-    await press(button(row(), "Approve"));
+    expect(labels(row())).toEqual(["Not now", "Don't allow", "Allow once"]);
+    expect(button(row(), "Allow once")?.disabled).toBe(true);
+    await press(button(row(), "Allow once"));
     expect(decide).not.toHaveBeenCalled();
     wait(CLICK_GUARD_MS + 10);
-    expect(button(row(), "Approve")?.disabled).toBe(false);
+    expect(button(row(), "Allow once")?.disabled).toBe(false);
     act(() => { focusedId.value = "n1"; });
     expect(labels(row())[0]).toBe("Go to Browser");
-    expect(button(row(), "Approve")?.disabled).toBe(true);
+    expect(button(row(), "Allow once")?.disabled).toBe(true);
   });
 
   it("sits beside Review for a request that is not answered in place, and goes to the Agent for its question", () => {
@@ -177,7 +177,7 @@ describe("the Missed notices tray's request row", () => {
     labTideLine.value = true;
     draw();
     openTray();
-    expect(labels(row())).toEqual(["Go to Browser", "Deny", "Approve"]);
+    expect(labels(row())).toEqual(["Go to Browser", "Don't allow", "Allow once"]);
     await press(button(row(), "Go to Browser"));
     expect(focusedId.value).toBe("b1");
     expect(root.querySelector(".tide-ask")).toBeNull();
@@ -185,7 +185,7 @@ describe("the Missed notices tray's request row", () => {
     expect(pendingRequests.value.map((r) => r.id)).toEqual(["a"]);
     // The request still waits in the tide: open the tray again and it is there, now with no Go to.
     openTray();
-    expect(labels(row())).toEqual(["Deny", "Approve"]);
+    expect(labels(row())).toEqual(["Don't allow", "Allow once"]);
   });
 
   it("starts Approve's guard again when the button comes or goes", () => {
@@ -193,8 +193,8 @@ describe("the Missed notices tray's request row", () => {
     draw();
     openTray();
     wait(CLICK_GUARD_MS + 10);
-    expect(button(row(), "Approve")?.disabled).toBe(false);
+    expect(button(row(), "Allow once")?.disabled).toBe(false);
     act(() => { focusedId.value = "b1"; });
-    expect(button(row(), "Approve")?.disabled).toBe(true);
+    expect(button(row(), "Allow once")?.disabled).toBe(true);
   });
 });

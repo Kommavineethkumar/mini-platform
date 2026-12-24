@@ -2,7 +2,7 @@
 // The finished-agent chime: only when the person turned it on, once per run that ends, and never for a run that was already done.
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ShellApp } from "../api/client";
-import { apps, eventTaps, islands } from "./store";
+import { apps, eventTaps, islands, layout, titles, toasts } from "./store";
 
 const chime = vi.hoisted(() => vi.fn());
 const settings = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
@@ -38,4 +38,20 @@ it("chimes once for a run that ends, only while the setting is on", async () => 
   islands.value = island("working", 4);
   islands.value = island("done", 5);
   expect(chime).toHaveBeenCalledTimes(1);
+});
+
+it("raises no pop-up for the chat that is open in front of the person, only for one that is not", () => {
+  const said = (name: string, at: number) => ({ "dev.mini.agent": { appId: "dev.mini.agent", kind: "done", text: `${name} · done`, at } }) as never;
+  const was = layout.value;
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  toasts.value = [];
+  layout.value = { ...was, items: [{ id: "v1", appId: "dev.mini.agent", viewId: "main", slot: "dock" } as never] };
+  titles.value = { v1: { title: "Plan a picnic" } };
+  islands.value = island("working", 6);
+  islands.value = said("Plan a picnic", 7);
+  expect(toasts.value).toEqual([]);
+  islands.value = island("working", 8);
+  islands.value = said("Another chat", 9);
+  expect(toasts.value.map((t) => t.text)).toEqual(["Mini Agent finished: Another chat"]);
+  layout.value = was;
 });

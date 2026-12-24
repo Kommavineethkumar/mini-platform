@@ -6,11 +6,12 @@
 // fifty-one): what was read for the old one goes at once, the file is read once for the new one, and the keyboard stays in
 // the dialog. Another workspace in view while the thread is made (round one hundred and fifty-seven): no thread is made, and
 // the controller's calm line says so here, in place of the line that asks the person to check Chats.
-import { Button, Checkbox, Dialog } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { THREAD_MOVED_AWAY_NOTE, WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
 import { WORKTREE_CONFIG_PATH, type WorktreeSeedPlan } from "../core/worktree-config";
 import { TAKEN_LINE } from "./accessTaken";
+import { isNotRepo } from "./changes";
 import type { Controller } from "./controller";
 
 type WorktreeSource = Pick<Controller, "gitBranches" | "newWorktreeThread">
@@ -30,7 +31,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     setDraft(draft.current);
   };
   const [branchAttempt, retryBranches] = useState(0);
-  const [branchList, setBranchList] = useState<{ at: "loading" | "unavailable" } | { at: "ready"; names: string[] }>({ at: "loading" });
+  const [branchList, setBranchList] = useState<{ at: "loading" | "unavailable" | "norepo" } | { at: "ready"; names: string[] }>({ at: "loading" });
   const branches = branchList.at === "ready" ? branchList.names : [];
   useEffect(() => {
     let here = true;
@@ -39,8 +40,8 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
       try {
         const result = await c.gitBranches();
         if (here) setBranchList({ at: "ready", names: result.branches.map((b) => b.name) });
-      } catch {
-        if (here) setBranchList({ at: "unavailable" });
+      } catch (e) {
+        if (here) setBranchList({ at: isNotRepo(e) ? "norepo" : "unavailable" });
       }
     })();
     return () => { here = false; };
@@ -126,6 +127,8 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     (seedBox.current ?? firstField.current)?.focus();
   }, [plan]);
   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
+  // Nothing to branch from: the dialog says so at once, instead of failing after Make thread.
+  const noRepo = branchList.at === "norepo";
   const bad = !!branch.trim() && !validBranch(branch.trim());
   const close = () => {
     if (!active.current) return;
@@ -140,7 +143,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     const title = draft.current.title.trim();
     const branch = draft.current.branch.trim();
     const base = draft.current.base.trim();
-    if (branch && !validBranch(branch)) return;
+    if ((branch && !validBranch(branch)) || noRepo) return;
     const asked = current?.plan;
     const seed = asked && !asked.problem && !asked.taken
       ? { share: asked.share, copy: asked.copy, ...(asked.setup && runSetup.current ? { setupHash: asked.setup.hash } : {}) }
@@ -164,11 +167,12 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     }
   };
   return (
-    <Dialog title="New worktree thread" sub="The chat gets its own branch and folder (a git worktree under .mini/worktrees), so its changes stay apart until you commit or merge them." width={480}
+    <Dialog title="New worktree thread" sub="The chat works on its own branch, in its own copy of the folder. Its changes stay apart until you commit or merge them." width={480}
       onClose={dismiss}
-      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad || shownPreview?.checking} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
+      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad || noRepo || shownPreview?.checking} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
       <form class="ag-wt-form" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onSubmit={(e) => { e.preventDefault(); void go(); }}>
+        {noRepo && <Banner role="note" icon="branch">This workspace's folder is not a git repository, so a chat cannot get a copy of it. Turn the folder into a repository first, or start an ordinary chat.</Banner>}
         <label><span>What is it for?</span><input ref={firstField} class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => edit("title", e.currentTarget.value)} /></label>
         <label><span>Branch</span><input class="inp" disabled={busy} value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => edit("branch", e.currentTarget.value)} /></label>
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
@@ -205,7 +209,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
           </section>
         )}
         {problem && <div role={problem.startsWith(THREAD_MOVED_AWAY_NOTE) ? "status" : "alert"}>{problem}</div>}
-        <button type="submit" disabled={busy || bad || shownPreview?.checking} hidden />
+        <button type="submit" disabled={busy || bad || noRepo || shownPreview?.checking} hidden />
       </form>
     </Dialog>
   );

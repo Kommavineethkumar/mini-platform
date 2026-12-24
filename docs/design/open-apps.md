@@ -30,7 +30,7 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
-The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. The icon rail shows the open apps that are not pinned, up to five.
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail shows the open apps that are not pinned, up to five.
 
 ## Keys
 
@@ -76,7 +76,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | Moldable | Each notebook page the person opened | New page |
 | Recipes | A recipe being written or changed and not saved yet, beside the running and recent ones | New recipe |
 | Board | An open task that is not one of the person's own, which have a row already | New task |
-| Terminal | Each session, as before: they all keep running in one view | New session |
+| Terminal | Each session, by its folder and the program that runs in it, counted when two read the same. They all keep running in one view | New session |
 
 **An app with one thing to show** has its one row, which is all it needs to be switched to: Dashboard, Schedule, Capital, Check-ins, Focus, Remote, Voice, Island and System Monitor each show one screen of the workspace. Vault lists nothing on purpose: leaving it hides what it showed. Portal's conversations are its own list.
 
@@ -89,6 +89,7 @@ The sidebar follows the pane you are in, also with two panes of one app.
 * Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
 * Going back to one pane (or from three to two) keeps the pane you are in.
 * A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
+* A row pressed while its app is still starting waits for it: an app is ready before it answers for its rows, so the shell asks again for a few seconds. A later press wins, and so does going to another app.
 * A tab in a window of its own carries the mark of a window, and a press brings that window forward, on that tab. The page stays there.
 
 Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).

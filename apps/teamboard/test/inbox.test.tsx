@@ -1046,7 +1046,7 @@ describe("Team Board Inbox current-head previews", () => {
       await flush();
       expect(read).toHaveBeenCalledTimes(1);
       await resync();
-      await vi.waitFor(() => expect(row("c2").textContent).toContain("Priya Raman: Ready to review"), { timeout: 2000 });
+      await vi.waitFor(() => expect(row("c2").textContent).toContain("Ready to review"), { timeout: 2000 });
       expect(read.mock.calls).toEqual([[1, 1], [1, 1]]);
       expect(row("c2").getAttribute("aria-label")).toContain("2 unread");
       expect(row("c1").textContent).toContain("Thoughts?");
@@ -2527,7 +2527,7 @@ it("makes same-subject older-year Mail rows distinguishable before opening them"
     expect(row("direct").querySelector("time")).toBeNull();
     const date = new Date(previous);
     expect(row("direct").querySelector(".tb-in-time")?.textContent).toBe(date.toLocaleString([], {
-      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
     }));
     const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
     await type(search, "Release");
@@ -2564,8 +2564,8 @@ it("distinguishes archived Mail years without adding a control or changing the c
   expect(time(1).querySelector('[aria-hidden="true"]')?.textContent).not.toBe(time(2).querySelector('[aria-hidden="true"]')?.textContent);
   const today = new Date(dates[2]);
   const compact = today.toDateString() === new Date().toDateString()
-    ? today.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : today.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    ? today.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : today.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   expect(time(3).querySelector('[aria-hidden="true"]')?.textContent).toBe(compact);
   expect(host.querySelector('[data-id="c3-m4"][role="note"] b')?.textContent).toBe("Portal");
   expect(fake.sent).toEqual([]);

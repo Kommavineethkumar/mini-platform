@@ -75,7 +75,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
   const strip = ledger ? versionStrip([...ledger.stamps.values()], ledger.versions) : [];
   return (
     <section class="bs-card bs-wide" aria-label="Run ledger">
-      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
+      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><span style={{ flex: 1 }} /><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
       {h && (h.totalRuns > 0 || h.avgTokens !== undefined) && (
         <dl class="bsx-metrics" aria-label="Ledger health">
           <div><dt>Avg duration</dt><dd>{h.avgDurationMs !== undefined ? preciseDur(h.avgDurationMs) : "—"}</dd></div>
@@ -110,7 +110,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 <Button size="sm" icon="play" label={`Replay as dry run: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void act(e, "dry", () => replayBotRun(c, conv.id, e.runId, true))}>{busy === `dry:${e.runId}` ? "Replaying…" : "Replay as dry run"}</Button>
                 <Button size="sm" kind="ghost" label={`Replay live: ${e.source} ${stampText(e.at)}`} disabled={!!busy || running} describedBy={`${conv.id}-ledger-live`} onClick={() => void act(e, "live", () => replayBotRun(c, conv.id, e.runId, false))}>Replay live</Button>
                 <Button size="sm" kind="ghost" icon="shield" label={`Load into Test Bench: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void load(e)}>Load into Test Bench</Button>
-                <Button size="sm" kind="ghost" label={`Open trace: ${e.source} ${stampText(e.at)}`} onClick={() => { if (canUseLedger()) openRun(c, e.runId); }}>Open trace</Button>
+                <Button size="sm" kind="ghost" label={`See steps: ${e.source} ${stampText(e.at)}`} onClick={() => { if (canUseLedger()) openRun(c, e.runId); }}>See steps</Button>
               </div>
             </li>
           ))}

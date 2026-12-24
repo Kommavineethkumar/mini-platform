@@ -109,9 +109,11 @@ pub fn manifest_json_schema() -> Value {
             "settings": { "type": "array", "items": {
                 "type": "object", "required": ["key", "type", "title"],
                 "properties": {
-                    "key": { "type": "string" }, "type": { "enum": ["string", "number", "boolean", "enum", "secret"] },
+                    "key": { "type": "string" }, "type": { "enum": ["string", "number", "boolean", "enum", "secret", "json"] },
                     "title": { "type": "string" }, "description": { "type": "string" },
-                    "options": { "type": "array", "items": { "type": "string" } }, "default": {}
+                    "options": { "type": "array", "items": { "type": "string" } }, "default": {},
+                    "min": { "type": "number", "description": "number: the lowest value, itself allowed." },
+                    "max": { "type": "number", "description": "number: the highest value, itself allowed." }
                 }
             } },
             "orgSettings": { "type": "array", "description": "Settings organisation admins configure for the app." },

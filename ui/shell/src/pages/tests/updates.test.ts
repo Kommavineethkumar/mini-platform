@@ -88,6 +88,10 @@ describe("update offers and the icon (AK6, AK23)", () => {
     expect(historyText({ from: "1.0.2", to: "1.0.0", result: "rolled-back", error: "the Portal rolled back the rollout" }))
       .toBe("Rolled back from 1.0.2 to 1.0.0.");
   });
+  it("says it was the person when they asked for the rollback", () => {
+    expect(historyText({ from: "1.0.2", to: "1.0.0", result: "rolled-back", by: "person" })).toBe("You rolled back from 1.0.2 to 1.0.0.");
+    expect(historyText({ from: "1.0.2", to: "1.0.0", result: "rolled-back", by: "mini", error: "it did not start" })).toBe("Rolled back from 1.0.2 to 1.0.0.");
+  });
 
   it.each([{}, { from: "1.0.2" }, { to: "1.0.0" }, { from: " ", to: "1.0.0" }])("describes an incomplete Host rollback without guessing versions: %j", versions => {
     expect(historyText({ ...versions, result: "rolled-back" })).toBe("Rollback recorded.");
