@@ -13,6 +13,7 @@ import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
+import { canDoSheet, closeCanDo } from "../state/canDoStore";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { NewHereCard } from "./NewHereCard";
 
@@ -195,6 +196,15 @@ describe("how it goes", () => {
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
     apps.value = [];
     await show();
-    expect(texts(".new-here-acts button")).toEqual(["Introduce yourself", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+  });
+  it("a place with nothing in it yet points to what a team can do, and that is all it adds", async () => {
+    joined(1);
+    await show();
+    expect(texts(".home-row-title")).toEqual([]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+    await press("See what your team can do");
+    expect(canDoSheet.value?.label.workspace).toBe("Design");
+    closeCanDo();
   });
 });
