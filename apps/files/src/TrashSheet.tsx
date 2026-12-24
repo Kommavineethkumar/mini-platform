@@ -26,8 +26,12 @@ function Look({ id, kind }: { id: string; kind: string }) {
   const words = !seen ? (kind === "dir" ? "Reading the folder…" : "Reading the file…") : "problem" in seen ? seen.problem
     : seen.kind === "dir" ? (seen.names.length ? `Holds ${seen.names.join(", ")}${seen.more ? " and more" : ""}.` : "The folder is empty.")
     : seen.text === undefined ? "This file is not text. Put it back to open it." : seen.text.trim() ? "" : "The file is empty.";
-  // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
-  return <div class="trash-look" role="status">{words ? <p class="muted">{words}</p> : <pre tabIndex={0} aria-label="How the file starts">{seen && "text" in seen && seen.text}{seen && "more" in seen && seen.more ? "…" : ""}</pre>}</div>;
+  const text = !words && seen && "text" in seen ? `${seen.text}${seen.more ? "…" : ""}` : "";
+  return <div class="trash-look">
+    <p class="muted" role="status">{words}</p>
+    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+    {text && <section class="trash-words" tabIndex={0} aria-label="How the file starts">{text}</section>}
+  </div>;
 }
 
 /**

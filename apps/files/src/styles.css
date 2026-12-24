@@ -410,8 +410,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 /* Trash and the folder chooser (Move to…, Copy to…). */
 .trash-card { flex-wrap: wrap; }
 .trash-look { flex-basis: 100%; min-width: 0; }
-.trash-look > * { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.trash-look pre { max-height: 12em; overflow: auto; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); white-space: pre-wrap; }
+.trash-look > p { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.trash-words { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; max-height: 12em; overflow: auto; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); white-space: pre-wrap; }
 .picker-where { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-where:focus { outline: none; }
