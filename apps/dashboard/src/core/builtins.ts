@@ -26,7 +26,7 @@ export const BUILTINS: BuiltinSpec[] = [
   { id: "clock", title: "Clock and date", description: "The time and today's date.", icon: "clock", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0 },
   { id: "countdown", title: "Countdown", description: "How many days are left until a day you pick, or how many have gone by since.", icon: "flag", sizes: ["s", "m"], defaultSize: "s", refreshSec: 0, own: true, schema: { type: "object", properties: { day: { type: "string", format: "date", title: "Day", description: "A day that is over counts up." } }, required: ["day"] } },
   { id: "summary", title: "Workspace summary", description: "Installed apps, widgets and what happened today.", icon: "layers", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60 },
-  { id: "today", title: "Today", description: "Your daily briefing: waiting requests, agent runs, the bot fleet, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
+  { id: "today", title: "Today", description: "Your day in one place: meetings, what waits for you, your bots, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
   { id: "note", title: "Note", description: "Words you sent here from another app.", icon: "note", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },
   { id: "page", title: "Page", description: "A page you sent here from another app.", icon: "globe", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },
 ];

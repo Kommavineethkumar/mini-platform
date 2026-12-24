@@ -48,6 +48,7 @@ it("offers a reply to words and I have this for what was given", () => {
   expect(answersFor(msg("hi"), undefined).reply).toBe(false);
   expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
   expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
+  for (const body of ["Not finished yet. @{me}\nThe back is blank", "Sent back. @{me}\nNo prices"]) expect(answersFor(task(body), "me"), body).toEqual({ reply: true, take: true, back: false });
   expect(answersFor(task("Ready for review. @{me}\nThe second page"), "me")).toEqual({ reply: true, take: false, back: false, good: true });
   expect(answersFor(task("Ready for review. @{zed} and @{me}"), "zed").good).toBe(true);
   expect(answersFor(task("Ready for review. @{zed}\ncc @{me}"), "me").good).toBeUndefined();
@@ -86,8 +87,8 @@ it("answers a comment under it, and says so when the comment is gone", () => {
   expect(commentTarget(n, [], "me").closed).toBe("This comment is no longer on the task.");
 });
 
-it("I have this answers a request for the task back only when it was said after it", () => {
-  const n = task("Can I have this back? @{me}"), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
+it.each(["Can I have this back? @{me}", "Not finished yet. @{me}\nThe back is blank"])("I have this answers %j only when it was said after it", (body) => {
+  const n = task(body), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
   const have = (at: number) => ({ ...comment("c_2", "me", "I have this. @{ana}"), createdAt: at });
   expect(commentTarget(n, [have(1), asked], "me").taken).toBe(false);
   expect(commentTarget(n, [asked, have(9)], "me").taken).toBe(true);

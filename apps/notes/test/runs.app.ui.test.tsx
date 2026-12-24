@@ -70,7 +70,7 @@ const menuRow = (menu: string, name: string) => [...document.querySelectorAll<HT
 /** The empty editor's starters are rows of "Start from a template…". */
 const fromTemplate = async (name: string) => { await click(button("Start from a template…")); return menuRow("Templates", name); };
 /** A plain note's kind is changed from the toolbar's More menu. */
-const kindFromMore = async () => { await click(host.querySelector('.editor .bar [aria-label="More"]')); await click(menuRow("More", "Change kind…")); };
+const kindFromMore = async () => { await click(host.querySelector('.editor .bar [aria-label="More"]')); if (menuRow("More", "More…")) await click(menuRow("More", "More…")); await click(menuRow("More", "Change kind…")); };
 
 describe("a note that runs, in Notes", () => {
   it("a recipe note shows its run block with its steps; a plain note has none; nothing runs by itself", async () => {

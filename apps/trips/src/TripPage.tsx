@@ -12,7 +12,8 @@ import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
 import { dots } from "./parts";
 import { PlanTab } from "./PlanTab";
-import { stillTheirs } from "./leaving";
+import { type Seat, stillTheirs } from "./leaving";
+import { names } from "./people";
 import { attempt, goAfterAll, trips, under, type Desk, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
@@ -47,7 +48,13 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
     await desk.reload();
     desk.tell("Emptied the packing list", r.undo);
   });
-  const leave = () => attempt(desk, async () => { await sharing?.going(false); await desk.reload(); });
+  /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
+  const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
+    const free = seats.length ? `Free again: your seat in ${names(seats.map((s) => `“${s.title}”`))}` : "", back = () => goAfterAll(trip.id, seats, r?.key);
+    if (r) desk.tell(`Left to the others: ${plural(r.left, "thing")}`, back, `They see that nobody does ${r.left === 1 ? "it" : "them"} yet.${free && ` ${free}.`}`);
+    else if (free) desk.tell(free, back);
+  };
+  const leave = () => attempt(desk, async () => { const seats = await sharing?.going(false); await desk.reload(); left(null, seats ?? []); });
   return <>
     <header class="tr-head tr-trip-head">
       <IconButton icon="left" label="All trips" onClick={onBack} />
@@ -107,10 +114,10 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
     }} />}
     {open === "share" && sharing && <ShareTrip trip={trip} bookings={data.bookings} toDo={!!data.todo} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Shared with ${sharing.place}: ${trip.name}`); }} />}
-    {open === "leave" && sharing && <NotGoing trip={trip} theirs={theirs} sharing={sharing} onClose={() => setOpen(null)} onDone={(r, failed) => {
+    {open === "leave" && sharing && <NotGoing trip={trip} theirs={theirs} sharing={sharing} onClose={() => setOpen(null)} onDone={(r, seats, failed) => {
       setOpen(null);
       void desk.reload();
-      if (r) desk.tell(`Left to the others: ${plural(r.left, "thing")}`, () => goAfterAll(trip.id, r.key), `They see that nobody does ${r.left === 1 ? "it" : "them"} yet.`);
+      left(r, seats);
       if (failed) desk.fail(failed);
     }} />}
     {open === "deleted" && sharing && <DeletedThings sharing={sharing} today={data.today} onClose={() => setOpen(null)} />}
