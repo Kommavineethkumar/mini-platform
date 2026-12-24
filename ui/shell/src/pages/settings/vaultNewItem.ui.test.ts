@@ -93,3 +93,20 @@ it("a save that fails keeps the new password in the form, so the next Save still
   expect(update).toHaveBeenLastCalledWith("v1", expect.objectContaining({ secret: "n3w-p4ss" }));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
+
+it("an empty vault says what it is for and offers one thing; the search and the kinds come with the first item", async () => {
+  vi.mocked(api.vaultItems).mockResolvedValue([]);
+  act(() => render(null, root));
+  act(() => render(h(Vault, { navigate: vi.fn(), openApp: vi.fn(), toast }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Keep your first login here"));
+  expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Add a login"]);
+  expect(root.querySelector("input")).toBeNull();
+  await press("Add a login");
+  vi.spyOn(api, "vaultCreate").mockResolvedValue({ ...LOGIN, id: "v2", title: "github.com" });
+  vi.mocked(api.vaultItems).mockResolvedValue([{ ...LOGIN, id: "v2", title: "github.com" }]);
+  type(field("Name"), "github.com"); type(field("Password"), "correct horse");
+  await press("Save");
+  await vi.waitFor(() => expect(root.querySelector('button.row[aria-current="true"]')?.textContent).toContain("github.com"));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(root.querySelector('input[placeholder="Search vault"]')).not.toBeNull();
+});

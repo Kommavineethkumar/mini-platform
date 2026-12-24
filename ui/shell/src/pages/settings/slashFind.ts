@@ -22,6 +22,8 @@ export function useSlashFind(box: MutableRef<HTMLElement | null>, paused: () => 
       const input = box.current?.querySelector("input");
       if (!input || !input.isConnected) return;
       e.preventDefault();
+      // A search inside a closed disclosure (About's licences) opens it, as a jump to a row does.
+      for (let d = input.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
       input.focus(); input.select();
     };
     document.addEventListener("keydown", onKey);
