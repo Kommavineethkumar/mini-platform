@@ -804,7 +804,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 if let Some(to) = s.to.as_ref().and_then(|t| t.first()) {
                     where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
                 }
-                preview = s.text.as_deref().map(words_preview);
+                // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
+                let words = s.text.as_deref().map(|t| match text_of(&r.detail["input"]["until"]) {
+                    Some(until) => format!("{t}\nUntil {until}"),
+                    None => t.to_string(),
+                });
+                preview = words.as_deref().map(words_preview);
             }
         }
     }
@@ -1373,6 +1378,8 @@ mod tests {
         assert!(p.text.starts_with("Finish the top row\u{fffd} xxx"), "text turned around does not read as other text");
         assert_eq!(p.more, Some(long.chars().count() as u64 - 280));
         assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.sub.as_deref()), ("Free", "Partly undoable", Some("They have been told")));
+        let c = card_for(&team, &hand, json!({ "text": "Out today", "until": "2026-12-28" }), Some("run_1"), None, &Own::default());
+        assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("Out today\nUntil 2026-12-28"));
         assert_eq!(ids(&c), OD);
 
         // One that stays on this computer keeps its card as it was.

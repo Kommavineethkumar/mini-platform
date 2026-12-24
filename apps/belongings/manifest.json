@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3141,6 +3141,13 @@
       "title": "Time of the reminder",
       "description": "Hours and minutes, like 09:00.",
       "default": "09:00"
+    },
+    {
+      "key": "tellAtOnce",
+      "type": "boolean",
+      "title": "Tell me at once what is for me",
+      "description": "A notice when a teammate asks for something you hand out, hands you something, answers your ask, or says that something you look after does not work. Only while Belongings is open behind another app.",
+      "default": true
     }
   ],
   "roles": [

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3872,7 +3872,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
     },
     {
       "id": "condense",
@@ -4174,6 +4174,27 @@
       "type": "boolean",
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNotices",
+      "type": "boolean",
+      "title": "Labs: Say no to cookie notices",
+      "description": "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information turns it off for a site. Private tabs are answered too, with nothing about them kept, and the Agent's tabs never are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDarkPages",
+      "type": "boolean",
+      "title": "Labs: Dark websites",
+      "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDetails",
+      "type": "boolean",
+      "title": "Labs: Fill in your details",
+      "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

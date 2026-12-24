@@ -1,0 +1,9 @@
+/* A plain news page and a plain notice, for trying Say no to cookie notices. Not Mini's look. */
+:root { color-scheme: light dark; }
+body { margin: 0; font: 16px/1.55 system-ui, sans-serif; }
+main { max-width: 640px; margin: 48px auto; padding: 0 20px 220px; }
+#said { font: 13px/1.4 ui-monospace, monospace; padding: 8px 12px; border: 1px dashed; }
+.box { position: fixed; z-index: 1000; left: 24px; right: 24px; bottom: 24px; max-width: 760px; margin: auto; box-sizing: border-box; padding: 20px; border-radius: 12px; background: Canvas; color: CanvasText; border: 1px solid; box-shadow: 0 8px 40px rgb(0 0 0 / .35); }
+.box.mid { top: 20%; bottom: auto; }
+.box button, .box a.btn, .box [role=button] { display: inline-block; font: inherit; margin: 8px 8px 0 0; padding: 8px 14px; border: 1px solid; border-radius: 8px; background: none; color: inherit; cursor: pointer; text-decoration: none; }
+.box[hidden], [hidden] { display: none; }
