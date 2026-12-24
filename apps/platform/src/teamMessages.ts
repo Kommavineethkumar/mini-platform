@@ -30,7 +30,7 @@ const titleOf = (c: MailItem, me: Address): string => conversationTitle(c, c.nam
 /** One conversation with what to call its people, as the person may read it. */
 async function conversationAt(ctx: WorkerCtx, at: Place, me: Address, id: string): Promise<MailItem> {
   const c = parseConversation((await portal<{ conversation?: unknown }>(ctx, "GET", orgPath(at, `conversations/${enc(id)}`)))?.conversation);
-  if (!c || !c.mine.some((m) => m.address === me)) throw coded("not_found", "There is no such conversation for the person.");
+  if (!c?.mine.some((m) => m.address === me)) throw coded("not_found", "There is no such conversation for the person.");
   return c;
 }
 const conversationsOf = async (ctx: WorkerCtx, at: Place, me: Address): Promise<MailItem[]> => {
@@ -38,6 +38,11 @@ const conversationsOf = async (ctx: WorkerCtx, at: Place, me: Address): Promise<
   // One that only a bot of theirs is in is the bot's.
   return (Array.isArray(r?.conversations) ? r.conversations : []).map(parseConversation).filter((c): c is MailItem => !!c && isTalk(c) && c.mine.some((m) => m.address === me));
 };
+/** The workspace or project a conversation belongs to, by its name. Empty for one of the whole organization. */
+async function placesOf(ctx: WorkerCtx, at: Place): Promise<(c: MailItem) => string> {
+  const spaces = (await whereabouts(ctx).catch(() => null))?.orgs?.find((o) => o.id === at.org)?.workspaces ?? [];
+  return ({ scope: s }) => (s.kind === "org" ? "" : named((s.kind === "workspace" ? spaces : spaces.flatMap((w) => w.projects ?? [])).find((x) => x.id === s.id)?.name, ""));
+}
 const idOf = (v: unknown): string => {
   if (typeof v !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(v)) throw coded("invalid_input", "conversation must be the id that platform.team.messages.v1 gives.");
   return v;
@@ -51,10 +56,8 @@ export async function teamMessages(ctx: WorkerCtx, input: { with?: unknown; conv
   if (input.before !== undefined && !(one && Number.isSafeInteger(input.before) && (input.before as number) > 0)) throw coded("invalid_input", "before must be the number an earlier read of that conversation gave.");
   const at = await placeOf(ctx), me = userAddress(at.me.id) as Address;
   if (!one) {
-    const [all, tree] = await Promise.all([conversationsOf(ctx, at, me), whereabouts(ctx).catch(() => null)]);
+    const [all, where] = await Promise.all([conversationsOf(ctx, at, me), placesOf(ctx, at)]);
     const rows = all.filter((c) => c.head > 0).sort((a, b) => Number(unreadOf(b, me) > 0) - Number(unreadOf(a, me) > 0) || byRecent(a, b)), top = rows.slice(0, limit);
-    const spaces = tree?.orgs?.find((o) => o.id === at.org)?.workspaces ?? [];
-    const where = ({ scope: s }: MailItem): string => (s.kind === "org" ? "" : named((s.kind === "workspace" ? spaces : spaces.flatMap((w) => w.projects ?? [])).find((x) => x.id === s.id)?.name, ""));
     const conversations = await Promise.all(top.map(async (c): Promise<ConversationRow> => {
       const full = await conversationAt(ctx, at, me, c.id).catch(() => c), names: Names = full.names ?? {}, last = (await messagesOf(ctx, at, full, null, 1).catch(() => null))?.messages.at(-1);
       return { conversation: c.id, kind: KIND[c.kind], title: conversationTitle(c, names, me), ...(where(c) ? { where: where(c) } : {}), unread: unreadOf(c, me), lastAt: new Date(c.lastAt).toISOString(), ...(last ? { last: { from: last.from, text: previewText(last.text, names) } } : {}) };
@@ -89,7 +92,13 @@ export async function sendMessage(ctx: WorkerCtx, input: { to?: unknown; convers
     c = await conversationAt(ctx, at, me, idOf(input.conversation));
     if (!isTalk(c)) throw coded("invalid_input", "That is the discussion of an item. Answer it with platform.team.discussion.reply.v1.");
     if (c.kind === "mail") throw coded("invalid_input", "Mail is answered in Mini, in Portal's Messages.");
-    if (flat(titleOf(c, me)).toLowerCase() !== flat(to).toLowerCase()) throw coded("invalid_input", `That conversation is called “${titleOf(c, me)}”. Ask again with that as to.`);
+    // Two projects can each have a “general”. The card says only `to`, so it has to fit one of the person's conversations and no other.
+    const [all, where] = await Promise.all([conversationsOf(ctx, at, me), placesOf(ctx, at)]), same = (a: string, b: string) => flat(a).toLowerCase() === flat(b).toLowerCase();
+    const title = titleOf(c, me), full = (x: MailItem) => `${titleOf(x, me)} · ${where(x) || "everyone in the organization"}`;
+    const twice = (name: string) => all.some((x) => x.id !== c?.id && (same(titleOf(x, me), name) || same(full(x), name)));
+    const name = [title, full(c)].find((n) => !twice(n));
+    if (!name) throw coded("conflict", `The person has more than one conversation called “${title}” in the same place, so this one is answered in Mini, in Portal's Messages.`);
+    if (![title, full(c)].some((n) => same(n, to)) || twice(to)) throw coded("invalid_input", `That conversation is called “${name}”. Ask again with that as to.`);
     // Words for people outside are the person's to send: the card would not say that they leave the organisation.
     if (others(c, me).some((a) => c?.origins?.[a] !== "org")) throw coded("forbidden", "Somebody outside the organisation reads that conversation, so it is answered in Mini, in Portal's Messages.");
     if (!canWrite(c, me)) throw coded("forbidden", `${at.me.name} may read there but not write.`);

@@ -76,7 +76,7 @@ legend.ag-look-title { font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .ag-look-seg { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .ag-look-seg button, .ag-look-reset { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .ag-look-seg button:hover, .ag-look-reset:hover:not(:disabled) { background: var(--hover); }
-.ag-look-seg button[aria-pressed="true"] { border-color: var(--agent-ink); background: var(--agent-wash); color: var(--agent-ink); }
+.ag-look-seg button[aria-pressed="true"] { border-color: var(--agent-line); background: var(--agent-wash); color: var(--agent-ink); }
 .ag-look-seg button:focus-visible, .ag-look-reset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ag-look-reset:disabled { opacity: 0.5; cursor: default; }
 .ag-look-acts { display: inline-flex; gap: var(--sp-15); flex: none; }

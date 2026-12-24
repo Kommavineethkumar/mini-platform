@@ -26,6 +26,7 @@
 .tb-peek { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); }
 .tb-peek-h { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .tb-peek-t { flex: none; max-width: 100%; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-peek-k { flex: none; margin-inline-start: auto; }
 .tb-peek-s { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A name beside a state and a time was down to four letters: the state stays, the time is in the app. */
 .tb-peek .wv-badge ~ .wv-time { display: none; }
@@ -34,3 +35,6 @@
 .tb-peek-said:empty { flex: none; }
 .tb-peek-f > .btn:last-child { margin-inline-start: auto; }
 .tb-peek-said .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What went wrong and how old the card is are said in full. */
+.tb-peek .wv-state { border-radius: var(--r-xl); }
+.tb-peek .wv-state .t { white-space: normal; overflow-wrap: anywhere; }

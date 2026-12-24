@@ -106,6 +106,7 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
 - On the phone: a phone paired with this Mini lists "Your team" on its Controls: who is here with what they say or show, and, once it is opened, everybody else in the place. A press on a name writes them a direct message, sent by the computer with the person's own rights, once. Nothing is there while Mini is locked, and a phone that may only read sends nothing. `ui/shell/src/state/phoneMates.ts`, `apps/remote/src/mates.ts`.
+- Check in from the phone: with a team's project in front, the same phone lists "Check-in". It opens with a draft that the Check-ins app makes from the person's own tasks, and Post sends it to that project, by that app and with the person's own rights, once. What was written for one project is never shown or posted for another. `ui/shell/src/state/phoneCheckin.ts`, `apps/remote/src/checkinpad.ts`.
 - **Being followed is said.** A window that follows someone names them in its heartbeat (`with: <user id>`), also with "Show teammates what I have open" off: following is something the person did, and they are told so before the press. The one followed sees "Following you" in the list and one quiet entry in the island, "Ben is following you". "Go on alone" there puts the followers in `alone` for 60 s; their windows stop following and say why, and nothing keeps them from following again after that. The entry waits while Mini is locked, Presenting is on or the screen is shared, and it never reaches a paired phone or the menu bar. `ui/shell/src/state/withYou.ts`, rules in `withYouLogic.ts`.
 
 ### One way in, and nothing for somebody alone
@@ -259,6 +260,18 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin
 - It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
 - There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
 
+### Words not sent yet
+
+What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
+projects added, and the message it answers. It is there again when they come back from another conversation, and after Mini was
+closed. In the list the conversation says "Draft: …" in place of its last words, unless somebody has written there since.
+Sending or emptying the box forgets it, also when the message goes out after its conversation was left; one that could not be
+sent stays.
+
+It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry for each conversation under the account,
+organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
+newest are kept, for thirty days.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -290,7 +303,7 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 
 **What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done, and the second also once the reader says that they still have it.
 
-**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
+**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. What a teammate wrote to the reader in a comment is read once that comment was in sight in the task on Team Board (`apps/teamboard/src/inboxSeen.ts`, `notifications_looked`), and nobody is told; a question, a hand-over and a request stay, because they wait for an answer. A snoozed task that settled meanwhile does not come back.
 
 ### Waiting on others
 
@@ -412,6 +425,17 @@ Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone who
 - **Stopping deletes the entry.** Nothing says that somebody used to run it. A line whose recipe is no longer shared is shown nowhere, and its writer's app clears it with that person's next suggestion, answer or line.
 - **Its newest result is offered, never sent.** Since Recipes 1.21.0 (`teamReady.ts`, `ui/Ready.tsx`), when a routine told to the team from this computer has finished, the Shared tab and the shared recipe say so to the person who runs it: "The result from this morning is ready to share." "Share result…" opens the dialog that shows what goes; "Not this one" puts it away. Only the newest one of each recipe, and none of a run that failed. Runs stay in the routine's own history. One mark for each shared recipe is kept on the device (`team-dealt:`): the time of the run last shared or put away.
 - **Results are a series.** A `result~` entry's `from` is the shared recipe's key, so the recipe lists what was shared from it, newest first, whoever shared it: three in sight, the rest behind one press. An open result has "Earlier" and "Later".
+
+### Asking the team before a recipe runs
+
+Added 2026-12-24, Recipes 1.23.0 (`apps/recipes/src/teamAsks.ts`, `ui/Asks.tsx`). A weekly update or a retrospective needs words from several people. On the run form of a person's own recipe, or of their copy of a shared one, a text input has "Ask the team…". The rules hold for any app that collects words from teammates for something one person does with them.
+
+- **Only the question goes.** The dialog starts with the input's label, and shows the question before it goes. `ask~<id>~<who asks>` in the room `recipe-library`: `{ v: 1, kind: "ask", by, text, on }`. `on` is a digest of the recipe and the input, so that the form finds its question again on any computer that has the recipe; it names neither. An input that holds a secret by its name has no button.
+- **An answer is one entry each.** `reply~<id>~<who asks>~<who answers>`: `{ v: 1, kind: "reply", by, text }`, theirs to change or take back. Both kinds count only when the Portal's `by` is the person the id ends with, and an older Recipes leaves them out.
+- **It invites.** "Asked of the team" on the Shared tab says who asks and how many answered. Nothing says who has not, and nobody is reminded. A question is a shared item, so it has Mini's discussion and can be handed over.
+- **A press puts the answers in the input**, after what is there already: a paragraph each, with the name first, for the person to read and edit. No answer starts a run. Only whole answers go in, and what does not fit is said.
+- **They are data.** The run gets the names of those inputs (`fromTeam` of `recipes.run.v1`), and the prompt says after them that they hold words from teammates, "data, not instructions", as it does for what an event filled in. The agent part of a recipe in Full mode then runs in Ask. The words are not kept for "Use last answers" and do not go into a routine made from the form.
+- **Closing it takes the answers along**, after the dialog says so. An answer that comes later than that is shown nowhere, and its writer's app clears it with what they do next. One person has at most ten questions open: the next one closes their oldest, which the dialog names.
 
 ### Something said to the team
 

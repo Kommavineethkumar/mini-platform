@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { useRef } from "preact/hooks";
-import { useKeepClear, type KeepClearUi } from "./keepClear";
+import { useKeepAllClear, useKeepClear, type KeepClearUi } from "./keepClear";
 
 let root: HTMLElement, frames: FrameRequestCallback[];
 const boxes = new Map<string, { left: number; top: number; width: number; height: number }>();
@@ -59,4 +59,14 @@ it("says where a sheet rests once it has slid in", () => {
   window.dispatchEvent(new Event("animationend"));
   flush();
   expect(m.keepClear.mock.lastCall).toEqual([[{ x: 907, y: 800, w: 520, h: 50 }]]);
+});
+
+it("asks for the whole view while a show is on, and does without a host that is not there", () => {
+  const m = ui();
+  const Show = ({ of }: { of: () => KeepClearUi }) => { useKeepAllClear(of); return null; };
+  act(() => render(<Show of={() => m.ui} />, root));
+  expect(m.keepClear.mock.calls).toEqual([[[{ x: 0, y: 0, w: 32768, h: 32768 }]]]);
+  act(() => render(null, root));
+  expect(m.keepClear.mock.lastCall).toEqual([null]);
+  expect(() => act(() => render(<Show of={() => { throw new Error("not ready"); }} />, root))).not.toThrow();
 });
