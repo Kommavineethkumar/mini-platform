@@ -25,6 +25,7 @@ src/session.ts       one open document: bytes -> pdf.js -> reading model, positi
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/refs/            the PDF's own reference list, and what to do next with each entry
 src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
 src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
@@ -145,6 +146,24 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
+
+## References
+
+*More › References* is there when the PDF has a reference section (`src/refs/`). It is no lab: it adds one row to a menu, and only
+for a PDF that has a list.
+
+* **Finding it.** `heading.ts` looks for "References" (or its name in a few other languages) on a line of its own in text the Reader
+  has read already. Only then is the rest fetched: `read.ts` lays those pages out as lines again, `entries.ts` cuts them into entries
+  (by number, by the hanging line, by the gap, or by what a line says), and `cited.ts` finds the first place each is cited. A section
+  whose entries do not look like references gives no list. A book with a list for each chapter has them one after another.
+* **Reading an entry.** `parse.ts` takes the authors, title and year only where they are marked off for sure. Otherwise the row shows
+  the entry as printed. The web addresses the PDF itself links on an entry count before the printed ones, which a line's end may cut.
+* **A press** goes to where the PDF cites the entry first, or to its place in the list when no citation is sure (raised figures are
+  not read as citations, nor are two works by one name in one year). The row opens with what applies (`next.ts`): *Open* for a PDF
+  the Reader knows (`mini.reader.cite.v1:`, the kept texts of Find in all PDFs, or where on the web a PDF came from), *Get this PDF*
+  for an arXiv id, *Open its web page* for a DOI or an address, else *Search the web for it*. Nothing goes to the web before that.
+* **Ticking** some gives *Save to Notes*: a note with a to-do box for each, in the citation style chosen.
+* With *See what a reference points to* on (Labs), the card over "[12]" has the same next step.
 
 ## Find in all PDFs
 
