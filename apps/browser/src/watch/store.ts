@@ -2,6 +2,7 @@
 // checks, and the events of all. A check is saved in one write, only if the watch is still as it was when the check began: a watch the
 // person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 import { readPartRef } from "../core/pagePart";
+import { readTableRef } from "./table/ref";
 import { mended } from "./core/cadence";
 import { fitEvents } from "./core/eventRoom";
 import { ruleOf, readRule } from "./core/rule";
@@ -35,10 +36,10 @@ const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: 
 /** Everything a stored watch must have; one that lacks it is left out rather than breaking the rest. */
 export function sound(w: Watch | null | undefined): Watch | null {
   if (!w || typeof w.id !== "string" || typeof w.url !== "string" || typeof w.every !== "number" || typeof w.until !== "number" || !w.owner) return null;
-  const { part: kept, ...rest } = w, part = kept === undefined ? undefined : readPartRef(kept);
-  // A watch on one part must not become a watch on the whole page because its part cannot be read back.
-  if (part === null) return null;
-  return { ...rest, ...(part ? { part } : {}), ask: typeof w.ask === "string" ? w.ask : "", rule: readRule(w.rule) ?? ruleOf(String(w.ask ?? "")) };
+  const { part: kept, table: held, ...rest } = w, part = kept === undefined ? undefined : readPartRef(kept), table = held === undefined ? undefined : readTableRef(held);
+  // A watch on one part or one table must not become a watch on the whole page because that cannot be read back.
+  if (part === null || table === null) return null;
+  return { ...rest, ...(part ? { part } : {}), ...(table ? { table } : {}), ask: typeof w.ask === "string" ? w.ask : "", rule: readRule(w.rule) ?? ruleOf(String(w.ask ?? "")) };
 }
 const listOf = (raw: List | undefined): Watch[] => (Array.isArray(raw?.watches) ? raw.watches.map(sound).filter((w): w is Watch => !!w) : []);
 const eventsOf = (raw: Events | undefined): Events => (Array.isArray(raw?.events) && typeof raw.next === "number" ? raw : { v: 1, next: 1, events: [] });

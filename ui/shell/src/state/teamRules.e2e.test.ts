@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Team rules, with real people on one Portal (tools/e2e/two-people.ts): Asha sets a rule, Ben finishes a task and his own Mini does the
-// rest as him, and Vera, who may only look, and a guest see it and change nothing. Opt in with a binary, after
+// rest as him, a task of his that is late is seen to, and Vera, who may only look, and a guest see it and change nothing. Opt in with a binary, after
 // `pnpm build`:
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRules.e2e.test.ts
 import { expect, it, vi } from "vitest";
@@ -21,6 +21,7 @@ vi.mock("../api/client", async (orig) => {
 import { teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
+import { lookForLate } from "./teamRulesLate";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
 import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
@@ -94,24 +95,37 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect((await board(asha)).tasks.map((x) => x.title)).toEqual(["Launch page"]);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
+    // Two days later a task of Ben's is late: his Mini gives it the label the team looks for, once, and the other of his labels stays.
+    await keepRule(scope, { when: { on: "late", label: "Client" }, does: [{ do: "label", label: "Late" }] }, null);
+    const day2 = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const mine = async (title: string, more: object) => ((await asha.call("POST", `${at(asha)}/tasks`, { title, due: day2(new Date()), assignee: `user:${ben.id}`, ...more })) as { task: { id: string } }).task.id;
+    const late = await mine("Send the draft", { labels: ["client"] });
+    await mine("Tidy up", {});
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 864e5 });
+    try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); }
+    const seenTo = (await readRules(scope)).runs.filter((r) => r.late);
+    expect(seenTo.map((r) => [r.item.title, r.who.id, r.steps.map((x) => x.words)])).toEqual([["Send the draft", ben.id, ["Added the label Late"]]]);
+    expect(JSON.stringify(((await asha.call("GET", `/portal/${asha.account}/tasks/${late}`)) as { task: { labels: string[] } }).task.labels)).toBe('["client","Late"]');
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
     // Off for Ben, then off for everybody: nothing runs.
     await rulesForMe(scope, false);
     const second = await made(ben, "Beta");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${second}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(2);
+    expect((await readRules(scope)).runs).toHaveLength(3);
     await rulesForMe(scope, true);
     const now = await readRules(scope);
     await turnRule(scope, now.rules[0] as never, false);
     const third = await made(ben, "Gamma");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${third}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(2);
+    expect((await readRules(scope)).runs).toHaveLength(3);
 
     // Vera reads the rules and what they did, and changes neither.
     scope = await be(vera);
     const seen = await readRules(scope);
-    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, 2, false]);
+    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, 3, false]);
     await expect(turnRule(scope, seen.rules[0] as never, true)).rejects.toThrow(/not change it/);
     await expect(rulesForMe(scope, false)).rejects.toThrow(/not change it/);
 

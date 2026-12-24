@@ -6,6 +6,7 @@
 // written 600 ms after the last change, by the window with the focus. Other windows follow with the `storage` event. The project a
 // window is in lives in `sessionStorage`, so two windows can be in different ones. Turning the lab off hides all of it and
 // changes nothing that is saved. A file from a newer Mini, or one that does not read, is never written over.
+import * as MINI from "@mini/types/appIds";
 import type { Context, ContextsTree } from "@mini/types";
 import type { ProjectEnv } from "@mini/types/projectEnv";
 import { isPickId } from "@mini/types/projectPick";
@@ -516,7 +517,7 @@ export async function openItem(i: ProjectItem, activate: (e: SbEntry) => Promise
   if (!appById.peek().get(i.appId)?.enabled) { toast(`${appName(i.appId)} is not in this workspace now.`, { icon: "warn" }); return; }
   if (i.kind === "tab" && i.url) { openUrl(i.url, i.appId); return; }
   // The Editor opens a file by its path, whether or not it was open today.
-  if (i.appId === "dev.mini.editor") { openView({ appId: i.appId, params: { path: i.id } }); return; }
+  if (i.appId === MINI.editor) { openView({ appId: i.appId, params: { path: i.id } }); return; }
   const answer = await activate({ appId: i.appId, id: i.id, kind: i.kind, title: i.title } as SbEntry) as { opened?: unknown; shown?: unknown; found?: unknown } | null;
   if (answer && typeof answer === "object" && (answer.opened === false || answer.shown === false || answer.found === false)) {
     toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: gone.words, onAction: gone.run });
