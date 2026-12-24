@@ -8,6 +8,7 @@ import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
+import { useQuietTitles } from "./quietTitles";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
@@ -1251,6 +1252,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold(onClose ? "menu-backdrop" : "menu");
   useExit(ref);
+  useQuietTitles();
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
     : role === "dialog" ? { first: "[autofocus],input,select,textarea", restore: false, trap: modal }
