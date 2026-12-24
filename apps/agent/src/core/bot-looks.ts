@@ -38,6 +38,14 @@ export interface BotLooks {
   startedAt: number;
 }
 
+/**
+ * "Only when I ask", chosen by the person: the bot does nothing by itself and does not offer to again. What they had set
+ * before (hours, what they told it) stays beside it, for when they start it again.
+ */
+export type LooksOff = Partial<Omit<BotLooks, "level">> & { v: 1; level: "ask" };
+/** What the person chose last for a bot that is not started, as a draft to start from; undefined when they never chose. */
+export const looksDraft = (raw: unknown): BotLooks | undefined => (isRecord(raw) ? looksOf({ ...raw, level: raw.level === "ask" ? "prepare" : raw.level }) : undefined);
+
 /** How often the apps are compared, inside the hours. Reading a list costs no AI, so a change is seen soon. */
 export const LOOK_EVERY_MIN = 15;
 export const LOOK_TRIGGER_ID = "selflook";
@@ -159,8 +167,15 @@ export const LOOK_READS: Readonly<Record<LookApp, readonly LookRead[]>> = {
     { action: "schedule.events.list.v1", input: (day) => ({ from: day, to: addDays(day, 13), limit: 100, unattended: true }), items: (o) => rows(o, "events").flatMap((e) => (typeof e.id === "string" && e.busy !== true ? [{ app: "schedule" as const, id: `${e.id}:${String(e.start)}`, title: words(e.title, LOOK_LIMITS.title), text: words(e.notes, LOOK_LIMITS.text), ...(typeof e.start === "string" ? { when: e.start.slice(0, 16) } : {}) }] : [])) },
   ],
 };
-/** The app that owns each read, for the run a look may start: it is held to these apps' read-only actions. */
-export const LOOK_APP_IDS: Readonly<Record<LookApp, string>> = { notes: "dev.mini.notes", tasks: "dev.mini.teamboard", schedule: "dev.mini.schedule" };
+/**
+ * What the closer look may call in each app: enough to be sure of a finding, and no more. Every tool offered is paid for at
+ * each step, and an app's dozen other reads (its widgets, exports, launcher) say nothing these do not.
+ */
+export const LOOK_RUN_ACTIONS: Readonly<Record<LookApp, readonly string[]>> = {
+  notes: ["notes.list.v1", "notes.get.v1", "notes.search.v1", "notes.todos.open.v1"],
+  tasks: ["teamboard.tasks.list.v1", "teamboard.task.get.v1", "teamboard.projects.list.v1"],
+  schedule: ["schedule.events.list.v1", "schedule.event.get.v1", "schedule.time.open.v1"],
+};
 
 export interface Gathered { items: LookItem[]; read: LookApp[]; failed: LookApp[] }
 

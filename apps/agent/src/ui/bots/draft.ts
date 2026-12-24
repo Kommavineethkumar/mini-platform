@@ -134,8 +134,19 @@ export function choiceKey(t: Pick<BotTemplate, "id" | "title">): string {
   return templateKey(blueprint ?? t);
 }
 
+/** The templates anyone could use, by the job they do, most useful first. The rest are mostly for people who write software. */
+const EVERYDAY: readonly string[] = ["morning", "research", "triage", archetypeTemplate("standup-checkin-prep")].map((id) => choiceKey(templateById(id)));
+/** Whether a template is one of the few anyone could use. */
+export const isEveryday = (t: Pick<BotTemplate, "id" | "title">): boolean => EVERYDAY.includes(choiceKey(t));
+/** Where a choice stands in the list: Blank, the ones anyone could use, then the rest as they come. */
+const place = (t: BotTemplate): number => {
+  if (t.kind === "blank") return -1;
+  const at = EVERYDAY.indexOf(choiceKey(t));
+  return at < 0 ? EVERYDAY.length : at;
+};
+
 /**
- * The templates as a list to choose from: each choice once. A blueprint and an archetype can share a name ("Morning
+ * The templates as a list to choose from: each choice once, the ones anyone could use first. A blueprint and an archetype can share a name ("Morning
  * briefing" is both) or be one job under two names (`TEMPLATE_PAIRS`), and listing both read as the same template twice.
  * The first of a choice (the blueprint) keeps its place, unless `current` (the template a draft is on) is a later one of
  * that choice: then that one stands in its place, so the choice the draft is on is always listed. Every template is
@@ -152,7 +163,7 @@ export function templateChoices(current?: string): BotTemplate[] {
     seen.add(key);
     out.push(chosen && chosenKey === key ? chosen : t);
   }
-  return out;
+  return out.sort((a, b) => place(a) - place(b));
 }
 
 /** What an avatar shown for a template is drawn from: its own, the same every time. */

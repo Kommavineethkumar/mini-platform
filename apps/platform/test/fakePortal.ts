@@ -55,7 +55,7 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       (body.ops as { op: string; id: string; value?: unknown; ifSeq?: number }[]).forEach((o, i) => {
         const now = entries.get(o.id);
         if (o.ifSeq !== undefined && o.ifSeq !== (now?.seq ?? 0)) { rejected.push({ i, code: "conflict", current: now ?? null }); return; }
-        if (o.op === "del") entries.delete(o.id); else entries.set(o.id, { value: o.value, seq: ++seq, by: "u_asha", at: 1 });
+        if (o.op === "del") entries.delete(o.id); else entries.set(o.id, { value: o.value, seq: ++seq, by: "u_asha", at: name === "picks" ? Date.now() : 1 });
         applied.push({ i, seq });
       });
       return ok({ applied, rejected });
@@ -87,7 +87,7 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const twice = c.messages.find((m) => m.clientId === body.clientId);
       if (twice) return ok({ message: twice });
       for (const m of String(body.body).matchAll(/@\{user:([^}]+)\}/g)) if (PEOPLE[m[1]] && m[1] !== "u_vic" && !c.members.includes(m[1])) c.members.push(m[1]);
-      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}) }) });
+      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
     }
     return no({ status: 404, code: "not_found", message: `No ${path} here.` });
   };
