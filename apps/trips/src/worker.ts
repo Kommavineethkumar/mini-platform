@@ -121,7 +121,7 @@ function named(ctx: WorkerCtx, ref: unknown): Promise<TripRow> {
 
 /** An assistant at work for the person: a run of the Agent, or one connected from outside. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
-/** The way to other apps. Left out where the action runs for a team's trip in the view: a shared trip is not followed (alongside.ts). */
+/** The way to other apps. Left out where the action runs for a team's trip in the view, which follows it by itself (schedule.ts `andFollow`). */
 const otherApps = (ctx: WorkerCtx): Invoke | undefined => (typeof ctx.invoke === "function" ? (action, input) => ctx.invoke(action, input) : undefined);
 const said = (schedule: string | undefined): Beside => (schedule ? { schedule } : {});
 const also = (all: Also[]): Beside => (all.length ? { also: all } : {});
