@@ -72,7 +72,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const host = typeof mini === "undefined" ? null : mini, from = values || {}, all = [];
   const said = document.querySelector("script[data-mini-tables]"), spec = said ? JSON.parse(said.textContent) : {};
   const find = (n) => spec[Object.keys(spec).find((k) => k.toLowerCase() === String(n).trim().toLowerCase())];
-  const words = (n) => n.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
+  const words = (n) => n.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().trim();
   const t = find(tableName);
   if (!t) throw new Error('This app has no table called "' + tableName + '".');
   let box = [...el.children].find((n) => n.hasAttribute("data-mini-fields"));

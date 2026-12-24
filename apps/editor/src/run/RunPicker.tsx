@@ -4,7 +4,7 @@
 // Run and fix (Labs, `labsRun`): the list to pick a command from. Each row shows the whole line that would run, so nothing out of a
 // project's files runs unseen; what is typed can be run as it is. Opening the list reads a few files and runs nothing.
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, formatShortcut, Icon, Kbd, useFocusScope } from "@mini/kit";
+import { EmptyPanel, formatShortcut, Icon, Kbd, useExit, useFocusScope } from "@mini/kit";
 import { useGiveBack } from "../keyboard";
 import type { Desk } from "./desk";
 import { filterRuns, pickList, type Runnable, sameRun, typedRun } from "./model";
@@ -18,6 +18,7 @@ export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk
   const id = useId();
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
+  useExit(root);
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {
     if (!desk || held) return;

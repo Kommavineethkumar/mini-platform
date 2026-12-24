@@ -1871,8 +1871,8 @@ const SETTLED: &str = "settled";
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
 /// The note that asks whoever has the task to give it back.
 const ASKED_BACK: &str = "Can I have this back?";
-/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
-const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
+/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved or is not finished yet.
+const WANTED: [&str; 3] = [ASKED_BACK, "Sent back.", "Not finished yet."];
 /// The note that asks somebody to look at work that stays with the person who did it.
 const TO_REVIEW: [&str; 1] = ["Ready for review."];
 /// SQL for a notification of a "Ready for review.": the index `org_notifications_look` is of these.
@@ -5643,7 +5643,7 @@ impl SqliteTx<'_> {
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
     /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
     pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
-        let (theirs, review) = (note_to_reader(&[HANDED, WANTED].concat()), note_to_reader(&TO_REVIEW));
+        let (theirs, review) = (note_to_reader(&[&HANDED[..], &WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
                 "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
@@ -8103,6 +8103,9 @@ impl SqliteTx<'_> {
             params![org, kind, id, title],
             conversation_row,
         )
+    }
+    pub fn conversation_rename(&mut self, id: &str, title: &str) -> MiniResult<()> {
+        self.exec("UPDATE conversations SET title = ?2 WHERE id = ?1", params![id, title]).map(|_| ())
     }
     pub fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)

@@ -6,9 +6,12 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import cookbook from "../../../../cookbook/src/worker";
 import { FakePlatform } from "../../fake";
 
 /** Thursday 12 March 2026, 09:00 UTC. Every task happens on this morning. */
@@ -45,6 +48,8 @@ export interface Home {
   spending?: Entry[];
   board?: Task[];
   pages?: Page[];
+  /** Dishes in Cookbook, and what is planned: a day to a dish's name. Cookbook's own worker runs, on data in memory. */
+  cookbook?: { dishes: { name: string; minutes: number | null; ingredients: string[] }[]; week?: Record<string, string> };
 }
 
 /** What the person does when asked: about an action the host holds, or a question the agent puts to them. */
@@ -78,6 +83,7 @@ export class World extends FakePlatform {
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
+  private kitchen: TestHost;
 
   constructor(home: Home = {}, private person: Person = () => "allow", private mode: Mode = "full") {
     super({ actions: installedActions() });
@@ -88,6 +94,8 @@ export class World extends FakePlatform {
     this.spending = structuredClone(home.spending ?? []);
     this.board = structuredClone(home.board ?? []);
     this.pages = home.pages ?? [];
+    this.kitchen = createTestHost({ now: new Date(`${TODAY}T09:00`) });
+    this.shelf = home.cookbook;
     this.now = () => (this.clock += 10);
     this.memory = new MemoryEngine({ kv: this.store, config: DEFAULT_MEMORY_CONFIG, now: () => this.clock, newId: () => `mem_${++this.made}` });
     this.invokeImpl = (action, input) => this.host(action, (input ?? {}) as Obj);
@@ -140,6 +148,19 @@ export class World extends FakePlatform {
     return this.ran.filter((r) => this.actions.find((a) => a.id === r.action)?.sideEffect !== "none" && !r.action.startsWith("browser.navigate"));
   }
 
+  private shelf: Home["cookbook"];
+  /** Cookbook answers as itself: its rules (which dish fits an evening, what is on the list already) are what a task looks at. */
+  async cook<T>(action: string, input: Obj = {}): Promise<T> {
+    const back = this.kitchen.clock.install();
+    try {
+      const { dishes = [], week = {} } = this.shelf ?? {};
+      this.shelf = undefined;
+      for (const d of dishes) await this.kitchen.run(cookbook, "cookbook.dish.add.v1", d);
+      for (const [date, dish] of Object.entries(week)) await this.kitchen.run(cookbook, "cookbook.week.plan.v1", { date, dish });
+      return await this.kitchen.run<T>(cookbook, action, input);
+    } finally { back(); }
+  }
+
   private id = (kind: string) => `${kind}_${++this.made + 100}`;
   private note(input: Obj): Note {
     return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("not_found", "There is no such note.");
@@ -186,7 +207,7 @@ export class World extends FakePlatform {
         return { path: at, name: at || "Workspace", entries: [...names.values()] };
       }
       case "files.search.v1":
-        return { matches: [...this.files].filter(([p, t]) => matches(`${p} ${t}`, str(input.query))).map(([path]) => ({ path })) };
+        return { results: [...this.files].filter(([p, t]) => matches(`${p} ${t}`, str(input.query))).map(([path, text]) => ({ path, kind: "file", size: text.length, match: "text", snippet: text.slice(0, 120) })), bytesScanned: 0, truncated: false };
       case "files.read.v1":
       case "editor.read.v1": {
         const path = str(input.path), content = this.files.get(path) ?? refuse("not_found", `There is no file at ${path}.`);
@@ -265,7 +286,7 @@ export class World extends FakePlatform {
         return { bill: fit[0] };
       }
       case "teamboard.tasks.list.v1":
-        return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => !input.column || t.column === input.column) };
+        return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => (!input.column || t.column === input.column) && matches(t.title, str(input.query))) };
       case "teamboard.task.create.v1": {
         const task = { id: this.id("task"), title: str(input.title), column: str(input.column) || "To do", due: str(input.due) || null, assignee: str(input.assignee) || null };
         this.board.push(task);
@@ -290,14 +311,33 @@ export class World extends FakePlatform {
       case "browser.read.v1":
         if (!this.page) refuse("not_found", "There is no agent tab open.");
         return { ...this.page, links: [] };
+      case COMING_UP:
+        // The real one (src/worker.ts), asking the apps played here as the same caller. Chores is down, so the answer has one app to name.
+        return comingUp(input, { now: NOW, catalog: { actions: this.actions }, call: (id, asked) => Promise.resolve(id === "chores.list.v1" ? refuse("unavailable", "Chores is not available right now.") : this.app(id, asked)) });
       case "agent.memory.remember.v1":
         return remember(this.memory, input as RememberInput, { who: { author: "agent", runId: "run", chatId: "chat" }, ctx: { workspace: "home" } });
+      case "teamboard.task.get.v1": {
+        const task = this.board.find((t) => t.id === input.id) ?? refuse("not_found", `There is no task ${str(input.id)}.`);
+        return { ...task, text: task.title, count: 1 };
+      }
+      case "bills.list.v1":
+        return { today: TODAY, bills: this.bills.map((b) => ({ id: b.id, name: b.name, amount: b.amount, next: b.date, kind: "Other", cancelled: false })) };
+      case "platform.team.search.v1":
+        return refuse("invalid_input", "This is a personal workspace, so there is no team here. Switch to a team workspace in Mini, then try again.");
       default:
+        if (Object.hasOwn(cookbook, action)) return this.cook(action, input);
+        if (EMPTY.has(action)) return {};
         // An action the pretend Mini does not play: said as such, so a task never passes on an empty success.
         return refuse("unavailable", `${action} is not available right now.`);
     }
   }
 }
+
+/** Apps this person has and keeps nothing in: they answer, and have nothing. */
+const EMPTY: ReadonlySet<string> = new Set([
+  "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
+  "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "recipes.find.v1", "builder.apps.list.v1",
+]);
 
 const key = (action: string, input: Obj) => `${action} ${JSON.stringify(input)}`;
 

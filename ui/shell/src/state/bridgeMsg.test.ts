@@ -447,6 +447,9 @@ describe("collab and announce messages", () => {
     });
     const base = { room: "main", status: "offline", readOnly: true, peers: [] };
     expect(m("collab.status", base)).toMatchObject({ status: "offline", readOnly: true, peers: [] });
+    expect(m("collab.status", { ...base, waiting: 3 })).toMatchObject({ waiting: 3 });
+    expect(m("collab.status", { ...base, waiting: 0 })).not.toHaveProperty("waiting");
+    for (const waiting of [-1, 1.5, "3", null]) expect(m("collab.status", { ...base, waiting })).toBeNull();
     expect(m("collab.status", { ...base, room: undefined })).toBeNull();
     expect(m("collab.status", { ...base, status: "busy" })).toBeNull();
     expect(m("collab.status", { ...base, readOnly: "yes" })).toBeNull();
@@ -506,6 +509,12 @@ describe("selection", () => {
   it("keeps editable only when boolean", () => {
     expect(sel({ editable: true })).toMatchObject({ editable: true });
     expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
+  });
+  it("keeps the note words can go into as one short line, with words that are not private", () => {
+    expect(sel({ addTo: { name: "Harbour\u202e notes", shared: true, id: "n_1" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "Harbour notes", shared: true } });
+    expect(sel({ addTo: { name: "x".repeat(500), shared: "yes" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "x".repeat(80) } });
+    for (const bad of ["Harbour", { name: "" }, { name: 3 }, null]) expect(sel({ addTo: bad })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ addTo: { name: "Harbour" }, private: true })).toEqual({ type: "selection", text: "", private: true });
   });
   it("keeps whereFrom only as true, with words that are not private", () => {
     expect(sel({ whereFrom: true })).toEqual({ type: "selection", text: "hi", whereFrom: true });

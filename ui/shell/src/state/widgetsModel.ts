@@ -13,8 +13,6 @@ import { actsInPlace, searchScore, searchWords } from "./widgetsFind";
 export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
 /** At most this many widgets in the sidebar: it is a small column. */
 export const SIDEBAR_WIDGETS_MAX = 6;
-/** The sidebar draws widgets at these sizes only: a compact one and a taller one. */
-export const SIDEBAR_SIZES: WidgetSize[] = ["s", "m"];
 
 export type Availability = "installed" | "disabled" | "catalog";
 
@@ -100,6 +98,9 @@ function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
     sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null, availability: "catalog", catalog: e, needsInput: false,
   };
 }
+
+/** The id of System use where Mini put it, in a sidebar nobody has changed (state/widgets.ts): it is not a choice the person made. */
+export const MINIS_OWN = "sysmon-summary";
 
 // ---------------------------------------------------------------- a lab that changes what a widget shows
 
