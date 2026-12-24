@@ -13,6 +13,8 @@ import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { QUICK, endWith, fitTogether } from "./quickThings";
 import { SLIPPED_DAYS, blocksOf, fitBlock, freeable, keeping, leftOf, refOf, setAside, slippedBlocks, sortTasks, titleOf, whenSaid, withoutTime, type PlanTask, type TaskBlock } from "./taskBlocks";
+import { askedOf, type Replies } from "./RepliesView";
+import { isOut } from "./replies";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
 import { useNoteTodos } from "./useNoteTodos";
 
@@ -54,6 +56,8 @@ export interface FitArgs {
   stored: Stored[];
   allMine: boolean;
   me: Person;
+  /** Who said what about an event (replies.ts): one this person is not coming to does not take their time. */
+  turnout: Replies["turnout"];
   now: number;
   hour12: boolean;
   /** The week shown, whether as Week or as one day of it, and the days that are drawn. */
@@ -197,7 +201,7 @@ export function useFitTasks(a: FitArgs): Fit {
 
   /** What takes the person's time in the days a block could go to, as it is now. */
   const taken = (): Occurrence[] => expandEvents(stored, fitRange(Date.now(), Math.max(a.week.start, only ?? 0)))
-    .filter((o) => a.allMine || takesTimeOf(o, me, me));
+    .filter((o) => a.allMine || (takesTimeOf(o, me, me) && !isOut(a.turnout(askedOf(o)))));
   /** Finds times for these tasks, around `kept`, which stay where they are. */
   const place4 = (list: PlanTask[], kept: Proposal[], minutes: (id: string) => number = length): { proposals: Proposal[]; shorts: Map<string, Short> } => {
     const at = Date.now();
@@ -286,7 +290,7 @@ export function useFitTasks(a: FitArgs): Fit {
       const over = overWhat(p, events) ?? overWhat(p, proposals.filter((x) => x !== p));
       return over ? [[p.key, over.title] as const] : [];
     }));
-  }, [proposals, stored, a.week.start]);
+  }, [proposals, stored, a.turnout, a.week.start]);
 
   /** One write at a time. What came of it is said, with an Undo for all of it. */
   const run = async (changes: Change[], said: (n: number) => string, after?: (done: Written[]) => void) => {
