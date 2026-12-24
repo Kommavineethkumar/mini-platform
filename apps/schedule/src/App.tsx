@@ -888,7 +888,20 @@ export function App() {
   // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
   const searchDay = startOfDay(now);
   const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(only ? stored.filter((s) => projectHas({ eventId: s.id, private: s.private })) : stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay, only, projectHas]);
+  const agendaRoot = useRef<HTMLElement>(null);
   const goingTo = useRef<Pick<Occurrence, "eventId" | "day"> | null>(null);
+  // The Agenda of the week that is going on opens at today, not at what was on Monday; the days before are above it. Once for each
+  // time it is opened: an event that changes, or a search, does not move what somebody reads.
+  const agendaAt = view === "agenda" && stored.length > 0 && startOfWeek(now, weekStart) === firstDay ? firstDay : null, atToday = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (agendaAt === atToday.current) return;
+    atToday.current = agendaAt;
+    const list = agendaRoot.current, today = dayKey(now);
+    if (agendaAt === null || !list || goingTo.current) return;
+    const day = [...list.querySelectorAll<HTMLElement>(".agenda-day")].find((d) => (d.dataset.day ?? "") >= today)?.getBoundingClientRect(), box = list.getBoundingClientRect();
+    // A pane that shows all of today already stays at the start of the week.
+    if (day && day.bottom > box.bottom) list.scrollTop += day.top - box.top;
+  });
   useLayoutEffect(() => {
     const to = goingTo.current;
     if (!to) return;
@@ -930,7 +943,7 @@ export function App() {
   // Motion (docs/design/design-system/motion.md): another view settles in the place of the last one. The grids settle another week
   // or month by themselves, under heads and hours that stay; the river does it here. In the Agenda an event goes where its new
   // time puts it, and a day that got its first event, or lost its last, comes and goes with it.
-  const viewRoot = useRef<HTMLDivElement & HTMLElement>(null), agendaRoot = useRef<HTMLElement>(null);
+  const viewRoot = useRef<HTMLDivElement & HTMLElement>(null);
   const surface = view === "week" || view === "day" ? "grid" : view === "river" ? `river/${firstDay}/${riverLayout}` : view;
   useSettle(viewRoot, surface, SETTLE_SM);
   useSettle(agendaRoot, surface, SETTLE_SM);
