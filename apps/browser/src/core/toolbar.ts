@@ -210,6 +210,7 @@ const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "share" };
 const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
+const MENU_TEAM_WATCH: ToolbarMenuEntry = { id: "menu:teamWatch", label: "Watch with the team…", icon: "eye" };
 const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
 const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_PACK: ToolbarMenuEntry = { id: PACK_ITEM, label: "Send a pack of pages…", icon: "send" };
@@ -372,7 +373,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web && i.darkPage !== undefined, { id: "menu:darkPage", label: "Dark page", icon: "moon", ...(i.darkPage ? { check: true } : {}) }),
     ],
     share: [
-      ...when(!i.standalone && i.teamPage, MENU_SEND_PAGE, MENU_TEAM_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE),
+      ...when(!i.standalone && i.teamPage, MENU_SEND_PAGE, MENU_TEAM_PAGE, MENU_TEAM_WATCH, MENU_TEAM_LINK, MENU_SITE_NOTE),
       ...when(!i.standalone && i.pick, { id: "menu:pickPage", label: i.pick, icon: "star" }),
       ...when(!i.standalone, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON, MENU_PACK, MENU_PACK_CHECKS),
     ],
