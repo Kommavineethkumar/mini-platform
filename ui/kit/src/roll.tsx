@@ -8,19 +8,13 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { motionLevel } from "./motion";
+import { toMs } from "./ms";
 
 const FALLBACK_MS = 240;
 /** How far, in ems, a changed character travels as it rolls in. */
 export const ROLL_EM = 0.6;
 /** The most it travels, in px: a figure in large type moves as little as a badge's, and stays inside its own line. */
 export const ROLL_MAX_PX = 12;
-
-function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 /**
  * The number a figure says, however it is written: "1,250.50", "1.250,50", "1 250,50 €". The last mark is the decimal one when it is

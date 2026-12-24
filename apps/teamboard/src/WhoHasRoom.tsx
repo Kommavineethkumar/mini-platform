@@ -13,7 +13,7 @@ import { RoomDayOpen, RoomHead, RoomStrip, moveDays } from "./RoomDays";
 import type { BoardApi } from "./portal";
 import { SLICES, loadWords, roomOf, sliceWords } from "./room";
 import type { RoomRow, Slice } from "./room";
-import { awayLine, awayWhenDue, daysShown } from "./roomAhead";
+import { asOfDay, awayLine, awayWhenDue, daysShown } from "./roomAhead";
 import type { Ahead, RoomDay } from "./roomAhead";
 import { elsewhereWords, whereOf } from "./roomElsewhere";
 import { openElsewhere } from "./openElsewhere";
@@ -145,7 +145,8 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
                   : asking ? "By name. Days show the tasks due."
                   : unopened ? "By name. Days show the tasks due. To see who is away or busy too, open this team's Schedule once on this computer."
                   : "By name. Days show the tasks due. Schedule could not say who is away or busy."}</p>
-                {unopened && <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.schedule", view: "main" })}>Open Schedule</Button>}
+                {ahead?.asOf && <p class="wb-sec-hint muted">What people share is from {asOfDay(ahead.asOf)}. Open Schedule to bring it up to date.</p>}
+                {(unopened || ahead?.asOf) && <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.schedule", view: "main" })}>Open Schedule</Button>}
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys of the days inside it */}
                 <div class="whr-people" onKeyDown={(e) => moveDays(e, days.length)}>
                   <RoomHead days={days} />

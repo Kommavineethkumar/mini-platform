@@ -41,6 +41,7 @@ export function roomAnswer(i: { room: Room; people: readonly Pick<Person, "id" |
   });
   const missing = [
     ...(i.ahead ? [] : [`${i.unopened ? "This team's schedule has not been opened on this computer yet" : "Schedule could not be read"}, so days away and busy time are not known.`]),
+    ...(i.ahead?.asOf ? [`Days away and busy time are from ${i.ahead.asOf}, when Schedule was last open on this computer.`] : []),
     ...(i.ahead?.until ? [`Busy time is not all known from ${i.ahead.until}.`] : []),
     ...(!i.elsewhere ? ["Tasks on other boards could not be counted."] : i.elsewhere.missed.size ? ["Tasks on other boards could not be counted for everybody."] : []),
   ];
