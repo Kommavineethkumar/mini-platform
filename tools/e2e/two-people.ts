@@ -95,9 +95,9 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
   try {
     const portal = `http://127.0.0.1:${await freePort()}`;
     const startPortal = async () => {
-      const said = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"));
-      await until("the Portal", () => /Mini portal running at/.test(said.text));
-      return said;
+      const it = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"));
+      await until("the Portal", () => /Mini portal running at/.test(it.text));
+      return it;
     };
     let ran = await startPortal();
     const setupCode = /Setup code:\s*([A-Z0-9-]{20,})/.exec(ran.text)?.[1];
@@ -177,8 +177,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     };
     const all = await Promise.all(people.map(join1));
     return { people: all, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace, project: projectId, admin, end,
-      /** Everyone's connection to the Portal goes, and comes back: the same Portal, with what it held. */
-      portal: { stop: () => stop(ran.p), start: async () => { ran = await startPortal(); } },
-    };
+      /** The Portal goes away for everyone, as when the network does, and comes back with all it had. */
+      portal: { stop: () => stop(ran.p), start: async () => { ran = await startPortal(); } } };
   } catch (e) { await end(); throw e; }
 }

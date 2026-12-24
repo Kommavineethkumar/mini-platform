@@ -350,3 +350,25 @@ describe("behind More", () => {
     expect(host.kv.has("month:2026-11")).toBe(false);
   });
 });
+
+describe("motion", () => {
+  it("lets only the bars on screen take part in a narrow window", async () => {
+    for (const t of ["50 rent", "40 bus", "30 milk", "20 cinema", "10 flight", "5 shoes"]) await run("spending.add.v1", { text: t });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width: 639"), media: q, addEventListener() {}, removeEventListener() {} }));
+    await open();
+    expect(all(".bars > li").length).toBeGreaterThan(4);
+    expect(all(".bars > [data-flip-key]")).toHaveLength(4);
+    await press(/^All /);
+    expect(all(".bars > [data-flip-key]")).toHaveLength(all(".bars > li").length);
+    vi.unstubAllGlobals();
+  });
+  it("a total that a press changed is right at once, and one plain text again after its roll", async () => {
+    await run("spending.add.v1", { text: "50 rent" });
+    await open();
+    await add("7 tea");
+    expect(document.querySelector(".total")?.textContent).toBe("₹57 spent");
+    await settle(800);
+    expect(all(".total b span span")).toHaveLength(0);
+    expect(document.querySelector(".total")?.textContent).toBe("₹57 spent");
+  });
+});

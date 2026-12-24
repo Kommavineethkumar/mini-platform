@@ -1,6 +1,6 @@
 // One thing: what matters about it now, its photos, everything written down, and who had it before. Beside the list where there is
 // room (App.tsx), else in a sheet over it.
-import { Button, IconButton, Popover, MenuItem, MenuSep, useKeepFocus } from "@mini/kit";
+import { Button, IconButton, Popover, MenuItem, MenuSep, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { belongings, copyText } from "./api";
 import { aheadText, dateText, daysBetween, fullDate } from "./days";
@@ -29,6 +29,9 @@ function CopySerial({ serial, onFail }: { serial: string; onFail: (message: stri
   </>;
 }
 
+/** Loans are listed latest first and have no name of their own: each is counted from the first one. */
+const loanKey = (n: number): string => `loan ${n}`;
+
 /** The one or two things worth knowing before the rest. */
 function notes(r: ThingRow, today: string): string[] {
   const near = (day: string | undefined, within: number): day is string => !!day && day >= today && daysBetween(today, day) <= within;
@@ -43,14 +46,14 @@ function notes(r: ThingRow, today: string): string[] {
 
 export function ThingPage({ row, today, version, currency, adding, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onFail }: ThingPageProps) {
   const { photos, lost } = usePhotos(row.id, row.photos, version);
-  const [past, setPast] = useState<PastLoan[]>([]);
+  const [past, setPast] = useState<PastLoan[] | null>(null);
   const [large, setLarge] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   useEffect(() => {
     let live = true;
-    belongings.call("belongings.get.v1", { id: row.id }).then((r) => { if (live) setPast(r.pastLoans); }, () => { /* it was just deleted: the list says so */ });
+    belongings.call("belongings.get.v1", { id: row.id }).then((r) => { if (live) setPast(r.pastLoans); }, () => { if (live) setPast((p) => p ?? []); /* it was just deleted: the list says so */ });
     return () => { live = false; };
   }, [row.id, version]);
 
@@ -62,11 +65,14 @@ export function ThingPage({ row, today, version, currency, adding, onEdit, onLen
     ["Bought", [row.bought && fullDate(row.bought), row.from].filter(Boolean).join(", ")],
     ["Price", row.price ? sayMoney(toKept(row.price), currency) : ""],
   ].filter(([, v]) => v);
+  const states = notes(row, today), loans = past ?? [];
+  // A press here can add a line, a fact, a photo or a loan, or take one away; the first read is simply there.
+  useListMotion(page, [...states, ...facts.map(([k]) => k as string), ...(photos ?? []).map((p) => p.id), ...loans.map((_, i) => loanKey(loans.length - i))], { ready: !!past && !!photos });
   const pick = (what: () => void) => () => { setMenu(null); what(); };
 
   return (
     <div ref={page} class="bl-page">
-      {notes(row, today).map((s, i) => <p key={s} class="bl-state" data-first={i === 0 || undefined}>{s}</p>)}
+      {states.map((s, i) => <p key={s} data-flip-key={s} class="bl-state" data-first={i === 0 || undefined}>{s}</p>)}
       <div class="bl-acts">
         {row.gone ? <Button onClick={() => onGone(row, false)}>I still have it</Button>
           : row.lent ? <Button icon="check" onClick={() => onBack(row)}>It's back</Button>
@@ -75,7 +81,7 @@ export function ThingPage({ row, today, version, currency, adding, onEdit, onLen
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
       </div>
       {facts.length > 0
-        ? <dl class="bl-facts">{facts.map(([k, v]) => <div key={k as string}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        ? <dl class="bl-facts">{facts.map(([k, v]) => <div key={k as string} data-flip-key={k as string}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         : <p class="muted">Only the name so far. Press Edit to add the place, warranty or serial number.</p>}
       {row.notes && <section><h3 class="bl-group">Notes</h3><p class="bl-notes">{row.notes}</p></section>}
       <section>
@@ -84,9 +90,9 @@ export function ThingPage({ row, today, version, currency, adding, onEdit, onLen
         {lost && <p class="hint">Some photos could not be read just now. Close this and open it again.</p>}
         <PictureAdder have={row.photos} busy={adding} onFiles={(files) => onPictures(row, files)} />
       </section>
-      {past.length > 0 && <section>
+      {loans.length > 0 && <section>
         <h3 class="bl-group">Lent before</h3>
-        <ul class="bl-past">{past.map((l, i) => <li key={i} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
+        <ul class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
       </section>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         {row.lent && !row.gone && <><MenuItem icon="edit" onClick={pick(() => onLend(row))}>Change the loan…</MenuItem><MenuSep /></>}
