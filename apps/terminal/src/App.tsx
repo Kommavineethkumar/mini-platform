@@ -20,8 +20,10 @@ import {
 import { moveShown } from "./desk/model";
 import { Past, openWhereItRan } from "./desk/past";
 import type { Ran } from "./desk/ran";
+import { SessionsSaid } from "./desk/sessions";
 import { useEverywhere, type Everywhere } from "./desk/useEverywhere";
 import { deskFolder, deskTakesKeys, follow, newDesk, sayFolderGone, startedIn, useDesk } from "./desk/useDesk";
+import { ProjectVars } from "./desk/vars";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
@@ -524,6 +526,12 @@ export function App() {
   const setups = useRef<Setups | null>(null);
   /** Labs: Run a project's scripts (scriptsLab.tsx). */
   const scripts = useRef<ScriptsLab | null>(null);
+  /** Labs, with the desk: Mini's sidebar hears which project each session is of (desk/sessions.ts), and a project's new terminals get its variables (desk/vars.ts). */
+  const [saidSessions] = useState(() => new SessionsSaid());
+  const runningIds = () => (restored.current ? new Set([...sessionsRef.current.filter((s) => !s.ended).map((s) => s.id), ...[...live.current].flatMap(([id, s]) => (s.ended ? [] : [id]))]) : null);
+  const [projectVars] = useState(() => new ProjectVars({
+    live: (id) => live.current.get(id), project: (id) => desk.known(tabOf(tabsRef.current, id)?.project), say: () => saidSessions.say(desk, tabsRef.current, runningIds()),
+  }));
   /** Labs, with the desk: one command in several projects (desk/useEverywhere.tsx). */
   const everywhere = useRef<Everywhere | null>(null);
   /** Labs: Run again when you save (repeatLab.tsx). */
@@ -716,7 +724,7 @@ export function App() {
   const folderOf = useCallback((id: string): string => live.current.get(id)?.cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || places.current[id]?.cwd || "", []);
 
   /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits); with `quiet` the tab and the pane in front stay in front. */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Not where the project starts its terminals: the caller was told another place. */ plain?: boolean; /** The project its tab is of, when that is not the one the person is in. */ project?: DeskProject; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Not where the project starts its terminals: the caller was told another place. */ plain?: boolean; /** Another app or an agent asked for it: it gets what they were told, and none of the project's variables. */ asked?: boolean; /** The project its tab is of, when that is not the one the person is in. */ project?: DeskProject; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -731,6 +739,9 @@ export function App() {
     setBusy(true);
     const s = newLive(prof.scheme || undefined, folder || prof.cwd || undefined);
     opening.current.add(s);
+    // As one started from Mini's sidebar has them. Not where a folder or a profile was picked, or something else goes to its prompt first.
+    const own = prof === DEFAULT_PROFILE && !opts.setup && !opts.plain && !opts.asked && !opts.beside && (!opts.cwd || opts.into !== undefined);
+    const vars = own && projectVars.hold(s, desk.takes(opts.into ? tabOf(tabsRef.current, opts.into) : splitFrom, project));
     try {
       // Fit immediately while visible. A parked frame may never run an animation callback.
       if (lookingRef.current && !opts.setup?.behind) {
@@ -787,6 +798,7 @@ export function App() {
         if (!opts.split || followSplit) active = t.key;
       }
       setTabs(desk.took(next, id, project, tabsRef.current), active);
+      if (vars) projectVars.give(id);
       await refresh();
       return id;
     } catch (e) {
@@ -803,7 +815,7 @@ export function App() {
   /** A new session where an ended pane is; `command`, the one that was run there last, waits at its prompt. */
   const startAgain = async (id: string, command?: string) => {
     const at = places.current[id], made = await newSession({ into: id, cwd: at?.cwd, name: at?.name });
-    if (made && command) void putBack(() => live.current.get(made), command);
+    if (made && command) void projectVars.settled(made).then(() => putBack(() => live.current.get(made), command));
   };
 
   const focusPane = useCallback((id: string) => {
@@ -1387,7 +1399,7 @@ export function App() {
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
     // "Open in Terminal" from another app (openTerminal.ts).
-    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
+    const asks = terminalAsks({ start: (o) => newSession({ ...o, asked: true }), live: (id) => live.current.get(id),
       session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
       show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); },
       waits: (id, ask) => same.wait(id, ask.command, ask.cwd, ask.reply, ask.session) });
@@ -1561,7 +1573,7 @@ export function App() {
       // Kin: the row of another app's own screen, or the chat of an agent run, that asked (the host stamps who), never from
       // the data alone.
       const by = starterOf(input?.kinFrom, ctx?.actor);
-      const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, plain: !byPerson(ctx), ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
+      const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, asked: true, plain: !byPerson(ctx), ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
       if (!id) throw new Error(error ?? "Could not start a session");
       if (by) noteStarted(id, by);
       return { sessionId: id };
@@ -1840,7 +1852,7 @@ export function App() {
   sayIt.current = say;
   const projectTabs = useDesk({
     desk, tabs, sessions: sessions ?? NO_SESSIONS, label: (t) => [tabLabel(t), numbers.get(t.key) || ""].join(" ").trim(), loaded: () => restored.current || tabsRef.current.length > 0, pick: select, strip: tabStripRef, side: sideListRef,
-    front: activeTab, folder: folderOf, past,
+    front: activeTab, folder: folderOf, past, said: saidSessions, running: runningIds,
     turn: () => {
       const to = desk.turn(tabsRef.current, activeTabRef.current);
       if (to !== activeTabRef.current && !deskTakesKeys()) keepKeys.current = "";

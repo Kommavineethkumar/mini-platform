@@ -5,24 +5,24 @@
 import { effect } from "@preact/signals";
 import { labProjectDesk, labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
-import { projectColor, teamId, type Project } from "../state/projects";
+import { projectColor, type Project } from "../state/projects";
+import { deskId, TERMINAL_APP } from "../state/projectSessions";
 import { currentProject, enterProject, leaveProject, onlyYou, projects, projectsLocked } from "../state/projectsStore";
 import { activeWorkspaceId } from "../state/store";
 import { allFrames, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
+import { canRunSetup } from "./sidebar/projectSetup";
 
 /** The command they listen for (ui/kit/src/projectDesk.ts `DESK_COMMAND`). */
 export const DESK_COMMAND = "labs.projectDesk";
-const TOLD: ReadonlySet<string> = new Set(["dev.mini.editor", "dev.mini.terminal"]);
+const TOLD: ReadonlySet<string> = new Set(["dev.mini.editor", TERMINAL_APP]);
 
-/** A team's project gets an id of the person's own once they put something in it: the team's id is what stays. */
-export const deskId = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
-
-export function deskWord(o: { workspace: string; here: Project | null; projects: readonly Project[]; names: boolean }, appId: string): Record<string, unknown> {
+export function deskWord(o: { workspace: string; here: Project | null; projects: readonly Project[]; names: boolean; /** The line that sets variables can be typed here. */ vars?: boolean }, appId: string): Record<string, unknown> {
   return {
     workspace: o.workspace, here: o.here ? deskId(o.here) : null,
     projects: o.projects.map((p) => ({
       id: deskId(p), name: o.names ? p.name : "", color: projectColor(p), ids: p.items.filter((i) => i.appId === appId).map((i) => i.id),
       ...(o.names && p.env?.folder ? { folder: p.env.folder } : {}),
+      ...(o.names && o.vars && appId === TERMINAL_APP && p.env?.vars.length ? { vars: true } : {}),
     })),
   };
 }
@@ -32,7 +32,7 @@ const told = new WeakMap<FrameCtx, string>();
 const on = () => labProjectDesk.value && labProjects.value && !projectsLocked.value;
 function tell(ctx: FrameCtx): void {
   if (!ctx.ready || !TOLD.has(ctx.appId)) return;
-  const word = on() ? deskWord({ workspace: activeWorkspaceId.value, here: currentProject.value, projects: projects.value, names: onlyYou.value }, ctx.appId) : {};
+  const word = on() ? deskWord({ workspace: activeWorkspaceId.value, here: currentProject.value, projects: projects.value, names: onlyYou.value, vars: canRunSetup() }, ctx.appId) : {};
   const sig = JSON.stringify(word);
   if ((told.get(ctx) ?? EMPTY) === sig) return;
   told.set(ctx, sig);
