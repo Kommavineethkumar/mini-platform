@@ -279,7 +279,7 @@ export function toolWorkerTable(cfg: ToolWorkerConfig, kit: ReturnType<typeof jo
       if (records) {
         const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records);
         shared = await store.shared();
-        for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+        for (const t of cfg.tables) rows.set(t.name, ((await (shared ? shared(t.name).then((list) => list.map((r) => records.tools.read(t, r))) : store.load(t.name, (r) => records.tools.read(t, r)))) as Array<AppRecord | null>).filter((r): r is AppRecord => r !== null));
       }
       const box = kit.noteBox();
       const input = checks.take(tool, cfg.tables, given, (name) => rows.get(name) ?? []);

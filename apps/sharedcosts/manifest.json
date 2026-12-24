@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.4.1",
+ "version": "0.5.1",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -242,6 +242,10 @@
           "by",
           "mine"
          ]
+        },
+        "toConfirm": {
+         "type": "integer",
+         "description": "Payments to the person that they have not confirmed, in a shared group"
         }
        },
        "required": [
@@ -732,6 +736,10 @@
         "addedBy": {
          "type": "string",
          "description": "The teammate who wrote it down, when that was not the person"
+        },
+        "confirmed": {
+         "type": "boolean",
+         "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
         }
        },
        "required": [
@@ -1193,6 +1201,10 @@
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
        }
       },
       "required": [
@@ -1283,6 +1295,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -1565,6 +1581,10 @@
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
        }
       },
       "required": [
@@ -1655,6 +1675,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -1859,6 +1883,10 @@
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
        }
       },
       "required": [
@@ -1949,6 +1977,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -2152,6 +2184,10 @@
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
        }
       },
       "required": [
@@ -2242,6 +2278,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -2299,6 +2339,288 @@
    "preview": {
     "kind": "text",
     "template": "Changes a payment"
+   }
+  },
+  {
+   "id": "sharedcosts.payment.confirm.v1",
+   "title": "Confirm a payment",
+   "description": "In a shared group: the person says that a payment to them came, or takes that back. Only for payments to them, and only in the open app. It changes no balance.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The payment's id, from sharedcosts.costs.list.v1."
+     },
+     "came": {
+      "type": "boolean",
+      "description": "False takes the confirmation back. Without it, true."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "entry": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "description": "cost or payment"
+       },
+       "date": {
+        "type": "string",
+        "description": "The day, like 2026-12-03"
+       },
+       "what": {
+        "type": "string"
+       },
+       "about": {
+        "type": "string",
+        "description": "Who paid and for whom, in words"
+       },
+       "amount": {
+        "type": "number",
+        "description": "As it was paid, in the currency beside it"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number",
+        "description": "In the group's currency"
+       },
+       "paid": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "person",
+          "amount"
+         ]
+        }
+       },
+       "split": {
+        "type": "string",
+        "description": "equally, parts, amounts or percent"
+       },
+       "shares": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "person": {
+           "type": "string"
+          },
+          "value": {
+           "type": "number",
+           "description": "What was given: parts, an exact amount or percent"
+          },
+          "part": {
+           "type": "number",
+           "description": "The person's part in the group's currency"
+          }
+         },
+         "required": [
+          "person",
+          "value",
+          "part"
+         ]
+        }
+       },
+       "rate": {
+        "type": "string"
+       },
+       "rateOtherWay": {
+        "type": "boolean"
+       },
+       "from": {
+        "type": "string",
+        "description": "Who paid, for a payment"
+       },
+       "to": {
+        "type": "string",
+        "description": "Who got it, for a payment"
+       },
+       "note": {
+        "type": "string"
+       },
+       "inSpending": {
+        "type": "boolean",
+        "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "date",
+       "what",
+       "about",
+       "amount",
+       "currency",
+       "value"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code"
+       },
+       "people": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "archived": {
+        "type": "boolean"
+       },
+       "state": {
+        "type": "string",
+        "description": "Like “3 payments to settle” or “Everyone is even”"
+       },
+       "payments": {
+        "type": "integer",
+        "description": "Payments left to settle"
+       },
+       "costs": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "number",
+        "description": "All costs together"
+       },
+       "myBalance": {
+        "type": "number",
+        "description": "The person's own balance: above 0 they get money back, below 0 they owe"
+       },
+       "mine": {
+        "type": "string",
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
+       },
+       "intoSpending": {
+        "type": "string",
+        "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "currency",
+       "people",
+       "archived",
+       "state",
+       "payments",
+       "costs",
+       "total",
+       "myBalance",
+       "mine"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "What was done, as a sentence"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of this app's own actions and its input."
+     },
+     "spending": {
+      "type": "string",
+      "description": "What became of the person's share in Spending, when the change touched it"
+     }
+    },
+    "required": [
+     "entry",
+     "group",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Confirms that a payment came"
    }
   },
   {
@@ -2422,6 +2744,10 @@
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
        }
       },
       "required": [
@@ -2512,6 +2838,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -2692,6 +3022,10 @@
        "addedBy": {
         "type": "string",
         "description": "The teammate who wrote it down, when that was not the person"
+       },
+       "confirmed": {
+        "type": "boolean",
+        "description": "Only in a shared group: whether the teammate who got the payment said that it came. The balances count it either way"
        }
       },
       "required": [
@@ -2782,6 +3116,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -2955,6 +3293,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -3127,6 +3469,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -3280,6 +3626,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -3433,6 +3783,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -3596,6 +3950,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
@@ -3754,6 +4112,10 @@
          "by",
          "mine"
         ]
+       },
+       "toConfirm": {
+        "type": "integer",
+        "description": "Payments to the person that they have not confirmed, in a shared group"
        }
       },
       "required": [
