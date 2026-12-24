@@ -64,6 +64,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       if (!live.current) return;
       setRead({ state, people, choose, alone });
       if (state.live) tellBuilderSent(pkg.appId, state.live.version, "shared");
+      if (state.waiting) tellBuilderSent(pkg.appId, state.waiting.version, "asked");
       // The form starts from what is so now: the people it is shared with, or was last asked for.
       const now = (state.waiting ?? state.live ?? state.sentBack)?.people;
       if (now) { setSome(true); setPicked(new Set(now.map((p) => p.id))); }
@@ -136,7 +137,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const share = () => run(async () => {
     const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
     const came = await shareApp({ ...pkg, sha256 }, place, wanted, state);
-    if (came === "shared") tellBuilderSent(pkg.appId, pkg.version, "shared");
+    tellBuilderSent(pkg.appId, pkg.version, came);
     const who = wanted ? chosen : null;
     const line = came === "asked"
       ? `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`

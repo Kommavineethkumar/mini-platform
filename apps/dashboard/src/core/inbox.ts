@@ -115,7 +115,7 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
       if (items.length >= MAX_ITEMS) continue;
       consumed.push(index);
       items.push({ id: QUEUED_TILE.test(e.id) && !items.some((i) => i.id === e.id) ? e.id : uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
-      added.push(ref.t === "action" ? ref.label : available.find((d) => d.appId === t.app && d.id === t.widget)?.title ?? String(t.widget));
+      added.push(ref.t === "action" ? ref.label : available.find((d) => d.appId === t.app && d.id === t.widget)?.title ?? "");
       continue;
     }
     if (!e || typeof e !== "object" || !e.custom || typeof e.id !== "string" || !/^[\w-]{1,100}$/.test(e.id)) continue;

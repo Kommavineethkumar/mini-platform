@@ -215,7 +215,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <div class="layers-find">
 <div style="max-width: 100%;">
 <div style="position: relative;">
-<span style="position: absolute; left: 9px; top: 0px; bottom: 0px; display: flex; align-items: center; color: var(--faint); pointer-events: none;">
+<span style="position: absolute; inset-inline-start: 9px; top: 0px; bottom: 0px; display: flex; align-items: center; color: var(--faint); pointer-events: none;">
 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="m21 21-4.34-4.34">
 </path>
@@ -223,7 +223,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </circle>
 </svg>
 </span>
-<input id="*" type="text" spellcheck="true" placeholder="Find a layer" aria-label="Find a layer" style="padding-left: 30px; opacity: 1;" class="inp">
+<input id="*" type="text" spellcheck="true" placeholder="Find a layer" aria-label="Find a layer" style="padding-inline-start: 30px; opacity: 1;" class="inp">
 </div>
 </div>
 </div>

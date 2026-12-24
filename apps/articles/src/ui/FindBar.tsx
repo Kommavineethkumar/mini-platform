@@ -89,10 +89,12 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
           onKeyDown={(e) => { if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey) return; e.preventDefault(); step(e.shiftKey ? -1 : 1); }} />
         <span class="find-count" role="status">{!page || !query.trim() ? "" : none ? "No matches" : `${(index + 1).toLocaleString()} of ${matches.length.toLocaleString()}`}</span>
       </div>
-      <IconButton icon="up" label="Previous match" shortcut="Mod+Shift+G" disabled={none} onClick={() => step(-1)} />
-      <IconButton icon="down" label="Next match" shortcut="Mod+G" disabled={none} onClick={() => step(1)} />
-      <span class="grow" />
-      <IconButton icon="x" label="Close find" shortcut="Escape" onClick={close} />
+      <div class="find-go">
+        <IconButton icon="up" label="Previous match" shortcut="Mod+Shift+G" disabled={none} onClick={() => step(-1)} />
+        <IconButton icon="down" label="Next match" shortcut="Mod+G" disabled={none} onClick={() => step(1)} />
+        <span class="grow" />
+        <IconButton icon="x" label="Close find" shortcut="Escape" onClick={close} />
+      </div>
     </search>
   );
 }

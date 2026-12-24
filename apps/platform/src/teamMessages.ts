@@ -73,7 +73,7 @@ export async function teamMessages(ctx: WorkerCtx, input: { with?: unknown; conv
     const [all, where] = await Promise.all([conversationsOf(ctx, at, me), placesOf(ctx, at)]);
     const rows = all.filter((c) => c.head > 0).sort((a, b) => Number(unreadOf(b, me) > 0) - Number(unreadOf(a, me) > 0) || byRecent(a, b)), top = rows.slice(0, limit);
     const conversations = await Promise.all(top.map(async (c): Promise<ConversationRow> => {
-      const full = await conversationAt(ctx, at, me, c.id).catch(() => c), names: Names = full.names ?? {}, last = (await messagesOf(ctx, at, full, null, 1).catch(() => null))?.messages.at(-1);
+      const full = await conversationAt(ctx, at, me, c.id).catch(() => c), names: Names = full.names ?? {}, last = (await messagesOf(ctx, at, full, null, 1, undefined, true).catch(() => null))?.messages.at(-1);
       return { conversation: c.id, kind: KIND[c.kind], title: conversationTitle(c, names, me), ...(where(c) ? { where: where(c) } : {}), unread: unreadOf(c, me), lastAt: new Date(c.lastAt).toISOString(), ...(last ? { last: { from: last.from, text: previewText(last.text, names) } } : {}) };
     }));
     return { conversations, ...(rows.length > top.length ? { more: rows.length - top.length } : {}), untrusted: TEAM_WORDS };
@@ -101,10 +101,24 @@ async function calledSo(ctx: WorkerCtx, at: Place, c: MailItem, me: Address, to:
   if (![title, full(c)].some((n) => same(n, to)) || twice(to)) throw coded("invalid_input", `That conversation is called “${name}”. Ask again with that as to.`);
 }
 
+/** One message of a conversation by its number, as it stands now. */
+async function messageAt(ctx: WorkerCtx, at: Place, c: MailItem, seq: number): Promise<Message> {
+  const r = await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(c.id)}/messages?since=${seq - 1}&limit=1`));
+  const m = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).find((x) => x?.conversation === c.id && x.seq === seq);
+  if (!m) throw coded("not_found", `There is no message ${seq} in this conversation.`);
+  return m;
+}
+/** The words the card shows of a message have to be what it says now. */
+function saysStill(m: Message, c: MailItem, said: unknown, field: string): void {
+  if (flat(String(said ?? "")) !== flat(words(m.body, c.names ?? {}))) throw coded("invalid_input", `That is not what the message says now. Read the conversation again, and give ${field} exactly as it stands there.`);
+}
+
 /** Write to a teammate, or in a conversation the person is in. `to` is what the card shows, so it has to be who gets it. */
-export async function sendMessage(ctx: WorkerCtx, input: { to?: unknown; conversation?: unknown; text?: unknown; mention?: unknown }): Promise<{ sent: true; to: string; conversation: string; seq: number }> {
+export async function sendMessage(ctx: WorkerCtx, input: { to?: unknown; conversation?: unknown; text?: unknown; mention?: unknown; replyTo?: unknown; answering?: unknown }): Promise<{ sent: true; to: string; conversation: string; seq: number }> {
   const text = saidBy(input.text, "The message", COMMENT_MAX, true), to = saidBy(input.to, "to", 200, true);
   const at = await placeOf(ctx), me = userAddress(at.me.id) as Address;
+  const one = input.replyTo === undefined ? null : seqOf(input.replyTo);
+  if ((one === null) !== (input.answering === undefined) || (one !== null && input.conversation === undefined)) throw coded("invalid_input", "To answer one message, give conversation, replyTo (its number) and answering (its words) together.");
   let c: MailItem | null;
   if (input.conversation === undefined) {
     if (input.mention !== undefined) throw coded("invalid_input", "mention is for a channel. A direct message reaches the person it is to.");
@@ -122,9 +136,12 @@ export async function sendMessage(ctx: WorkerCtx, input: { to?: unknown; convers
     if (others(c, me).some((a) => c?.origins?.[a] !== "org")) throw coded("forbidden", "Somebody outside the organisation reads that conversation, so it is answered in Mini, in Portal's Messages.");
     if (!canWrite(c, me)) throw coded("forbidden", `${at.me.name} may read there but not write.`);
   }
+  const answered = one === null ? null : await messageAt(ctx, at, c, one);
+  if (answered?.removed) throw coded("not_found", "That message was taken back, so there is nothing to answer.");
+  if (answered) saysStill(answered, c, input.answering, "answering");
   const body = encodeMentions(text, await mentioned(ctx, at, text, input.mention));
   try {
-    const m = parseMessage((await portal<{ message?: unknown }>(ctx, "POST", orgPath(at, `conversations/${enc(c.id)}/messages`), { body, clientId: `platform-${newId()}` }))?.message);
+    const m = parseMessage((await portal<{ message?: unknown }>(ctx, "POST", orgPath(at, `conversations/${enc(c.id)}/messages`), { body, clientId: `platform-${newId()}`, ...(answered ? { replyTo: answered.id } : {}) }))?.message);
     if (!m) throw coded("not_found", "The Portal did not answer properly, so it is not known whether that was sent. Read the conversation before you try again.");
     return { sent: true, to, conversation: c.id, seq: m.seq };
   } catch (e) { throw refusedFor(e, "read_only") ? coded("forbidden", `${at.me.name} may read there but not write.`) : e; }
@@ -137,11 +154,9 @@ async function ownMessage(ctx: WorkerCtx, input: OneMessage): Promise<{ at: Plac
   const c = await conversationAt(ctx, at, me, idOf(input.conversation));
   if (!isTalk(c)) throw coded("invalid_input", "That is the discussion of an item. It is changed in Mini, beside the item.");
   await calledSo(ctx, at, c, me, to);
-  const r = await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(c.id)}/messages?since=${seq - 1}&limit=1`));
-  const m = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).find((x) => x?.conversation === c.id && x.seq === seq);
-  if (!m) throw coded("not_found", `There is no message ${seq} in this conversation.`);
+  const m = await messageAt(ctx, at, c, seq);
   if (m.from !== me) throw coded("forbidden", `Only the person who wrote a message can change it, and ${at.me.name} did not write that one.`);
-  if (!m.removed && flat(String(input.was ?? "")) !== flat(words(m.body, c.names ?? {}))) throw coded("invalid_input", "That is not what the message says now. Read the conversation again, and give was exactly as it stands there.");
+  if (!m.removed) saysStill(m, c, input.was, "was");
   return { at, c, m, path: orgPath(at, `conversations/${enc(c.id)}/messages/${enc(m.id)}`) };
 }
 /** A Portal from before messages could be changed does not know the way there. The message itself was just read, so it is there. */
