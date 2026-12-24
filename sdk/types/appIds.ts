@@ -1,0 +1,52 @@
+// The ids of the apps that come with Mini, written once. Code that has to name one of them says `MINI.notes`, so an id that
+// changes or an app that goes is one line here and a type error everywhere else. `node scripts/check-app-ids.mjs` holds this list
+// to the manifests in apps/, one line each, and counts ids spelled out anywhere else. No imports: every end loads it.
+
+export const agent = "dev.mini.agent";
+export const articles = "dev.mini.articles";
+export const belongings = "dev.mini.belongings";
+export const bills = "dev.mini.bills";
+export const browser = "dev.mini.browser";
+export const builder = "dev.mini.builder";
+export const canvas = "dev.mini.canvas";
+export const capital = "dev.mini.capital";
+export const checkin = "dev.mini.checkin";
+export const chores = "dev.mini.chores";
+export const cookbook = "dev.mini.cookbook";
+export const countdowns = "dev.mini.countdowns";
+export const creative = "dev.mini.creative";
+export const dashboard = "dev.mini.dashboard";
+export const editor = "dev.mini.editor";
+export const engineChromium = "dev.mini.engine.chromium";
+export const files = "dev.mini.files";
+export const flashcards = "dev.mini.flashcards";
+export const focus = "dev.mini.focus";
+export const habits = "dev.mini.habits";
+export const invoices = "dev.mini.invoices";
+export const island = "dev.mini.island";
+export const keepintouch = "dev.mini.keepintouch";
+export const moldable = "dev.mini.moldable";
+export const notes = "dev.mini.notes";
+export const people = "dev.mini.people";
+export const platform = "dev.mini.platform";
+export const portal = "dev.mini.portal";
+export const qrcodes = "dev.mini.qrcodes";
+export const reader = "dev.mini.reader";
+export const recipes = "dev.mini.recipes";
+export const remote = "dev.mini.remote";
+export const schedule = "dev.mini.schedule";
+export const sharedcosts = "dev.mini.sharedcosts";
+export const spending = "dev.mini.spending";
+export const sysmon = "dev.mini.sysmon";
+export const tables = "dev.mini.tables";
+export const teamboard = "dev.mini.teamboard";
+export const terminal = "dev.mini.terminal";
+export const testing = "dev.mini.testing";
+export const texttools = "dev.mini.texttools";
+export const themeDusk = "dev.mini.theme-dusk";
+export const trips = "dev.mini.trips";
+export const vault = "dev.mini.vault";
+export const vehicles = "dev.mini.vehicles";
+export const voice = "dev.mini.voice";
+export const watchread = "dev.mini.watchread";
+export const workouts = "dev.mini.workouts";

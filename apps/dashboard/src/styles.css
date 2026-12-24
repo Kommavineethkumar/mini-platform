@@ -1060,6 +1060,7 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .wk-on.cu-near { color: var(--ink); }
 .wk-what { position: relative; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .wk-over { color: var(--muted); }
+.wk-foot { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); line-height: var(--lh); }
 .wk-go { display: inline; padding: var(--sp-05) var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .wk-go:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 :root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line, .wk-lines) { animation: none; }

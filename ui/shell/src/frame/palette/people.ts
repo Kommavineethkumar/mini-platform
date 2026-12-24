@@ -1,6 +1,7 @@
 // A teammate, someone from Keep in touch or one of your own contacts (People), as a row of the launcher: what Return does with them, the Actions menu, where the rows
 // stand in the list, and what the words "tasks for Sam", "message Sam", "call Sam" and "task for Sam: send budget" become.
 // Pure: usePeople.ts holds the answers and does what is picked here.
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "../../state/crossSearch";
 import { parseQuickAdd, type DateOrder, type QuickTask } from "../../state/quickAdd";
@@ -110,7 +111,7 @@ export function taskFor(m: Named | null, actions: readonly ActionInfo[], now: nu
 }
 
 /** The apps that hold people, and the rows of the same person among the things found in those apps. */
-export const KEPT_APP = "dev.mini.keepintouch", CONTACTS_APP = "dev.mini.people";
+export const KEPT_APP = MINI.keepintouch, CONTACTS_APP = MINI.people;
 const inTheirApp = (p: FoundPerson): string[] => [...(p.from === "kept" || p.kept ? [`thing:${KEPT_APP}:${p.kept ?? p.id}`] : []), ...(p.card ? [`thing:${CONTACTS_APP}:${p.card.id}`] : [])];
 
 const taskItem = (h: CrossHit): PaletteItem => ({ id: h.id, kind: "task", title: h.title, sub: h.sub, icon: "kanban", data: h });

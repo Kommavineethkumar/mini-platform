@@ -212,6 +212,18 @@ fn run(call: CapCall) -> MiniResult<Value> {
                     ));
                 }
             }
+            // A safe save says what it read: a file that somebody else wrote since then stays as they left it. Looked at right here,
+            // with no way to the app and back in between.
+            if let Some(was) = args.get("was").filter(|w| !w.is_null()) {
+                let now = std::fs::symlink_metadata(&to).ok().map(|md| json!({ "size": md.len(), "mtime": ms(md.modified()) }));
+                if now.is_none_or(|n| n["size"] != was["size"] || n["mtime"] != was["mtime"]) {
+                    return Err(MiniError::new(
+                        ErrorCode::Conflict,
+                        "the file at the destination was changed meanwhile",
+                    )
+                    .with_detail(json!({ "reason": "changed" })));
+                }
+            }
             // A file written beside another and put in its place (a safe save) must not be easier to read than the one it replaces.
             #[cfg(unix)]
             if to_exists && from_md.is_file() {

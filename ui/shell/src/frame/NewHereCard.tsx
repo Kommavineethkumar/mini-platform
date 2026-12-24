@@ -17,6 +17,7 @@ import { explained } from "../state/teamWords";
 import { openWord, openWords, teamWords, wordsIn } from "../state/teamWordsStore";
 import { addAllWords } from "../state/teamApps";
 import { addTeamApps, addingApps, appsMissing } from "../state/teamAppsStore";
+import { finished } from "../state/wrapUpStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
 import { since } from "./KickOffCard";
@@ -79,7 +80,8 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {/* Nobody has made anything here yet: one way to begin, the same as the line this card holds back. */}
         {start && <Button size="sm" kind="primary" onClick={() => openStarters(start)}>Start with first tasks and notes…</Button>}
-        {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
+        {/* A finished project's own card, under this one, has the same button. */}
+        {past && !finished.value && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
         {appsMissing.value.length > 0 && <Button size="sm" disabled={addingApps.value} onClick={() => void addTeamApps()}>{addingApps.value ? "Adding…" : addAllWords(appsMissing.value)}</Button>}
         {/* The list of people says who to ask about what too, so one of the two is enough here. */}
         {others ? <Button size="sm" onClick={() => openTeam()}>Meet your team</Button> : asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}

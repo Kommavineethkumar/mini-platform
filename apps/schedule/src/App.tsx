@@ -126,7 +126,7 @@ import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form"
 import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { occurrenceNext, projectKey, readEventNext, type EventNext } from "./projectEvents";
-import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, bareId, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
+import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, keptShared, originHere, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, eventToTask, onDay, whenWords } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
@@ -251,9 +251,7 @@ const toast = (text: string, failed = false): void => { try { if (failed) mini.u
  *  unless that is a shape on this place's own board, which everyone there can open. */
 const keptIn = (target: Room, value: ScheduleEvent): ScheduleEvent => {
   if (target.scope.kind === "personal") return value;
-  const { from, ...rest } = withoutAbout(value), { workspaceId, projectId } = target.scope;
-  const shown = sharedOrigin(from, { workspace: bareId(workspaceId), project: projectId });
-  return shown ? { ...rest, from: shown } : rest;
+  return keptShared(withoutAbout(value), { workspace: target.scope.workspaceId, project: target.scope.projectId });
 };
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -1614,7 +1612,7 @@ export function App() {
 
   /** The event with where it was made from: on it when nobody else can write there or when everyone can go there, else what this device kept. */
   const withFrom = (s: Stored): ScheduleEvent => {
-    const own = s.private || scope.kind === "personal", told = own ? null : sharedOrigin(s.value.from, { workspace: scope.workspaceId, project: scope.projectId });
+    const own = s.private || scope.kind === "personal", told = own ? null : originHere(s.value, { workspace: scope.workspaceId, project: scope.projectId });
     const from = own ? s.value.from : told ? { ...told, title: s.value.title } : originOf(s.id), { from: _said, ...value } = s.value;
     return from ? { ...value, from } : own ? s.value : value;
   };
@@ -1904,7 +1902,8 @@ export function App() {
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
-    if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
+    // A copy is shown where it is: a search it does not match would leave it out.
+    if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); if (q && !matches(value, q)) setQuery(""); }
     // On a day that is not on screen, or left out by the search, nothing would tell that it was saved: the message does, and its button goes there.
     else if (typeof mini.ui.toast === "function" && ((q && !matches(value, q)) ||
       expandEvents([{ id: request.id, value, private: false, readOnly: false }], { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) }).length === 0)) {
@@ -1988,7 +1987,9 @@ export function App() {
     await bring.follow(bringTo(s.id, s.private, false, "").event, bringTo(s.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
     otherDays();
-    setSpoken(`Saved “${value.title}”.`);
+    // Nothing in the calendar shows who else sees an event, so a change of that is said where everybody can read it.
+    if (typeof mini.ui.toast === "function") mini.ui.toast(toPrivate ? `Only you see “${value.title}” now` : `Everyone in ${place} sees “${value.title}” now`);
+    else setSpoken(`Saved “${value.title}”.`);
   };
 
   const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string) => {

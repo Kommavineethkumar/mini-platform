@@ -1,5 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
+import * as MINI from "@mini/types/appIds";
 import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, ROOM_PASTE_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { readBesideItem, type BesideItem } from "@mini/sdk/besideItem";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
@@ -1129,7 +1130,7 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
 export const requestFromApp = (r: Pick<ApprovalRequest, "actor">, appId: string): boolean =>
   (r.actor?.kind === "agent" || r.actor?.kind === "app") && r.actor.appId === appId;
 
-export const AGENT_APP = "dev.mini.agent", CANVAS_APP = "dev.mini.canvas";
+export const AGENT_APP = MINI.agent, CANVAS_APP = MINI.canvas;
 /** `forAgent`: Live board is on, so Canvas holds the board on which the Agent asks (a chat's own, apps/canvas useRun.tsx). */
 export interface AskPlace { forAgent?: boolean }
 /** The request is `appId`'s own, or the Agent's while Canvas shows it on the chat's board. No other app speaks for another. */

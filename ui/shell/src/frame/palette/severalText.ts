@@ -1,5 +1,6 @@
 // "Send to…" for several picked things: what is said of them ("3 notes and 1 page"), and the one text they make for an app that
 // opens on what it is given. Pure. What each holds was read by sendContent.ts; groupSend.ts sends it.
+import * as MINI from "@mini/types/appIds";
 import { itemLink } from "@mini/types/itemLink";
 import type { CrossHit } from "../../state/crossSearch";
 import type { Sending } from "./sendContent";
@@ -10,7 +11,7 @@ import { markdownLink, named } from "./hitActions";
 export interface Part { hit: CrossHit; got: Sending }
 export interface Left { hit: CrossHit; why: string }
 
-const NOTES = "dev.mini.notes", AGENT = "dev.mini.agent", BOARD = "dev.mini.teamboard";
+const NOTES = MINI.notes, AGENT = MINI.agent, BOARD = MINI.teamboard;
 /** The host's limit for a text (sendContent.ts), with room for the headings of the last one. */
 const TEXT_MAX = 1024 * 1024 - 4096;
 /** Reasons listed in the chooser; the rest are counted. */
