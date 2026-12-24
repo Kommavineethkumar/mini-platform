@@ -132,6 +132,28 @@ describe("in the review panel", () => {
     expect(JSON.stringify(space.entries())).toContain("The totals on page 2 are last year's");
   });
 
+  it("keeps the line being written when a newer revision opens, and asks before the panel closes with it", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini), LINE = "The totals on page 2 are last year's";
+    await ben.press("Needs changes…");
+    await ben.type(ben.root.querySelector("#look-line"), LINE);
+    portal.revise();
+    await ben.press("Refresh comments");
+    await ben.says("Open revision 2 to say how it looks.");
+    await ben.press("Open revision 2");
+    await ben.says("Revision 2 of 2");
+    expect(ben.root.querySelector<HTMLInputElement>("#look-line")?.value).toBe(LINE);
+
+    await ben.key(ben.root.querySelector(".rev-line"), "Escape");
+    await ben.says("Close review?");
+    await ben.press("Keep editing");
+    await ben.press("Say it needs changes");
+    await ben.says("You looked: needs changes");
+    expect(space.entries().find((e) => e.id === "answer:ben:review")?.value).toMatchObject({ answers: [{ rev: 2, says: "changes", line: LINE }] });
+    await ben.key(ben.root.querySelector(".rev-line"), "Escape");
+    expect(ben.root.textContent).not.toContain("Close review?");
+  });
+
   it("says so when the project can hold no more, and when a press did not go through", async () => {
     askFor(["Ben"]);
     const ben = await open(reviewMini(space, portal, "Ben"));
