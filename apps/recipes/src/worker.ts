@@ -906,6 +906,7 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
       }
       const { history: _h, ...plain } = cur;
       await saveRoutine(ctx, plain);
+      if (isRecordRoutine(plain)) await syncLook(ctx, plain, { kv, tz: plain.tzOffsetMinutes }).catch(() => undefined); // switched on again, it starts from then
     }
     // what the host fires for a made app's record is a look, not a run: its times say nothing to the person
     if (h && isRecordRoutine(cur)) { out.push({ ...cur, host: { ...h, nextAt: null, lastAt: null, lastStatus: null, runs: cur.history.length } }); continue; }

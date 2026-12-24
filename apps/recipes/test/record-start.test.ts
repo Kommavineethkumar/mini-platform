@@ -230,6 +230,11 @@ it("counts from when it is switched on, keeps what it knows through another chan
   await t.act(ADD, { name: "On" }); await t.save({ ...t.routine, label: "Other name" });
   await t.look();
   expect(t.tasks).toEqual(["Follow up: On"]);
+  // the host paused it (its looks failed): what happens until it is switched on again does not count either
+  t.sched.set("rt_1", { id: "rt_1", enabled: false, pausedReason: "Paused after 5 failed runs", nextAt: null });
+  await worker["recipes.routines.list.v1"]({} as never, t.ctx);
+  await t.act(ADD, { name: "While paused" }); t.wait(); await worker["recipes.routine.resume.v1"]({ id: "rt_1" } as never, t.ctx); await t.look();
+  expect(t.tasks).toEqual(["Follow up: On"]);
   t.leave(); await t.look();
   expect(t.store.get(`${KEY.routine}rt_1`)).toMatchObject({ enabled: false, pausedReason: "Customer list isn’t here, or no longer keeps customers." });
 });
