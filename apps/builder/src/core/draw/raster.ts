@@ -231,8 +231,11 @@ export function rasterise(shapes: readonly Shape[], view: readonly [number, numb
   const find = (all: readonly Shape[]) => { for (const s of all) { if (s.attrs.id) defs.set(s.attrs.id, s); find(s.children); } };
   find(shapes);
 
-  const lay = (paint: Paint, a: number) => {
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  /** Lays what the mask holds, inside `[left, top, right, bottom]` in samples: only there is there anything to look at or to clear. */
+  const lay = (paint: Paint, a: number, [left, top, right, bottom]: readonly [number, number, number, number]) => {
+    const near = (n: number, most: number) => Math.max(0, Math.min(most, Math.floor(n / SAMPLES)));
+    const fromX = near(left - 1, w - 1), toX = near(right + 1, w - 1), fromY = near(top - 1, h - 1), toY = near(bottom + 1, h - 1);
+    for (let y = fromY; y <= toY; y++) for (let x = fromX; x <= toX; x++) {
       let hit = 0;
       for (let v = 0; v < SAMPLES; v++) { const row = (y * SAMPLES + v) * sw + x * SAMPLES; for (let u = 0; u < SAMPLES; u++) hit += mask[row + u]; }
       if (!hit) continue;
@@ -241,7 +244,7 @@ export function rasterise(shapes: readonly Shape[], view: readonly [number, numb
       for (let j = 0; j < 3; j++) rgb[i * 3 + j] = (c[j] * over + rgb[i * 3 + j] * alpha[i] * (1 - over)) / out;
       alpha[i] = out;
     }
-    mask.fill(0);
+    mask.fill(0, fromY * SAMPLES * sw, (toY + 1) * SAMPLES * sw);
   };
   type Drawn = { fill: string; stroke: string; width: number; fillA: number; strokeA: number; a: number; m: Matrix; rule: string };
   const walk = (s: Shape, up: Drawn) => {
@@ -254,13 +257,15 @@ export function rasterise(shapes: readonly Shape[], view: readonly [number, numb
     if (s.tag === "g") { for (const c of s.children) walk(c, now); return; }
     const own = linesOf(s);
     if (!own.length) return;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     const lines = own.map(({ pts, closed }) => {
       const to: number[] = [];
       for (let i = 0; i < pts.length; i += 2) {
         const x = pts[i], y = pts[i + 1];
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-        to.push(now.m[0] * x + now.m[2] * y + now.m[4], now.m[1] * x + now.m[3] * y + now.m[5]);
+        const px = now.m[0] * x + now.m[2] * y + now.m[4], py = now.m[1] * x + now.m[3] * y + now.m[5];
+        left = Math.min(left, px); right = Math.max(right, px); top = Math.min(top, py); bottom = Math.max(bottom, py);
+        to.push(px, py);
       }
       return { pts: to, closed };
     });
@@ -272,9 +277,13 @@ export function rasterise(shapes: readonly Shape[], view: readonly [number, numb
       return () => [c[0], c[1], c[2], 1];
     };
     const body = s.tag === "line" ? null : paintOf(now.fill);
-    if (body) { fill(mask, sw, sh, lines, now.rule === "evenodd"); lay(body, now.a * now.fillA); }
+    if (body) { fill(mask, sw, sh, lines, now.rule === "evenodd"); lay(body, now.a * now.fillA, [left, top, right, bottom]); }
     const edge = now.width > 0 ? paintOf(now.stroke) : null;
-    if (edge) { stroke(mask, sw, sh, lines, (now.width * Math.sqrt(Math.abs(now.m[0] * now.m[3] - now.m[1] * now.m[2]))) / 2); lay(edge, now.a * now.strokeA); }
+    if (edge) {
+      const half = (now.width * Math.sqrt(Math.abs(now.m[0] * now.m[3] - now.m[1] * now.m[2]))) / 2;
+      stroke(mask, sw, sh, lines, half);
+      lay(edge, now.a * now.strokeA, [left - half, top - half, right + half, bottom + half]);
+    }
   };
   const start: Drawn = { fill: "black", stroke: "none", width: 1, fillA: 1, strokeA: 1, a: 1, m: [k, 0, 0, k, 0, 0], rule: "nonzero" }; // style-ok: what SVG paints when nothing is said, not Builder's look
   for (const s of shapes) walk(s, start);

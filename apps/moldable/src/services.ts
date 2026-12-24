@@ -1,7 +1,11 @@
 // What the UI needs from its surroundings. `main.tsx` builds these from the Mini SDK; tests pass in-memory fakes.
 import type { Session } from "./core/session";
+import type { MiniShared } from "@mini/sdk";
 import type { FolderGate } from "./folderGate";
 import type { OpenPages } from "./openPages";
+import type { TeamBook } from "./teamBook";
+import type { TeamPins } from "./teamPins";
+import type { TeamViews } from "./teamViews";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
@@ -51,6 +55,8 @@ export interface Services {
   folder?: FolderAccess;
   /** The pages, code files and script open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
   openPages?: OpenPages;
+  /** What the team shares: notebook pages, results pinned to them, and views. Absent outside Mini. */
+  team?: TeamAccess;
   /**
    * Tells which storage key another view, the worker or this view changed; no key when any may have (words were missed). Returns
    * a function that stops it. Absent where storage sends no word.
@@ -64,6 +70,25 @@ export interface FolderAccess {
   openLibrary(): void;
   /** Opens Settings where a workspace gets its folder. */
   chooseFolder?(): void;
+}
+
+export interface TeamAccess {
+  /** The team this Moldable is open in, or null in a personal workspace. */
+  where(): { key: string; name: string } | null;
+  onWhere(f: () => void): () => void;
+  /** The notebook pages it shares. */
+  open(): Promise<TeamBook>;
+  /** The views it shares (teamViews.ts). */
+  openViews(): Promise<TeamViews>;
+  /** The results people pinned to its pages (teamPins.ts). */
+  openPins(): Promise<TeamPins>;
+  /**
+   * A workbench for scripts others wrote, apart from the person's own: such a script sees none of the variables from Play, puts no
+   * example among theirs, and a view it defines is not saved as a tool until they add it.
+   */
+  session(): Session;
+  /** Naming what is on show to Mini, for who has it open and its discussion (`mini.shared`). Absent where Mini has none of that. */
+  items?: Pick<MiniShared, "show" | "onOpen" | "onInfo" | "discuss"> & { /** Tells whether this view is on screen, now and when it changes. */ onActive(f: (on: boolean) => void): () => void };
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

@@ -29,9 +29,10 @@ import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clea
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
 import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
-import { focusFell } from "./focusFell";
+import { focusFell, useFocusBack } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
+import { setLaterReading } from "../readLater";
 import { StartTeam } from "./StartTeam";
 import { StartLater } from "./StartLater";
 import { useOpens, useStepSettle } from "./rowMotion";
@@ -839,8 +840,8 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
         </section>
       )}
       {!privateTab && !viewer?.agent && <StartTeam onAll={() => onOpen("mini://readlater")} />}
-      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}
-        onOpen={(url, e) => openPage(url, undefined, e, onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
+      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => { if (viewer?.id) setLaterReading(viewer.id, null); onOpen("mini://readlater"); }} middle={(url) => middleOpens(onOpenBackground, url)}
+        onOpen={(url, e, copy) => openPage(url, undefined, e, copy && viewer?.id ? () => { if (viewer.id) setLaterReading(viewer.id, copy); onOpen("mini://readlater"); } : onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
       {fresh && (
         <div class="start-import" data-flip-key="import">
           <ImportBookmarksButton kind="ghost" />
@@ -1517,6 +1518,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     // The first two rows are All bookmarks and Unfiled.
     rows[Math.min(at + 2, rows.length - 1)]?.focus({ preventScroll: true });
   }, [deletingFolder, folderGone]);
+  // The name of a new folder waits while it is saved, and Add with it: the keyboard comes back to the field, for the next name.
+  useFocusBack(creating, () => foldersBox.current?.querySelector<HTMLElement>(".bm-new input"));
+  // Open all and Open as a group wait until their tabs are open.
+  useFocusBack(opening);
   // A bookmark filed out of the folder in view takes its folder picker with it: focus goes to the bookmark now in its place.
   const movedRow = useRef<number>();
   useLayoutEffect(() => {
@@ -1531,12 +1536,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
-    if (removed || moved || several || id === undefined) return;
+    if (removed || moved || several || renamed || id === undefined) return;
     broughtBack.current = undefined;
     if (!focusFell()) return;
-    const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id);
+    const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id)
+      ?? foldersBox.current?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(id)}"] button.row`);
     (row ?? bookmarksHeading.current)?.focus({ preventScroll: true });
-  }, [removed, moved, several]);
+  }, [removed, moved, several, renamed]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1574,6 +1580,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
         if (r.kind === "folder" && !changedAgain && now !== undefined && now !== r.to) return "duplicate-folder";
         setRenaming(null);
       }
+      if (undoing) broughtBack.current = r.id;
       if (changedAgain) {
         setRenamed(null);
         setFolderProblem(`That ${r.kind} was renamed again. Kept its current name.`);
@@ -1627,6 +1634,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const removeFolder = async (reviewed: BookmarkFolder) => {
     if (folderWrite.current) return;
     folderWrite.current = true;
+    deletedFolderAt.current = b.folders.indexOf(reviewed);
     setDeletingFolder(true);
     setFolderProblem("");
     try {

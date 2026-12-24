@@ -1,9 +1,9 @@
 // "Save to Notes": the capture sheet (manifest view `capture`). Another app hands over a page or some text; the person
 // chooses what is kept and where, and nothing is saved until they press Save. Logic in capture.ts and store.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { mini, parseIntentBack } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Button, Field, Icon, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Field, Icon, LinkButton, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
 import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
@@ -36,7 +36,7 @@ export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: str
 export function sourceWords(c: Capture): string {
   // Only the Browser has private tabs to speak of.
   if (c.url) return `The page address and title are kept as the source.${fromBrowser(c) ? " Private tabs cannot be saved." : ""}`;
-  if (c.doc) return "The file's path and page are kept as the source.";
+  if (c.doc) return `The file's path${c.doc.web ? ", page and web address" : " and page"} are kept as the source.`;
   if (c.cites) return "A link back to where this came from is kept with a new note.";
   if (c.title || appLabel(c)) return "Where it came from is kept as the source.";
   return "";
@@ -60,8 +60,10 @@ type CaptureHandoff = {
   choose(offer: CaptureOffer, replace: boolean, keyboardFrom?: HTMLButtonElement): boolean;
 };
 
+const readBack = (value: unknown) => (value === undefined ? null : parseIntentBack(value));
+
 export function CaptureView() {
-  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params), n: 0 }));
+  const [held, setHeld] = useState<HeldCapture>(() => ({ capture: parseCapture(mini.view?.params, readBack), n: 0 }));
   const latest = useRef(held);
   const mounted = useRef(false);
   const busy = useRef(false);
@@ -100,7 +102,7 @@ export function CaptureView() {
     mounted.current = true;
     const off = mini.on("command", ({ name, args }) => {
       if (name !== "view.params" || !mounted.current || busy.current) return;
-      const next = parseCapture(args);
+      const next = parseCapture(args, readBack);
       if (!next) return;
       if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
       else replace(next);
@@ -139,7 +141,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     setLine(next);
   };
   const [place, setPlace] = useState<Place>("mine");
-  const [existing, setExisting] = useState(false);
+  const [existing, setExisting] = useState(capture.into === "existing");
   const [target, setTarget] = useState<Target | null>(null);
   // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
   const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);
@@ -209,7 +211,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
 
   const modes = captureModes(capture);
   const preview = previewOf(capture, mode);
-  const from = sourceLine(capture);
+  const from = sourceLine(capture), { back } = capture;
   const needsMore = line !== "" || place !== "mine" || existing;
   const showPicture = useLabSwitch("labsPictures");
   const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
@@ -287,7 +289,8 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     <div class="capture mini-root" ref={rootRef}>
       <header class="capture-head">
         <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
-        {from && <div class="muted capture-sm capture-from">{from}</div>}
+        {from && <div class="muted capture-sm capture-from">{back && capture.fromApp
+          ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: capture.fromApp ?? "", view: back.view, params: back.params }); }}>{from}</LinkButton> : from}</div>}
         {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
       </header>
 

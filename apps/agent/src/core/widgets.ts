@@ -163,7 +163,8 @@ export function needsYouWidget(waiting: Run[], input: { limit?: number } | undef
       until: s.requestExpiresAt ?? Infinity, at: s.startedAt,
       item: {
         id: s.request ?? s.id, title: line(s.ask?.prompt || s.title, 140), subtitle: [lapses(s, now), line(name, 60)].filter(Boolean).join(" · "), badge: s.ask ? "Answer" : "Decide",
-        tint: "warn" as const, time: s.startedAt, icon: "hand", ...face(r),
+        // No time beside the badge: a small card needs that room for the question.
+        tint: "warn" as const, icon: "hand", ...face(r),
         open: s.request ? { app: "core", view: "requests", params: { id: s.request } } : chatOf(r.conversationId),
       },
     }));

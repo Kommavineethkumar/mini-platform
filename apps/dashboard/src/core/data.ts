@@ -29,6 +29,13 @@ function action(v: unknown): ActionRef | undefined {
   if (undoId) out.undo = (v.undo as Record<string, unknown>).input === undefined ? { id: undoId } : { id: undoId, input: (v.undo as Record<string, unknown>).input };
   return out;
 }
+/** What an action answered that takes it back (`undo: {action, input}`, docs/CONTRACT.md "Undo from the bar"), or nothing. */
+export function undoAnswer(output: unknown): { id: string; input?: unknown } | undefined {
+  const u = isObj(output) && isObj(output.undo) ? output.undo : undefined;
+  if (!u || typeof u.action !== "string" || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(u.action)) return undefined;
+  if (u.input === undefined) return { id: u.action };
+  return isObj(u.input) && JSON.stringify(u.input).length <= 8 * 1024 ? { id: u.action, input: u.input } : undefined;
+}
 /** The widget's box to type one line into (`WidgetData.add`). */
 function add(v: unknown): AddRef | undefined {
   if (!isObj(v)) return undefined;
@@ -66,6 +73,7 @@ function item(v: unknown): WidgetItem | null {
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
+  if (Array.isArray(v.more)) { const list = v.more.slice(0, 4).map(action).filter((x): x is ActionRef => !!x); if (list.length) it.more = list; }
   if (typeof v.private === "boolean") it.private = v.private;
   return it;
 }
@@ -80,6 +88,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
   const title = str(raw.title, 200); if (title) d.title = title;
   const subtitle = str(raw.subtitle, 300); if (subtitle) d.subtitle = subtitle;
   const updatedAt = fin(raw.updatedAt); if (updatedAt !== undefined) d.updatedAt = updatedAt;
+  const endsAt = fin(raw.endsAt); if (endsAt !== undefined) d.endsAt = endsAt;
   if (typeof raw.private === "boolean") d.private = raw.private;
   if (isObj(raw.glance)) {
     const g: NonNullable<WidgetData["glance"]> = {};

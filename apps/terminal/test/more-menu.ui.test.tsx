@@ -23,6 +23,7 @@ const fixture = vi.hoisted(() => ({
   rename: vi.fn<(id: string, name: string | null) => Promise<void>>(),
   visible: null as null | ((value: boolean) => void),
   profiles: [] as { id: string; name: string }[],
+  selection: "", output: null as string | null, focus: vi.fn(),
 }));
 
 const removeFixtureSession = (id: string) => {
@@ -57,7 +58,8 @@ vi.mock("../src/live", async (actual) => {
     shown = false;
     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
-    term = { getSelection: () => "", cols: 80, rows: 24 };
+    term = { getSelection: () => fixture.selection, getSelectionPosition: () => undefined, cols: 80, rows: 24 };
+    lastOutput() { return fixture.output; }
     clear() {}
     fullText() { return ""; }
     insert(text: string) { fixture.insert(this.id, text); }
@@ -68,7 +70,7 @@ vi.mock("../src/live", async (actual) => {
     place() {}
     show() { this.shown = true; }
     hide() { this.shown = false; }
-    focus() {}
+    focus() { fixture.focus(this.id); }
     safeFit() {}
     scheduleFit() {}
     dispose() { fixture.panes.delete(this.id); }
@@ -97,6 +99,7 @@ afterEach(async () => {
     { id: "one", customName: "First terminal", status: "running" },
     { id: "two", customName: "Second terminal", status: "running" });
   fixture.profiles = [];
+  fixture.selection = ""; fixture.output = null; fixture.focus.mockClear();
 });
 
 const labels = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map(el => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "");
@@ -237,6 +240,16 @@ it("offers Copy and Ask the agent once something is selected", async () => {
   expect(row("Save selection as snippet…")).toBeTruthy();
 });
 
+it("a selection that names lines in files offers them, and the snippet waits behind More", async () => {
+  await start();
+  await act(() => { fixture.panes.get("one")?.onSelection("src/a.ts(3,1): error TS1: No\nsrc/b.ts(4,1): error TS1: No"); });
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  await vi.waitFor(() => expect(row("Open the places in this selection").textContent).toContain("2 lines in files"), { timeout: 5000 });
+  expect(rows().some((r) => r.startsWith("Save selection"))).toBe(false);
+  await act(() => { row("More…").click(); });
+  expect(row("Save selection as snippet…")).toBeTruthy();
+});
+
 const openSelectionMenu = async () => {
   await act(() => fixture.panes.get("one")?.onSelection("some output"));
   await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
@@ -278,4 +291,43 @@ it("waits for the existing action read before announcing failure in an open menu
   expect(fixture.panes.get("one")?.askAvailable?.()).toBe(true);
   expect(fixture.listActions).toHaveBeenCalledTimes(1);
   expect(fixture.sendIntent).not.toHaveBeenCalled();
+});
+
+const oneDone = async (code: number) => { await act(async () => { fixture.panes.get("one")?.onCommandStart?.("one"); }); await act(async () => { fixture.panes.get("one")?.onCommandDone?.(code, "one"); }); };
+
+it("sends the last command's output on with Send to…, beside Export output, only once there is one", async () => {
+  fixture.sendIntent.mockResolvedValue({ ok: true, handler: "x" });
+  await start();
+  await act(() => button("More").click());
+  expect(rows().some(r => r.startsWith("Send to…"))).toBe(false);
+  await act(() => button("More").click());
+  await oneDone(0);
+  fixture.output = "3 passed\n1 failed";
+  await act(() => button("More").click());
+  expect(rows()).toContain("Send to…, What the last command printed");
+  await act(async () => { row("Send to…").click(); });
+  expect(fixture.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
+    text: "```\n3 passed\n1 failed\n```", title: "Output from First terminal", back: { view: "main", params: { sessionId: "one", seam: true } },
+  } });
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
+it("sends only the selection when there is one, from the right-click menu too, and gives the keyboard back when cancelled", async () => {
+  fixture.sendIntent.mockResolvedValue({ ok: false, handler: null, status: "cancelled" });
+  await start();
+  await oneDone(0);
+  fixture.output = "everything";
+  fixture.selection = "just this";
+  await act(() => button("More").click());
+  expect(rows()).toContain("Send to…, Only the output you selected");
+  await act(() => button("More").click());
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  expect(rows()).toContain("Send to…");
+  expect(rows().at(-1)).toMatch(/^Close this pane/);
+  fixture.focus.mockClear();
+  await act(async () => { row("Send to…").click(); });
+  expect(fixture.sendIntent.mock.calls[0]?.[0]).toMatchObject({ data: { text: "```\njust this\n```" } });
+  expect(JSON.stringify(fixture.sendIntent.mock.calls)).not.toContain("everything");
+  await vi.waitFor(() => expect(fixture.focus).toHaveBeenLastCalledWith("one"));
+  expect(fixture.toastError).not.toHaveBeenCalled();
 });

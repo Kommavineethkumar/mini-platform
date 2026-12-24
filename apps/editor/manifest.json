@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.11.0",
+  "version": "1.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -322,6 +322,25 @@
       "handler": "worker"
     },
     {
+      "id": "editor.widget.changes.v1",
+      "title": "Changes to commit widget",
+      "description": "How many files in the workspace folder changed since the last git commit, and on which branch, as a widget. It only reads git.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "editor.launcher.recent.v1",
       "title": "Open recent files in the launcher",
       "description": "The files opened in the Editor as a screen of Mini's launcher. To read them, use editor.files.recent.v1.",
@@ -435,6 +454,11 @@
       "view": "main"
     },
     {
+      "intent": "open.places",
+      "title": "Open the places in a text",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -536,7 +560,7 @@
           }
         ],
         "footer": {
-          "text": "182 files",
+          "text": "Open the Editor",
           "open": {
             "app": "dev.mini.editor",
             "view": "main"
@@ -572,7 +596,7 @@
         "kind": "list",
         "title": "Recent files",
         "value": 3,
-        "subtitle": "recent files",
+        "subtitle": "files",
         "items": [
           {
             "id": "src/App.tsx",
@@ -629,6 +653,106 @@
         "glance": {
           "text": "3 recent files",
           "icon": "code"
+        }
+      }
+    },
+    {
+      "id": "changes",
+      "title": "Changes to commit",
+      "description": "For a folder kept in git: the files that changed since the last commit, the branch, and what waits to be sent.",
+      "action": "editor.widget.changes.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "privacy": "private",
+      "needs": [
+        "host.git"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Changes to commit",
+        "private": true,
+        "value": 4,
+        "subtitle": "files on main",
+        "glance": {
+          "text": "4 files to commit",
+          "icon": "code"
+        },
+        "items": [
+          {
+            "id": "README.md",
+            "title": "README.md",
+            "icon": "doc",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "README.md"
+              }
+            }
+          },
+          {
+            "id": "src/App.tsx",
+            "title": "App.tsx",
+            "subtitle": "src",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/App.tsx"
+              }
+            }
+          },
+          {
+            "id": "src/core/grid.ts",
+            "title": "grid.ts",
+            "subtitle": "src/core · New",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/core/grid.ts"
+              }
+            }
+          },
+          {
+            "id": "src/old.ts",
+            "title": "old.ts",
+            "subtitle": "src · Deleted",
+            "icon": "code",
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/old.ts"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "Look and commit · 2 to send",
+          "open": {
+            "app": "dev.mini.editor",
+            "view": "main",
+            "params": {
+              "changes": true
+            }
+          }
         }
       }
     }
@@ -778,6 +902,13 @@
       "default": false
     },
     {
+      "key": "labsTogether",
+      "type": "boolean",
+      "title": "Labs: Edit together",
+      "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsGuides",
       "type": "boolean",
       "title": "Labs: See how code is nested",
@@ -788,7 +919,7 @@
       "key": "labsCommit",
       "type": "boolean",
       "title": "Labs: Review and commit",
-      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -814,6 +945,16 @@
       "ui": {
         "slot": "context-menu"
       }
+    }
+  ],
+  "provides": [
+    {
+      "id": "editor.saved",
+      "version": "1.0.0"
+    },
+    {
+      "id": "editor.front",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

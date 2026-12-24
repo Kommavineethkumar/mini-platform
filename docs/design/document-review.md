@@ -79,6 +79,22 @@ choose *Stop* in the strip over the pages. It is one way: nothing is sent to the
 another revision they have no page here, so Reader says which one they are on and waits. Presence counts one row a person; with two
 windows, the one that moved last. Values from the room are checked: whole numbers in range, names as plain text.
 
+## The review as an item of the team (`apps/reader/src/live/useSharedReview.ts`)
+
+While a review is open, Reader names it to Mini (`mini.shared.show`, the review's id and title), so Mini shows who has it open and offers
+its discussion and *Hand to a teammate*. The title is seen by everyone in the project in front, so it is named only when that project
+is the review's own, in the context and in the rooms' scope: they may all read the review already. Otherwise the name is taken
+back or never given: a PDF of the person's own, a review opened from another project or a whole workspace, a review the
+Portal has refused since, while presenting, and on closing it. The name goes before the next paint.
+
+**One place for each kind of talk.** A comment in the review is about a passage or a page of one revision; the Portal has none for the
+document as a whole. So that is what Mini's discussion is for, and the panel says so: *Discuss the whole document* under the comment form,
+with how many messages there are and how many are new. It shows only while Mini has a discussion for the review.
+
+**Coming back.** A key from Mini is a teammate's word. One that is not 1 to 80 letters, digits, `_` or `-` is not looked up. Any other is
+asked of the Portal as this person, and the newest revision opens as from a review link, also when Reader was started by it. The review
+already in front stays as it is, with what is being written. Gone or not theirs: one line, and the open PDF stays.
+
 ## Review notes on the page (Labs, `labsReviewMarks`, `apps/reader/src/reviewMarks/`)
 
 Off by default. While a review is open, each passage with a comment on the revision shown is underlined (dotted, never covered), with
@@ -94,6 +110,8 @@ follow reading order through the whole revision, so they can shift when a commen
   words cannot be underlined (code, a table, or while Find or a term marks the same text) has a line down its side.
 * Markers are buttons, in the order of the text, named by number, author and passage. There is no key of their own.
 
+With the same switch, whoever shared a review can ask teammates to look at it, and everyone sees who has: [review-looks.md](review-looks.md).
+
 ## Verified
 
 `crates/mini-portal/tests/document_review.rs` covers sharing, a hash mismatch, a passage that is not on the page, a stale revision, a guest
@@ -108,6 +126,7 @@ refused, read-only, another project, a workspace switch, hostile presence, follo
 covers the panel keeping still and New going. `test/review-marks.test.ts` and `test/review-marks.ui.test.tsx` cover the marks: order, sharing, words
 not found, from mark to comment and back in both views, and hostile text. The page scroller is a stand-in there, so the scroll to a mark in a
 real window is not covered.
+`test/shared-review.ui.test.tsx` covers naming the review (its own project only, presenting, refused, another PDF, a switch) and a teammate's link.
 `apps/portal/src/docReview.test.ts` covers the Reader hand-off, the missing-Reader fallback and the Shared view of a revision.
 
 ## Not done
@@ -122,4 +141,5 @@ real window is not covered.
 * Marks are for notes written on the revision shown. A note from another revision is in the panel's list, with where it stands now.
 * A selection made in page view comes from pdf.js's text layer; when it does not match the reading model's text for that page (running
   heads removed, hyphens rejoined) the note becomes a page note, and the panel says so.
-* PDFs over 256 KB cannot be shared for review.
+* PDFs over 256 KB cannot be shared for review. The Portal sets that (`MAX_PDF_BYTES`, `MAX_CONTENT_BYTES`), so Reader cannot raise it; it says so,
+  with the size, before anything is filled in ([review-looks.md](review-looks.md), "The 256 KB limit").

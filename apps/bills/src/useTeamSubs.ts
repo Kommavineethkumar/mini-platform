@@ -2,13 +2,13 @@
 //
 // Changes are made only while the Portal answers. A decision to cancel is one other people act on: made offline it could reach them
 // after the day it was about.
-import type { CollabScope } from "@mini/sdk";
+import type { CollabOp, CollabRoom, CollabScope } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
-import { clean, ended, entryProblem, leftOver, type Me, newId, planned, ROOM, type Row, rowsOf, runsOn, sameSub, sameWords, type Sub, subKey, tell, type Told, useKey, type Value } from "./teamSubs";
+import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, ROOM, type Row, rowsOf, runsOn, sameSub, sameWords, type Sub, subKey, tell, type Past, type Told, useKey, type Value } from "./teamSubs";
 import { explain } from "./useBills";
-import { useTeam, useTeamRoom } from "./useTeamRoom";
+import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
 const SLOW_MS = 10_000;
@@ -52,6 +52,16 @@ export interface TeamSubs {
   use: (row: Row, uses: boolean | undefined) => Promise<void>;
 }
 
+type Room = CollabRoom<Value, never>;
+/** Writes the subscription and what it cost before together. Answers with the subscription's new number. */
+async function both(r: Room, key: string, value: Sub, ifSeq: number, past: Past[]): Promise<number> {
+  const id = pricesKey(key), ops: CollabOp<Value, never>[] = [{ op: "set", id: key, value, ifSeq }];
+  if (past.length) ops.push({ op: "set", id, value: { kind: "prices", past } }); else if (r.get(id)) ops.push({ op: "del", id });
+  let seq = 0;
+  await r.batch(ops, { onApplied: (i, n) => { if (i === 0) seq = n; } });
+  return seq;
+}
+
 /** `onLost`: a change that was on its way when the connection dropped, and was then refused. */
 export function useTeamSubs(workspace: string | undefined, today: string, onLost: () => void): TeamSubs {
   const scope = useTeam(workspace);
@@ -86,20 +96,26 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   async function run<R>(work: (r: NonNullable<typeof room>) => Promise<R>): Promise<R> {
     if (!room || !can) throw problem(viewOnly ? VIEW_ONLY : "The team's list can't be changed just now. Try again when you are back online.", "conflict");
     awaited.current++;
-    try { return await work(room); } catch (e) { throw why(e); } finally { awaited.current--; }
+    // One after the other: what is on the page may still wait for its own answer, and the next change goes over that one.
+    const mine = turn.current.then(() => work(room));
+    turn.current = mine.catch(() => {});
+    try { return await mine; } catch (e) { throw why(e); } finally { awaited.current--; }
   }
+  /** The number of the version the person saw: a change of their own that has been answered since has another one than the page was drawn with. */
+  const seqOf = (r: NonNullable<typeof room>, row: Pick<Row, "key" | "seq" | "sub">): number => { const e = r.get(row.key); return e?.value.kind === "sub" && sameSub(e.value, row.sub) ? e.seq : row.seq; };
   /** Writes the subscription over the version the person saw, and says how to put that one back. */
   const put = (row: Pick<Row, "key" | "seq" | "sub">, next: Sub): Promise<Back> => run(async (r) => {
     if (sameSub(row.sub, next)) return async () => {};
-    const { seq } = await r.update(row.key, next, { ifSeq: row.seq });
+    const { seq } = await r.update(row.key, next, { ifSeq: seqOf(r, row) });
     return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: seq }); });
   });
 
   return {
-    ...(scope ? { team: scope.label.project || scope.label.workspace || "your team" } : {}),
+    ...(scope ? { team: placeName(scope) } : {}),
     me, rows, viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),
@@ -109,15 +125,24 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       return { key, back: () => run((q) => q.remove(key, { ifSeq: seq })) };
     }),
     // Someone may have decided about it while its words were being typed: that is no reason to type them again.
-    change: (row, told) => { const now = room?.get(row.key), on = now?.value.kind === "sub" && sameWords(now.value, row.sub) ? { key: row.key, seq: now.seq, sub: now.value } : row; return put(on, tell(on.sub, told, today)); },
+    change: (row, told) => {
+      const now = room?.get(row.key), on = now?.value.kind === "sub" && sameWords(now.value, row.sub) ? { key: row.key, seq: now.seq, sub: now.value } : row;
+      const next = tell(on.sub, told, today), past = pastAfter(row, told, today);
+      if (past === row.past) return put(on, next);
+      return run(async (r) => {
+        const seq = await both(r, row.key, next, seqOf(r, on), past);
+        return () => run(async (q) => { await both(q, row.key, on.sub, seq, row.past); });
+      });
+    },
     keep: (row) => put(row, planned(row, "keep", me)),
     planCancel: (row) => put(row, planned(row, "cancel", me)),
     cancelled: (row) => put(row, ended(row.sub, today)),
     resume: (row) => put(row, runsOn(row.sub)),
     lookAfter: (row) => put(row, { ...row.sub, owner: { id: me.id, name: me.name } }),
     stop: (row) => run(async (r) => {
-      await r.remove(row.key, { ifSeq: row.seq });
-      return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: q.get(row.key)?.seq ?? 0 }); });
+      await r.remove(row.key, { ifSeq: seqOf(r, row) });
+      if (r.get(pricesKey(row.key))) await r.remove(pricesKey(row.key)).catch(() => { /* whoever wrote it clears it away */ });
+      return () => run(async (q) => { await both(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row.past); });
     }),
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),
   };

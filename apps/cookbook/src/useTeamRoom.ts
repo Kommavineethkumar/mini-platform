@@ -1,7 +1,24 @@
-// The team workspace or project in front, and a room of it that is open while Cookbook is (useSharedList.ts).
+// The team workspace or project in front, and a room of it that is open while Cookbook is (useSharedList.ts,
+// useDinners.ts), with what the person reads when it refuses.
 import { useCollabRoom } from "@mini/kit";
 import { mini, type CollabRoom, type CollabScope } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
+import { dayOf } from "./days";
+import { keepMe } from "./teamCopy";
+
+export const placeName = ({ label }: CollabScope): string => label.project || label.workspace || "your team";
+
+export const problem = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
+/** A room's own error says which it is in `collabCode`; any other error in `code`. */
+export const codeOf = (e: unknown): string | undefined => { const { collabCode, code } = (e ?? {}) as { collabCode?: string; code?: string }; return collabCode ?? code; };
+/** What went wrong with a shared `what`, for a person. The room's own errors speak of entries. */
+export const roomError = (e: unknown, what: string): Error => {
+  const code = codeOf(e);
+  if (code === "collab_conflict") return problem("Someone else just changed this. Look at it again, then try once more.", "conflict");
+  if (code === "collab_forbidden") return problem(`You can look at this ${what} but not change it.`);
+  if (code === "collab_offline" || code === "network_error") return problem("Mini cannot reach your team just now. Try again when you are back online.");
+  return e instanceof Error ? e : new Error("That did not work. Try again.");
+};
 
 const readScope = (): CollabScope | undefined => { try { return mini.collab?.scope(); } catch { return undefined; } };
 
@@ -28,6 +45,8 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
         if (!live || r.scope.key !== place) { r.close(); return; }
         opened = r;
         setRoom(r);
+        // For what is said of it while Cookbook is not open. Not kept: that then says nothing about this team.
+        if (r.scope.self) keepMe(mini.cap, r.scope.key, { id: r.scope.self.id, name: placeName(r.scope) }, dayOf(new Date())).catch(() => {});
       },
       () => { if (live) setUnopened(true); },
     );

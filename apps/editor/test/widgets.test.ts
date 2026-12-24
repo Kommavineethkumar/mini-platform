@@ -70,7 +70,7 @@ describe("projectWidget", () => {
     expect(w.items[1].subtitle).toBeUndefined();
     expect(w.items[3].icon).toBe("code"); // json is code
     expect(w.glance.text).toBe("2 changed today");
-    expect(w.footer.text).toBe("4 files");
+    expect(w.footer.text).toBe("Open the Editor");
   });
   it("one file, nothing today, truncated, many files, hostile names", () => {
     expect(rec(projectWidget({ name: "p", now: NOW, files: [{ path: "a", mtime: NOW - H }] }))).toMatchObject({ value: 1, subtitle: "changed today" });
@@ -170,8 +170,8 @@ describe("the manifest's widgets", () => {
   const m = manifest as any;
   it("passes the install checks", () => expect(checkManifest(m)).toEqual([]));
   it("are none actions with a valid preview under 8 KB, needs inside the app's capabilities, private, and refresh no faster than 30 s", () => {
-    expect(m.widgets.map((w: any) => w.id)).toEqual(["project", "recent"]);
-    const needs: Record<string, string[]> = { project: ["host.fs"], recent: ["storage.kv"] };
+    expect(m.widgets.map((w: any) => w.id)).toEqual(["project", "recent", "changes"]);
+    const needs: Record<string, string[]> = { project: ["host.fs"], recent: ["storage.kv"], changes: ["host.git"] };
     const caps = new Set(m.capabilities.map((c: any) => c.id));
     const views = new Set(m.views.map((v: any) => v.id));
     for (const w of m.widgets) {

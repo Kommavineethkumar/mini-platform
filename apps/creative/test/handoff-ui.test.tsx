@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type FixtureActor = { id: string; name: string };
 type FixtureScope = { key: string; kind: "personal"; label: { workspace: string }; self?: FixtureActor };
 const fx = vi.hoisted(() => ({
-  rooms: new Map<string, unknown>(), openView: vi.fn(), request: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
-  params: null as null | ((p: unknown) => unknown), settings: {} as Record<string, unknown>,
+  rooms: new Map<string, unknown>(), openView: vi.fn(), send: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true, handler: "x", status: "opened" })), request: vi.fn(), apps: [] as unknown, kv: new Map<string, unknown>(),
+  params: null as null | ((p: unknown, h?: unknown) => unknown), settings: {} as Record<string, unknown>,
   actor: undefined as FixtureActor | undefined, scopeListeners: new Set<(s: FixtureScope) => void>(),
 }));
 function fixtureScope(): FixtureScope { return { kind: "personal", key: "k", label: { workspace: "k" }, ...(fx.actor ? { self: fx.actor } : {}) }; }
@@ -23,6 +23,7 @@ vi.mock("@mini/sdk", async (original) => ({
       onScope: (fn: (s: FixtureScope) => void) => { fx.scopeListeners.add(fn); return () => fx.scopeListeners.delete(fn); },
       room: async (name: string) => fx.rooms.get(name) ?? fx.rooms.get("*"),
     },
+    view: { instance: "v_1" }, intents: { send: (r: unknown) => fx.send(r) },
     onViewParams: (fn: (p: unknown) => unknown) => { fx.params = fn; return () => { fx.params = null; }; },
     activeInterval: () => () => {},
     get settings() { return fx.settings; }, on: () => () => {},
@@ -66,7 +67,7 @@ const board = (hidden = false) => fakeRoom([
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
-  fx.rooms.clear(); fx.openView.mockReset(); fx.request.mockReset(); fx.kv.clear(); fx.settings = {}; fx.actor = undefined; fx.scopeListeners.clear();
+  fx.rooms.clear(); fx.openView.mockReset(); fx.send.mockClear(); fx.request.mockReset(); fx.kv.clear(); fx.settings = {}; fx.actor = undefined; fx.scopeListeners.clear();
   fx.apps = [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.builder", enabled: true }];
 });
 afterEach(async () => {
@@ -87,6 +88,11 @@ async function openSession(hidden = false) {
 const openMore = async () => {
   const more = [...root.querySelectorAll<HTMLElement>("header.bar button")].find((b) => b.getAttribute("aria-label") === "More");
   await act(() => { more?.click(); });
+};
+
+/** The recap's "What next" menu, open. */
+const whatNext = async () => {
+  await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "What next")?.click(); });
 };
 
 describe("from a session", () => {
@@ -138,8 +144,8 @@ describe("from a session", () => {
     fx.apps = [];
     await openSession();
     await act(async () => { root.querySelector<HTMLElement>(".recap-toggle")?.click(); });
-    const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")];
-    await act(async () => { buttons.find((b) => b.textContent?.trim() === "Make an app from this")?.click(); });
+    await whatNext();
+    await act(async () => { item("Make an app from this")?.click(); });
     await flush();
     expect(fx.openView).not.toHaveBeenCalled();
     expect(root.querySelector(".creative-notice")?.textContent).toContain("Builder is not installed here. Install it from the Library, then try again.");
@@ -486,7 +492,7 @@ it.each(["More", "Recap", "Closed and reopened"] as const)("retires a pending Ca
       const toggle = root.querySelector<HTMLButtonElement>(".recap-toggle");
       if (!toggle) throw new Error("Missing Recap");
       await act(() => toggle.click());
-      const action = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find(b => b.textContent?.trim() === "Put on a board");
+      const action = await whatNext().then(() => item("Put on a board"));
       if (!action) throw new Error("Missing Canvas Recap action");
       await act(() => action.click());
     }
@@ -552,7 +558,7 @@ it.each(["Card", "Recap", "Closed and reopened", "Same visit"] as const)(
       const toggle = root.querySelector<HTMLButtonElement>(".recap-toggle");
       if (!toggle) throw new Error("Missing Recap");
       await act(() => toggle.click());
-      const action = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find(b => b.textContent?.trim() === "Make an app from this");
+      const action = await whatNext().then(() => item("Make an app from this"));
       if (!action) throw new Error("Missing Builder Recap handoff");
       await act(() => action.click());
     };
@@ -601,3 +607,250 @@ it.each(["Card", "Recap", "Closed and reopened", "Same visit"] as const)(
     expect(fx.kv.size).toBe(0);
   },
 );
+
+describe("words and pages from any app, into Creative", () => {
+  const note = (o: Record<string, unknown> = {}, from = "dev.mini.notes") => ({ intent: "share.text", from, data: { title: "Launch plan", text: "- Pick a date\n- Book the room\n\nAsk Rico about lunch.", back: { view: "main", params: { noteId: "n1" } }, ...o } });
+  const page = { intent: "share.url", from: "dev.mini.browser", data: { url: "https://example.com/post", title: "A post", excerpt: "What it says." } };
+  const mount = async () => {
+    const sessions = fakeRoom([]), session = fakeRoom([]);
+    fx.rooms.set("sessions", sessions); fx.rooms.set("*", session);
+    await act(async () => { render(<App />, root); });
+    await flush();
+    return { sessions, session };
+  };
+  const send = async (p: unknown, h?: unknown) => { await act(async () => { await fx.params?.(p, h); }); await flush(); };
+  const sheet = () => document.body.querySelector<HTMLElement>(".creative-offer");
+  const button = (name: string, within: ParentNode | null) => [...(within?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === name);
+
+  it("offers a session with a card for each item and paragraph, and starts nothing until Start session", async () => {
+    const { sessions, session } = await mount();
+    await send(note());
+    expect(sheet()?.textContent).toContain("From Notes: Launch plan");
+    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    expect(sheet()?.textContent).toContain("All 3 cards will be added.");
+    expect(sessions.update).not.toHaveBeenCalled();
+    await act(async () => { button("Open in Notes", sheet())?.click(); });
+    expect(fx.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
+    await act(async () => { button("Start session", sheet())?.click(); });
+    await flush();
+    expect(session.update.mock.calls.map((c) => (c[1] as { text: string }).text)).toEqual(["Pick a date", "Book the room", "Ask Rico about lunch."]);
+    expect(root.querySelector("header.bar")?.textContent).toContain("From Notes: Launch plan");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("3 cards from Notes added to Ideas.");
+    fx.openView.mockClear();
+    await act(async () => { button("Open in Notes", root.querySelector("header.bar"))?.click(); });
+    await flush();
+    expect(fx.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
+  });
+
+  it("offers a page with its address, which opens as any link does", async () => {
+    await mount();
+    await send(page);
+    expect(sheet()?.textContent).toContain("From Browser: A post");
+    expect([...(sheet()?.querySelectorAll(".offer-list li") ?? [])].map((l) => l.textContent)).toEqual(["A post\nhttps://example.com/post", "What it says."]);
+    await act(async () => { button("Open example.com", sheet())?.click(); });
+    expect(fx.send).toHaveBeenCalledWith({ intent: "open.url", data: { url: "https://example.com/post" } });
+  });
+
+  it("offers one send once when a restored view brings it back, and again on a fresh press", async () => {
+    await mount();
+    await send(note(), { initial: true });
+    expect(sheet()).not.toBeNull();
+    await act(async () => { button("Cancel", sheet())?.click(); });
+    await send(note(), { initial: true });
+    expect(sheet()).toBeNull();
+    await send(note(), { initial: false });
+    expect(sheet()).not.toBeNull();
+  });
+
+  it("says so when it cannot use a send, and when more came than it takes", async () => {
+    const { sessions } = await mount();
+    await send({ intent: "share.url", from: "dev.mini.notes", data: { url: "javascript:alert(1)" } });
+    expect(sheet()).toBeNull();
+    expect(root.textContent).toContain("Creative takes web pages only, so what Notes sent was not offered.");
+    await send(note({ text: Array.from({ length: 42 }, (_, i) => `- Item ${i}`).join("\n") }));
+    expect(sheet()?.textContent).toContain("All 30 cards will be added. 12 more did not fit.");
+    expect(sessions.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("words and pages, while a session is open", () => {
+  const note = { intent: "share.text", from: "dev.mini.notes", data: { title: "Launch plan", text: "- Pick a date\n- Book the room\n- Ask Rico about lunch" } };
+  const sheet = () => document.body.querySelector<HTMLElement>(".creative-offer");
+  const button = (name: string, within: ParentNode | null = sheet()) => [...(within?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === name);
+  const press = async (el: HTMLElement | undefined) => { expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+  const send = async (p: unknown) => { await act(async () => { await fx.params?.(p, {}); }); await flush(); };
+  const mount = async (readOnly = false) => {
+    const sessions = fakeRoom([{ id: "s-offsite", value: { title: "Offsite ideas", kind: "brainstorm", by, at: 1 } }]), session = board();
+    sessions.readOnly = readOnly;
+    fx.rooms.set("sessions", sessions); fx.rooms.set("*", session);
+    await act(async () => { render(<App />, root); });
+    await flush();
+    await send({ session: "s-offsite", title: "Offsite ideas", kind: "brainstorm" });
+    expect(root.querySelector("main.session")).not.toBeNull();
+    sessions.update.mockClear();
+    return { sessions, session };
+  };
+  const added = (room: ReturnType<typeof fakeRoom>) => room.update.mock.calls.map((c) => c[1] as { text: string; lane: string }).map((v) => [v.lane, v.text]);
+
+  it("go into it as cards, in the lane the person picks, with the session still behind the sheet", async () => {
+    const { sessions, session } = await mount();
+    await send(note);
+    expect(sheet()?.textContent).toContain("Add to this session");
+    expect(root.querySelector("main.session")).not.toBeNull();
+    expect(sheet()?.querySelector('input[type="text"]')).toBeNull();
+    await press([...(sheet()?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], button') ?? [])].find((b) => b.textContent?.trim() === "Decided"));
+    await act(async () => { sheet()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]?.click(); });
+    expect(session.update).not.toHaveBeenCalled();
+    await press(button("Add 2 cards"));
+    expect(sheet()).toBeNull();
+    expect(added(session)).toEqual([["decided", "Pick a date"], ["decided", "Ask Rico about lunch"]]);
+    expect(root.textContent).toContain("2 cards from Notes added to Decided");
+    expect(button("Undo", root)).toBeTruthy();
+    expect(sessions.update).not.toHaveBeenCalled();
+    // The same send again is a fresh press, and adds once more only when asked to.
+    await send(note);
+    await press(button("Cancel"));
+    expect(added(session)).toHaveLength(2);
+  });
+
+  it("start a session of their own instead, when the person says so", async () => {
+    const { sessions, session } = await mount();
+    await send(note);
+    await press([...(sheet()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === "A new session"));
+    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    await press(button("Start session"));
+    expect(sessions.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "Launch plan" }));
+    expect(added(session).map(([lane]) => lane)).toEqual(["ideas", "ideas", "ideas"]);
+  });
+
+  it("offer no lane where the person can only look", async () => {
+    await mount(true);
+    await send(note);
+    expect(sheet()?.textContent).toContain("You can only view the sessions here");
+    expect(sheet()?.textContent).not.toContain("Add to this session");
+  });
+});
+
+describe("one card", () => {
+  const back = { view: "main", params: { session: "s-offsite", card: "c1" } };
+  const last = () => fx.send.mock.calls.at(-1)?.[0] as { intent: string; choose?: boolean; data: Record<string, unknown> };
+  const menuOf = async (id: string) => { await act(async () => { root.querySelector<HTMLElement>(`[data-card="${id}"] .card-more button`)?.click(); }); };
+  const press = async (label: string) => { await act(async () => { item(label)?.click(); }); await flush(); };
+
+  it("goes on as its words, under the session and its lane, with nobody's name and no votes", async () => {
+    await openSession();
+    await menuOf("c1");
+    await press("Send to…");
+    expect(last()).toEqual({ intent: "share.text", choose: true, data: { text: "Idea: Hack week\n", title: "Offsite ideas · Ideas", back } });
+    await menuOf("c2");
+    await press("Send to…");
+    expect(last().data).toMatchObject({ text: "Customer day\n", back: { params: { card: "c2" } } });
+    // As a teammate last wrote it, not as it was when the menu opened.
+    await menuOf("c3");
+    const room = fx.rooms.get("*") as ReturnType<typeof board>;
+    await act(async () => { await room.update("c3", { t: "card", text: "Book the big venue", lane: "decided", by, at: 3, label: "action" }); });
+    await press("Send to…");
+    expect(last().data).toMatchObject({ text: "Action: Book the big venue\n", title: "Offsite ideas · Decided" });
+    expect(item("Send to…")).toBeUndefined();
+  });
+
+  it("keeps the menu inside its rows with Card stacks on: the ways out wait behind one row, and Back returns to it", async () => {
+    fx.settings = { labsStacks: true };
+    await openSession();
+    await menuOf("c3");
+    expect(item("Send to…")).toBeUndefined();
+    await press("Use this card");
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+    await press("Back");
+    expect(document.activeElement?.textContent?.trim()).toBe("Use this card");
+  });
+});
+
+describe("What next, at the foot of the recap", () => {
+  const foot = async (hidden = false) => {
+    await openSession(hidden);
+    await act(async () => { root.querySelector<HTMLElement>(".recap-toggle")?.click(); });
+    await whatNext();
+  };
+  const press = async (label: string) => { await act(async () => { item(label)?.click(); }); await flush(); };
+  const last = () => fx.send.mock.calls.at(-1)?.[0] as { intent: string; choose?: boolean; data: Record<string, unknown> };
+  const back = { view: "main", params: { session: "s-offsite" } };
+
+  it("keeps one primary button and the jobs in one menu", async () => {
+    await foot();
+    expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "What next"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Send to…", "Save as file"]);
+  });
+
+  it("sends the recap as Markdown, with a way back that is the session's id alone", async () => {
+    await foot();
+    await press("Send to…");
+    expect(last()).toMatchObject({ intent: "share.text", choose: true, data: { title: "Offsite ideas", back } });
+    expect(last().data.text).toMatch(/^Brainstorm · .* · 3 cards · 2 votes\n\n## Ideas\n\n- Customer day \(2 votes\)\n- Idea: Hack week\n\n## Decided\n\n- \[ \] Book the venue\n$/);
+    expect(JSON.stringify(last())).not.toMatch(/Rico|Amy|"me"|amy/);
+  });
+
+  it("sends no count and no order made from votes while they are hidden", async () => {
+    await foot(true);
+    await press("Send to…");
+    expect(last().data.text).toMatch(/- Idea: Hack week\n- Customer day\n/);
+    expect(JSON.stringify(last())).not.toMatch(/\bvotes?\b|\(2|Rico|Amy/);
+  });
+
+  it("makes tasks of the picked cards only, and keeps the sheet when nothing was chosen", async () => {
+    fx.rooms.set("*", fakeRoom([
+      { id: "a1", value: { t: "card", text: "Book\nthe venue", lane: "actions", by, at: 1 } },
+      { id: "a2", value: { t: "card", text: "Ask Lisbon", lane: "actions", by: amy, at: 2 } },
+      { id: "a3", value: { t: "card", text: "Send the invite", lane: "notes", by, at: 3, label: "action" } },
+      { id: "n1", value: { t: "card", text: "Only a note", lane: "notes", by, at: 4 } },
+    ]));
+    await act(async () => { render(<Session opening={{ session: "s-offsite", title: "Offsite", kind: "meeting" }} onBack={() => {}} />, root); });
+    await flush();
+    await act(async () => { root.querySelector<HTMLElement>(".recap-toggle")?.click(); });
+    await whatNext();
+    await press("Make tasks…");
+    const sheet = () => document.body.querySelector<HTMLElement>(".creative-offer");
+    const go = () => [...(sheet()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Send to…");
+    expect(sheet()?.textContent).toContain("3 of 4 cards will become tasks.");
+    // Over the whole session: the recap clips and moves what is inside it, a sheet too.
+    expect(sheet()?.closest(".recap")).toBeNull();
+    const ticked = () => boxes().map((b) => b.checked);
+    const boxes = () => [...(sheet()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+    // What asks for something is ticked; any other card is there to pick.
+    expect(ticked()).toEqual([true, true, true, false]);
+    await act(async () => { boxes()[1]?.click(); });
+    fx.send.mockResolvedValueOnce({ ok: false, handler: null, status: "cancelled" });
+    await act(async () => { go()?.click(); });
+    await flush();
+    expect(last()).toEqual({ intent: "share.text", choose: true, data: { title: "Tasks from Offsite", text: "- [ ] Book the venue\n- [ ] Send the invite\n", back } });
+    expect(sheet()).not.toBeNull();
+    await act(async () => { boxes()[2]?.click(); });
+    await act(async () => { go()?.click(); });
+    await flush();
+    expect(last()).toEqual({ intent: "create.task", choose: true, data: { title: "Book the venue", notes: 'From the session "Offsite".', back } });
+    expect(sheet()).toBeNull();
+  });
+
+  it("plans a follow-up with what is still open", async () => {
+    await foot();
+    await press("Plan a follow-up");
+    expect(last()).toEqual({ intent: "create.event", data: { title: "Follow-up: Offsite ideas", notes: "Decided:\n- Book the venue", start: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:[03]0$/), back } });
+  });
+
+  it("ticks nothing when no card asks for something to be done, and says when a send failed", async () => {
+    fx.rooms.set("*", fakeRoom([{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }]));
+    await act(async () => { render(<Session opening={{ session: "s-offsite", title: "Offsite", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    await act(async () => { root.querySelector<HTMLElement>(".recap-toggle")?.click(); });
+    await whatNext();
+    await press("Make tasks…");
+    const sheet = document.body.querySelector<HTMLElement>(".creative-offer");
+    expect(sheet?.textContent).toContain("Pick at least one card.");
+    expect([...(sheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Send to…")?.disabled).toBe(true);
+    await act(async () => { [...(sheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Cancel")?.click(); });
+    await whatNext();
+    fx.send.mockRejectedValueOnce(new Error("The shell did not answer."));
+    await press("Send to…");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("It could not be sent: The shell did not answer.");
+  });
+});

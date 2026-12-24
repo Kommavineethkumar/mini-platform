@@ -303,12 +303,21 @@ pub fn outside_write<T>(state: &HostState, namespace: &str, f: impl FnOnce() -> 
 /// `HostEnvImpl`: the retention sweep, a backup restore, an uninstall that removes the data. The registry's read lock is held across
 /// the write, as in [`outside_write`].
 pub fn app_write<T>(state: &HostState, app_id: &str, f: impl FnOnce() -> MiniResult<T>) -> MiniResult<T> {
+    steady(state, |moving| if moving(app_id) { Err(updating(state, app_id)) } else { f() })
+}
+
+/// Run `f` while no app's data can start moving; `f` is told which apps' data is moving already. For host code that writes the
+/// data of many apps at once (a backup restore and its undo). `f` must not call [`app_write`] or [`outside_write`]: the lock is
+/// not re-entrant.
+pub fn steady<T>(state: &HostState, f: impl FnOnce(&dyn Fn(&str) -> bool) -> T) -> T {
     let moving = state.moving.held.read().unwrap_or_else(|e| e.into_inner());
-    if moving.contains_key(app_id) {
-        let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name).unwrap_or_else(|| app_id.to_string());
-        return Err(MiniError::new(ErrorCode::Conflict, format!("{name} is updating; try again in a moment.")).with_detail(json!({ "reason": "app_updating" })));
-    }
-    f()
+    f(&|app_id| moving.contains_key(app_id))
+}
+
+/// The refusal of a write to an app whose data is being moved.
+pub fn updating(state: &HostState, app_id: &str) -> MiniError {
+    let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name).unwrap_or_else(|| app_id.to_string());
+    MiniError::new(ErrorCode::Conflict, format!("{name} is updating; try again in a moment.")).with_detail(json!({ "reason": "app_updating" }))
 }
 
 /// Whether `e` is the refusal of [`app_write`].

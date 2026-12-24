@@ -97,7 +97,7 @@
 .studio-inspector > h3 + h4 { margin-top: 0; padding-top: 0; border-top: 0; }
 .block-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
 }
 .block-grid button,
@@ -120,6 +120,7 @@
 .studio-left :is(.studio-layer, .block-grid button) { border: 0; padding: calc(var(--sp-2) + 1px); background: var(--btn-sheen), var(--pill); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
 .studio-left :is(.studio-layer, .block-grid button):hover { background: linear-gradient(var(--hover) 0 0), var(--pill); box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .intent-start button:hover:not([aria-pressed="true"]) { background: linear-gradient(var(--hover) 0 0) var(--raised); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.studio-left .block-grid > button { padding-inline: var(--sp-1); }
 .studio-layer,
 .layer-tree button {
   border-radius: var(--c-row-r, 7px);
@@ -149,6 +150,9 @@
   flex-wrap: wrap;
   font-size: var(--fs-sm);
 }
+/* The zoom's three buttons stay together, and what wraps under them in a narrow canvas ends where they end. */
+.canvas-zoom { display: inline-flex; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.canvas-toolbar > .btn:last-child { margin-left: auto; }
 .canvas-viewport {
   height: 560px;
   overflow: auto;
@@ -204,6 +208,8 @@
   font-size: calc(36px * var(--text-scale));
   font-weight: var(--fw-bold);
 }
+/* The words typed into a block: the canvas block already shows which one is open, so the ring stands off the letters. */
+.canvas-block [contenteditable] { border-radius: var(--r-xs); outline-offset: var(--sp-05); }
 .canvas-block small {
   display: block;
   color: var(--muted);
@@ -291,7 +297,7 @@
 }
 @media (max-width: 1000px) {
   .studio-panes {
-    grid-template-columns: 150px minmax(280px, 1fr);
+    grid-template-columns: 164px minmax(280px, 1fr);
   }
   /* Under the canvas the inspector lays its fields in columns that fill the width; headings, notes and the remove button
      take a full row, so none of them lands in a field column (a wrapping flex row put "Appearance" beside "Content"). */
@@ -399,3 +405,6 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
 @media (forced-colors: active) { .ws-block, .intent-start button, .studio-left :is(.studio-layer, .block-grid button) { border: 1px solid CanvasText; } }
+/* The studio's pages are longer than the window and scroll as a whole, so a sheet is held to the window: placed on the page, it left with
+   it when the page scrolled, title and first field first. */
+:root .mini-sheet, :root .mini-sheet-scrim { position: fixed; }

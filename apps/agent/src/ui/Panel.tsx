@@ -19,6 +19,8 @@ import { lazyModule } from "./lazy";
 
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
+const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
+const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 import { inShell } from "./common";
@@ -262,7 +264,7 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       </div>
       {/* More of the thread lies below: its foot fades out (the strip's own ::before) and a small pill floats over it. */}
-      {follow.away && (
+      {follow.away && !(noModels && !run) && (
         <div class="pn-jump">
           <Button size="sm" icon="down" class="pn-jump-btn" onClick={jump}>Jump to latest</Button>
         </div>
@@ -274,6 +276,8 @@ export function Panel({ c }: { c: Controller }) {
       {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
       {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
       {s.modelCheck && <LazyModelCheck c={c} s={s} />}
+      {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
+      {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       <AgentBarDryRun c={c} />
       {typeof c.togglePalette === "function" && <CommandPalette c={c} s={s} />}
     </div>

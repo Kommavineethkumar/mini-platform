@@ -244,7 +244,7 @@ describe("without a top bar", () => {
 
 describe("the command bar", () => {
   it("lists the people with something that opens here, and stop while following", () => {
-    expect(PEOPLE_PALETTE_COMMANDS.map((c) => [c.title, c.available()])).toEqual([["Who is here", true]]);
+    expect(PEOPLE_PALETTE_COMMANDS.map((c) => [c.title, c.available()])).toEqual([["Who is here", true], ["Set your status", true], ["Clear your status", false]]);
     expect(peoplePaletteCommands().map((c) => c.title)).toEqual(["Go to Priya", "Follow Priya"]);
     here.follow(priya);
     expect(peoplePaletteCommands().map((c) => c.title)).toEqual(["Stop following Priya", "Go to Priya"]);

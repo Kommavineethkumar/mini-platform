@@ -23,7 +23,7 @@ export function createTeam() {
   const collab = {
     scope: () => { if (!state.scope) throw new Error("not ready"); return state.scope; },
     onScope: (cb: (s: CollabScope) => void) => { heard.add(cb); return () => { heard.delete(cb); }; },
-    room: async (name: string, opts: { validate: (id: string, v: unknown) => string | null }) => {
+    room: async (name: string, opts: { validate: (id: string, v: unknown) => string | null; notifySetConfirmation?: boolean }) => {
       if (state.unreachable || name !== "equipment") throw new Error("No answer.");
       const scope = collab.scope(), subs = new Map<string, Set<(e: unknown) => void>>();
       let closed = false;
@@ -38,9 +38,20 @@ export function createTeam() {
           check(id, o.ifSeq);
           const wrong = opts.validate(id, value);
           if (wrong) throw new Error(wrong);
-          return set(id, value, me);
+          // Shown at once, under a number that is not the Portal's; its own comes with the answer, which the room tells only on request.
+          held.set(id, { id, value, seq: seq + 0.5, by: me, at: seq });
+          tellAll("change", { entries: [], removed: [], origin: "local" });
+          await new Promise((r) => setTimeout(r, 0));
+          const e = { id, value, seq: ++seq, by: me, at: seq };
+          held.set(id, e);
+          if (opts.notifySetConfirmation) tellAll("change", { entries: [e], removed: [], origin: "local" });
+          return e;
         },
         remove: async (id: string, o: { ifSeq?: number } = {}) => { check(id, o.ifSeq); drop(id); },
+        batch: async (ops: { op: "set" | "del"; id: string; value?: Value; ifSeq?: number }[], o: { onApplied?: (i: number, seq: number) => void } = {}) => {
+          for (const op of ops) if (op.op === "set") { const wrong = opts.validate(op.id, op.value); if (wrong) throw new Error(wrong); }
+          for (const [i, op] of ops.entries()) { check(op.id, op.ifSeq); if (op.op === "set") set(op.id, op.value, me); else drop(op.id); o.onApplied?.(i, seq); }
+        },
         discardUnsent: async () => {},
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(emit); emit("status", { status: "closed" }); },

@@ -6,7 +6,9 @@ import { FREE_VOTES, LIMITS, roomOf, RULES_ID, rulesOf, validItem, type Item, ty
 import { roomSettled } from "./trail";
 
 /** "Copy of Planning", within a title's limit; a copy of a copy says it once. */
-export const copyTitle = (title: string): string => (title.startsWith("Copy of ") ? title : `Copy of ${title}`).slice(0, LIMITS.title).trim();
+export const copyTitle = (title: string): string => `Copy of ${copyBase(title)}`.slice(0, LIMITS.title).trim();
+/** The name a copy was made from: "Copy of Planning" is still Planning. */
+export const copyBase = (title: string): string => title.replace(/^Copy of (?=\S)/, "");
 
 /** Gives the session `to` the voting rules of `from`, and this device's order of its cards. False when the rules were not copied. */
 export async function copySettings(collab: MiniCollab | undefined, from: string, to: string, by: Person): Promise<boolean> {
