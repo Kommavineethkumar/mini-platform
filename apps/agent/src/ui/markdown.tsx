@@ -481,7 +481,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
           <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>
+                <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((r, n) => (

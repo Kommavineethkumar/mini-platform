@@ -487,7 +487,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mem-sub { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: anywhere; }
 
 /* A details section with nothing in it: its line keeps the same step under the heading as a section with rows. */
-.cap + .ag-insp-empty { margin-top: var(--sp-1); }
+.cap + .ag-insp-empty, .cap + .todo { margin-top: var(--sp-1); }
 .ag-ctx-breakdown > .cap + .ag-insp-empty { margin-top: 0; }
 /* chat list (H1c): sections, unread badge, row menu, search hits */
 .ag-list .list-head { font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-2) var(--sp-35) 3px; }
@@ -1109,6 +1109,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
 .md-table td .md-code { white-space: nowrap; }
 .md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
+.md-table th.short { white-space: nowrap; } /* a column off to the side does not make the head three lines tall */
 .md-table tr:last-child td { border-bottom: 0; }
 /* Footnotes: a small raised number in the text (the note is its tooltip), and the notes in a quiet numbered list. */
 .md-note-ref { padding-inline: 1px; font-size: 75%; line-height: 0; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: help; }
@@ -1544,7 +1545,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 
 /* checklist: blocked items, owners, notes, and the one-line strip */
 .todo-blocked-count { display: inline-flex; align-items: center; gap: 3px; color: var(--warn-ink); font-size: var(--fs-meta); }
-.todo-now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-now { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-now.warn { color: var(--warn-ink); }
 .todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
 .todo-owner { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-meta); color: var(--muted); }
@@ -1644,7 +1645,9 @@ button.todo-strip:hover { background: var(--hover); }
    The dithered forest sits behind everything in the main pane. A new chat shows all of it with the composer as a
    smoked-glass card in the middle; a thread keeps the forest as a frame and sets its text on cushions (below). Text
    drawn straight on the artwork uses --on-art (the artwork is dark in both themes); text on the glass uses the ordinary inks. */
-.ag-main { isolation: isolate; }
+/* One step above the list and the details panel beside it, so a menu that opens over the panel (the model menu) covers
+   the panel's own marks too. Below the panel when that floats over the chat (30). */
+.ag-main { isolation: isolate; z-index: 1; }
 /* The artwork's own palette (dark in both themes), the one place literal colours live: everything else draws from these or the kit's tokens. */
 .ag-main {
   --art-1: #b6be96; --art-2: #657542; --art-3: #1f2b14; --art-4: #0e1409; --art-5: #2f4710;
@@ -1923,6 +1926,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-timeline-body:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .ag-timeline-body:disabled { cursor: default; }
 .ag-timeline-body .l { overflow-wrap: anywhere; }
+/* Why a step ran is a chip as wide as its words, not a bar across the row. */
+.ag-timeline-body .mini-chip { align-self: flex-start; margin: var(--sp-05) 0; }
 .ag-timeline-body .d { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-timeline-ev time { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; padding-top: var(--sp-05); }
 .ag-flash { animation: ag-flash 1.2s ease-out; }
