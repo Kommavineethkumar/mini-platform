@@ -24,12 +24,13 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { LiveBoard } from "./liveboard/board";
 import type { LiveBoardState } from "./liveboard/types";
 import { isRiskyClass } from "./liveboard/edits";
+import { drawHint } from "./liveboard/tools";
 import { onSide } from "./liveboard/view";
 import { begunIn, begunItems, followGates, gateNews, gateQuestion, HOLDS, holdQuestion, isPast, keptGates, MAX_GATES, passedBy, sameGate, saysGo, shutGates, gateId, type RunStopPoint, type StopPoint } from "./liveboard/gates";
 import { addMoment, doingWords, readMoments, type MomentBook } from "./liveboard/moments";
 import { helperEnd, helperRun, helperTask, shownLines, takeTune, tuneChat, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
-import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
+import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_OPEN_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
@@ -2211,6 +2212,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const choice = asked?.res?.status === "answered" ? asked.res.choiceId : undefined;
     return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
   };
+  const canvasHint = () => drawHint(isSub ? "helper" : !board ? "off" : board.on || board.available ? "draw" : board.askable ? "open" : "none");
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     if (tu.name === BOARD_GATE_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
@@ -2219,9 +2221,22 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const held = await passGate(gate, input);
       return reply(held ?? `The person let you past the stop point before ${JSON.stringify(gate.title)}. Go on.`);
     }
-    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL || tu.name === BOARD_EXPLAIN_TOOL) {
+    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL || tu.name === BOARD_EXPLAIN_TOOL || tu.name === BOARD_OPEN_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
       if (!board) return reply("There is no board for this task.", true);
+      if (tu.name === BOARD_OPEN_TOOL) {
+        const out = await board.open();
+        // The chat keeps the side, written as the switch writes it: a side that is already stored wins over a run's copy of the chat.
+        if (!out.isError && conv.canvas !== true) {
+          conv.canvas = true;
+          if (!ephemeral) await store.updateConversation(conv.id, { canvas: true });
+          p.emit({ type: "canvas", conversationId: conv.id });
+          await saveConv();
+        }
+        syncBoard();
+        await saveRun();
+        return reply(out.content, out.isError);
+      }
       if (tu.name === BOARD_DRAW_TOOL) {
         const held = await heldAt(begunIn(tu.input));
         if (held) return reply(`Not drawn: ${held}`, true);
@@ -2288,7 +2303,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const loaded = activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, requested);
       specs = makeSpecs();
       overhead = estimateTokens([], system, specs);
-      return res(loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.");
+      const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.";
+      // Whoever looks for a way to draw looks here first, and finds only tools that read.
+      const canvas = requested.has("canvas") && offered.some((a) => actionNamespace(a) === "canvas");
+      return res(canvas ? `${said} ${canvasHint()}` : said);
     }
     if (tu.name === REPORT_ISSUE) {
       if (!reportOffered) return res("report_issue is not available in this run.", true);
@@ -4319,7 +4337,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
         const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
           : limitedHandoff && guard.mode === "read" ? specs.filter(s => s.name !== HANDOFF_TOOL) : specs;
-        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
+        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces, board?.on || board?.available || board?.askable ? canvasHint() : "") : "";
         // Providers can turn text after a tool result into a separate user message.
         // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
         const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);

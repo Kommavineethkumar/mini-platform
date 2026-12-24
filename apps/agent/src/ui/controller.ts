@@ -69,6 +69,7 @@ import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } 
 import { importWords } from "../core/memory/importText";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import type { LiveBoardOptions } from "../core/liveboard/types";
 import { boardForgetter } from "../core/liveboard/forget";
 import { boardStatus } from "../core/liveboard/view";
 import { boardPane, CANVAS_APP, choiceOf, CONTINUE_TEXT, hasChoice, runLive, stripRun, type BoardChoice } from "./boardModel";
@@ -944,10 +945,15 @@ export class Controller {
     return onScreen ? this.state.mode : this.sentPermission.get(sess);
   }
 
+  /** Labs (Live board): a chat's own session answers what the person sends, so asking for a drawing there may move the chat to Canvas. */
+  private asked<O extends { liveBoard?: LiveBoardOptions }>(o: O): O {
+    return o.liveBoard ? { ...o, liveBoard: { ...o.liveBoard, asks: true } } : o;
+  }
+
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)),
+      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess))),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -6859,6 +6865,7 @@ export class Controller {
   private boardOptions(choice: BoardChoice | undefined) {
     if (!hasChoice(choice)) return undefined;
     return liveBoardOptions(readSettings(this.mini.settings), {
+      asks: true,
       ...(choice.draw ? { draw: true } : {}),
       ...(choice.draw !== undefined && !choice.chat ? { canvas: choice.draw } : {}),
       ...(choice.board ? { board: choice.board } : {}),
@@ -8929,6 +8936,11 @@ export class Controller {
     this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
   }
 
+  /** Put a prompt the team shares in the open chat's message box, after what is typed there. It is never sent from here. */
+  usePrompt(text: string): void {
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
+  }
+
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
   attachBotMention(botId: string) {
     const bot = this.state.convs.find((c) => c.id === botId && c.bot);
@@ -10495,6 +10507,11 @@ export class Controller {
           if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
         }
         this.tasksChanged();
+        break;
+      }
+      case "canvas": {
+        const moved = <T extends { id: string; canvas?: boolean }>(x: T): T => (x.id === ev.conversationId ? { ...x, canvas: true } : x);
+        this.set({ convs: this.state.convs.map(moved), ...(this.state.conv ? { conv: moved(this.state.conv) } : {}) });
         break;
       }
       case "queue": {
