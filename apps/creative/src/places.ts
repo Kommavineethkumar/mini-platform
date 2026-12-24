@@ -41,20 +41,23 @@ export function arranged(board: Board, places: Places, byVotes = false): Board {
 export const PLACE_STEP = 1000;
 
 /**
- * The places that put `card` at `index` among `others` (the lane's cards in order, without it): one new place between its
- * neighbours, or, where no number is left between them, new ones for the whole lane, none later than its last card.
+ * The places that put `cards`, in this order, at `index` among `others` (the lane's cards in order, without them): new ones
+ * between its neighbours, or, where no number is left between them, new ones for the whole lane, none later than its last card.
  */
-export function placeAt(others: readonly CardView[], card: string, index: number): Record<string, number> {
-  const before = others[index - 1], after = others[index];
-  if (!before && !after) return {};
-  if (!before && after) return { [card]: placeIn(after) - PLACE_STEP };
-  if (before && !after) return { [card]: placeIn(before) + 1 };
-  const a = placeIn(before as CardView), b = placeIn(after as CardView), mid = a + (b - a) / 2;
-  if (mid > a && mid < b) return { [card]: mid };
-  const ids = [...others.slice(0, index).map((c) => c.id), card, ...others.slice(index).map((c) => c.id)];
+export function placesAt(others: readonly CardView[], cards: readonly string[], index: number): Record<string, number> {
+  const before = others[index - 1], after = others[index], n = cards.length;
+  if (n === 0 || (!before && !after)) return {};
+  const put = (at: (i: number) => number) => Object.fromEntries(cards.map((id, i) => [id, at(i)]));
+  if (!before && after) return put((i) => placeIn(after) - (n - i) * PLACE_STEP);
+  if (before && !after) return put((i) => placeIn(before) + 1 + i);
+  const a = placeIn(before as CardView), b = placeIn(after as CardView), at = cards.map((_, i) => a + ((b - a) * (i + 1)) / (n + 1));
+  if ([a, ...at, b].every((v, i, all) => i === 0 || v > (all[i - 1] as number))) return put((i) => at[i] as number);
+  const ids = [...others.slice(0, index).map((c) => c.id), ...cards, ...others.slice(index).map((c) => c.id)];
   const last = placeIn(others[others.length - 1] as CardView);
   return Object.fromEntries(ids.map((id, i) => [id, last - (ids.length - 1 - i) * PLACE_STEP]));
 }
+/** The same for one card. */
+export const placeAt = (others: readonly CardView[], card: string, index: number): Record<string, number> => placesAt(others, [card], index);
 
 /** Which gap of a lane's list the pointer is over: how many of the cards drawn there have their middle above it. */
 export function gapAt(list: Element, y: number): number {
