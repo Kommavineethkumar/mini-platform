@@ -83,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.37.0",
+    "version": "1.38.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -104,7 +104,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -123,7 +123,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.17.0",
+    "version": "0.17.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -164,19 +164,21 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "notes.create.v1"
         ]
       },
+      "notify": {},
+      "schedule": {},
       "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.creative": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -253,7 +255,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -288,7 +290,7 @@
     }
   },
   "dev.mini.island": {
-    "version": "1.2.0",
+    "version": "1.3.0",
     "permissions": {}
   },
   "dev.mini.keepintouch": {
@@ -378,7 +380,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -455,7 +457,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -480,7 +482,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -548,7 +550,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.23.0",
+    "version": "1.24.0",
     "permissions": {
       "host.fs": {
         "mode": "r",

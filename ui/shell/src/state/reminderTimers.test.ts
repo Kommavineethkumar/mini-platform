@@ -6,7 +6,7 @@ import { emptyActivities } from "@mini/sdk/activities";
 import { api } from "../api/client";
 import { presenting } from "./audience";
 import { activityState, buildPresented, routeAct, sweepNow, withoutShellActivities, type RouteEnv } from "./islandActivities";
-import { readReminderTimers, timerKeys, wireReminderTimers } from "./reminderTimers";
+import { canStartTimers, readReminderTimers, timerKeys, wireReminderTimers } from "./reminderTimers";
 import { ADD_MS, NEAR_MS, TIMERS_MAX, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, type Timer } from "./reminderTimersModel";
 import { apps, eventTaps, layout, toasts } from "./store";
 
@@ -77,6 +77,21 @@ describe("the entry in the top bar", () => {
     await readReminderTimers();
   });
   afterEach(async () => { list = []; await readReminderTimers(); presenting.value = false; toasts.value = []; vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it("is started from the island by its length, and by no other word", async () => {
+    calls.length = 0;
+    expect(routeAct(env, "action", "core.timer/@new", "10")).toBe("ok");
+    await wait(0);
+    expect(calls).toContainEqual({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up", at: new Date(T0 + 10 * MIN).toISOString() } });
+    calls.length = 0;
+    routeAct(env, "action", "core.timer/@new", "9000");
+    routeAct(env, "action", "core.timer/@new", "rm");
+    await wait(0);
+    expect(calls.filter((c) => c.action.includes(".set."))).toEqual([]);
+    expect(routeAct(env, "dismiss", "core.timer/@new")).toBe("ignored");
+    expect(routeAct(env, "action", "dev.mini.notes/@new", "5")).toBe("ignored");
+    expect(canStartTimers.peek()).toBe(true);
+  });
 
   it("goes to a paired phone, and nothing else of the shell's own does", () => {
     expect(buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER]), [], () => "Timer", T0)).toMatchObject([{ key: "core.timer/tea", appName: "Timer", actions: [{ id: "more" }, { id: "cancel" }] }]);
