@@ -334,3 +334,20 @@ describe("under More", () => {
     expect([...host.kv.keys()].filter((k) => k.startsWith("bin:"))).toEqual([]);
   });
 });
+
+describe("what moves", () => {
+  it("names a thing apart in each list it stands in, and settles the first one in place of the empty page", async () => {
+    await mount();
+    const played: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement) { played.push(this); return { cancel() {} } as unknown as Animation; });
+    await press("Add thing");
+    await key(await type("What is it", "Drill"), "Enter");
+    expect(played).toContain(root.querySelector(".bl-main"));
+    vi.restoreAllMocks();
+    await run("belongings.lend.v1", { name: "Drill", to: "Ana", back: "2026-12-24" });
+    await act(async () => { send("storage.changed", { appId: "dev.mini.belongings", workspace: "local:ws_1", key: "thing:x" }); }); await settle(80);
+    const names = [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((e) => e.dataset.flipKey);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+  });
+});

@@ -9,7 +9,8 @@
 //   t~<key>~<author>   it was ticked off
 //   r~<key>~<author>   where it stands, once somebody moved it
 //   w~<key>~<author>   the later time of the event it was brought to
-//   l~<event>          an event that was one date of a series until it was changed alone: that date's points go with it
+//   l~<event>          an event that was one date of a series until it was changed alone: that date's points go with it.
+//                      With `onwards` it is the series from that date on, and the points of every later date go along
 //
 // A point keeps when its time started and when the event did, as an answer does (replies.ts), so it follows an event that moves.
 import { dayOfReply } from "./replies";
@@ -32,10 +33,12 @@ const DAY = 1440 * MINUTE;
 
 /** Which time of which event: when it started, and when the event itself (a series: its first time) did. */
 export interface Place { event: string; start: number; of: number }
+/** Which date an event came from, and whether every later one came along. */
+export interface Link extends Place { onwards?: true }
 export interface Point extends Place { text: string; at: number; /** The author's name as they had it, for when nothing here names them. */ name: string }
 export interface Tick { done: true }
 export interface Rank { at: number }
-export type TalkValue = Point | Tick | Rank | Place;
+export type TalkValue = Point | Tick | Rank | Place | Link;
 export interface TalkEntry { id: string; value: unknown; by: string; seq: number; pending?: true | undefined }
 export type TalkOp = { op: "set"; id: string; value: TalkValue; ifSeq?: number } | { op: "del"; id: string };
 
@@ -80,13 +83,18 @@ export interface Talk {
   seriesOf: (event: string) => string;
 }
 type Events = ReadonlyMap<string, ScheduleEvent>;
-type Links = ReadonlyMap<string, { id: string; place: Place }[]>;
+type Links = ReadonlyMap<string, { id: string; place: Link }[]>;
 
 function homeOf(p: Place, events: Events, links: Links): Home | null {
   // The date was changed alone and is an event by itself now. How far into the series it stands is the same however the series moved.
-  const alone = links.get(p.event)?.find((l) => Math.abs((p.start - p.of) - (l.place.start - l.place.of)) < HALF_DAY);
+  const into = (l: { place: Link }) => (p.start - p.of) - (l.place.start - l.place.of);
+  const mine = links.get(p.event) ?? [], alone = mine.find((l) => !l.place.onwards && Math.abs(into(l)) < HALF_DAY);
   const itself = alone && events.get(alone.id);
   if (itself) return { event: alone.id, day: dayKey(itself.start), start: itself.start, on: true };
+  // Or it is one of the dates that became a series of their own: the last such split before it. There it stands as far in as it stood after that date.
+  const later = mine.filter((l) => l.place.onwards && l.id !== p.event && into(l) > -HALF_DAY).sort((a, b) => into(a) - into(b))[0];
+  const start = later && events.get(later.id)?.start;
+  if (later && start !== undefined) return homeOf({ event: later.id, start: start + into(later), of: start }, events, new Map([...links].filter(([from]) => from !== p.event)));
   const e = events.get(p.event);
   if (!e) return null;
   const day = dayOfReply(e, p);
@@ -100,13 +108,13 @@ function homeOf(p: Place, events: Events, links: Links): Home | null {
 interface Read { points: { entry: TalkEntry; value: Point; place: Place }[]; get: (id: string) => TalkEntry | undefined; links: Links }
 function read(entries: readonly TalkEntry[], events: Events): Read {
   const by = new Map<string, TalkEntry>();
-  const links = new Map<string, { id: string; place: Place }[]>();
+  const links = new Map<string, { id: string; place: Link }[]>();
   for (const e of entries) {
     if (talkProblem(e.id, e.value) !== null) continue;
     by.set(e.id, e);
     const alone = e.id.startsWith("l~") ? e.id.slice(2) : "";
     if (!events.has(alone)) continue;
-    const place = e.value as Place;
+    const place = e.value as Link;
     links.set(place.event, [...(links.get(place.event) ?? []), { id: alone, place }]);
   }
   const points = [...by.values()].filter((e) => isPointOf(e.id, e.by)).map((entry) => {
@@ -159,7 +167,8 @@ export function lastTime(talk: Talk, m: Meeting, events: Events, now: number): L
   const event = events.get(last.event);
   if (last.on && event && last.start + (event.end - event.start) > now) return null;
   // An earlier time is still ahead: that one is next.
-  if (series && expandEvents([{ id: root, value: series, private: false, readOnly: true }], { start: now, end: m.start }).some((o) => o.value.start < m.start)) return null;
+  const whole = [...new Set([root, m.event])].flatMap((id) => { const value = events.get(id); return value ? [{ id, value, private: false, readOnly: true }] : []; });
+  if (expandEvents(whole, { start: now, end: m.start }).some((o) => o.value.start < m.start)) return null;
   const points = talk.all.filter((p) => p.home.event === last.event && p.home.day === last.day && !p.done);
   return points.length > 0 ? { start: last.start, points } : null;
 }
@@ -229,7 +238,7 @@ export function staleTalk(entries: readonly TalkEntry[], me: string, now: number
   });
   const ids = new Set(entries.map((e) => e.id));
   const beside = entries.filter((e) => e.by === me && !e.pending && (/^[trw]~/.test(e.id) ? !ids.has(`p${e.id.slice(1)}`)
-    : e.id.startsWith("l~") && (!exists(e.id.slice(2)) || old(events.get(e.id.slice(2))?.start ?? now)))).map((e) => e.id);
+    : e.id.startsWith("l~") && (!exists(e.id.slice(2)) || !(e.value as Link).onwards && old(events.get(e.id.slice(2))?.start ?? now)))).map((e) => e.id);
   // A point goes with everything beside it, or not this time.
   const out: string[] = [];
   for (const p of gone) {

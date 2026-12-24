@@ -136,6 +136,13 @@ export interface ToolbarSuggestion {
   note?: { text: string; title: string };
   /** The row a plain Enter opens while the highlight has not been moved (otherwise Enter goes with the typed words). */
   enter?: boolean;
+  /**
+   * Picking this row opens nothing: the field stays open and searches one site (the Browser's "Search Wikipedia"). From then on the band
+   * sends `scope: id` with `toolbar.suggest` and `toolbar.commit`, shows `name` in the field, and Backspace at the start ends it.
+   * `text`: words to start with. `tab`: Tab starts it while the highlight has not been moved. A shell that does not know the field
+   * commits the row, which opens the site's front page.
+   */
+  scope?: { id: string; name: string; text?: string; tab?: boolean };
 }
 
 // ---------------------------------------------------------------- validation
@@ -254,6 +261,12 @@ export function parseSuggestions(raw: unknown): ToolbarSuggestion[] {
     const n = r.note && typeof r.note === "object" ? (r.note as Record<string, unknown>) : null;
     const noteText = n ? str(n.text, 40) : undefined;
     if (noteText) row.note = { text: noteText, title: str(n?.title, TOOLBAR_LIMITS.text) || noteText };
+    const s = r.scope && typeof r.scope === "object" ? (r.scope as Record<string, unknown>) : null;
+    const scopeId = s ? str(s.id, TOOLBAR_LIMITS.id) : undefined, scopeName = s ? str(s.name, 40) : undefined;
+    if (scopeId && ID.test(scopeId) && scopeName?.trim()) {
+      const words = str(s?.text, TOOLBAR_LIMITS.text);
+      row.scope = { id: scopeId, name: scopeName, ...(words ? { text: words } : {}), ...(s?.tab === true ? { tab: true } : {}) };
+    }
     if (r.enter === true && !out.some((o) => o.enter)) row.enter = true;
     out.push(row);
   }

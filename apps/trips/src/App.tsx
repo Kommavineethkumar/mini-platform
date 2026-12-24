@@ -1,9 +1,11 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
 // was done and holds the way back.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, type StackToast } from "@mini/kit";
+import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, type StackToast } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { DeletedTrips, TripForm } from "./dialogs";
+import { useScreenSettles } from "./motion";
 import { attempt, explain, trips, under, useTrips, type Desk, type Place, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
@@ -46,8 +48,14 @@ export function App() {
     const row = trip?.trip ?? (list?.trips[0]?.status === "past" ? undefined : list?.trips[0]);
     if (list) mini.ui.setTitle(TITLE, row ? `${row.name}: ${row.when}` : undefined);
   }, [list, trip]);
+  const waiting = !list || (place && !trip);
+  // A trip is read in a moment, so what was on screen stays that long; only a slower read shows that it is under way.
+  const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);
+  if (!waiting) at.current = { screen: place?.trip ?? (list.trips.length ? "trips" : "none"), tab: place?.tab ?? "" };
+  const { screen, tab } = at.current;
+  useScreenSettles(column, screen);
   // Each page and each tab starts at its top.
-  useEffect(() => page.current?.scrollTo?.(0, 0), [place?.trip, place?.tab]);
+  useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
   // Back in the list, the keyboard is on the trip that was open.
   useEffect(() => {
     if (place) { came.current = place.trip; return; }
@@ -57,15 +65,15 @@ export function App() {
   }, [place?.trip]);
 
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
-  const waiting = !list || (place && !trip);
+  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
-      <div class="tr-column" aria-busy={waiting ? true : undefined}>
-        {waiting ? (error
+      <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>
+        {waiting && (error || slow || !drawn.current) ? (error
           ? <EmptyPanel kind="error" title="Your trips could not be read" body={error} action={place ? { label: "All trips", onClick: () => setPlace(null) } : { label: "Try again", onClick: () => void reload() }} />
           : <div class="tr-parts" aria-hidden="true"><Skeleton height={34} /><Skeleton height={120} /><Skeleton height={48} /></div>)
-          : place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-          : list && <><ErrorNote error={error} /><TripsPage list={list} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onMore={(e) => setMenu(under(e, MENU))} /></>}
+          : drawn.current}
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
         <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>
