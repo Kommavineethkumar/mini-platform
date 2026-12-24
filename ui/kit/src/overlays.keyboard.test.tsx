@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); document.getElementById("mini-overlay-root")?.remove(); vi.restoreAllMocks(); });
 
+// biome-ignore lint/complexity/noUselessFragments: render() takes a vnode, and the children may be a list
 const draw = (v: ComponentChildren) => act(() => { render(<>{v}</>, root); });
 const tab = (shiftKey = false, init: KeyboardEventInit = { key: "Tab" }) => {
   const ev = new KeyboardEvent("keydown", { shiftKey, bubbles: true, cancelable: true, ...init });
@@ -38,8 +39,10 @@ describe("Tab inside a dialog", () => {
   });
 
   it("reaches a disclosure, an editable, a player and a page that come last, and wraps from them", () => {
+    // biome-ignore lint/a11y/useMediaCaption: a player with no sound, only its Tab stop is asked about
+    const audio = <audio key="a" id="x" controls />;
     for (const last of [<details key="d"><summary id="x">More</summary><button type="button" id="inside">In</button></details>, <div key="e" id="x" contentEditable>t</div>,
-      <audio key="a" id="x" controls />, <iframe key="f" id="x" title="p" />]) {
+      audio, <iframe key="f" id="x" title="p" />]) {
       draw(<Dialog title="T" onClose={() => {}}><button type="button" id="b">B</button>{last}</Dialog>);
       act(() => el("#b").focus());
       expect(tab().defaultPrevented, last.type as string).toBe(false); // the browser goes on to it

@@ -192,7 +192,9 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       onFocusOut={(e) => {
         if ((e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) return;
         const was = e.target as HTMLElement;
-        queueMicrotask(() => { if (was.isConnected && !regionRef.current?.contains(document.activeElement)) holds.current = false; });
+        // Gone to another control: left on purpose. Gone to nothing: on purpose too, unless this toast is on its way out.
+        if (e.relatedTarget) holds.current = false;
+        else queueMicrotask(() => { if (was.isConnected && !regionRef.current?.contains(document.activeElement)) holds.current = false; });
         setOpen(false); setFocused(false);
       }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
