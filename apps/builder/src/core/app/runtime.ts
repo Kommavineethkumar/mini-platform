@@ -58,7 +58,7 @@ export interface AppHost {
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
-  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string }>): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
