@@ -758,84 +758,14 @@ it("the pill makes room for the change chip", () => {
   expect(after).toBeLessThan(before);
 });
 
-// Engine as a lens (the Browser's Labs switch): the ring is on the Browser's own address field, which steps aside for the band.
-const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. This tab uses the engine you chose in Settings." } as const;
-
-it("rings the address pill for the engine the app names, with a mark that says it in words and opens the app's lens", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect(pill.classList.contains("lens")).toBe(true);
-  expect(pill.classList.contains("lens-chromium")).toBe(true);
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.closest('[data-testid="band-pill"]')).toBe(pill);
-  expect(b.closest(".bb-text")).toBeNull(); // beside the address button, never inside it
-  expect(b.getAttribute("aria-label")).toBe(LENS.label);
-  expect(b.title).toBe(LENS.label);
-  act(() => { b.click(); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // Another engine: the colour class follows, and a remembered site is said.
-  publish("b1", state({ lens: { ...LENS, kind: "webkit", name: "WebKit", site: true } }));
-  const turned = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([turned.classList.contains("lens-webkit"), turned.classList.contains("lens-chromium")]).toEqual([true, false]);
-});
-
-it("no ring and no mark when the app says nothing (the switch is off) or the page is a built-in one", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  expect(q('[data-testid="band-lens"]')).not.toBeNull();
-  publish("b1");
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-  publish("b1", state({ lens: LENS, web: false, url: "mini://history" }));
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-});
-
-it("says the engine's name in the mark's name and tooltip even when the app's sentence leaves it out", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: { ...LENS, kind: "builtin", name: "Built-in", label: "This tab opened here." } }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.getAttribute("aria-label")).toBe("Engine lens: Built-in. This tab opened here.");
-  expect(b.title).toBe(b.getAttribute("aria-label"));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens-builtin")).toBe(true);
-});
-
-it("the mark is a real button in the pill: it takes focus, and Enter presses it like a click", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.tagName).toBe("BUTTON");
-  expect(b.getAttribute("type")).toBe("button");
-  expect(b.tabIndex).toBe(0);
-  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
-  b.focus();
-  expect(document.activeElement).toBe(b);
-  // A native button turns Enter and Space into a click; the band answers the click by asking the app for its lens.
-  act(() => { b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // The dot is drawn for the eye only: the name is in the mark's text and its accessible name.
-  expect(must(b.querySelector(".bb-lens-dot")).getAttribute("aria-hidden")).toBe("true");
-  expect(b.textContent).toContain("Chromium");
-});
-
-it("without a lens the pill is exactly as before, and it goes back to that when the lens goes", () => {
+// Engine as a lens was a Labs switch, now gone. An older Browser with it saved on may still send the field.
+it("never rings or marks the pill for an engine, even when an older Browser still sends its lens", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   const plain = must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML;
-  publish("b1", state({ lens: LENS }));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).not.toBe(plain);
-  publish("b1");
+  const lens = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium." };
+  publish("b1", must(parseToolbarState({ ...state(), lens })));
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).toBe(plain);
-});
-
-it("an engine kind the shell does not know never rings the pill (the field is dropped, the rest of the bar stays)", () => {
-  show({ mode: 1, items: [web] });
-  act(() => { toolbarStates.value = { b1: must(parseToolbarState({ ...state(), lens: { ...LENS, kind: "gecko" } })) }; });
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([...pill.classList].some((c) => c.startsWith("lens"))).toBe(false);
-  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
 });
 
 // An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.
