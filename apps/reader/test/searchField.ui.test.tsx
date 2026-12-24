@@ -17,17 +17,17 @@ function Picker() {
 const field = () => document.querySelector<HTMLInputElement>('input[aria-label="Search the PDFs"]') as HTMLInputElement;
 const clear = () => document.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]');
 const type = (text: string) => act(async () => { field().focus(); field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
-const escape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+const pressEscape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 
 it("is emptied by Escape and by its button, and only an empty one lets Escape close the dialog", async () => {
   await act(async () => { render(<Picker />, root); });
   expect(clear()).toBeNull();
   await type("march");
-  await escape();
+  await pressEscape();
   expect([field().value, onClose.mock.calls.length]).toEqual(["", 0]);
   await type("march");
   await act(async () => { clear()?.focus(); clear()?.click(); });
   expect([field().value, document.activeElement, clear()]).toEqual(["", field(), null]);
-  await escape();
+  await pressEscape();
   expect(onClose).toHaveBeenCalledTimes(1);
 });
