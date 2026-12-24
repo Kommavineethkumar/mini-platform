@@ -160,24 +160,30 @@ export const LOOK_SAY = "Changed the style in place.";
  */
 export function bootLook(win: Window, cfg: { channel: string }) {
   const doc = win.document;
-  let set: string[] = [];
-  let font = false;
+  let set: { style: CSSStyleDeclaration; key: string; before: string; priority: string; applied: string; appliedPriority: string }[] = [];
+  const put = (style: CSSStyleDeclaration, key: string, value: string) => {
+    const before = style.getPropertyValue(key), priority = style.getPropertyPriority(key);
+    style.setProperty(key, value);
+    set.push({ style, key, before, priority, applied: style.getPropertyValue(key), appliedPriority: style.getPropertyPriority(key) });
+  };
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "look") return;
     const root = doc.documentElement;
-    for (const k of set) root.style.removeProperty(k);
+    for (const { style, key, before, priority, applied, appliedPriority } of set) {
+      // Clear only the preview's override; the app may have updated its own declaration meanwhile.
+      if (style.getPropertyValue(key) !== applied || style.getPropertyPriority(key) !== appliedPriority) continue;
+      if (before || priority) style.setProperty(key, before, priority);
+      else style.removeProperty(key);
+    }
     set = [];
-    if (font && doc.body) { doc.body.style.removeProperty("font-family"); font = false; }
     const vars = d.vars && typeof d.vars === "object" ? (d.vars as Record<string, unknown>) : {};
     for (const [k, v] of Object.entries(vars)) {
       if (!/^--[\w-]+$/.test(k) || typeof v !== "string" || v.length > 80 || /[;{}<>]/.test(v)) continue;
-      root.style.setProperty(k, v);
-      set.push(k);
+      put(root.style, k, v);
     }
     if (typeof d.font === "string" && d.font.length <= 120 && !/[;{}<>]/.test(d.font) && doc.body) {
-      doc.body.style.setProperty("font-family", d.font);
-      font = true;
+      put(doc.body.style, "font-family", d.font);
     }
   });
 }
