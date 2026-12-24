@@ -1,17 +1,23 @@
 // One shared file: what it is, what changed in it, and what this person can do with it.
 import { Banner, Button, Dialog, EmptyPanel, Icon, IconButton, ProgressLine, Spinner } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, relativeTime } from "../core";
 import { focusFell, useFocusBack } from "../focus";
+import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { Comments } from "./Comments";
 import { Earlier, WhatChanged } from "./Earlier";
 import { useGather } from "./gather";
+import { MoveDialog } from "./GroupPick";
+import { cleanGroup, groupOf, named, type Place } from "./groups";
 import type { Opened, OwnState, Saved, ShelfHost } from "./host";
 import { discussLabel, discussWords } from "./look";
 import { MarkWord } from "./Needed";
+import { OpenedBy } from "./OpenedBy";
 import { useLooking } from "./said";
 import { SharedView } from "./SharedView";
 import type { Mark, SharedFile } from "./shelf";
+import type { Groups } from "./useGroups";
 import { type NewVersion, type Review, UpdateDialog } from "./UpdateDialog";
 import { leafOf, type Replaced, type Yours } from "./yours";
 
@@ -34,7 +40,7 @@ type Busy = "save" | "undo" | "update" | "stop" | "replace";
 /** What can be taken back: a copy that was saved, or one that was replaced. */
 type Done = { words: string } & ({ saved: Saved } | { replaced: Replaced });
 
-export function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; now: number; back?: () => void }) {
+export function Detail({ host, file, groups, told, now, back }: { host: ShelfHost; file: SharedFile; groups: Groups; /** The person was told that teammates see what they open. */ told: boolean; now: number; back?: () => void }) {
   const [opened, setOpened] = useState<Opened>({ kind: "reading" });
   const [turn, setTurn] = useState(0);
   const [own, setOwn] = useState<OwnState>();
@@ -47,7 +53,9 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [done, setDone] = useState<Done>();
-  const [asking, setAsking] = useState<"stop" | "update" | "back">();
+  const [asking, setAsking] = useState<"stop" | "update" | "back" | "group">();
+  /** The version a copy was saved of. */
+  const [took, setTook] = useState<number>();
   /** What the person wrote about a change that has not gone out yet. */
   const [line, setLine] = useState("");
   useFocusBack(!!busy);
@@ -93,13 +101,15 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
     setError("");
     setNote("");
     try { await work(); }
-    catch (e) { if (alive.current) setError(host.words(e)); }
+    // Shared files may be closed by now, or show another file. That it is still shared, say, has to reach the person all the same.
+    catch (e) { if (alive.current) setError(host.words(e)); else mini.ui.toastError(`${file.name}: ${host.words(e)}`); }
     finally { if (alive.current) setBusy(undefined); }
   };
   const put = (next: Done) => { if (alive.current) { setKept(undefined); setDone(next); } };
   const save = () => run("save", async () => {
     if (opened.kind !== "ready") return;
     const saved = await host.save(file, opened.bytes);
+    if (alive.current) setTook(file.version);
     put({ saved, words: `Saved as ${saved.name} in ${host.into}.` });
     await lookYours();
   });
@@ -117,6 +127,7 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
     if (opened.kind !== "ready") return;
     const { version } = file, out = await host.replace(file, opened.bytes);
     if (!alive.current) return;
+    if (out.kind === "replaced") setTook(version);
     if (out.kind === "replaced") put({ replaced: out.replaced, words: `Your copy ${leafOf(out.replaced.path)} is now version ${version}.` });
     else if (out.kind === "same") { setKept(undefined); setNote("Your copy already holds the new version."); }
     else if (out.kind !== "gone") setKept({ why: out.kind, version });
@@ -125,6 +136,7 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
   const beside = () => run("save", async () => {
     if (opened.kind !== "ready") return;
     const saved = await host.beside(file, opened.bytes);
+    if (alive.current) setTook(file.version);
     put({ saved, words: `The new version is saved beside your copy as ${saved.name}.` });
     await lookYours();
   });
@@ -159,7 +171,17 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
 
   const mark = host.mark(file) === SAVED_MARK ? SAVED_MARK : undefined, updated = file.version > 1;
   const canUpdate = !host.readOnly && mine && own?.kind === "changed", canReplace = !!old && host.canSave && kept?.version !== file.version;
-  const ready = opened.kind === "ready";
+  const ready = opened.kind === "ready", group = groupOf(groups.groups, file.id);
+  const move = async (place: Place) => {
+    await groups.put(file.id, place);
+    host.did(file, "none" in place ? "took the file out of its group" : "moved the file to a group");
+    const into = "name" in place ? named(groups.groups, place.name)?.name ?? cleanGroup(place.name) : "group" in place ? groups.groups.find((g) => g.id === place.group)?.name : undefined;
+    if (alive.current) setNote(into === undefined ? "The file is in no group now." : `Moved to “${into}”.`);
+  };
+  const more: MoreRow[] = [
+    ...(host.readOnly || groups.state !== "ready" ? [] : [{ key: "group", label: "Move to a group…", icon: "folder", ...(group ? { sub: `In “${group.name}”` } : {}), disabled: !groups.online, onSelect: () => setAsking("group") }]),
+    ...(!host.readOnly && host.mayStop(file) ? [{ key: "stop", label: "Stop sharing…", icon: "x", disabled: !online || !!busy, onSelect: () => setAsking("stop") }] : []),
+  ];
   return <>
     <header class="shelf-head">
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
@@ -169,13 +191,14 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
     {file.why && <p class="shelf-whyline">{file.why}</p>}
     {(changed || before) && <p class="shelf-version"><span><strong>Version {file.version}</strong>{changed ? `: ${changed}` : ""}</span>
       {before && shown !== "before" && <button type="button" class="shelf-link" onClick={() => setView("before")}>Look at version {before.version}</button>}</p>}
+    <OpenedBy host={host} file={file} front={looking && ready && tried.current === file.copy && shown === "file"} saved={took} told={told} now={now} />
     <div class="shelf-actions">
       {canUpdate && <Button size="sm" kind="primary" icon="upload" haspopup="dialog" disabled={!online || !!busy} onClick={() => setAsking("update")}>{busy === "update" ? "Updating…" : "Update shared copy…"}</Button>}
       {canReplace && <Button size="sm" kind="primary" icon="refresh" disabled={!ready || !!busy} title={`Puts this version in ${old.path}`} onClick={() => void replace()}>{busy === "replace" ? "Updating…" : "Update my copy"}</Button>}
       {compares && <Button size="sm" onClick={() => setView(shown === "changes" ? "file" : "changes")}>{shown === "changes" ? "Show the file" : "See what changed"}</Button>}
       <Button size="sm" kind={canUpdate || old ? undefined : "primary"} icon="download" disabled={!host.canSave || !ready || !!busy} title={host.canSave ? `Saves into ${host.into}` : undefined} onClick={() => void save()}>{busy === "save" ? "Saving…" : "Save a copy"}</Button>
       {talk === "yes" && <Button size="sm" icon="chat" label={discussLabel(file.name, info)} onClick={discuss}>{discussWords(info)}</Button>}
-      {!host.readOnly && host.mayStop(file) && <Button size="sm" disabled={!online || !!busy} onClick={() => setAsking("stop")}>{busy === "stop" ? "Stopping…" : "Stop sharing…"}</Button>}
+      {busy === "stop" ? <span class="shelf-quiet" role="status">Stopping…</span> : more.length > 0 && <MoreMenu label={`More for ${file.name}`} menuLabel="Shared file" groups={[more]} width={240} />}
     </div>
     {host.from?.file === file.id && <p class="shelf-note"><Icon name="info" size={13} /><span>You sent this from {host.from.app}.{host.from.open && <> <button type="button" class="shelf-link" onClick={host.from.open}>Open in {host.from.app}</button></>}</span></p>}
     {!host.canSave && <p class="shelf-note"><Icon name="info" size={13} /><span>To save a copy, choose a folder for this workspace on the Files page.</span></p>}
@@ -201,10 +224,11 @@ export function Detail({ host, file, now, back }: { host: ShelfHost; file: Share
     </div>
     <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} />
     {asking === "stop" && <Dialog title="Stop sharing this file?" sub={file.name} onClose={() => setAsking(undefined)}
-      footer={<><Button onClick={() => setAsking(undefined)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => { setAsking(undefined); void run("stop", () => host.stop(file)); }}>Stop sharing</Button></>}>
+      footer={<><Button onClick={() => setAsking(undefined)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => { setAsking(undefined); void run("stop", async () => { await host.stop(file); groups.forget(file.id); }); }}>Stop sharing</Button></>}>
       <p class="shelf-says">{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."
         : `${file.by.name} shared this. No one can open this copy after that, and its comments go with it. Copies people already saved stay with them, and ${file.by.name} keeps the original file.`}{info.comments > 0 && " What was said in its discussion stays."}</p>
     </Dialog>}
+    {asking === "group" && !host.readOnly && <MoveDialog file={file.name} team={host.team} groups={groups.groups} now={group} online={groups.online && online} move={move} onClose={() => setAsking(undefined)} />}
     {asking === "update" && canUpdate && <UpdateDialog title="Update the shared copy?" action="Update shared copy" file={file.name} team={host.team} note={line} draft={host.draft(own.path)} online={online}
       says={`Version ${file.version} stays there to look at${before ? `; version ${before.version} goes` : ""}.`}
       load={loadMine} words={host.words} onSend={(next, words) => send(next, words, undefined)} onClose={(words) => { setLine(words); setAsking(undefined); }} />}

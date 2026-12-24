@@ -5,6 +5,7 @@ import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
 import { bringUpdateSpec, broughtBlock, readBotUpdates } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
+import { deepCopy } from "./copy";
 import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
 import { costPlatform, CostLimit, addCost, offCostLimit, onCostLimit, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
@@ -77,10 +78,10 @@ import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, 
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
-import { promptSkills, skillsBlock } from "./skills";
+import { promptSkills, skillsBlock, usable } from "./skills";
 import { SharedWork } from "./shared-work";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
@@ -473,7 +474,7 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   if (name === "bash_background") {
     const cmd = [str(i.command), ...(Array.isArray(i.args) ? i.args.map(String) : [])].filter(Boolean).join(" ");
-    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : "";
+    const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : ", in this workspace only";
     return `Run in the background${reach}: ${clip(cmd || "a command")}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
   }
   if (name === "task_kill") return `Stop background task ${str(i.taskId)}?`;
@@ -1571,13 +1572,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
   // added; secrets are redacted. The record is kept on the run either way.
+  // One the person turned off is left out, and said. One they have not read stops the run: going on without its guidance, or
+  // with someone else's unread words, would both be wrong.
+  for (const name of botLoad.off) run.segments.push({ type: "notice", kind: "info", text: `The skill ${name} is turned off, so this ran without it.` });
   let contextBlocked = !review && botLoad.unverified.length
     ? "Mini could not verify a team skill configured for this bot. Check its current skills and start a new run."
-    : undefined;
+    : !review && botLoad.waiting.length
+      ? `This works with a skill you have not read yet: ${botLoad.waiting.join(", ")}. Open Skills, read it and choose Use this skill, then start again.`
+      : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: botLoad.unverified };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting] };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
@@ -3055,7 +3061,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (inp.skill) {
       const name = inp.skill.replace(/^\/+/, "");
       const listed = await runSkillCatalog();
-      const available = listed.find(s => s.id === name) ?? listed.find(s => !s.shadowed && s.name === name);
+      const available = usable(listed).find(s => s.id === name || s.name === name);
       const body = available ? await p.readSkill?.(available.id, runContext).catch(() => undefined) : undefined;
       if (!body) return err(`No readable skill named ${name} is available.`);
       if (!matchesRunSkillRead({ name: available?.id }, body, listed)) {
@@ -3551,7 +3557,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const question = virtualApprovalPrompt(tu.name, input);
         const long = tooLongToAsk(question);
         if (long) return { type: "tool_result", toolUseId: tu.id, content: long, isError: true };
-        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
+        const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Don't allow" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
         approvedVirtual.add(tu.id);
       }
@@ -3723,7 +3729,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return { type: "tool_result", toolUseId: tu.id, content: `Not run: this would ${need.what} on ${need.host}, a different site than where the task began (${guard.firstSite}), and Mini cannot ask the person here. Continue without it or tell the person what you could not do.`, isError: true };
       }
       const q: AskQuestion = {
-        prompt: `The agent wants to ${need.what} on ${need.host}, a different site than where this task began (${guard.firstSite}). Allow sensitive actions on ${need.host} for this task?`,
+        prompt: `Let the agent ${need.what} on ${need.host}? This task started on ${guard.firstSite}. Your yes also covers other steps on ${need.host} that send something or sign in, until this task ends.`,
         choices: [{ id: "allow", label: `Allow on ${need.host}` }, { id: "deny", label: "Don't allow" }],
         allowText: false,
       };
@@ -4555,7 +4561,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
     const cls = classifyError(failure);
-    const decision = shouldRetryError(cls, sameModelAttempt);
+    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
@@ -5587,14 +5593,12 @@ function wordCount(s: string): number {
 }
 
 function structuredCopy<T>(v: T): T {
-  if (typeof globalThis.structuredClone === "function") {
-    try {
-      return globalThis.structuredClone(v);
-    } catch {
-      // Values carrying optional function fields cannot be structured-cloned; fall back to JSON cloning.
-    }
+  try {
+    return deepCopy(v);
+  } catch {
+    // Values carrying optional function fields cannot be copied as they are; JSON leaves those out.
+    return JSON.parse(JSON.stringify(v)) as T;
   }
-  return JSON.parse(JSON.stringify(v)) as T;
 }
 
 /** From how long a result is worth pointing back to, against the words that say so. */

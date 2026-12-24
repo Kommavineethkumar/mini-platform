@@ -1,5 +1,6 @@
 // One shared chore: whose turn it is and who takes turns, and who did it when, with a quiet way to say thank you.
-import { Avatar, Button, Checkbox, IconButton, ListRow, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { AsideTime, Avatar, Button, Checkbox, IconButton, ListRow, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import { moveRows } from "./ChoreList";
 import { menuAt, type MenuAt } from "./ChoreMenu";
@@ -50,6 +51,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
+      {row.due && (on ?? turn)?.id === me.id && <AsideTime host={mini} date={{ id: `team:${row.id}`, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { shared: row.id } } }} />}
       {(word || (mayWrite && (asks || iHelp))) && <div class="ch-hand">
         {word && <p>{word}</p>}
         {mayWrite && (iAsk ? <Button size="sm" onClick={() => onTell(`You no longer ask for a hand: ${name}`, () => shared.askForHand(c, null))}>Never mind</Button>

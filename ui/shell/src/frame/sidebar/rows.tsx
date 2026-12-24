@@ -42,7 +42,9 @@ import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
 import { actIcon } from "./actIcon";
+import { AcrossMenuItem, acrossMenuFor, useAcross } from "./AcrossMenu";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
+import { homeMenuFor } from "../../state/homeKeptStore";
 import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
@@ -421,10 +423,14 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
   const keepPlace = useRevealFocus();
   const run = (act: () => unknown) => () => { onClose(); void act(); };
   const toProject = projectMenuFor(rows, m);
+  // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
+  useAcross();
+  const across = acrossMenuFor(rows, m);
   return (
     <Popover x={m.x} y={m.y} width={300} onClose={onClose} label={`${n} picked tabs`}>
       <MenuItem icon="layers" shortcut={stackKeyShown(e, list, picked) ? chordLabel("makeStack") : undefined} onClick={run(() => { makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); })}>{stackMenuLabel(e, list, picked)}</MenuItem>
       {toProject && <MenuItem icon="folder" onClick={run(toProject.run)}>{toProject.words}</MenuItem>}
+      {across && <AcrossMenuItem row={across} onPick={onClose} />}
       {pin && <MenuItem icon="pin" onClick={run(() => actOnRows(rows, "pin", (t) => `Pinned ${t}.`))}>Pin {n} tabs</MenuItem>}
       {links && <MenuItem icon="copy" onClick={run(() => copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()))}>{links}</MenuItem>}
       {same.length > 0 && <MenuItem icon="columns" onClick={run(() => compareRows(same))}>Compare {same.length} pages</MenuItem>}
@@ -505,7 +511,12 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
   const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
-  const shellRows = [true, inProject, toTeam, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
+  // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
+  useAcross();
+  const across = acrossMenuFor([e], m);
+  // Keep things on Home (labs.keptOnHome): onto the home page, or off it.
+  const onHome = homeMenuFor(e);
+  const shellRows = [true, inProject, onHome, toTeam, across, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // Into what is on screen, near the top while there is room for it beside More…; behind it in a menu that is full already.
   const takersLate = shellRows + takers.length >= MENU_BUDGET ? takers.length : 0;
@@ -547,7 +558,9 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
+      {onHome && <MenuItem icon="star" onClick={() => { onClose(); onHome.run(); }}>{onHome.words}</MenuItem>}
       {toTeam && <MenuItem icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
+      {across && <AcrossMenuItem row={across} onPick={onClose} />}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}

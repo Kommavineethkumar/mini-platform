@@ -1,7 +1,7 @@
 // "After a meeting" (Labs, `labsAfterwards`, off by default): once a time of an event is over, a follow-up with the same people is one press
 // away, with what was left to do in its notes, and what came of it can be sent to another app. Pure. Nothing is made before the
 // person presses Create event in the form, and nothing is sent before they pick an app.
-import { dueSaid, isEmpty, type Left } from "./cameOfIt";
+import { isEmpty, stepDone, stepSaid, type Left } from "./cameOfIt";
 import { copyDraft } from "./copyEvent";
 import { dateInput, draftOf, type Draft, type Visibility } from "./form";
 import { LIMITS, addDays, indexOfDay, isWeekend, startOfDay, type Person, type ScheduleEvent } from "./model";
@@ -18,7 +18,7 @@ export const notReached = (o: LeftOver): string[] => { const of = new Set(o.left
 
 /** The notes of the follow-up: which meeting it goes on from, what was to happen next, and what was not reached. Whole lines only. */
 export function followNotes(o: LeftOver & { when: string }): string {
-  const steps = o.left.steps.filter((s) => !s.done).map((s) => `- ${s.text} (${s.who.name}${s.due ? `, by ${dueSaid(s.due)}` : ""})`), open = notReached(o).map((t) => `- ${t}`);
+  const steps = o.left.steps.filter((s) => !stepDone(s)).map((s) => `- ${s.text} (${stepSaid(s, "")})`), open = notReached(o).map((t) => `- ${t}`);
   const lines = [`Follows the meeting on ${o.when}.`, ...(steps.length ? ["", "Next steps from it:", ...steps] : []), ...(open.length ? ["", "Not reached:", ...open] : [])];
   let text = "";
   for (const line of lines) {

@@ -2,7 +2,7 @@
 // somebody comes back to check. It looks for what stands out as an answer, a large number, a state, progress, and takes the panel
 // around it. It only reads, and it answers with places, weights and a number that changes when the words do. The words themselves are in
 // the answer only with `words`, for the agent to choose by when the person switched that on (core/cardOffer.ts `chooseAsk`).
-import { PATH_FN, validSelector } from "../elementView";
+import { PATH_FN, validSelector } from "./elementPath";
 import { COMMON } from "./siteCardScript";
 import { ASK_PARTS, ASK_TEXT, type Pick } from "./cardOffer";
 import { line } from "./siteCards";

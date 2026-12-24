@@ -1,4 +1,8 @@
+import { useBrought } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { onStartWith } from "@mini/sdk/startWith";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -6,6 +10,7 @@ import { byHello, fold, matches, wordsOf, type Gift, type Note, type PersonRow, 
 import { writeTable } from "./csv";
 import { dateText } from "./days";
 import { DeletedDialog } from "./DeletedDialog";
+import { FirstPeople, focusNames } from "./FirstPeople";
 import { GiftDialog, NoteDialog, PlanDialog, SaidDialog, TalkDialog } from "./FormDialog";
 import { ImportDialog } from "./ImportDialog";
 import type { Contact } from "./incoming";
@@ -28,11 +33,10 @@ const CIRCLES_SHOWN = 6;
 /** People the worker takes at a time, and characters: a call holds at most 2 MB. */
 const STEP = 200;
 const STEP_CHARS = 500_000;
-const FIRST = [{ circle: "Family", label: "Someone in your family" }, { circle: "Friends", label: "A friend" }, { circle: "Work", label: "Someone from work" }];
 
 const NONE: readonly string[] = [];
 
-type Open = { kind: "add"; circle?: string } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "plan"; row: PersonRow } | { kind: "import" } | { kind: "remind" } | { kind: "deleted" };
+type Open = { kind: "add" } | { kind: "edit"; person: PersonOut } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: { talk: Talk } | { note: Note } | { gift: Gift } } | { kind: "plan"; row: PersonRow } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "deleted" };
 
 const personOf = (params: unknown): string | null => {
   const id = (params as { person?: unknown } | null | undefined)?.person;
@@ -54,6 +58,12 @@ export function App() {
   const [reminder, setReminder] = useReminder();
   const [openId, setOpenId] = useState<string | null>(() => personOf(mini.view?.params));
   const [dialog, setDialog] = useState<Open | null>(null);
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    // Who is here already is part of the review, and something half written stays.
+    if (!home) return false;
+    if (dialog && dialog.kind !== "import") return "Finish or close what is open in Keep in touch first.";
+    setDialog({ kind: "import", brought: files });
+  });
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [held, setHeld] = useState<Held>(new Map());
@@ -70,6 +80,12 @@ export function App() {
     // The title can be seen by others, so it never holds a name.
     mini.ui.setTitle(TITLE, now.length ? (now.some((c) => c.kind === "birthday") ? "Birthday today" : "A date today") : home.coming.length ? `${home.coming.length} coming up` : undefined);
   }, [home]);
+
+  // Nobody here yet: the box for the first names has the keyboard.
+  const none = !!home && !home.people.length, [startAsked, setStartAsked] = useState(false);
+  useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
+  useEffect(() => { if (none) focusNames(); }, [none]);
+  useEffect(() => { if (startAsked && home) { setStartAsked(false); if (none && !dialog) focusNames(); } }, [startAsked, home]);
 
   const people = home?.people ?? [], today = home?.today ?? "", circles = home?.circles ?? [];
   const words = wordsOf(query), here = circles.some((c) => c.name === circle) ? circle : "";
@@ -198,11 +214,11 @@ export function App() {
   const page = open && <PersonPage key={open.id} row={open} version={version} today={today} onTalked={talked} onAnotherDay={(row) => setDialog({ kind: "another-day", row })} onMenu={setMenu} onChange={change} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} onSay={(text, ok) => (ok ? say(text) : failed(new Error(text)))} />;
   const names = useMemo(() => people.map((p) => p.name), [people]);
   const dialogs = dialog && (
-    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person } : { circle: dialog.circle })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
+    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person } : {})} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
     : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "said" ? <SaidDialog name={dialog.row.name} onSave={(note) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, date: today, note }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
-    : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} onClose={() => setDialog(null)} />
+    : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} brought={dialog.brought} onClose={() => setDialog(null)} />
     : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await keep.call("keepintouch.person.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
@@ -218,9 +234,8 @@ export function App() {
         : <div ref={first} class="kt-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {people.length === 0 ? (
-            <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Keep their birthdays, when you last talked, and the small things worth remembering. It stays on this device, and nothing is sent to anyone."
-              action={{ label: "Add person", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Import contacts", onClick: () => setDialog({ kind: "import" }), haspopup: "dialog" }}>
-              <div class="kt-first"><ChipGroup label="Start with one person" class="kt-starters">{FIRST.map((f) => <Chip key={f.circle} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", circle: f.circle })}>{f.label}</Chip>)}</ChipGroup>
+            <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Type their names, and you see whose turn it is. It stays on this device, and nothing is sent to anyone.">
+              <div class="kt-first"><FirstPeople today={today} onAdd={(all) => addAll(all, () => {})} onForm={() => setDialog({ kind: "add" })} onImport={() => setDialog({ kind: "import" })} />
               {home.deleted > 0 && <Button size="sm" kind="ghost" onClick={() => setDialog({ kind: "deleted" })}>Deleted people</Button>}</div>
             </EmptyPanel>
           ) : <>

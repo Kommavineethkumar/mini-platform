@@ -27,8 +27,8 @@ export function world(me: Person, boards: Record<string, BoardIn> = { "w1/": {} 
       tasks.set(id, t); comments.set(id, []);
       return t;
     },
-    say(id: string, author: Person, body: string): Comment {
-      const c = { id: `c${++clock}`, taskId: id, author: { id: author.id, name: author.name }, via: null, body, createdAt: clock };
+    say(id: string, author: Person, body: string, more: Partial<Comment> = {}): Comment {
+      const c: Comment = { id: `c${++clock}`, taskId: id, author: { id: author.id, name: author.name }, via: null, body, createdAt: clock, ...more };
       comments.get(id)?.push(c);
       const t = tasks.get(id);
       if (t) tasks.set(id, { ...t, commentCount: (comments.get(id) ?? []).length });
@@ -56,9 +56,15 @@ export function world(me: Person, boards: Record<string, BoardIn> = { "w1/": {} 
     orgTasks: (f?: { assignee?: string }) => call("list", f?.assignee ?? "", undefined, () => [...tasks.values()].filter((t) => !f?.assignee || t.assignee === `user:${me.id}`)),
     task: (id: string) => call("read", id, undefined, () => ({ task: task(id), comments: [...(comments.get(id) ?? [])] })),
     comments: (id: string) => call("comments", id, undefined, () => [...(comments.get(id) ?? [])]),
-    addComment: (id: string, body: string) => call("say", id, body, () => { task(id); return w.say(id, me, body); }),
-    updateTask: (id: string, p: { assignee: string; base: MyTask }) => call("give", id, p.assignee, () => {
+    addComment: (id: string, body: string, _via?: string, parentId?: string) => call("say", id, body, () => { task(id); return w.say(id, me, body, parentId ? { thread: { parentId, reactions: [] } } : {}); }),
+    updateTask: (id: string, p: { assignee: string; due?: string; base: MyTask }) => call(p.due ? "due" : "give", id, p.due ?? p.assignee, () => {
       const t = task(id);
+      if (p.due) {
+        if (t.due !== p.base.due && t.due !== p.due) throw new MiniApiError("conflict", "A teammate changed due.", 409, { reason: "field_conflict", field: "due", current: t.due });
+        const now = { ...t, due: p.due, updatedAt: ++clock };
+        tasks.set(id, now);
+        return now;
+      }
       if (t.assignee !== p.base.assignee) throw new MiniApiError("conflict", "A teammate changed assignee.", 409, { reason: "field_conflict", field: "assignee", current: t.assignee });
       w.give(id, names.get(p.assignee.slice(5)) as Person, me);
       return tasks.get(id);
