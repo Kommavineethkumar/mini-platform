@@ -3,7 +3,7 @@
 //
 // The hints read English only, like `ruleOf`. In any other language words in quotes work, and nothing here is said about them.
 import { clean } from "./page";
-import { judge, lineWith, ruleOf } from "./rule";
+import { goesOn, judge, lineWith, ruleOf } from "./rule";
 import { BACK_IN_STOCK, isShopRule, PRICE_DROPS, priceWords, readShopText, sells, shopNow, shopRuleName, targetAsk, targetFor, type ShopRule } from "./shop";
 import { choicesOf, chooseWords } from "./priceChoice";
 import type { Choice } from "../../shop/core/read";
@@ -126,7 +126,7 @@ export function hintFor(ask: string, page: PageNow | null | undefined, rule: Rul
   if (/["“”„«]\s*["”»]/.test(ask)) return { kind: "unfinished", text: "Type the words between the quotes, as they stand on the page.", better: [] };
   const act = actIn(ask);
   if (act) return { kind: "cannot", text: "Mini can look and tell you. It can’t buy, book or send anything for you.", better: [...(act.rest ? [act.rest] : []), ...betterAsks(act.rest ?? ask, page)].filter((s, i, a) => a.indexOf(s) === i).slice(0, 3) };
-  if (rule.kind === "change") return { kind: "new", text: page ? "Mini can read this page. It tells you what is new from now on." : "Mini tells you what is new from now on.", better: [] };
+  if (goesOn(rule)) return { kind: "new", text: page ? "Mini can read this page. It tells you what is new from now on." : "Mini tells you what is new from now on.", better: [] };
   if (rule.kind === "answer" || rule.kind === "meaning") return { kind: "reader", text: "Mini has to understand the page to tell this.", better: betterAsks(ask, page) };
   if (isShopRule(rule)) return page ? shopHint(rule, page, held) : { kind: "away", text: `Mini tells you when ${rule.kind === "stock" ? `it can be bought${rule.size ? ` in size ${rule.size}` : ""}` : rule.below !== undefined ? `it costs ${shopRuleName(rule)}` : rule.any ? "the price changes" : "the price drops"}.`, better: [] };
   if (!page) return { kind: rule.not ? "there" : "away", text: rule.not ? `Mini tells you when “${rule.words}” is gone.` : `Mini tells you when “${rule.words}” appears.`, better: [] };

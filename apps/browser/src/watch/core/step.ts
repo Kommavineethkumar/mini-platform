@@ -5,8 +5,9 @@ import { nextAfterFail, nextCheck } from "./cadence";
 import { lasting, muchLess, readingProblem, stillThere } from "./health";
 import { overdue } from "./trouble";
 import { cut, hostName } from "./page";
+import { diffDetails } from "./pageDetails";
 import { partDiff } from "./part";
-import { diffLines, judge, told, type Diff, type Verdict } from "./rule";
+import { diffLines, goesOn, judge, told, type Diff, type Verdict } from "./rule";
 import { isShopRule, judgeShop, nextShop, pointOf, shopNow, type ShopNow } from "./shop";
 import { AGAIN_MS, DAY, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type PricePoint, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
 
@@ -64,7 +65,7 @@ export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
 function judged(w: Watch, memory: Memory | undefined, now: Reading): Look {
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
-  const diff = memory && memory.via === now.via ? (now.part ? partDiff : diffLines)(memory.lines, now.lines) : undefined;
+  const diff = memory && memory.via === now.via ? (w.rule.kind === "details" ? diffDetails : now.part ? partDiff : diffLines)(memory.lines, now.lines) : undefined;
   if (w.rule.kind === "answer") return diff ? { diff } : {}; // what it says is read by pageAnswer/read.ts
   if (isShopRule(w.rule)) {
     const shop = shopNow(now, w.rule, w.shop);
@@ -87,7 +88,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   };
   if (seen.less) return again("less", o.now + AGAIN_MS);
   if (!verdict) return again(null, o.tomorrow ?? o.now + DAY);
-  const first = w.met === undefined, change = w.rule.kind === "change";
+  const first = w.met === undefined, change = goesOn(w.rule);
   // "No longer says" is also what half a page looks like: it counts when a second look agrees.
   if (w.rule.kind === "says" && w.rule.not && verdict.met && w.met === false && w.confirm?.why !== "gone") return again("gone", o.now + AGAIN_MS);
   if (verdict.doubt && !first && w.met !== true && w.confirm?.why !== "price") return again("price", o.now + AGAIN_MS);

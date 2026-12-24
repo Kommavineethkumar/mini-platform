@@ -6,6 +6,7 @@
 import { cut, hostName } from "./core/page";
 import { answerNotice } from "../pageAnswer/core/answer";
 import { showAnswer } from "../pageAnswer/show";
+import { goesOn } from "./core/rule";
 import { shopNotice } from "./core/shop";
 import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
@@ -26,9 +27,9 @@ export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
   if (w.rule.kind === "says") return w.rule.not ? `${name} no longer says “${w.rule.words}”.` : `${name} now says ${quote || `“${w.rule.words}”`}.`;
   if (w.rule.kind === "answer") return answerNotice(e.watch.ask, name, e.answer);
   const was = e.watch.part && e.gone?.length === 1 && e.added?.length === 1 ? e.gone[0] : undefined;
-  if (w.rule.kind === "change" && was && quote && was.length <= 60) return `${name} changed from “${was.replace(/[“”]/g, '"')}” to ${quote}.`;
+  if (goesOn(w.rule) && was && quote && was.length <= 60) return `${name} changed from “${was.replace(/[“”]/g, '"')}” to ${quote}.`;
   if (w.rule.kind === "price" || w.rule.kind === "stock") return shopNotice(name, w.rule, e.price);
-  if (w.rule.kind === "change") return quote ? `${name} changed: ${quote}` : `${name} changed.`;
+  if (goesOn(w.rule)) return quote ? `${name} changed: ${quote}` : `${name} changed.`;
   return quote ? `${name}: ${quote}` : `${name} has what you were waiting for.`;
 }
 

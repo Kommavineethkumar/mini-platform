@@ -1,6 +1,7 @@
 // "Keep a log": what a watched page said at each check, as rows of a table or lines of a note the person chose. What a log is, which
 // checks are worth a row, and how a row is written. Pure; log.ts keeps and sends the rows. docs/design/page-watch.md, "A log".
 import { clean, cut, hostName } from "../core/page";
+import { goesOn } from "../core/rule";
 import { priceWords } from "../core/shop";
 import type { Check, Watch } from "../core/types";
 
@@ -55,9 +56,11 @@ export function rowValue(watch: Pick<Watch, "rule">, check: Check, lines: readon
   if (rule.kind === "answer") return !matched && when === "changes" && check.result !== "first" ? null : check.result === "unsure" ? "Not sure" : tidy(check.quote ?? "Not on the page");
   // A price or stock: each one it had, so the log is the price over time.
   if (rule.kind === "price" || rule.kind === "stock") return tidy([check.price && priceWords(check.price), check.out && "Sold out"].filter(Boolean).join(" · ") || (check.result === "unsure" ? "Not sure" : "In stock"));
-  if (rule.kind === "change") {
+  if (goesOn(rule)) {
     if (!matched) return when === "every" && check.result !== "first" ? "No change" : null;
-    return check.added?.length ? tidy(check.added.join(" · ")) : check.gone?.length ? tidy(`Gone: ${check.gone.join(" · ")}`) : tidy(check.quote ?? "Changed");
+    // Of details that stand beside each other, an empty one was not there.
+    const added = check.added?.filter(Boolean), gone = check.gone?.filter(Boolean);
+    return added?.length ? tidy(added.join(" · ")) : gone?.length ? tidy(`Gone: ${gone.join(" · ")}`) : tidy(check.quote ?? "Changed");
   }
   if (!matched && when === "changes") return null;
   if (check.result === "unsure") return "Not sure";

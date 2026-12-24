@@ -1342,6 +1342,7 @@ const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com
 | --- | --- | --- |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `shop` | object | For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |
@@ -1354,6 +1355,7 @@ const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com
 | `title` | string | The page's name, its own words, untrusted. |
 | `met` | any | Whether it is so now; null when that can't be told. |
 | `quote` | string | The line that shows it, the page's own words, untrusted. |
+| `shop` | object | For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted. |
 | `problem` | object | code, says, and lasting (a later check won't get past it) |
 | `page` | object | The page's lines, for the person's own form only. |
 
@@ -1376,13 +1378,14 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `part` | object | Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page. |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
-| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
 | `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. |
+| `answer` | "each", "different" | The words name one thing wanted from the page, not something to wait for: bring what the page says each time, or only when it is different. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `ref` | string | A name of your own for what this is about, given back with each event. At most 120 characters. |
 | `call` | string | For an app: one of its own actions, run with { event } on a match. |
@@ -1419,13 +1422,14 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `id` (needed) | string | The watch's id, from the list of watched pages. |
 | `url` | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
-| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
 | `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. |
+| `answer` | "each", "different" | The words name one thing wanted from the page, not something to wait for: bring what the page says each time, or only when it is different. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |

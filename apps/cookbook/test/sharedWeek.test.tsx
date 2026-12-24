@@ -799,3 +799,18 @@ describe("what people do not eat", () => {
     expect(h.did).not.toHaveBeenCalled();
   });
 });
+
+it("copies the shared week with everyone by name, for a viewer too", async () => {
+  const written: string[] = [], before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+  try {
+    const role = team.scope({ role: "viewer" }), me = role.self?.id ?? "";
+    team.say(role);
+    await dinner("a1", "Dal", { serves: 4 }, dal);
+    await put(cookKey("a1", "asha"), { name: "Asha", ready: "19:30" });
+    await put(bringKey("a1", me), { name: "Ben", date: TODAY, what: "salad" }, me);
+    await open(); await press("More"); await press("Copy this week as text");
+    expect(written).toHaveLength(1);
+    expect(written[0]?.replace(/\s(?=PM)/, " ")).toBe("Dinners in Flat 4, 24 to 30 December\n\nThursday 24 December: Dal (for 4; Asha cooks, ready about 7:30 PM; Ben brings salad)");
+  } finally { if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard"); }
+});
