@@ -3,10 +3,17 @@
 // reads the screen or the team. `starters.ts` makes what a plan says; `starterValues.ts` writes it the way each app keeps it.
 //
 // In a set's words `{name}` is what the person typed and `{date}` the day they picked.
-/** `day` counts from the day the person picks: -2 is two days before it. Days before it that fall on a weekend move to the Friday. */
-export interface SetTask { title: string; notes?: string; day: number; /** Linked to the canvas too, not only to the first note. */ canvas?: true }
+/** How a meeting comes back, in Schedule's words for it. */
+export type SetRepeat = "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
+/** `day` counts from the day the person picks: -2 is two days before it. Days before it that fall on a weekend move to the Friday. A task a team saved without a day has null. */
+export interface SetTask { title: string; notes?: string; day: number | null; /** Linked to the canvas too, not only to the first note. */ canvas?: true }
 export interface SetNote { title: string; text: string }
-export interface SetEvent { title: string; kind: "meeting" | "brainstorm" | "build" | "review"; day: number; minutes: number; notes?: string; repeat?: "weekly"; every?: number; /** A series that starts next week and ends by the day picked. */ upTo?: true }
+export interface SetEvent { title: string; kind: "meeting" | "brainstorm" | "build" | "review"; day: number; minutes: number; notes?: string; repeat?: SetRepeat; every?: number; /** A series that starts next week and ends by the day picked. */ upTo?: true;
+  // What a team's own set says as well (shapeOf.ts).
+  /** When it starts, in minutes after midnight; ten in the morning otherwise. */ at?: number;
+  /** The weekday a weekly series is on, Sunday 0. */ weekday?: number;
+  /** How many times it happens. */ count?: number;
+  /** The last day of the series, counted like `day`. */ endDay?: number }
 export interface SetBoard { title: string; columns: { title: string; stickies: string[] }[] }
 export interface StarterSet {
   id: string;
@@ -118,16 +125,18 @@ export const NAME_MAX = 50;
 /** A name as it can stand in a title: one line, without the marks that would end a link to a note or read as a heading or a list. */
 export const cleanName = (v: string): string => [...v.replace(/[\s\p{Cc}]+/gu, " ").replace(/[[\]|]/g, "").replace(/^[\s#>*+-]+/, "")].slice(0, NAME_MAX).join("").trim();
 export type PlanItem = { id: string; title: string } & (
-  | { kind: "task"; notes?: string; due: string; canvas?: true }
+  | { kind: "task"; notes?: string; /** None for a task without a day. */ due?: string; canvas?: true }
   | { kind: "note"; text: string }
-  | { kind: "event"; type: SetEvent["kind"]; start: number; end: number; notes?: string; repeat?: "weekly"; every?: number; until?: string }
+  | { kind: "event"; type: SetEvent["kind"]; start: number; end: number; notes?: string; repeat?: SetRepeat; every?: number; count?: number; until?: string }
   | { kind: "board"; columns: SetBoard["columns"] }
 );
 /** What a set asks before it can make a plan. */
 export interface Ask { name: string; date: string; now: number }
 
 /** Meetings start at ten, one after another when two fall on one day. */
-const START_HOUR = 10;
+const START = 10 * 60;
+/** As long as Schedule and Board take one. */
+const TITLE_MAX = 120;
 
 /** What a set makes for this name and day, in the order it is shown: tasks, notes, events, the board. Null when the day is not one. */
 export function planStarter(set: StarterSet, ask: Ask): PlanItem[] | null {
@@ -136,36 +145,41 @@ export function planStarter(set: StarterSet, ask: Ask): PlanItem[] | null {
   const today = plusDays(new Date(ask.now), 0), name = cleanName(ask.name) || "Our team";
   const said = day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const words = (t: string): string => t.replaceAll("{name}", name).replaceAll("{date}", said);
-  const title = (t: string): string => { const w = words(t); return w[0].toUpperCase() + w.slice(1); };
+  const title = (t: string): string => { const w = words(t); return [...(w[0].toUpperCase() + w.slice(1))].slice(0, TITLE_MAX).join(""); };
   // The day itself is the person's own choice, a weekend too.
   const on = (n: number, soonest = today): Date => (n === 0 && day >= soonest ? day : workday(plusDays(day, n), soonest, n > 0));
-  const out: PlanItem[] = set.tasks.map((t, i) => ({ id: `task-${i}`, kind: "task", title: title(t.title), due: dayKey(on(t.day)), ...(t.notes ? { notes: words(t.notes) } : {}), ...(t.canvas ? { canvas: true } : {}) }));
+  const out: PlanItem[] = set.tasks.map((t, i) => ({ id: `task-${i}`, kind: "task", title: title(t.title), ...(t.day === null ? {} : { due: dayKey(on(t.day)) }), ...(t.notes ? { notes: words(t.notes) } : {}), ...(t.canvas ? { canvas: true } : {}) }));
   set.notes.forEach((n, i) => { const head = title(n.title); out.push({ id: `note-${i}`, kind: "note", title: head, text: `${head}\n\n${words(n.text)}` }); });
   const taken = new Set<number>(), tomorrow = plusDays(today, 1);
   set.events.forEach((e, i) => {
     // A series up to the day: the same weekday as the day, or the next working day after today when that is the weekend.
     let at = e.upTo ? workday(plusDays(day, -7 * Math.floor(Math.round((+day - +tomorrow) / 864e5) / 7)), tomorrow, true) : on(e.day, tomorrow);
     if (e.upTo && at >= day) return;
+    if (e.repeat === "weekdays") while (isWeekend(at)) at = plusDays(at, 1);
+    if (e.repeat === "weekly" && e.weekday !== undefined) at = plusDays(at, (e.weekday - at.getDay() + 7) % 7);
     // Never two at once.
-    let start = +new Date(at.getFullYear(), at.getMonth(), at.getDate(), START_HOUR);
-    while (taken.has(start)) { at = new Date(start); start = +new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours() + 1); }
+    let start = +new Date(at.getFullYear(), at.getMonth(), at.getDate(), 0, e.at ?? START);
+    while (taken.has(start)) start += 3_600_000;
     taken.add(start);
     out.push({
       id: `event-${i}`, kind: "event", title: title(e.title), type: e.kind, start, end: start + e.minutes * 60_000, ...(e.notes ? { notes: words(e.notes) } : {}),
-      ...(e.repeat ? { repeat: e.repeat, ...(e.every ? { every: e.every } : {}), ...(e.upTo ? { until: dayKey(plusDays(day, -1)) } : {}) } : {}),
+      ...(e.repeat ? { repeat: e.repeat, ...(e.every ? { every: e.every } : {}), ...(e.count ? { count: e.count } : {}), ...(e.upTo ? { until: dayKey(plusDays(day, -1)) } : e.endDay !== undefined ? { until: dayKey(Math.max(+plusDays(day, e.endDay), start)) } : {}) } : {}),
     });
   });
   if (set.board) out.push({ id: "board", kind: "board", title: title(set.board.title), columns: set.board.columns.map((c) => ({ title: words(c.title), stickies: c.stickies.map(words) })) });
   return out;
 }
 
+const UNIT: Record<SetRepeat, string> = { daily: "day", weekdays: "weekday", weekly: "week", monthly: "month", yearly: "year" };
+/** "Every week", "Every 2 months". */
+export const repeatWords = (repeat: SetRepeat, every = 1): string => (every > 1 ? `Every ${every} ${UNIT[repeat]}s` : `Every ${UNIT[repeat]}`);
 /** One line under an item in the preview: when it is, or what is in it. */
 export function itemLine(p: PlanItem): string {
   const day = (t: number | Date) => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-  if (p.kind === "task") return `Due ${day(dayFromKey(p.due) ?? 0)}`;
+  if (p.kind === "task") return p.due ? `Due ${day(dayFromKey(p.due) ?? 0)}` : "No day";
   if (p.kind === "board") return p.columns.map((c) => c.title).join(", ");
-  if (p.kind === "note") return [...p.text.matchAll(/^## (.+)$/gm)].slice(0, 3).map((m) => m[1]).join(", ");
+  if (p.kind === "note") return [...p.text.matchAll(/^#{1,6} (.+)$/gm)].slice(0, 3).map((m) => m[1]).join(", ");
   const at = `${day(p.start)} at ${new Date(p.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
   if (!p.repeat) return at;
-  return `${p.every && p.every > 1 ? `Every ${p.every} weeks` : "Every week"} from ${at}${p.until ? `, until ${day(dayFromKey(p.until) ?? 0)}` : ""}`;
+  return `${repeatWords(p.repeat, p.every)} from ${at}${p.count ? `, ${p.count} times` : ""}${p.until ? `, until ${day(dayFromKey(p.until) ?? 0)}` : ""}`;
 }
