@@ -457,7 +457,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
   }, [anchor, kind, loaded, rest, s.contexts]);
   // Arrow keys, Escape, and focus back on the row's button when the menu goes, however it goes.
   useFocusScope(ref, { menu: true, autofocus: false, onEscape: onClose });
-  useEffect(() => { (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus(); }, [kind]);
+  useEffect(() => { (ref.current?.querySelector("button:not(:disabled), input") as HTMLElement | null)?.focus(); }, [kind]);
   useEffect(() => {
     if (kind === "project" && s.contexts === null) void c.loadContexts();
   }, [kind]);
@@ -514,7 +514,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {cv.project && <button type="button" role="menuitem" class="mrow" onClick={done(() => c.setProject(cv.id, null))}><span class="l">No project</span></button>}
           </div>
         )}
-        {kind === "delete" && <DeleteConfirm c={c} cv={cv} running={running} onClose={onClose} onLoaded={() => setLoaded((n) => n + 1)} />}
+        {kind === "delete" && <DeleteConfirm c={c} cv={cv} running={running} onClose={onClose} onLoaded={() => setLoaded((n) => n + 1)} onArchive={cv.archived ? undefined : () => void archive()} />}
       </div>
     </>, document.body
   );
@@ -594,9 +594,11 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, onPicked, onArchived }:
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
-        <button type="button" class="conv-open" aria-keyshortcuts="F2" onClick={() => { void c.open(cv.id); onPicked?.(); }}
+        <button type="button" class="conv-open" aria-keyshortcuts="F2 Delete" onClick={() => { void c.open(cv.id); onPicked?.(); }}
           onDblClick={() => c.startRename(cv.id)}
-          onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); } }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
+          onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); }
+            // Delete (Backspace on a Mac keyboard) asks; nothing goes until the question is answered.
+            else if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); setMenu({ id: cv.id, kind: "delete" }); } }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={14} color="var(--muted)" /> : <Icon name="agent" size={14} color="var(--agent)" />}
           <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={12} /></span>}

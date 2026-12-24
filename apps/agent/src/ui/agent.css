@@ -684,7 +684,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .delete-confirm { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); font-size: var(--fs-sm); }
 .delete-confirm.bare { padding: 0; gap: var(--sp-25); }
 .delete-confirm-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
-.delete-confirm-actions { display: flex; gap: var(--sp-15); }
+.delete-confirm-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .delete-confirm.bare .delete-confirm-actions { justify-content: flex-end; }
 
 /* A bot's own chat: the introduction an empty chat opens with, its name before its turns, its working row. */
