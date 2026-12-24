@@ -122,7 +122,7 @@ export function WriteUpDialog({ source, team, create, sheet, onClose }: WriteUpP
                 if (!p) return null;
                 const name = nameOf(p);
                 return (
-                  <li key={id} data-part={id}>
+                  <li key={id} class="write-up-part" data-part={id}>
                     <Checkbox checked={!without.has(id)} disabled={busy} label={<span class="write-up-name">{name}</span>}
                       onChange={(on) => setWithout((was) => { const next = new Set(was); if (on) next.delete(id); else next.add(id); return next; })} />
                     <span class="write-up-count num">{p.count > 0 ? `${p.count} ${p.count === 1 ? "item" : "items"}` : ""}</span>

@@ -2,8 +2,9 @@
 .write-up { display: flex; flex-direction: column; gap: var(--sp-3); }
 .write-up fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .write-up legend { padding: 0; }
-.write-up-parts { list-style: none; margin: 0; padding: 0; max-height: 24vh; overflow: hidden auto; border: 1px solid var(--line); border-radius: var(--r-lg); }
-.write-up-parts > li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--line); margin-bottom: -1px; }
+.write-up-parts { list-style: none; margin: 0; padding: 0; max-height: 24vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-lg); }
+.write-up-part { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
+.write-up-part + .write-up-part { border-top: 1px solid var(--line); }
 .write-up-parts .mini-check { flex: 1; min-width: 0; padding-block: var(--sp-1); }
 .write-up-parts .mini-check > span:last-child { min-width: 0; }
 .write-up-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
