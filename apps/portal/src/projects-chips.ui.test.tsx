@@ -60,3 +60,15 @@ it("offers no chips when there is nothing to choose between", async () => {
   // One of three is this person's, so "Yours" is worth a chip; nothing is late or at risk.
   expect(chips().map((c) => c.textContent)).toEqual(["All3", "Yours1"]);
 });
+
+it("says each fact about a card once, whole, and no longer rates a completed project", async () => {
+  world.tasks = [late("t1", "p1"), late("t2", "p2")];
+  world.projects = [project("p1", "Payments", { status: "active", health: "off_track" }), project("p2", "Search", { status: "completed", health: "off_track" }),
+    project("p3", "Old site", { status: "at_risk", targetDate: "2030-02-01", lead: { id: "u2", name: "Tomas Lind" } })];
+  await open();
+  const text = (name: string) => root.querySelector(`article[aria-label="${name}"]`)?.textContent ?? "";
+  await vi.waitFor(() => expect(text("Search")).toContain("Completed"));
+  expect(text("Search")).not.toContain("Off track");
+  expect(text("Old site").split("At risk")).toHaveLength(2);
+  expect([...root.querySelectorAll('article[aria-label="Old site"] .portal-parts > span')].map((p) => p.textContent)).toEqual(["Engineering · ", expect.stringContaining("Target"), "Lead Tomas Lind"]);
+});

@@ -994,10 +994,10 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: 
             </section> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
             {!pending && (saved ? <div aria-label="Saved reply draft">
               <p class="note-status">Saved privately on this device. Nothing was sent.</p>
-              <button type="button" class="link" disabled={p.busy || !!p.getReply(n.id) || !p.mayEditReply(n.id)}
+              <button type="button" class={linkButtonClass("accent", "inline")} disabled={p.busy || !!p.getReply(n.id) || !p.mayEditReply(n.id)}
                 onClick={() => p.restoreReply(n)}>Restore saved reply</button>
-              <button type="button" class="link" disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
-            </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class="link" disabled={p.busy || !p.mayEditReply(n.id)}
+              <button type="button" class={linkButtonClass("accent", "inline")} disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
+            </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class={linkButtonClass("accent", "inline")} disabled={p.busy || !p.mayEditReply(n.id)}
               onClick={e => {
                 const row = e.currentTarget.closest("li");
                 const field = row?.querySelector<HTMLInputElement>('input[name="reply"]');

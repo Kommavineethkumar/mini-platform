@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // A card half written when the person leaves the session is still in its field when they come back; another session does
-// not get it, a card that was added is not offered again, and another person or workspace never sees it.
+// not get it, a card that was added is not offered again, and another person or workspace never sees it. The same goes for a
+// card's edit that was not saved, and the list says which sessions hold either.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 
 type Scope = { kind: string; key: string; label: { workspace: string }; self?: { id: string; name: string } };
@@ -106,4 +107,95 @@ it("forgets the words when someone else signs in", async () => {
   await settle();
   await enter("Offsite ideas");
   expect(field("Ideas").value).toBe("");
+});
+
+const unfinished = () => [...root.querySelectorAll(".session-row")].filter((r) => r.querySelector(".unfinished")).map((r) => r.querySelector(".t")?.textContent);
+
+it("says on the list which session holds an unfinished card, until it is finished", async () => {
+  expect(unfinished()).toEqual([]);
+  await enter("Offsite ideas");
+  await type(field("Ideas"), "Half a thou");
+  await leave();
+  expect(unfinished()).toEqual(["Offsite ideas"]);
+  expect(root.querySelector(".unfinished")?.textContent).toBe("Unfinished card");
+  await enter("Offsite ideas");
+  await type(field("Ideas"), "");
+  await leave();
+  expect(unfinished()).toEqual([]);
+});
+
+describe("an edit of a card", () => {
+  const cardRow = (text = "Hack week") => ({ id: "c1", value: { t: "card", text, lane: "ideas", by, at: 1 } });
+  const editor = () => root.querySelector<HTMLTextAreaElement>(".card-edit textarea");
+  const startEdit = async () => {
+    const card = root.querySelector<HTMLElement>('[data-card="c1"]');
+    if (!card) throw new Error("Missing card");
+    await act(() => { card.focus(); card.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })); });
+    const el = editor();
+    if (!el) throw new Error("Missing card edit");
+    return el;
+  };
+  const submit = () => act(async () => { editor()?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  let room: ReturnType<typeof fakeRoom>;
+  beforeEach(() => { room = fakeRoom([cardRow()]); fx.rooms.set("*", room); });
+
+  it("is open again with its words on coming back, saves as one, and does not take the keyboard", async () => {
+    await enter("Offsite ideas");
+    await type(await startEdit(), "Hack week in Ma");
+    await leave();
+    expect(unfinished()).toEqual(["Offsite ideas"]);
+    await enter("Offsite ideas");
+    expect(editor()?.value).toBe("Hack week in Ma");
+    expect(document.activeElement).not.toBe(editor());
+    await submit();
+    await settle();
+    expect(room.patch).toHaveBeenCalledExactlyOnceWith("c1", { text: "Hack week in Ma" }, expect.objectContaining({ text: "Hack week" }));
+    await leave();
+    expect(unfinished()).toEqual([]);
+    await enter("Offsite ideas");
+    expect(editor()).toBeNull();
+  });
+
+  it("is not kept once cancelled, or when no word was changed", async () => {
+    await enter("Offsite ideas");
+    await startEdit();
+    await leave();
+    expect(unfinished()).toEqual([]);
+    await enter("Offsite ideas");
+    expect(editor()).toBeNull();
+    const el = await startEdit();
+    await type(el, "Something else");
+    await act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await leave();
+    expect(unfinished()).toEqual([]);
+  });
+
+  it("says so, and keeps the words to copy, when the card was changed or deleted meanwhile", async () => {
+    await enter("Offsite ideas");
+    await type(await startEdit(), "Hack week in Ma");
+    await leave();
+    fx.rooms.set("*", fakeRoom([cardRow("Hack month")]));
+    await enter("Offsite ideas");
+    expect(editor()?.value).toBe("Hack week in Ma");
+    expect(root.querySelector(".card-edit [role=alert]")?.textContent).toContain("Hack month");
+    await leave();
+    fx.rooms.set("*", fakeRoom([]));
+    await enter("Offsite ideas");
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("Hack week in Ma");
+    await leave();
+    expect(unfinished()).toEqual([]);
+  });
+
+  it("is forgotten when someone else signs in", async () => {
+    await enter("Offsite ideas");
+    await type(await startEdit(), "Only mine");
+    await leave();
+    await act(async () => {
+      fx.scope = { ...home, self: { id: "amy", name: "Amy" } };
+      for (const fn of [...fx.onScope]) fn(fx.scope);
+    });
+    await settle();
+    await enter("Offsite ideas");
+    expect(editor()).toBeNull();
+  });
 });

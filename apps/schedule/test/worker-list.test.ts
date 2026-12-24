@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { READ_CAP } from "../src/widgets";
-import type { Person, ScheduleEvent } from "../src/model";
+import { dayKey, type Person, type ScheduleEvent } from "../src/model";
+import { replyId, type Reply } from "../src/replies";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const rico: Person = { id: "u1", name: "Rico" };
@@ -101,5 +102,43 @@ describe("the list action in the worker", () => {
     expect(out.events).toEqual([]);
     expect(out.problem).toBe("Mini is locked. Unlock it, then ask again.");
     expect(JSON.stringify(out)).not.toMatch(/Therapy|locked\. Unlock Mini to read/);
+  });
+
+  describe("who is coming", () => {
+    const sam: Person = { id: "u2", name: "Sam" };
+    const REPLIES = `${teamPrefix()}-replies`;
+    const answer = (event: string, by: string, value: Partial<Reply>, writer = by) =>
+      [`${REPLIES}/e/${replyId(event, dayKey(at(5, 10)), by)}`, { value: { answer: "yes", start: at(5, 10), of: at(5, 10), name: "Someone", ...value }, by: writer, seq: 2 }] as const;
+    const shared = { [`${teamPrefix()}/e/t1`]: saved({ attendees: [sam, { id: "u3", name: "Kim" }] }) };
+
+    it("adds the answers by name, never the notes, and only from an entry its own person wrote", async () => {
+      const kv = {
+        ...shared, [`${REPLIES}/meta`]: { seq: 2 },
+        ...Object.fromEntries([answer("t1", "u2", { answer: "no", note: "At the dentist" }), answer("t1", "u3", {}, "u2")]),
+        [`${ONLY_ME}/e/m1`]: saved({ title: "Therapy", start: at(5, 11), end: at(5, 12), attendees: [sam] }),
+      };
+      const out = await run(harness({ context: teamContext, kv, settings: { chatReadsPrivate: true } }));
+      expect(out.events.map((e) => [e.title, e.answers])).toEqual([
+        ["Standup", { coming: ["Rico"], maybe: [], cannot: ["Sam"], noAnswer: ["Kim"] }], ["Therapy", undefined],
+      ]);
+      expect(JSON.stringify(out)).not.toContain("dentist");
+    });
+
+    it("says nothing of answers without a copy of them, reads only those to the events it lists, and never more than one refresh does", async () => {
+      expect((await run(harness({ context: teamContext, kv: shared }))).events[0]).not.toHaveProperty("answers");
+      const h = harness({ context: teamContext, kv: { ...shared, [`${REPLIES}/meta`]: {}, ...Object.fromEntries([answer("t1", "u2", {}), answer("t10", "u2", {}), answer("other", "u2", {})]) } });
+      expect((await run(h)).events[0]?.answers).toMatchObject({ coming: ["Rico", "Sam"] });
+      expect(h.reads.filter((k) => k.startsWith(REPLIES))).toEqual([answer("t1", "u2", {})[0]]);
+      const many = Object.fromEntries(Array.from({ length: READ_CAP + 1 }, (_, i) => answer("t1", `p${i}`, {})));
+      const out = await run(harness({ context: teamContext, kv: { ...shared, [`${REPLIES}/meta`]: {}, ...many } }));
+      expect(out.events).toHaveLength(1);
+      expect(out.events[0]).not.toHaveProperty("answers");
+    });
+
+    it("an answer from before the time changed is no answer for the new time", async () => {
+      const moved = { [`${teamPrefix()}/e/t1`]: saved({ start: at(5, 14), end: at(5, 15), attendees: [sam] }) };
+      const out = await run(harness({ context: teamContext, kv: { ...moved, [`${REPLIES}/meta`]: {}, ...Object.fromEntries([answer("t1", "u2", {})]) } }));
+      expect(out.events[0]?.answers).toEqual({ coming: ["Rico"], maybe: [], cannot: [], noAnswer: ["Sam"] });
+    });
   });
 });

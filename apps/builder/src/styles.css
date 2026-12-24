@@ -285,7 +285,7 @@ button.bd-work-name:hover { background: var(--hover); }
 :root[data-motion="reduced"] .bd-around :is(.bd-around-msg, .bd-around-item, [data-arriving]), :root[data-frame-hidden] .bd-around :is(.bd-around-msg, .bd-around-item, [data-arriving]) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-around :is(.bd-around-msg, .bd-around-item, [data-arriving]) { transition: none; } }
 /* Feedback comes home (ui/AroundThisApp.tsx): the list Read opens under the strip. */
-.bd-feedback-list { display: grid; gap: var(--sp-1); max-height: 40vh; overflow: auto; margin: var(--sp-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-body); }
+ul.bd-feedback-list { display: grid; gap: var(--sp-1); max-height: 40vh; overflow: auto; margin: var(--sp-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-body); }
 .bd-feedback-item { display: grid; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-in); background: var(--fill2); }
 .bd-feedback-text { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .bd-feedback-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
@@ -298,10 +298,10 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-ask { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 0; }
 .bd-ask > .inp { flex: 1 1 auto; min-width: 0; }
 .bd-ask-group { display: grid; gap: var(--sp-1); }
-.bd-ask-heading { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.bd-ask-answers { display: grid; gap: var(--sp-1); margin: 0; padding: 0; padding-inline-start: var(--sp-3); list-style: none; }
+p.bd-ask-heading { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+ul.bd-ask-answers { display: grid; gap: var(--sp-1); margin: 0; padding: 0; padding-inline-start: var(--sp-3); list-style: none; }
 /* Nothing came back yet, and the questions still waiting: plain quiet words, no buttons. */
-.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
 /* Notes from one place (Where this app is): the line naming it over the list, in the same meta words, with Show all beside it. */
 .bd-feedback-from-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-feedback-only { margin: 0; outline: none; }
@@ -362,7 +362,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-earlier-row { color: var(--ink); }
 :is(.bd-earlier-head, .bd-earlier-row):hover { background: var(--fill2); }
 .bd-earlier-head > * { flex: none; }
-.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
+ol.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-earlier-list .bd-turn { margin: var(--sp-2) 0 var(--sp-4); }
 .bd-earlier-n { flex: none; min-width: 20px; color: var(--muted); }
 /* About this app, and the Publish panel, which share the marked rows. */
@@ -398,6 +398,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; /* style-ok: room for the button placed over this corner */ }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 /* The panel is outside .bd, where --r-in has no value. */
+.bd-pub .ed-issues { border-radius: var(--r-sm); }
+.bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn { justify-content: center; }
@@ -407,7 +409,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-keys-key { margin: 0; }
 .bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 .bd-changes-say { margin: 0 0 var(--sp-2); }
-.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
+ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 @media (hover: none) { .bd-hint-keys { display: none; } }
@@ -441,7 +443,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-narrow .bd-work-stage { order: -1; flex: 1; padding: var(--sp-2); }
 .bd-narrow .bd-work > .bd-thread { flex: none; }
 .bd-narrow[data-side="chat"] .bd-work > .bd-thread { flex: 1; }
-.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] .bd-thread-log { display: none; }
+.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] :is(.bd-thread-log, .bd-newest) { display: none; }
 .bd-narrow .bd-thread-composer { margin: var(--sp-2); }
 .bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word { display: none; }
 /* The window is about a phone's width already, so there is no other size to try. */
@@ -533,7 +535,9 @@ select.inp { padding-right: var(--sp-2); }
 .code { width: 100%; box-sizing: border-box; min-height: 420px; height: 56vh; resize: vertical; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--field); color: var(--ink); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; white-space: pre; overflow: auto; }
 .code:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .code.ro { margin: 0; }
-.ed-issues { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--warn-wash); font-size: var(--fs-sm); }
+/* The code box is as tall as the editor; a command or a last reply is as tall as its text. */
+:is(.stack, .bd-last) > .code.ro { height: auto; min-height: 0; }
+.ed-issues, ul.ed-issues { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--warn-wash); font-size: var(--fs-sm); }
 
 /* ---- preview */
 .preview { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
@@ -606,6 +610,7 @@ select.inp { padding-right: var(--sp-2); }
 .issue { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2); align-items: start; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--wash); border: 1px solid var(--hair); font-size: var(--fs-sm); }
 .issue.error { background: var(--danger-wash); }
 .issue.warn { background: var(--warn-wash); }
+.issue .msg { overflow-wrap: anywhere; }
 .issue .sev { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 62px; font-weight: var(--fw-semibold); }
 .issue.error .sev { color: var(--danger-ink); }
 .issue.warn .sev { color: var(--warn-ink); }
@@ -807,7 +812,7 @@ select.inp { padding-right: var(--sp-2); }
 .fo-line { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .fo-line q { quotes: "\201C" "\201D"; }
 .fo-made { margin: 0; }
-.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
+ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .fo-edit { display: flex; gap: var(--sp-1); min-width: 0; }
 .fo-edit .inp { flex: 1; min-width: 0; }
 .fo-note { position: sticky; bottom: var(--sp-3); justify-self: end; width: min(340px, 100%); display: grid; gap: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--pop); box-shadow: var(--pop-shadow); }
@@ -1005,13 +1010,13 @@ select.inp { padding-right: var(--sp-2); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-turn-lifted { animation: none; } }
 
 /* Show where it changed (Labs, docs/design/builder-where.md): a quiet line under the current change, with Show me. */
-.bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; }
+.bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding-left: calc(var(--sp-35) + var(--sp-2)); }
 /* Stop is a filled square: an empty one reads as a checkbox. */
 .bd-thread-send[data-running] > .ib svg { fill: currentColor; }
 /* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
 /* The four typefaces share the row, so the track has no empty end. */
 .bd-look > .mini-seg > button { flex: 1; }

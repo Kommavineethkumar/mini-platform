@@ -10,7 +10,7 @@ import {
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
 import { cardIncoming, openCardFile, saveCardFile } from "../siteCardFile";
-import { loadOffers, offers, setOffersOn } from "../cardOffer";
+import { loadOffers, offers, setAgentPicks, setOffersOn } from "../cardOffer";
 import { copyPage, readPage, removeSiteCard, setAwakeSite, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
 import { SiteCardFileDialog } from "./SiteCardFileDialog";
@@ -189,6 +189,9 @@ function Editor({ draft }: { draft: CardDraft }) {
         </div>}
         <div class="sc-row"><span class="sc-line"><strong>Let Mini suggest cards</strong><span>For a page you keep checking, once a day at most</span></span>
           <Toggle on={!offers.value.off} label="Let Mini suggest cards" onChange={(on) => void quietly(setOffersOn(on))} /></div>
+        {!offers.value.off && <div class="sc-row"><span class="sc-line"><strong>Let Mini's agent pick what they show</strong><span>{offers.value.agent ? "On. The agent reads parts of the page without asking you each time" : "Off. Mini picks on this device"}</span></span>
+          <Toggle on={!!offers.value.agent} label="Let Mini's agent pick what they show" onChange={(on) => void quietly(setAgentPicks(on))} /></div>}
+        {!offers.value.off && <p class="sc-note"><Icon name="agent" size={13} /> With this on, Mini sends the site, the page's title and the words of up to 20 parts of the page to the Agent's model, once a day at most, just before it suggests a card. It uses some of your usage, and the chat stays in the Agent. What you type, private tabs, sign-in pages, and the bank, health and mail sites Mini knows are never sent.</p>}
         <p class="sc-note"><Icon name="shield" size={13} /> What the card reads stays on this device. It can't press anything or read what you type.</p>
         <details class="sc-more">
           <summary>Your other cards and ready-made ones</summary>
