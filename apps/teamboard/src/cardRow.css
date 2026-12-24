@@ -1,0 +1,6 @@
+/* With nobody to name (your own board), the date and the marks stand at the end of the labels' row, or under it when they do not
+   fit: a card is a line shorter, so more of them show. */
+.task:has(> .t-chips + .t-meta > .t-when:only-child) { flex-flow: row wrap; align-items: center; }
+.task:has(> .t-chips + .t-meta > .t-when:only-child) > :not(.t-chips, .t-meta) { flex: 1 0 100%; }
+.task:has(> .t-chips + .t-meta > .t-when:only-child) > :is(.t-chips, .t-meta) { flex: 0 1 auto; }
+.t-chips + .t-meta:has(> .t-when:only-child) { margin-left: auto; }
