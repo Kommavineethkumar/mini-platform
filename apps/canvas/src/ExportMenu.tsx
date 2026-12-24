@@ -2,11 +2,11 @@
 // whether the background is painted, and what to do with it (PNG file, SVG file, the frames as a PowerPoint file, PNG on
 // the clipboard, and the same shapes as a Mermaid flowchart on the clipboard).
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { TeamLook } from "@mini/types";
 import type { CanvasRoom } from "./collab";
-import { copyPng, downloadPng, downloadSlides, downloadSvg, type ExportResult } from "./exportImage";
+import { copyPng, downloadPng, downloadSlides, downloadSvg, pngSizeWords, type ExportResult } from "./exportImage";
 import { slidesIn } from "./exportSlides";
 import { boardText } from "./copyText";
 import { exportName, scopeIds, type ExportScope } from "./exportScope";
@@ -122,6 +122,12 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
   // Frames are what slides are made of, so the row is there only when what is being exported holds one.
   const slides = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }).length : 0;
 
+  // How large the picture will be, said before it is saved: worked out again only when the board or the choice changes.
+  const pngWords = useMemo(() => {
+    const font = now && canExport ? palette()?.font : undefined;
+    return now && font ? pngSizeWords(now, kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }, font) : null;
+  }, [now, canExport, kind, frame, selected.join(" ")]);
+
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
     openReview.current = undefined;
@@ -229,7 +235,7 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
           }}>Transparent background</MenuItem>
           <MenuSep />
           {ACTIONS.map(([what, icon, label]) => (
-            <MenuItem key={what} icon={working === what ? undefined : icon} disabled={!canExport || working !== null} onClick={() => run(what)}>
+            <MenuItem key={what} icon={working === what ? undefined : icon} disabled={!canExport || working !== null} onClick={() => run(what)} sub={what === "png" && working !== what && pngWords ? pngWords : undefined}>
               {working === what ? <span class="export-busy" style={BUSY_STYLE}><span aria-hidden="true" style={SPIN_STYLE}><Spinner size={12} color="var(--muted)" /></span>Exporting…</span> : label}
             </MenuItem>
           ))}

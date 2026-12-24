@@ -34,3 +34,7 @@
 :root[data-motion="reduced"] .creative-add .add-into { animation: none; }
 :root[data-motion="reduced"] .creative-add .offer-cards.paper .mini-check { transition: none; transform: none; }
 :root[data-motion="reduced"] .creative-add .add-row { transition: none; }
+
+/* A picture on its way into a session: as its card will show it, with its words under it. */
+.creative-add .add-picture { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-add .add-picture > img { align-self: center; width: auto; height: auto; max-width: 100%; max-height: min(160px, 24vh); border-radius: var(--r-md); border: 1px solid var(--hair); background: var(--surface-2); }

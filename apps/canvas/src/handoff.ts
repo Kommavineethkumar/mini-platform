@@ -6,6 +6,7 @@
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
 import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
+import type { SmallPicture } from "@mini/sdk/picture";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
 import { DEFAULT_FILL } from "./kinds";
@@ -260,7 +261,7 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
 }
 
 /** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
-export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null }
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture }
 
 /**
  * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
@@ -289,7 +290,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}),
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.picture ? { picture: p.picture } : {}),
     };
     const id = ids[i];
     if (id === undefined) continue;
