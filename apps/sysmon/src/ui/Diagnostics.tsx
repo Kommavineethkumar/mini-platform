@@ -8,6 +8,7 @@ import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
 import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
+import { peakOf, type Peak } from "../core/peak";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
@@ -90,11 +91,12 @@ function Waiting() {
 }
 
 /** `table`: More › Show charts as tables, one switch for both charts. */
-function ChartCard({ title, sub, times, series, format, floor, label, table }: { title: string; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; label: string; table: boolean }) {
+function ChartCard({ title, sub, peak, times, series, format, floor, label, table }: { title: string; peak: Peak | null; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; label: string; table: boolean }) {
   return (
     <section class="card" aria-label={title}>
       <header class="card-h">
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
+        {peak && <p class="muted num chart-peak" title="The highest in this chart">Highest {format(peak.value)} at {clock(peak.t)}</p>}
       </header>
       {times.length < 2 ? <div class="chart-wait"><EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." /></div>
         : table ? <SeriesTable times={times} series={series} format={format} label={label} />
@@ -224,6 +226,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       cpuSpark: { values: cpuVals, max: Math.max(10, cpuPeak * 1.1) },
       memSpark: { values: rssVals, max: Math.max(1, rssPeak * 1.15) },
       memRows,
+      cpuTop: peakOf(hist.map((p) => ({ t: p.t, value: p.cpu }))),
+      memTop: peakOf(hist.map((p) => ({ t: p.t, value: p.rss }))),
     };
   }, [hist, snap, live.colors]);
 
@@ -231,7 +235,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
     return live.error ? <main class="sm page"><Banner tone="warn" role="alert">{live.error}</Banner></main> : <Waiting />;
   }
-  const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
+  const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows, cpuTop, memTop } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
   const note = focus ? focusNote(focus, marked.size) : null;
   const disk = snap.disk;
@@ -310,9 +314,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={`response delay · ${plural(connections, "open connection")}`} title="Event loop lag" />
       </dl>
 
-      <ChartCard title="Processor" sub="Percent of one core, by part of Mini" times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
+      <ChartCard title="Processor" sub="Percent of one core, by part of Mini" peak={cpuTop} times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
 
-      <ChartCard title="Memory" sub="Resident memory over time, by part of Mini" times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} label="Memory use by part of Mini over the last minutes" table={tables} />
+      <ChartCard title="Memory" sub="Resident memory over time, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} label="Memory use by part of Mini over the last minutes" table={tables} />
 
       <section class="card" aria-label="Memory right now">
         <header class="card-h"><div><h2>Memory right now</h2><p class="muted">Parts can add up to more than the total, because some memory is shared.</p></div></header>
