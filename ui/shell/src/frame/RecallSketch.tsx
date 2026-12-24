@@ -389,7 +389,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
                 {h.notIt ? <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(h); }} aria-label={takeBackLabel(h.label)}>{TAKE_BACK}</button> : null}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(h); }} aria-label={`Not it: ${h.label}`}>Not it</button>
                 {keepsThing(h.view) && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(h); }} aria-label={`Forget this thing: ${h.label}`}>Forget</button>}
-                {selected && <Kbd>↵</Kbd>}
+                {selected && <Kbd silent>↵</Kbd>}
               </span>
             </div>
           );
