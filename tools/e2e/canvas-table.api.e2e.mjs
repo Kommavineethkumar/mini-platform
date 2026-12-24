@@ -5,12 +5,12 @@
 //   node tools/pack-apps.mjs --apps canvas,files,editor,tables   (after building them)
 //   node tools/e2e/canvas-table.api.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { box, canvasOnHost } from "./canvas-copies.lib.mjs";
 import { check, done } from "./lib.mjs";
 
-const { host, ws, call, pending, close, c } = await canvasOnHost("canvas-table.api.e2e.mjs", `export * from "./src/tableLink.ts"; export { readBoardWords, boardOps } from "./src/copyBoard.ts"; export { boardEdits, firstPicks, changeCount } from "./src/inStep.ts"; export { Layout } from "./src/spatial.ts"; export { transact } from "./src/model.ts";`);
+const { host, ws, call, pending, close, c } = await canvasOnHost("canvas-table.api.e2e.mjs", `export * from "./src/tableLink.ts"; export { readBoardWords, boardOps } from "./src/copyBoard.ts"; export { boardEdits, firstPicks, changeCount } from "./src/inStep.ts"; export { Layout } from "./src/spatial.ts"; export { transact } from "./src/model.ts"; export { layFinder } from "./src/layList.ts"; export { tableSource } from "./src/laySource.ts"; export { layPlan } from "./src/layPlan.ts";`);
 try {
   let doc = new Map(Object.entries({
     "f:1": box("frame", 0, 0, "Launch plan"), "a:1": box("sticky", 24, 32, "Book the venue\nOwner: Ann", "f:1", 1), "a:2": box("sticky", 248, 32, "Call the caterer\nOwner: Ben", "f:1", 2), "a:3": box("sticky", 24, 200, "=1+1, \"quoted\"\nOwner: Ann", "f:1", 3), "r:1": box("sticky", 900, 0, "On its own", "root", 4),
@@ -92,6 +92,10 @@ try {
   await check("too large, not text, renamed and deleted are told apart, and another workspace is refused", async () => {
     writeFileSync(onDisk("Big.csv"), `Note\n${"x".repeat(950_000)}`);
     writeFileSync(onDisk("Old.csv"), Buffer.from([0x4e, 0x6f, 0x74, 0x65, 0x0a, 0xe9, 0x0a]));
+    // The most that is kept in step comes whole, beside the rows Files shows of it.
+    const near = `Note,"a b"\n${"\"one, two\",x\n".repeat(60_000)}`;
+    writeFileSync(onDisk("Near.csv"), near);
+    assert.equal((await way.look("Near.csv", ws)).now?.text, near);
     const big = await way.look("Big.csv", ws), old = await way.look("Old.csv", ws);
     assert.deepEqual([big.is, old.is], ["closed", "closed"], JSON.stringify([big, old]));
     assert.match(old.why, /CSV UTF-8/);
@@ -100,6 +104,28 @@ try {
     assert.equal((await way.look("Renamed.csv", "local:elsewhere")).is, "unknown");
     assert.equal((await way.make("Elsewhere", "Note\r\n", "local:elsewhere")).is, "failed");
     assert.equal(existsSync(onDisk("Elsewhere.csv")), false);
+  });
+
+  await check("a table is found by name, laid out, and a sticky moved to another frame is one cell of the file", async () => {
+    const TASKS = "Task;Status;Owner;Mine\r\nBook the venue;To do;Ann;\"a \"\"b\"\"\"\r\nCall the caterer;Doing;Ben;1,5\r\nPrint the badges;To do;;\r\nHire a band;;Cy;x";
+    mkdirSync(onDisk("work/2027"), { recursive: true });
+    writeFileSync(onDisk("work/2027/Tasks.csv"), TASKS);
+    writeFileSync(onDisk("work/Budget.xlsx"), "PK");
+    const find = c.layFinder(), all = await find(""), some = await find("tasks"), book = await find("budget");
+    assert.deepEqual([all.is, some.rows.map((r) => [r.kind, r.id, r.title, r.words]), book.rows.map((r) => r.kind)], ["found", [["table", "work/2027/Tasks.csv", "Tasks", "work / 2027"]], ["book"]], JSON.stringify([all, some, book]));
+    assert.match(all.but, /Notes is not installed here/);
+    assert.ok(all.rows.some((r) => r.id === "Renamed.csv") && all.rows.every((r) => r.kind === "table" && r.at > 0), JSON.stringify(all.rows));
+
+    const { now } = await way.look("work/2027/Tasks.csv", ws), source = c.tableSource(now), laying = source.plan(source.start), empty = new Map(), l0 = new c.Layout(empty);
+    const laid = c.layPlan(laying.plan, { doc: empty, tree: l0.tree, beside: null, anchor: { x: 0, y: 0 }, nextId: () => `l:${++n}` });
+    let d = c.transact(empty, laid.ops).doc;
+    const mine = { id: "l", board: "b", workspace: ws, frame: laid.frame, at: 1, ...laying.record, lines: laid.lines }, side = (text) => { const l = new c.Layout(d); return way.beside(mine, text, c.readBoardWords({ doc: d, tree: l.tree, bounds: (id) => l.bounds(id), sourceOf: () => null, frameName: () => "Frame 1" }, laid.frame, mine.lines), () => 0); };
+    assert.deepEqual(side(now).step.changes, []);
+    const id = (words) => [...d].find(([, s]) => s.text.split("\n")[0] === words)[0], sticky = id("Hire a band");
+    d = new Map(d).set(sticky, { ...d.get(sticky), parent: { ...d.get(sticky).parent, id: id("Doing") } });
+    const beside = side(now), wrote = await way.change(now, beside.edit(c.firstPicks(beside.step), new Map()).text, ws);
+    assert.equal(wrote.is, "written", JSON.stringify(wrote));
+    assert.equal(disk("work/2027/Tasks.csv"), TASKS.replace("Hire a band;;", "Hire a band;Doing;"));
   });
 
   await check("it opens in Tables", async () => {

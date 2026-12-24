@@ -1385,14 +1385,14 @@ When it is on, each slide (a top-level frame, as presenting uses them) can carry
 - `Copy speaker notes` copies the whole talk in slide order: each slide's number and name, then its notes. Slides without notes are listed by name.
 - On a board you can only view, the notes are shown but not changed. Notes stay on the board when the switch is turned off, and copies of a frame keep them.
 
-## Boards as notes and tables
+## Boards as notes, tables and files
 
 Boards as notes, tables and files is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Boards as notes, tables and files`; the Canvas also lists it under its own settings as `Labs: Boards as notes, tables and files`.
 
-When it is on, a frame or a whole board can become a note in Notes, a table in your files, or both, and stay in step with them both ways.
+When it is on, a frame or a whole board can become a note in Notes, a table in your files, or both, and stay in step with them both ways. It can also be kept as a picture or slides.
 
 - Select a frame, open `Export` and choose `Keep as a note`; with nothing selected, or with `Whole board` picked, the note is of the whole board. The command menu has it too. The note is made at once: the frame's name is its title, stickies and shapes are a list, text boxes are paragraphs, passages are quotes with their source. When there is a note already, the row reads `Open its note`. A selection of other shapes keeps `Save to Notes`.
-- The other way round, open `More`, then `More…`, and choose `Lay out a note…` (also in the command menu). Search your notes or pick one of the newest, and read what would come before anything is added: one frame with the note's name, in it a frame for each heading and a sticky note for each line. Long texts, tables, code and pictures stay in the note, and so do ticks. `Put on the board` adds it to the right of what is there as one step of Undo, and the note and its frame are kept in step from then on. From two headings on you can lay out just one of them. At most 150 sticky notes and 40 headings go on at once. A note that is on the board already is shown there instead. You need to be able to change the board.
+- The other way round, open `More`, then `More…`, and choose `Lay out a note or table…` (also in the command menu). Search your notes and tables or pick one of the newest, and read what would come before anything is added. A note becomes one frame with its name, in it a frame for each heading and a sticky note for each line. Long texts, tables, code and pictures stay in the note, and so do ticks. `Put on the board` adds it to the right of what is there as one step of Undo, and the note and its frame are kept in step from then on. From two headings on you can lay out just one of them. At most 150 sticky notes and 40 headings go on at once. A note that is on the board already is shown there instead. You need to be able to change the board.
 - `In Notes` stands under the frame's bottom-left corner. When the two differ it counts: `In Notes · 3 changes`. The whole board has no corner, so its changes are told in one quiet line at the bottom of the board, with `See them`.
 - Press the mark to read when both were last the same, open the note, see the changes, or choose `Stop keeping in step`, which leaves the note in Notes. If the note was deleted or is in Trash, it says so and offers a new one.
 - `See the changes` opens `Bring both up to date`: what comes to the board and what goes to the note, line by line, each with a tick. Something that is gone from one side is not ticked and says what ticking it does. A line changed on both sides asks whose words to keep, and stays as it is on both until you choose. `Bring up to date` does what is ticked, and `Undo` in the notice takes it back on both sides.
@@ -1405,8 +1405,16 @@ When it is on, a frame or a whole board can become a note in Notes, a table in y
 - `Open the table` shows the file in Tables; it opens in any spreadsheet too. Change cells, add rows, sort it, rename a heading or add columns of your own. What you change in the columns that came from the board is offered to the board; your own columns stay in the file.
 - Only the cells and rows you choose are changed in the file. Ticking a row that is gone from the board removes the whole row, your own columns in it too, so it is never ticked for you.
 - The table is known by its place in the folder. If it was moved, renamed or deleted, the mark reads `Table not found` and its panel offers a new one. If the column with the words was taken away, or the file has grown past 2,000 rows or 900 KB, the panel says so and changes nothing.
+- `Lay out a note or table…` takes a CSV file you have already. Each row becomes a sticky note, and the values of one column, such as `Status`, become frames. `Words from` and `Frames from` are filled in and can be changed; up to four other columns stand under the words, such as `Owner: Ann`. Move a sticky note to another frame and bring both up to date, and its `Status` in the file changes; change it in the file, and the sticky note moves. At most 150 rows go on at once, and the rest stay in the table. For an Excel file, save it as CSV in Tables first.
 - Words that a spreadsheet would work out, such as `=1+1`, have an apostrophe in front in the file, so they stay words.
 - Canvas makes, reads and changes the table through Files. Which file a frame became is kept on this device only.
+
+`Save to Files…` in the `Export` menu keeps the board, a frame or the selected shapes as a picture or as PowerPoint slides in your workspace, in the `Pictures` or `Presentations` folder.
+
+- Give it a name and press `Save to Files`. Open it again later and it says whether the file is up to date; `Update the file` brings the same file up to date, and `Save as a new file` makes another beside it.
+- A file you changed, moved, renamed or deleted since is never written over; you can save a new one. A selection is not remembered, so it makes a new file each time.
+
+With the switch on the `Export` menu is shorter. `Download SVG`, `Copy as PNG`, `Copy as text`, `Copy as Mermaid` and `Transparent background` are behind `More…`, shown in the same menu. `Transparent background` stays in sight while it is on.
 
 ## Keyboard
 
@@ -1750,7 +1758,8 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
 | Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
-| Boards as notes and tables, kept in step, and a note laid out | `apps/canvas/src/useCopies.tsx`, `useLayNote.tsx`, `LayNote.tsx`, `noteToBoard.ts`, `noteList.ts`, `CopyMark.tsx`, `CopySheet.tsx`, `inStep.ts`, `copyNote.ts`, `copyBoard.ts`, `copyTable.ts`, `copies.ts`, `copyWay.ts`, `notesLink.ts`, `tableLink.ts` |
+| Boards as notes and tables, kept in step, and a note or table laid out | `apps/canvas/src/useCopies.tsx`, `useLayOut.tsx`, `LayOut.tsx`, `layList.ts`, `laySource.ts`, `layPlan.ts`, `noteToBoard.ts`, `tableToBoard.ts`, `noteList.ts`, `tableList.ts`, `CopyMark.tsx`, `CopySheet.tsx`, `inStep.ts`, `copyNote.ts`, `copyBoard.ts`, `copyTable.ts`, `copies.ts`, `copyWay.ts`, `notesLink.ts`, `tableLink.ts` |
+| Save to Files | `apps/canvas/src/useSaveToFiles.tsx`, `SaveToFiles.tsx`, `saveFiles.ts`, `apps/files/src/made/` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

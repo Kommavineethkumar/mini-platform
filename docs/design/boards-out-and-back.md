@@ -3,7 +3,7 @@
 A frame, or a whole board, can become something else: a note in Notes, a table, a picture, slides. Until now that was a copy, and from the
 next edit on the two went their own ways. With the Labs switch "Boards as notes, tables and files" (Canvas, `labsOutAndBack`, off by
 default) Canvas remembers what a frame became, and a person can bring either side up to date later without losing what they changed on
-the other. This page is about the note and the table, and about the parts the others use.
+the other. This page is about the note and the table first, then about a picture or slides, and about the parts they share.
 
 With the switch off nothing on the screen changes, and nothing is read or written.
 
@@ -120,8 +120,9 @@ says that it is needed there. Files keeps its own copy of the file before each w
 
 ## A note laid out on a board
 
-"Lay out a note…" (More, and the command menu) starts from the other end. A small dialog lists the newest notes, or those with the words
-typed; choosing one shows what would come, and one button puts it on the board (`useLayNote.tsx`, `LayNote.tsx`, `noteList.ts`).
+"Lay out a note or table…" (More, and the command menu) starts from the other end. A small dialog lists the newest notes and tables, or those
+with the words typed; choosing one shows what would come, and one button puts it on the board (`useLayOut.tsx`, `LayOut.tsx`, `layList.ts`,
+`laySource.ts`). How it stands there is the same for both (`layPlan.ts`).
 
 * **One frame around the rest.** The note becomes one frame with its name. In it stands a frame for each heading, whatever its level, and a
   sticky for each line; what comes before the first heading is in the outer frame itself. So the pair is one frame and one note, and the
@@ -138,6 +139,43 @@ typed; choosing one shows what would come, and one button puts it on the board (
 A frame inside another that grows for a new line moves what stands under it down and grows the frame around it (`copyBoard.ts` `makeRoom`).
 When two headings have one name and only one of them has a frame, the one that has the frame's lines is taken for it. Two that are both empty
 cannot be told apart.
+
+## A table laid out on a board
+
+The same dialog lists the CSV and TSV files of the workspace (`tableList.ts`), by name and without opening one. An Excel file is not listed;
+one that is searched for by name says "Save it as CSV in Tables first" and opens there.
+
+* **Two choices, both filled in** (`apps/canvas/src/tableToBoard.ts` `firstChoice`). "Words from" is the first column that is mostly words and
+  mostly different: not a number, a date or a code. "Frames from" is a column of 2 to 8 short values that come back; one called Status, Group,
+  Stage or the like is taken first. It can be "No frames".
+* **A sticky for each row**, in a frame for its value, in one frame with the file's name. A row with nothing in that column stands in the
+  outer frame itself. The next four columns with something in them stand under the words as "Owner: Ann"; a column with a value over 120
+  characters is passed over, or its rows would be too long for a sticky.
+* **From then on it is a table like any other**, with the columns that were chosen in its record. So a sticky moved to another frame is a new
+  Status in the file, one cell, and a Status changed in the file moves the sticky. Every other column stays byte for byte as it was.
+* **At most 150 rows and 40 frames**, down the file. The dialog says how many rows stay, and `part` works as for a note. With only the first
+  rows on the board an edited row is looked for right where it was and nowhere else (`inStep.ts` `crowd`): of 1,000 rows one is always more
+  alike than the row itself. If it cannot be found it is told as gone, not ticked.
+* Rows with no words, or over 400 characters with their columns, stay in the file and are said. A file of over 2,000 rows, over 900 KB, or
+  without headings is not laid out, and it says why.
+
+## Files: a picture or slides
+
+"Save to Files…" (Export, and the command menu; `useSaveToFiles.tsx`, `saveFiles.ts`, `SaveToFiles.tsx`) keeps the board, a frame or a
+selection as a PNG in Pictures or as PowerPoint slides in Presentations, through `files.made.keep.v1`.
+
+* It goes one way: nothing is read back from a picture. The record holds a fingerprint of what the board showed (`drawn`) and the file's
+  revision, so the dialog says "This is up to date", or that the board changed since, with "Update the file".
+* The file is written over only while it is exactly the one Canvas wrote. One that was changed, moved or deleted is left alone, and a new
+  one is offered. A selection has no name on the board, so it always makes a new file.
+* The record is in the same book, written the same way (`copiesStore.ts`), so two panes cannot lose one another's.
+
+## The Export menu
+
+With the switch on the menu is the scope, then "Keep as a note", "Keep as a table" and "Save to Files…", then "Download PNG" and "Download
+PowerPoint", then "More…" for the rest in place: "Transparent background", "Download SVG", "Copy as PNG", "Copy as text" and "Copy as Mermaid".
+"Transparent background" changes what the downloads hold, so while it is on it stands above them each time the menu opens. With the switch off
+the menu is the one from before.
 
 ## What never leaves
 

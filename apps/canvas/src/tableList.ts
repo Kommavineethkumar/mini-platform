@@ -15,8 +15,8 @@ const TABLE = /\.(?:csv|tsv)$/i, BOOK = /\.(?:xlsx|xlsm|xls)$/i;
 export type TablesFound = { is: "found"; rows: LayRow[] } | { is: "failed"; why: string };
 
 function readRow(v: unknown): LayRow | null {
-  const f = rec(v), path = f?.path;
-  if (!f || f.kind !== "file" || f.blocked === true || typeof path !== "string" || !path || path.length > PATH_MAX) return null;
+  const f = rec(v) ?? {}, { path } = f;
+  if (f.kind !== "file" || f.blocked === true || typeof path !== "string" || !path || path.length > PATH_MAX) return null;
   const parts = path.split("/"), name = parts.pop() ?? "", kind = TABLE.test(name) ? "table" : BOOK.test(name) ? "book" : null;
   // "~$": what Excel keeps beside a file that is open.
   if (!kind || name.startsWith(".") || name.startsWith("~$")) return null;
