@@ -402,6 +402,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   datetime: "Set aside an hour before a trip, a bill or a chore, and move it when the date moves.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
