@@ -385,7 +385,7 @@ export const keepOf = (r: TextRow, way: TextWay): "ends" | "breaks" | undefined 
 /** What is said once it is done. A password is never named. */
 export const textSaid = (r: TextRow, way: TextWay) => ({
   inserted: r.secret ? "Put in a new password. Mini did not keep it." : way === "replace" ? "Replaced the selected text." : "Put it where you were typing.",
-  copied: r.secret ? "Copied a new password. Mini did not keep it." : r.from === "made" ? "Copied." : "Copied the result.",
+  copied: r.secret ? "Copied a new password. Mini did not keep it." : way === "replace" ? "Copied the result, because the selected text could not be replaced." : r.from === "made" ? "Copied." : "Copied the result.",
   failed: "Mini could not copy that. Select the result and copy it.",
 });
 

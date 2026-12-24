@@ -1739,11 +1739,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Snippets and symbols (SRC-11): where the text goes. Into the field the person was typing in when the palette opened (not
   // once Tab moved the bar to another pane, and never from the floating palette), else onto the clipboard as before.
   const whereTextGoes = (): CaretSpot | null => (standalone || tabbed.current ? null : typingSpot.current);
-  const deliver = (text: string, said: Said, spot = whereTextGoes(), keep?: TextInsertKeep) => {
+  const deliver = (text: string, said: Said, spot = whereTextGoes(), keep?: TextInsertKeep, was?: string) => {
     setFilling(null);
     close();
     // After the palette has gone and handed focus back, so the field takes the text as typing.
-    void holdFloating(new Promise<void>((done) => { setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, false, keep).then(() => done()); }, 0); }));
+    void holdFloating(new Promise<void>((done) => { setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, false, keep, was).then(() => done()); }, 0); }));
   };
   const finishSnippet = (snippet: Snippet, values: Record<string, string> = {}) => {
     const text = expandSnippet(snippet.text, new Date(), latestClipboard(clipEntries) ?? "", values);
