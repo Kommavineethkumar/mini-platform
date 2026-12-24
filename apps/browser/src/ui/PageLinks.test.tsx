@@ -48,6 +48,13 @@ it("shows eight at rest, then the rest in place, with the keyboard on the first 
   expect(menu()?.textContent).not.toContain("Show all");
 });
 
+it("never lets one app's many things hide another app's few", async () => {
+  await show([group("Notes", 12), group("Board", 3)]);
+  expect(rows().map((r) => r.textContent?.replace("Thing ", ""))).toEqual(["Notes-0", "Notes-1", "Notes-2", "Notes-3", "Notes-4", "Notes-5", "Board-0", "Board-1", "Show all 15"]);
+  await act(async () => { rows().at(-1)?.click(); });
+  expect(document.activeElement?.textContent).toBe("Thing Notes-6");
+});
+
 it("has no Show all when everything fits", async () => {
   await show([group("Notes", ROWS_AT_REST)]);
   expect(rows()).toHaveLength(ROWS_AT_REST);

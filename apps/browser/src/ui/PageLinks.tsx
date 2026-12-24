@@ -18,13 +18,18 @@ const iconUrl = (appId: string) => `${mini.hostUrl.replace(/\/+$/, "")}/api/v1/a
 /** "Task · In progress · 2 min ago": what tells two things apart. */
 const line = (i: PageLinksItem) => [i.kind, i.sub, i.updatedAt === undefined ? undefined : ago(i.updatedAt)].filter(Boolean).join(" · ");
 
-/** The first `max` things over all the groups, still by app. */
-function firstOf(groups: readonly PageLinkGroup[], max: number): PageLinkGroup[] {
+/** What each app shows before any app shows more, so many notes never hide the one task. */
+const EACH_FIRST = 2;
+
+/** At most `max` things over all the groups, still by app: up to two of each app first, then the rest in order. */
+export function firstOf(groups: readonly PageLinkGroup[], max: number): PageLinkGroup[] {
   let left = max;
-  return groups.flatMap((g) => {
-    const items = g.items.slice(0, left);
-    left -= items.length;
-    return items.length ? [{ ...g, items }] : [];
+  const take = groups.map((g) => { const n = Math.min(EACH_FIRST, g.items.length, left); left -= n; return n; });
+  return groups.flatMap((g, i) => {
+    const more = Math.min(g.items.length - (take[i] ?? 0), left);
+    left -= more;
+    const n = (take[i] ?? 0) + more;
+    return n ? [{ ...g, items: g.items.slice(0, n) }] : [];
   });
 }
 
@@ -36,7 +41,16 @@ export function PageLinksPanel({ groups, x, y, onClose }: { groups: PageLinkGrou
   const total = found.reduce((n, g) => n + g.items.length, 0);
   const shown = all ? found : firstOf(found, ROWS_AT_REST);
   // "Show all" leaves with the press, so the keyboard goes on from the first row it brought.
-  useLayoutEffect(() => { if (all) box.current?.querySelectorAll<HTMLElement>(".mi")[ROWS_AT_REST]?.focus(); }, [all]);
+  useLayoutEffect(() => {
+    if (!all) return;
+    let at = 0;
+    for (const g of found) {
+      const was = firstOf(found, ROWS_AT_REST).find((r) => r.appId === g.appId)?.items.length ?? 0;
+      at += was;
+      if (was < g.items.length) break;
+    }
+    box.current?.querySelectorAll<HTMLElement>(".mi")[at]?.focus();
+  }, [all]);
   // Another page came in front: the list was about the one before, and must not come back with the next page that has links.
   const close = useRef(onClose);
   close.current = onClose;

@@ -9,7 +9,7 @@ Labs switch: **What links to this page** (Browser setting `labsPageLinks`, off b
 
 - A chip beside the address, only when something links here: "2 in Notes", "5 in Mini" when several apps do. No count, no chip.
 - Its list, **Links to this page**: the things by app, newest first, with what each is and when it changed. Eight at rest, then
-  **Show all 23**. A press opens the thing in its own app, beside the page.
+  **Show all 23**. Each app shows two before any shows more. A press opens the thing in its own app.
 
 ## The Browser never says which page is open
 

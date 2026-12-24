@@ -185,7 +185,7 @@ export function pageLinksFor(tab: FrontTab): PageLinkGroup[] | null {
 
 let live: ReturnType<typeof createPageLinks> | null = null;
 
-/** Open a thing in its own app, beside the page. `appId` is the app that was asked, never a name from its answer. */
+/** Open a thing in its own app, in the pane Mini gives it. `appId` is the app that was asked, never a name from its answer. */
 export function openPageLink(appId: string, item: PageLinksItem): void {
   try {
     mini.ui.openView({ app: appId, view: item.open.view, slot: "pane", ...(item.open.params ? { params: item.open.params } : {}) });
