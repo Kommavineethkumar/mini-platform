@@ -228,7 +228,7 @@ function inLines(a: Added, moved: ReadonlySet<string>, add: (f: Omit<Finding, "i
   if (lang !== "json" && lang !== "diff") for (const l of fresh((x) => !!found(x))) {
     const m = found(l), word = m?.[1] ?? "TODO";
     // What the note says helps to know it again, unless the line gives something away.
-    const said = secretRanges(l.text).length ? "" : l.text.slice((m?.index ?? 0) + word.length).replace(/^\s*(?:\([^)]*\))?\s*[:\-]?\s*/, "").replace(/\s*(?:\*\/|-->|\*\/\})\s*$/, "").trim();
+    const said = secretRanges(l.text).length ? "" : l.text.slice((m?.index ?? 0) + word.length).replace(/^\s*(?:\([^)]*\))?\s*[:-]?\s*/, "").replace(/\s*(?:\*\/|-->|\*\/\})\s*$/, "").trim();
     add({ rule: "note", one: `${word === "XXX" ? "an" : "a"} ${word}`, many: `${word}s`, words: said ? `${word}: ${said.slice(0, 120)}` : word, path: a.path, line: l.line }, l.text.trim());
   }
 }

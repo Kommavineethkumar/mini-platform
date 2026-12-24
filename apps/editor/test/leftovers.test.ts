@@ -24,6 +24,7 @@ describe("said", () => {
   it.each<[string, string, string, string]>([
     ["console.log", "src/a.ts", "const a = 1;\nconsole.log(a);", "console.log | a.ts, line 2"],
     ["console.debug", "src/a.jsx", "  console.debug( 'x' )", "console.debug | a.jsx, line 1"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the text of a program
     ["in a hole of a template", "a.ts", "const t = `a ${(() => { console.log(1); return 2; })()} b`;", "console.log | a.ts, line 1"],
     ["after a pattern with a quote in it", "a.ts", "const r = /[`'\"]/;\nconsole.log(r);", "console.log | a.ts, line 2"],
     ["debugger", "src/a.ts", "  debugger;", "Debugger line | a.ts, line 1"],
