@@ -256,6 +256,19 @@ describe("a run while the app is closed", () => {
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
   });
 
+  it("tells the person once when a job stops working, and only an app that may notify", async () => {
+    const told = async (body: string, inputs: Json[]) => {
+      const m = mini();
+      const run = jobOf(draft(page(block(body))));
+      for (const input of inputs) await run(input, m).catch(() => undefined);
+      return m.calls.filter((c) => c[0] === "notify").length;
+    };
+    const fails = 'mini.notify("Ready"); throw new Error("No answer.");';
+    expect(await told(fails, [{ why: "time" }, { why: "time" }, { why: "time" }])).toBe(1);
+    expect(await told(fails, [{}])).toBe(0);
+    expect(await told('throw new Error("No answer.");', [{ why: "time" }])).toBe(0);
+  });
+
   it("goes by the time the person moved it to, until a version names another", async () => {
     const moved = { [`${JOB_AT_PREFIX}daily-summary`]: { at: "10:00", was: "08:30" } };
     const runs = async (html: string) => {
@@ -285,7 +298,7 @@ describe("a run while the app is closed", () => {
     expect(order.indexOf("notify.toast")).toBeGreaterThan(order.indexOf("storage.kv.setMany"));
     const failed = mini();
     await expect(jobOf(draft(page(block('mini.notify("Ready"); throw new Error("No answer.");'))))({ why: "time" }, failed)).rejects.toThrow("No answer.");
-    expect(failed.calls.some((c) => c[0] === "notify")).toBe(false);
+    expect(failed.calls.filter((c) => c[0] === "notify").map((c) => c[2].text)).toEqual(['Day notes: "Write the daily summary" did not work. No answer.']);
     // A notification Mini refuses does not undo the run.
     const refused = mini();
     const cap = refused.cap.getMockImplementation();

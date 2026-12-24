@@ -35,7 +35,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -62,6 +62,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   onOpenTask?: (id: string) => void;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
   blockFollowing?: { current: (() => boolean) | null };
+  /** Close from outside the sheet, as its own Close does: a draft is asked about first. */
+  closeSheet?: { current: (() => void) | null };
   openTaskDraft?: { current?: ReadOpenTaskDraft };
   confirmedBlockerColumns?: BoardData["board"]["columns"];
 }) {
@@ -519,6 +521,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
+  useLayoutEffect(() => {
+    if (!closeSheet) return;
+    closeSheet.current = close;
+    return () => { if (closeSheet.current === close) closeSheet.current = null; };
+  });
   const openBlocker = (id: string) => requestLeave(() => {
     if (!sheet.open || !onOpenTask) return;
     sheet.open = false;

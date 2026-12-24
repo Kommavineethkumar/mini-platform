@@ -482,7 +482,9 @@ interface JobWorkerConfig {
   offPrefix: string;
   atPrefix: string;
   sites: readonly string[];
-  jobs: Array<{ id: string; action: string; when: JobWhen }>;
+  /** The app may show notifications, so it says when a job stops working while nobody has it open. */
+  tell: boolean;
+  jobs: Array<{ id: string; title: string; action: string; when: JobWhen }>;
   /** The app's tables, when a job uses them. */
   tables: TableSpec[];
   records: string;
@@ -509,7 +511,7 @@ export function jobWorkerSource(ns: string, name: string, html: string, ls: stri
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
   const tables = tablesFor(jobs, html);
-  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, jobs: jobs.map((j) => ({ id: j.id, action: jobActionId(ns, j.id), when: j.when })) };
+  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
   return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
 }
@@ -633,6 +635,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       } catch (err) {
         const text = kit.errorText(err);
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
+        // Once for each time it stops working, not at every try until it works again.
+        if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
         throw err instanceof Error ? err : new Error(text);
       }
     };
