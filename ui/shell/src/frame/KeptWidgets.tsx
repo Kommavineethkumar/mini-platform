@@ -25,7 +25,7 @@ import { overlapsAny, seamHoldWanted } from "../state/seamsOcclusion";
 import { appById, islandOpen, layout, sidebarMode, sidebarSheet, sidebarWidth, toasts } from "../state/store";
 import { visibleInterval } from "../state/visibleInterval";
 import { audienceFilter } from "../state/widgetAudience";
-import { runWidgetButton } from "../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
@@ -301,6 +301,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   const act = f?.interactive ? {
     open: (to: WidgetOpen) => openWidgetTarget(to),
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
+    runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
   const body = full ? undefined
     : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={rows} />
@@ -330,7 +331,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
         </span>
       </header>
       <WidgetCard class="kw-card" size={w.size} title={title} bare style={{ ...style, split: false }} preset={preset} data={full as unknown as WgData | undefined} body={body} act={act} rows={rows} now={widgetNow.value} />
-      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined} />}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined} />}
       <div class="kw-said" role="status">{said && act && <><Icon name="check" size={13} /><span class="t">{said.text}</span></>}
         {act && said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}
       </div>

@@ -23,6 +23,7 @@ let root: HTMLElement;
 const navigate = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.spyOn(api, "coreSettings").mockResolvedValue({});
   apps.value = [
     app("dev.mini.capital", { capabilities: [{ id: "notify" }], widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["menubar"] }] }),
     app("dev.mini.notes", { topbar: { actions: [{ id: "new", title: "New note", icon: "plus", action: "notes.create.v1" }] } }),
@@ -57,7 +58,7 @@ it("saves a choice at once, and Reset to default puts everything back", async ()
   expect(menubarPrefs.value.actions).toEqual([{ appId: "dev.mini.notes", id: "new" }]);
   expect(reset().disabled).toBe(false);
   await act(async () => { reset().click(); });
-  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  await vi.waitFor(() => expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null })); // one save after the other
   expect(menubarPrefs.value).toEqual(EMPTY_MENUBAR);
 });
 
@@ -72,10 +73,11 @@ it("has the default widgets on, turns one off for good, and brings it back with 
   const reset = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default"));
   expect([must(box("Up next")).checked, must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([true, true, "2 of 4", true]);
   await act(async () => { must(box("Focus timer")).click(); });
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
   expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, offWidgets: [{ app: "dev.mini.focus", widget: "active" }] } });
   expect([must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([false, "1 of 4", false]);
   await act(async () => { reset().click(); });
-  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  await vi.waitFor(() => expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null })); // one save after the other
   expect([must(box("Focus timer")).checked, count()]).toEqual([true, "2 of 4"]);
 });
 
@@ -99,7 +101,7 @@ it("names each menu bar checkbox for its own app without changing which setting 
   await act(async () => { scheduleStatus.click(); });
   expect(document.activeElement).toBe(scheduleStatus);
   expect(choices.map(input => input.checked)).toEqual([true, true, true, false]);
-  expect(save).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, hideStatus: ["dev.mini.schedule"] } });
 });
 

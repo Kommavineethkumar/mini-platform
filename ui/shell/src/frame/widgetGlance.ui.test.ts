@@ -14,6 +14,7 @@ import { activeBindings, shortcutOs } from "../state/shortcuts";
 import { canonical, dispatchFor, platformKeys, WIDGET_GLANCE } from "../state/shortcutsModel";
 import { apps } from "../state/store";
 import { closeWidgetGlance, glanceWidgets, toggleWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
+import { choiceAsk } from "../state/widgetOptions";
 import { sidebarStack, sidebarWidgets, topbarWidgets, widgetStates } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
 import { must } from "../testSupport";
@@ -162,5 +163,26 @@ describe("its command and key", () => {
     expect([sidebarStack.value, listed(WIDGETS_ONE), listed(WIDGETS_ALL)]).toEqual([true, false, true]);
     WIDGET_GLANCE_COMMANDS[WIDGETS_ALL]?.();
     expect(sidebarStack.value).toBe(false);
+  });
+});
+
+describe("the same as in the other places", () => {
+  const PICK = { ...NOTES, manifest: { ...NOTES.manifest, widgets: [{ id: "w", title: "One note", action: "x.read", options: [{ id: "note", label: "Note", kind: "choice", choices: [{ value: "a", label: "A" }] }] }] } } as InstalledApp;
+  const read = (input: { note?: string } | undefined) => state(PICK, input?.note ? { kind: "metric", value: 1, chosen: { text: input.note } } : { kind: "empty", empty: { text: "Nothing chosen yet" }, chosen: { ask: "note" } });
+
+  it("two of one widget are told apart by what each shows, and one with nothing chosen says so once and opens its sheet alone", async () => {
+    apps.value = [PICK]; topbarWidgets.value = [];
+    const list = [{ id: "a", app: PICK.id, widget: "w", input: { note: "Lisbon" } }, { id: "b", app: PICK.id, widget: "w", input: { note: "Work" } }, { id: "c", app: PICK.id, widget: "w" }];
+    sidebarWidgets.value = list;
+    vi.mocked(api.widgetRead).mockImplementation(async (_a, _w, input) => read(input as never));
+    widgetStates.value = Object.fromEntries(list.map((x) => [instanceKey(x.app, x.widget, x.input), read(x.input)]));
+    await open();
+    expect(cards().map((c) => c.getAttribute("aria-label"))).toEqual(["One note · Lisbon, Notes", "One note · Work, Notes", "One note, Notes"]);
+    const last = must(cards()[2]);
+    expect(last.textContent?.split("Nothing chosen yet")).toHaveLength(2);
+    await act(async () => { must([...last.querySelectorAll("button")].find((x) => x.textContent === "Choose a note")).click(); });
+    expect(choiceAsk.value).toMatchObject({ kind: "placed", place: "sidebar", id: "c" });
+    expect(widgetGlanceOpen.value).toBe(false);
+    choiceAsk.value = null;
   });
 });
