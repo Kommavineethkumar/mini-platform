@@ -83,7 +83,7 @@ export function Peek({ item, query, actions, locked, context }: PeekProps) {
     return () => { live = false; clearTimeout(t); };
   }, [asks]);
 
-  const words = hit?.phrase ? [hit.phrase] : typedWordsmarkWords(query);
+  const words = hit?.phrase ? [hit.phrase] : markWords(query);
   // What the row carries itself is here at once.
   const own = !shut && onScreen && peekCarried(hit) ? hit : null;
   const blocks = useMemo(() => (own ? peekBlocks(own, null, { query, actions }) : got && hit && asks ? peekBlocks(hit, got.out, { query, actions }) : []), [got, asks, own?.hay, hit?.line, hit?.phrase, hit?.title, query, actions]);

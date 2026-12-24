@@ -2570,7 +2570,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
-      <Peek key={cur.id} item={foundOf(cur)} query={lines.phrasebyTime.marks(cur) ?? q} actions={actions} locked={locked} context={contexts.value?.active} />
+      <Peek key={cur.id} item={foundOf(cur)} query={lines.phrase ?? byTime.marks(cur) ?? q} actions={actions} locked={locked} context={contexts.value?.active} />
     </div>
   ));
 

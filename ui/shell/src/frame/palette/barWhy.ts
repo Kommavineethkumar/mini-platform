@@ -48,8 +48,8 @@ const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g
 const quote = (w: string) => `“${[...w].length > WORD_MAX ? `${[...w].slice(0, WORD_MAX - 1).join("")}…` : w}”`;
 
 /** Rows that need no reason: the answer to what was typed, things found in an app by it, and what any words can be used for. */
-const SELF_EVIDENT: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["calc", "web", teampage: "the pages your team shares", history: "agent", "thing", "verb", "typed",
-  "tab", "bookmark", "history", "recent", "chat", "note", "file", "folder", "task", "recipe", "bot", "event", "document", "notebook", "capital", "session", "routine", "shared", "live"]);
+const SELF_EVIDENT: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["calc", "web", "agent", "thing", "verb", "typed",
+  "tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "folder", "task", "recipe", "bot", "event", "document", "notebook", "capital", "session", "routine", "shared", "live"]);
 
 /** Why one typed word matches the row: where it matched (its name, a keyword, the line under it) and how well. */
 export function wordReason(word: string, item: PaletteItem): string | null {
