@@ -228,7 +228,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   useEffect(() => {
     if (draft && !sheet) {
       setDraft((current) => current === draft ? null : current);
-      say("The desktop workspace or project changed. Open the action again.", "err");
+      say("Your computer is in another workspace or project now. Open the action again.", "err");
     }
   }, [draft, sheet, say]);
 

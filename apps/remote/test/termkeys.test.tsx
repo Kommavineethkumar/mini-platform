@@ -50,7 +50,7 @@ describe("terminal keys on the phone", () => {
     await pickTerminal(root);
     await act(async () => { keyButton(root, "Ctrl-C").click(); await Promise.resolve(); await Promise.resolve(); });
     expect(send).toHaveBeenCalledWith({ op: "invoke_action", action: "terminal.input.v1", input: { sessionId: "pty_1", data: "\x03" } }, "term-key:ctrl-c");
-    expect(root.querySelector('[role="status"]')?.textContent).toBe("Pressed Ctrl-C on your desktop");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Pressed Ctrl-C on your computer");
   });
 
   it("asks for a second tap before Ctrl-D ends the shell", async () => {

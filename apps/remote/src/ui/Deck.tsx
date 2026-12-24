@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
-import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
+import { AGENT_APP_ID, activeRuns, forPeople, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
 import { AppGlyph, FeedbackIcon, useHoldFocus } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -80,7 +80,7 @@ export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean
                   <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{where}</span></span>
                 </button>
                 <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "focus_app", appId: v.appId, viewId: v.viewId, slot: v.slot, ...(inRelayMode ? { target: "relay" as const } : {}) }, `focus:${v.id}`)}>
-                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus on your other device" : "Focus on desktop"}
+                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus on your other device" : onComputer(ctl)}
                 </button>
               </li>
             );
@@ -94,6 +94,8 @@ export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean
 // ---------------------------------------------------------------- focused app
 
 const MENU_WIDTH = 220;
+/** What brings a thing to the front on the computer: the phone names the computer, which on the computer itself needs no name. */
+const onComputer = (ctl: RemoteCtl) => (ctl.via === "mini" ? "Focus on desktop" : "Open on computer");
 
 export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteCtl; askOpen?: boolean }) {
   const app = ctl.target.app;
@@ -117,7 +119,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   // One visible button; the rest of the head's choices are in its More menu. Following or staying on this app is the
   // bar's Follow toggle.
   const more: { key: string; icon: string; label: string; onClick: () => void }[] = [
-    ...(isAgent ? [{ key: "focus", icon: "popout", label: "Focus on desktop", onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
+    ...(isAgent ? [{ key: "focus", icon: "popout", label: onComputer(ctl), onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
     ...(relay ? [{ key: "relay", icon: "globe", label: "Open on your other device", onClick: () => void focusOnDesktop(ctl, app.id, undefined, "relay") }] : []),
     ...(!isAgent ? [{ key: "ask", icon: "agent", label: askOpen ? "Hide the ask box" : "Ask the agent", onClick: () => setAskOpen(!askOpen) }] : []),
   ];
@@ -132,7 +134,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
         {isAgent ? (
           <button type="button" class="tb-btn sm" onClick={() => void newChat(ctl)}><FeedbackIcon state={fb("agent:new")} icon="plus" size={12} />New chat</button>
         ) : (
-          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Focus on desktop</button>
+          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />{onComputer(ctl)}</button>
         )}
         {more.length > 0 && (
           <IconButton icon="more" label={`More for ${app.name}`} haspopup="menu" expanded={!!menu} onClick={(e) => {
@@ -240,14 +242,33 @@ function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) 
     const t = setInterval(() => void load(), Math.max(30, w.refreshSec ?? 60) * 1000);
     return () => { live = false; clearInterval(t); };
   }, [widgetKey, app.id, w.id, w.refreshSec, ctl.source, ctl.visible]);
+  // On a phone a card that only says there is nothing takes the room of what is there.
+  if (ctl.via !== "mini" && st.status === "ok" && nothingIn(st.data)) return null;
   return (
     <div class="widget card" aria-label={`${w.title} widget`} aria-busy={st.status === "loading"}>
-      <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{st.data?.subtitle && <span class="muted">{st.data.subtitle}</span>}</div>
+      <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{widgetLine(st.data) && <span class="muted">{widgetLine(st.data)}</span>}</div>
       {st.status === "loading" && <div class="skel" />}
       {st.status === "error" && <p class="muted">{st.error}</p>}
       {st.status === "ok" && st.data && <WidgetBody ctl={ctl} app={app} d={st.data} />}
     </div>
   );
+}
+
+/** The line under a widget's title. A list's figure belongs to it: "25" and "min to go". */
+export function widgetLine(d: Record<string, unknown> | undefined): string {
+  if (!d) return "";
+  const list = d.kind === "list" || d.kind === "timeline", said = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+  return (list ? [said(d.value), said(d.value) && said(d.unit), said(d.subtitle)] : [said(d.subtitle)]).filter(Boolean).join(" ");
+}
+/** A widget with nothing in it and nothing to press. */
+const nothingIn = (d: Record<string, any> | undefined): boolean =>
+  !!d && !isObj(d.empty?.action) && (d.kind === "empty" || ((d.kind === "list" || d.kind === "timeline") && !(Array.isArray(d.items) && d.items.length)));
+/** When a row was, or will be: a time to come is said by the clock, with its day when that is another. */
+export function rowTime(at: number, now = Date.now()): string {
+  if (at <= now) return ago(at, now);
+  const d = new Date(at), clock = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === new Date(now).toDateString()) return clock;
+  return `${d.toLocaleDateString([], at - now < 6 * 86_400_000 ? { weekday: "short" } : { month: "short", day: "numeric" })}, ${clock}`;
 }
 
 export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDescriptor; d: Record<string, any> }) {
@@ -268,7 +289,7 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
             <li key={it.id ?? i}>
               {it.icon && <Icon name={it.icon} size={13} />}
               <span class="w-item"><span>{it.title}</span>{it.subtitle && <span class="muted">{it.subtitle}</span>}</span>
-              {d.kind === "timeline" && typeof it.time === "number" && <span class="muted num">{ago(it.time)}</span>}
+              {d.kind === "timeline" && typeof it.time === "number" && <span class="muted num">{rowTime(it.time)}</span>}
               {it.badge && <Badge>{it.badge}</Badge>}
               {isObj(it.action) && typeof it.action.id === "string" && (
                 <button type="button" class="tb-btn sm" onClick={() => launch(ctl, app, it.action.id, { ...(isObj(it.action.input) ? { preset: it.action.input } : {}), title: it.action.label, key: `w:${it.action.id}` })}>
@@ -309,23 +330,28 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
 
 // ---------------------------------------------------------------- actions
 
+/** On a phone, this many before "Show all": what a person would press, not the whole list an assistant picks from. */
+export const FIRST_ACTIONS = 6;
+
 /** A list this long gets a search field over it. */
 const FIND_FROM = 9;
 
 export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
   const [query, setQuery] = useState("");
+  const [everything, setEverything] = useState(false);
   // What was looked for in one app says nothing about the next.
-  useEffect(() => setQuery(""), [app?.id]);
+  useEffect(() => { setQuery(""); setEverything(false); }, [app?.id]);
   if (!app) return null;
   // The app's top-bar actions are first in the bar's scrubber, right above, so they are not repeated here.
   const { all } = ctl.layout;
+  const first = ctl.via === "mini" ? all : forPeople(ctl.layout).slice(0, FIRST_ACTIONS), short = !everything && first.length < all.length;
   const feeds = app.actions.filter((a) => isFeedAction(app, a));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+  const found = (short ? first : all).filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
   return (
     <div class="actions">
-      {all.length >= FIND_FROM && <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />}
+      {!short && all.length >= FIND_FROM && <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />}
       {words.length > 0 && <p class={found.length ? "sr-only" : "muted act-none"} role="status">{found.length ? plural(found.length, "action") : "No actions match."}</p>}
       <ul class="act-list">
         {found.map((a) => {
@@ -345,6 +371,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
         })}
         {!all.length && <li class="muted">{app.name} has no actions to run{feeds.length ? " (only widgets)" : ""}.</li>}
       </ul>
+      {short && <button type="button" class="tb-btn act-all" onClick={() => { ctl.haptic(); setEverything(true); }}>{first.length ? `Show all ${all.length} actions` : `Show ${plural(all.length, "action")}`}</button>}
     </div>
   );
 }

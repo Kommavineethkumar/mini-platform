@@ -11,7 +11,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 const actions = (names: string[]) => names.map((title, i) => ({ id: `a${i}`, title, description: i === 2 ? "Starts a fresh conversation" : "", sideEffect: "local" }));
 const show = async (id: string, names: string[]) => {
   const all = actions(names);
-  const ctl = { target: { app: { id, name: "Agent", actions: all, widgets: [] } }, layout: { all }, feedback: {}, isPinned: () => false } as unknown as RemoteCtl;
+  const ctl = { via: "mini", target: { app: { id, name: "Agent", actions: all, widgets: [] } }, layout: { all }, feedback: {}, isPinned: () => false } as unknown as RemoteCtl;
   document.body.append(root);
   await act(() => render(<ActionsList ctl={ctl} />, root));
 };

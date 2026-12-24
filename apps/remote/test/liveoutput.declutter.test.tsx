@@ -1,5 +1,5 @@
 /** @vitest-environment happy-dom */
-// "Send to your desktop" shows the Send to picker only when there is a choice, and says how a command went in plain words.
+// "Send to your computer" shows the Send to picker only when there is a choice, and says how a command went in plain words.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -25,8 +25,8 @@ function mount(over: { sessions?: unknown[]; lifecycle?: string; pending?: boole
 }
 
 const sendButton = (root: HTMLElement) => {
-  const b = [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Send to desktop");
-  if (!b) throw new Error("no Send to desktop button");
+  const b = [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Send to computer");
+  if (!b) throw new Error("no Send to computer button");
   return b;
 };
 const typePrompt = async (root: HTMLElement, text: string) => {
@@ -38,7 +38,7 @@ const typePrompt = async (root: HTMLElement, text: string) => {
 describe("send to your desktop", () => {
   it("has no picker with nothing to choose, and Send starts a new agent chat", async () => {
     const { root, send } = mount();
-    expect(root.querySelector("h2")?.textContent).toBe("Send to your desktop");
+    expect(root.querySelector("h2")?.textContent).toBe("Send to your computer");
     expect(root.querySelector("select")).toBeNull();
     await typePrompt(root, "hello");
     await act(async () => { sendButton(root).click(); await Promise.resolve(); });

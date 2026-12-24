@@ -308,6 +308,8 @@ export const runsAtOnce = (a: Pick<RemoteActionSchema, "input" | "sideEffect" | 
 /** Actions Remote does not offer as buttons: widget feeds, launcher lists and status lines are read by the shell, not pressed. */
 export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): boolean {
   if (app.widgets.some((w) => w.action === a.id)) return true;
+  // Run by the clock, so pressing it does nothing a person would see.
+  if (/\.tick\.v\d+$/i.test(a.id)) return true;
   return a.sideEffect === "none" && (/\.(widget|launcher)\./i.test(a.id) || /\.status\.v\d+$/i.test(a.id));
 }
 
@@ -331,6 +333,11 @@ export interface ActionLayout {
   /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
   all: RemoteActionSchema[];
 }
+
+/** An action that names a thing by the id its app gave it: only an assistant or the app itself has that to fill in. */
+export const needsId = (a: Pick<RemoteActionSchema, "input">): boolean => requiredKeys(a.input).some((k) => /^ids?$|[a-z]Ids?$/.test(k));
+/** What a person would press on a phone, best first: their pins, then what does something at once, then what asks for a word or two. */
+export const forPeople = (l: ActionLayout): RemoteActionSchema[] => [...l.pinned, ...l.quick, ...l.inputs.filter((a) => !needsId(a) && !isReader(a))];
 
 export type Pins = Record<string, string[]>;
 

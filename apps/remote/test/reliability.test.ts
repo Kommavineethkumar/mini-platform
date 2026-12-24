@@ -160,7 +160,7 @@ it("polls real HTTP snapshots without EventSource and reports host offline", asy
   await vi.advanceTimersByTimeAsync(0);
   expect(f.listener.state).toHaveBeenCalledWith(
     "offline",
-    expect.stringContaining("desktop is offline"),
+    expect.stringContaining("computer cannot be reached"),
   );
   const count = f.fetch.mock.calls.length;
   await vi.advanceTimersByTimeAsync(4100);

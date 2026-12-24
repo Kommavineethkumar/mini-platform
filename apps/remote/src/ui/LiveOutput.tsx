@@ -74,7 +74,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    setStatus(here ? "Sending…" : "Sending to your desktop…");
+    setStatus(here ? "Sending…" : "Sending to your computer…");
     if (!terminal && follow) {
       // Following: the desktop brings Agent forward on this chat now (a new chat is opened there as soon as it starts).
       void ctl.send({ op: "focus_app", appId: AGENT_APP_ID, viewId: "main", openIfClosed: true, ...(conversationId ? { params: { conversationId, source: "remote" } } : {}) }, "remote-prompt:follow");
@@ -93,7 +93,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       result.ok
         ? result.status === "pending"
           ? "Accepted, waiting for approval"
-          : here ? "Done" : "Completed on your desktop"
+          : here ? "Done" : "Done on your computer"
         : (result.error?.message ?? "Command failed"),
     );
     if (result.ok) setText("");
@@ -103,13 +103,13 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     // Ctrl-D ends an idle shell, so it asks for a second tap before it goes.
     if (key.id === "ctrl-d" && armed !== key.id) {
       setArmed(key.id);
-      setStatus(here ? "Press Ctrl-D again to end the shell." : "Tap Ctrl-D again to end the shell on your desktop.");
+      setStatus(here ? "Press Ctrl-D again to end the shell." : "Tap Ctrl-D again to end the shell on your computer.");
       return;
     }
     setArmed("");
     ctl.haptic();
     const result = await ctl.send({ op: "invoke_action", action: "terminal.input.v1", input: keyInput(chosen.id, key) }, `term-key:${key.id}`);
-    setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : here ? `Pressed ${key.label}` : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
+    setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : here ? `Pressed ${key.label}` : `Pressed ${key.label} on your computer`) : (result.error?.message ?? "Command failed"));
   };
   const picker = hasChoice && (
     <label class="field">
@@ -134,16 +134,16 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       class="lo-follow"
       pressed={follow}
       title={here ? (follow ? "Mini shows the chat you prompt. Press to stop" : "Prompts run without switching what you see. Press to show the chat")
-        : follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
+        : follow ? "Your computer shows the chat you ask in. Tap to stop" : "Your computer stays on what it shows. Tap to have it show the chat"}
       onClick={() => setFollow(!follow)}
-    >{here ? "Show the chat" : follow ? "Following on desktop" : "Follow on desktop"}</Chip>
+    >{here ? "Show the chat" : "Show the chat on the computer"}</Chip>
   );
   // A phone paired on the same network reads this page over plain http, where the browser lets no page read the clipboard.
   const mayPaste = !!globalThis.navigator?.clipboard?.readText;
   const off = busy || ctl.snapshot.hostOnline === false;
   return (
     <section class="deck-sec" aria-labelledby="send-h">
-      <header class="sec-head"><Icon name={keeps ? "edit" : "upload"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
+      <header class="sec-head"><Icon name={keeps ? "edit" : "upload"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : here ? "Send a prompt or command" : "Send to your computer"}</h2></header>
       {!keeps && picker}
       {chosen?.preview && (
         <section aria-label="Recent session output">
@@ -210,7 +210,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
             ? "Running…"
             : chosen?.kind === "terminal"
               ? "Run command"
-              : here ? "Send" : "Send to desktop"}
+              : here ? "Send" : "Send to computer"}
         </button>}
       </div>}
       {keeps && picker}

@@ -342,7 +342,9 @@ textarea { resize: vertical; min-height: 64px; }
 .m-h { margin: var(--sp-15) 0 0; font-size: var(--fs-title); }
 .m-strip { padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); }
 .m-strip .tb { --touch: 44px; }
-.m-strip .tb-left { max-width: 58%; }
+.m-strip .tb-left { max-width: 50%; }
+.m-strip .follow-toggle.icon { min-height: 44px; height: 44px; }
+.act-all { align-self: center; }
 .m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
 .m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }

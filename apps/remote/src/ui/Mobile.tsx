@@ -96,7 +96,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
     <div class="mobile">
       <header class="m-top">
         <ConnPill via={ctl.via} conn={ctl.conn} />
-        <span class="m-desk" title={ctl.target.source === "relay" && s.relayShell ? "Active in Mini Relay" : "Active on your desktop"}>
+        <span class="m-desk" title={ctl.target.source === "relay" && s.relayShell ? "Active in Mini Relay" : "In front on your computer"}>
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
         {ctl.via !== "mini" && s.apps.length > 0 && actionProvided(s, REMINDER_SET) && (
@@ -117,8 +117,9 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             {timing && <SetTimer ctl={ctl} onClose={() => setTiming(false)} />}
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
+            <LiveOutput ctl={ctl} />
             <FocusedApp ctl={ctl} />
-            <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
+            <PhoneTerminal ctl={ctl} />
             {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
             {phone && <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />}
             <h2 class="m-h">Actions</h2>

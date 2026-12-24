@@ -260,7 +260,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: next }); });
     await flush();
     expect(host.querySelector('[aria-label="Action: Search notes"]')).toBeNull();
-    expect(host.textContent).toContain("The desktop workspace or project changed");
+    expect(host.textContent).toContain("Your computer is in another workspace or project now");
     expect(acts("invoke_action")).toEqual([]);
 
     await click(btn("Sync notes"));

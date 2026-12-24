@@ -528,7 +528,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     const snapshot = normalizeSnapshot(value);
     listener?.snapshot(snapshot);
     listener?.state(snapshot.hostOnline === false ? "offline" : (snapshot.snapshotAgeMs ?? 0) > 30_000 ? "reconnecting" : "live",
-      snapshot.hostOnline === false ? "Your desktop is offline. Keep Mini open and reconnect it to the network." : (snapshot.snapshotAgeMs ?? 0) > 30_000 ? "Waiting for a fresh desktop snapshot." : undefined);
+      snapshot.hostOnline === false ? "Your computer cannot be reached. Keep Mini open there, and the computer on the network." : (snapshot.snapshotAgeMs ?? 0) > 30_000 ? "Waiting to hear from your computer again." : undefined);
   }
 
   function pollState() {

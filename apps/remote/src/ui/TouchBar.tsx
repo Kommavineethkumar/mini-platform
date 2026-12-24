@@ -4,7 +4,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
-import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
+import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, isReader, liveStatus, needsConfirm, needsId, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, focusFree, stripKeys, useNow } from "./bits";
@@ -54,7 +54,8 @@ export function focusOnDesktop(ctl: RemoteCtl, appId: string, viewId?: string, t
  * One tap between following the desktop's active app and staying on the app shown now (pinned). Pinning keeps the app
  * that is in view; following goes back to whichever app is active on the followed shell.
  */
-export function FollowToggle({ ctl }: { ctl: RemoteCtl }) {
+/** `mark`: only its sign, where a phone has no room for the word. */
+export function FollowToggle({ ctl, mark = false }: { ctl: RemoteCtl; mark?: boolean }) {
   const following = ctl.target.following;
   const current = ctl.target.app?.id ?? null;
   const toggle = () => { ctl.haptic(); ctl.focusOn(following ? current : null); };
@@ -62,10 +63,10 @@ export function FollowToggle({ ctl }: { ctl: RemoteCtl }) {
   const where = ctl.snapshot.relayShell ? (ctl.target.source === "relay" ? " on your other device" : " on this computer") : "";
   const say = following ? `Following the active app${where}. Tap to stay on this app` : "Staying on this app. Tap to follow the active app";
   return (
-    <button type="button" class={`tb-btn sm follow-toggle${following ? " on" : ""}`} aria-pressed={following}
+    <button type="button" class={`tb-btn sm follow-toggle${following ? " on" : ""}${mark ? " icon" : ""}`} aria-pressed={following}
       aria-label={say} title={say}
       disabled={following && !current} onClick={toggle}>
-      <Icon name={following ? "sync" : "pin"} size={12} />{following ? "Following" : "Follow"}
+      <Icon name={following ? "sync" : "pin"} size={mark ? 15 : 12} />{mark ? null : following ? "Following" : "Follow"}
     </button>
   );
 }
@@ -295,7 +296,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={11} />
           </button>
-          <FollowToggle ctl={ctl} />
+          <FollowToggle ctl={ctl} mark={layout === "mobile"} />
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
               <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
@@ -310,7 +311,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           )}
         </div>
 
-        <Scrubber ctl={ctl} app={app} />
+        <Scrubber ctl={ctl} app={app} phone={layout === "mobile"} />
 
         <div class="tb-right">
           {showAlerts && (
@@ -348,12 +349,15 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 }
 
 /** The middle of the strip: live status, then up to `SCRUB_MAX` top-bar, pinned, one-tap and input actions. */
-export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor | null }) {
-  const live = liveStatus(ctl.snapshot, app, ctl.target.source);
+export function Scrubber({ ctl, app, phone = false }: { ctl: RemoteCtl; app: RemoteAppDescriptor | null; phone?: boolean }) {
+  const said = liveStatus(ctl.snapshot, app, ctl.target.source);
+  // On a phone the open view stands above the bar already, so the room goes to what can be pressed.
+  const live = phone && said?.kind === "view" ? null : said;
   const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const fb = (k: string) => ctl.feedback[k];
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
-  const { shown } = splitScrub(ctl.layout);
+  const { shown: bar } = splitScrub(ctl.layout);
+  const shown = phone ? bar.filter((it) => it.kind !== "input" || !(needsId(it.action) || isReader(it.action))) : bar;
   return (
     // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
     <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`}>

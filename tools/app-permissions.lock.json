@@ -518,7 +518,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
