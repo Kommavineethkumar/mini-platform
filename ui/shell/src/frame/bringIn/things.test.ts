@@ -15,13 +15,13 @@ describe("a thing in the sheet's words", () => {
   it("offers the app first, and keeping a copy beside it", () => {
     const w = wordsForThing(thing("b.csv", "Date,Description,Amount\n1/2/2026,Shop,-3\n"), alone);
     expect(w?.what).toBe("Bank or card statement, 1 row");
-    expect(apps(w)).toEqual(["hand:spending", "keep:files"]);
+    expect(apps(w)).toEqual(["hand:spending", "hand:bills", "keep:files"]);
     expect(w?.places[0]?.will).toBe("Spending shows what it found and asks before it adds anything.");
   });
   it("says it is not sure, and puts what changes nothing first", () => {
     const w = wordsForThing(thing("b.csv", "Name,Price\nLamp,2\n"), alone);
     expect(w?.places[0]?.will).toMatch(/^Mini is not sure which app this is for\. A copy goes in/);
-    expect(apps(w)).toEqual(["keep:files", "hand:spending"]);
+    expect(apps(w)).toEqual(["keep:files", "hand:spending", "hand:bills", "hand:belongings"]);
     // Inside a ZIP there is no copy to keep, so the likely apps are named.
     expect(wordsForThing(made({ to: ["board", "spending"], sure: false }))?.places[0]?.will).toMatch(/it could be Board or Spending\./);
   });

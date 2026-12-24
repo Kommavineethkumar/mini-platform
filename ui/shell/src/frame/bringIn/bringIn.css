@@ -16,6 +16,7 @@
 .bi-name { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
 .bi-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
 .bi-size { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.bi-from { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-will { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
 .bi-will b { font-weight: var(--fw-medium); color: var(--ink); }
 .bi-acts { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin-top: var(--sp-05); }

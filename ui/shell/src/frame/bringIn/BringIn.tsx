@@ -200,15 +200,17 @@ function FileRow({ r, need, others, busy, adding, solo, look, onAdd, onFolder }:
   const p = placeOf(r);
   const app = p?.app ? APP[p.app] : undefined;
   const settled = r.state === "done" || r.state === "failed";
+  // The parts of one ZIP or folder all share its name, so each goes by what it is.
+  const part = p && r.give && !r.file ? r.words?.what : undefined, title = part ?? r.name;
   return (
     <li class="bi-row" data-state={r.state} data-kind={r.found?.kind}>
       <span class="bi-icon">{r.state === "done" ? <Icon name="check" size={16} /> : r.state === "failed" ? <Icon name="warn" size={16} />
         : app && !need ? <AppIcon src={api.iconUrl(app.id)} size={24} fallback={r.words?.icon ?? "file"} /> : <Icon name={r.words?.icon ?? "file"} size={16} />}</span>
       <div class="bi-text">
-        <span class="bi-name"><span class="bi-n" title={r.name}>{r.name}</span>{r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
+        <span class="bi-name"><span class="bi-n" title={title}>{title}</span>{part ? <span class="bi-size bi-from" title={r.name}>{r.name}</span> : r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
         <span class="bi-will">
           {r.state === "looking" ? "Looking at it…" : settled ? r.note : r.state === "working" ? "Working on it…"
-            : <>{p ? <b>{r.words?.what}. </b> : r.words?.what}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
+            : <>{part ? null : p ? <b>{r.words?.what}. </b> : r.words?.what}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
         </span>
         {r.state === "ready" && !busy && (others.length > 0 || need || look) && <span class="bi-acts">
           {need && !solo && ("app" in need ? <LinkButton onClick={() => onAdd(need.app)}>{adding === need.app ? "Opening…" : `Add ${APP[need.app].name}`}</LinkButton> : <LinkButton onClick={onFolder}>Choose a folder</LinkButton>)}
@@ -221,7 +223,7 @@ function FileRow({ r, need, others, busy, adding, solo, look, onAdd, onFolder }:
         </span>}
         {r.state === "failed" && (r.file || r.give) && <span class="bi-acts"><LinkButton onClick={() => setRow(r.id, { state: "ready", note: undefined })}>Try again</LinkButton></span>}
       </div>
-      {!settled && r.state !== "working" && <IconButton icon="x" size={13} label={`Leave out ${r.name}`} disabled={busy} onClick={() => dropRow(r.id)} />}
+      {!settled && r.state !== "working" && <IconButton icon="x" size={13} label={`Leave out ${title}`} disabled={busy} onClick={() => dropRow(r.id)} />}
     </li>
   );
 }
