@@ -690,7 +690,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         <AgentSaid run={run} c={c} />
 
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} run={run} c={c} trace marks={marks} /></div>}
           {tools.some((x) => x.status === "waiting") && (
             <div style={{ marginTop: "var(--sp-25)" }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}

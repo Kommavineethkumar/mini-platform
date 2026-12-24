@@ -128,6 +128,26 @@ text, has no source to open, and keeps no excerpts.
 | `apps/agent/src/ui/notesFromChat.ts` `saveToNotesView` (Save to Notes on an answer or a report) | `{ capture: { title, text, textCut?, selection?, quoted?, app, prefer }, kinFrom }`: the answer, or the part selected, then `## Sources` with the title and address (no session fields) of each page read, the path and page of each PDF and the title of each note; at most 20 | Notes' `capture` view, saved only when the person presses Save there | `keptSources` sends no source from a run that used a private tab or ran Incognito; an attached tab has no address unless the Browser's tab list, which never names a private tab, names it | `apps/agent/test/sources.test.ts`, `answer-sources.test.tsx`, `note-mentions.test.tsx` |
 | `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
 
+## What the Agent opens after a run
+
+A chip under a finished answer, or the button on an opened step, opens what the run made. Only the person's own press opens one. What crosses is
+an id or a path and nothing else: no title, no text, nothing of the chat. The ids come from the answers of the run's own steps and are checked
+(`apps/agent/src/core/madeThings.ts`), and an action counts only when the app that owns the id declares it. `context` goes along only when the
+run worked in another workspace or project than the one in front. An app that is not here has no chip. All of it is
+`apps/agent/src/ui/MadeRow.tsx` `openMade`, tested in `apps/agent/test/made-things.test.ts` and `made-row.test.tsx`.
+
+| After | Opens | View params |
+|---|---|---|
+| `notes.create`, `append`, `copy`, `update`, `restore`, `todo.add`, `todo.set`, `meeting.start` | the note in Notes | `{ noteId }` |
+| `teamboard.task.create`, `update` | the task on its board, in the project the call named | `{ task }` |
+| `schedule.event.create`, also when the event was there already | the event on its day in Schedule | `{ eventId, day }` |
+| `builder.draft.create`, `builder.app.change` | the app in Builder | `{ project }` |
+| `recipes.save`; `recipes.routine.create` | the recipe; the routine | `{ recipeId }`; `{ tab: "routines", routineId }` |
+| `files.write`, `create`, `picture.keep`; `folder.create`, `write.many` | the file in Files; the folder | `{ path }`; `{ folder }` |
+| `editor.write` | the file in the Editor | `{ path }` |
+| Flashcards `cards.add`; Trips, Cookbook, Bills, Habits, Chores, Belongings, People and Keep in touch when they add or change one | the deck, trip, dish, bill, habit, chore, thing or person | `{ deck }`, `{ trip }`, `{ dish }`, `{ bill }`, `{ habit }`, `{ chore }`, `{ thing }`, `{ person }` |
+| `spending.add`, `update` | the entry in its month | `{ month, entry }` |
+
 ## Put on a board from research apps
 
 The Browser, the Reader, Notes and the Agent put notes on a board with the same hand-off Creative and Builder use

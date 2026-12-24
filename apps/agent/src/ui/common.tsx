@@ -25,7 +25,8 @@ export function useCtl(c: Controller): UiState {
 /** Whether this view runs in a frame of Mini's shell. The shell then shows the app's name, the view's title and the chats itself. */
 export { inShell } from "@mini/kit";
 
-export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string }) {
+/** `context`: the workspace and project the thing is in, when that is not where the person is. The shell goes there first. */
+export function openView(c: Pick<Controller, "mini">, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string; context?: { workspace: string; project?: string } }) {
   try {
     c.mini.ui.openView(spec as never);
   } catch {
