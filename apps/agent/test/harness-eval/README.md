@@ -11,7 +11,7 @@
 | `pnpm eval:agent --update` | Keeps the new score. Commit `tasks/baseline.json` with the change that moved it, and say why in the commit |
 | `pnpm eval:agent --live` | A real model does the tasks. **Costs money**; without its switches it only says what it needs and sends nothing |
 
-The tasks also run in the normal `pnpm test`, where steps may rise by 10% and cost by 15% before it fails.
+The tasks also run in the normal `pnpm test`, where steps and cost may each rise by 15% before it fails.
 
 ### What the score proves
 
