@@ -6,11 +6,12 @@ import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
 import {
-  DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
+  DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
 import { folded } from "./appDates";
 import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
+import { barsOf, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
 import { planColumn, spanIn } from "./secondClock";
@@ -185,7 +186,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
       let next: Gesture;
       if (g.kind === "move") {
         const start = atMinute(at.day, Math.round(at.minute)) - g.grab;
-        const value = moved(g.base, startOfDay(start), minuteOfDay(start), STEP);
+        // Whole days go from day to day, whatever the height of the pointer.
+        const value = isWholeDays(g.base) ? movedDays(g.base, daysBetween(g.base.start + g.grab, at.day)) : moved(g.base, startOfDay(start), minuteOfDay(start), STEP);
         if (g.live && value.start === g.value.start && value.end === g.value.end) return;
         next = { ...g, live: true, value };
       } else if (g.kind === "resize") {
@@ -258,9 +260,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
   // A day on its own has room for all of them.
   const allDay = useMemo(() => overlaysByDay.map((x) => (days.length > 1 ? folded(x.allDay) : x.allDay)), [overlaysByDay]);
   const sharedByDay = useMemo(() => days.map(d => sharedMilestones?.filter(item => item.day === dayKey(d)) ?? []), [days, sharedMilestones]);
-  const anyAllDay = !!sharedMilestones?.length || allDay.some(x => x.length > 0);
+  const bars = useMemo(() => barsOf(shown, days), [shown, days]), barRows = bars.reduce((n, b) => Math.max(n, b.row + 1), 0);
+  const anyAllDay = bars.length > 0 || !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const layouts = useMemo(() => {
-    const shownCells: Entry<Cell>[] = shown.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
+    const shownCells: Entry<Cell>[] = shown.filter((o) => !isWholeDays(o.value)).map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
     const markCells: Entry<Cell>[] = (marks ?? []).map((m) => ({ id: m.id, value: { start: m.start, end: m.end, mark: m } }));
     return days.map((d, i) => {
       const timedCells: Entry<Cell>[] = (overlaysByDay[i]?.timed ?? []).map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } }));
@@ -476,6 +479,36 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
     );
   };
 
+  /** How many whole-day events are on in a column. */
+  const wholeOn = (i: number) => bars.filter((b) => b.from <= i && i <= b.to).length;
+
+  /** An event of whole days: one bar over its days. It opens as any event does, and goes to another day by dragging or with the arrows. */
+  const wholeBar = ({ o, from, to, row, before, after }: Bar) => {
+    const v = o.value, locked = o.readOnly, who = turnout?.(o), cant = who?.mine?.answer === "no";
+    const dragging = gesture?.kind === "move" && gesture.live && gesture.id === o.id;
+    const more = [repeatSaid(v), o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
+    return (
+      <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
+        style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId}
+        aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${wholeSaid(v)}${more ? `, ${more}` : ""}`}
+        aria-keyshortcuts={locked ? undefined : "Alt+ArrowLeft Alt+ArrowRight"} title={locked ? v.title : `${v.title}. Move it to another day with ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")}`}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || locked) return;
+          const box = columns.current?.getBoundingClientRect() ?? null, at = locate(e.clientX, e.clientY, box);
+          begin({ kind: "move", pointerId: e.pointerId, id: o.id, base: v, grab: at ? at.day - v.start : 0, x: e.clientX, y: e.clientY, live: false, value: v }, box);
+        }}
+        onClick={(e) => { if (locked || e.detail === 0) onOpen(o.id); }}
+        onKeyDown={(e) => {
+          if (locked || !e.altKey || e.shiftKey || e.isComposing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+          e.preventDefault();
+          onChange(o.id, movedDays(v, e.key === "ArrowLeft" ? -1 : 1));
+        }}>
+        {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={11} />}<span class="t">{v.title}</span>
+        {(o.repeating || o.private) && <span class="marks" aria-hidden="true">{o.repeating && <Icon name="sync" size={10} />}{o.private && <Icon name="lock" size={10} />}</span>}
+      </button>
+    );
+  };
+
   /** The person's own event in another workspace: never dragged, a press says where it lives. */
   const awayBlock = (b: Block<Cell>, a: AwayItem, day: number) => {
     const height = Math.max(px(b.to - b.from), 22), size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
@@ -492,7 +525,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
 
   /** A column in words: the date, whether it is today, and how many events are on it, which the header row only draws. */
   const columnLabel = (d: number, i: number) => {
-    const n = counted(layouts[i]);
+    const n = counted(layouts[i]) + wholeOn(i);
     return `${dayLabel(d)}${d === today ? ", today" : ""}${n > 0 ? `, ${n} ${n === 1 ? "event" : "events"}` : ""}`;
   };
 
@@ -506,7 +539,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
             <span class="dow">{dayName(d)}</span>
             <span class="dom">{new Date(d).getDate()}</span>
             {(() => {
-              const n = counted(layouts[i]);
+              const n = counted(layouts[i]) + wholeOn(i);
               return n > 0 && <span class="day-count" title={`${n} ${n === 1 ? "event" : "events"}`}><RollingNumber value={n} /></span>;
             })()}
             {loads && <Load of={loads.days.find((l) => l.day === d)} />}
@@ -515,10 +548,12 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
       </div>
       {loads?.said && <p class="load-said">{loads.said}</p>}
       {anyAllDay && (
-        <div class="grid-allday" role="group" aria-label="All day, from other apps">
+        <div class="grid-allday" role="group" aria-label={bars.length > 0 ? "All day" : "All day, from other apps"}>
           <div class="gutter"><span class="allday-label">All day</span></div>
+          <div class="allday-days" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
+          {bars.map(wholeBar)}
           {days.map((d, i) => (
-            <div key={d} class="allday-cell" {...(sharedByDay[i]?.length || allDay[i]?.length ? { role: "group", "aria-label": dayLabel(d) } : {})}>
+            <div key={d} class="allday-cell" style={{ gridColumn: i + 1, gridRow: `1 / ${barRows + 2}`, paddingTop: barRows ? `calc(${barRows} * var(--whole-row) + 3px)` : undefined }} {...(sharedByDay[i]?.length || allDay[i]?.length ? { role: "group", "aria-label": dayLabel(d) } : {})}>
               {(sharedByDay[i] ?? []).map(item =>
                 <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day}>
                   Shared milestone · {item.projectLabel}: {item.title}
@@ -531,6 +566,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
               ))}
             </div>
           ))}
+          </div>
         </div>
       )}
       {other && plan && plan.own.length > 0 && (

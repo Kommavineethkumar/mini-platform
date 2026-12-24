@@ -89,7 +89,7 @@ export function HolePanel({ tab, run, onMenu, onReadLater, onDone }: HolePanelPr
     }
     fillHole(tab.id, o.name);
     switch (t.kind) {
-      case "reader": onDone(); quietToast("Reader is ready: open an article and press Reader mode. Reader settings has a dark theme."); return;
+      case "reader": onDone(); quietToast("Reader is ready: open an article and press Reader mode. Reader appearance has a dark theme."); return;
       case "menu": onMenu("more"); quietToast(t.label); return;
       case "readlater": onDone(); onReadLater(); return;
       case "vault": onDone(); open({ app: "dev.mini.vault", view: "main", slot: "pane" }, "Vault isn't installed here."); return;

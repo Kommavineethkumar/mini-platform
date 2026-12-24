@@ -125,14 +125,14 @@ export const KINDS: readonly Kind[] = [
     id: "reader", label: "Reader view",
     does: "shows an article without the clutter around it",
     words: ["reader view", "reader mode", "reading mode", "mercury reader", "just read", "readability", "distraction-free", "distraction free", "clutter-free", "declutter"],
-    offers: [{ via: "builtin", name: "Reader", how: "Reader mode is built in: press the Reader button on an article, and Reader settings sets the font, size and theme.", target: { kind: "reader" } }],
+    offers: [{ via: "builtin", name: "Reader", how: "Reader mode is built in: press the Reader button on an article, and Reader appearance sets the font, size and theme.", target: { kind: "reader" } }],
   },
   {
     id: "dark", label: "Dark mode",
     does: "paints web pages in dark colours",
     words: ["dark mode", "dark reader", "dark theme", "night mode", "night eye", "midnight lizard", "turn off the lights"],
     offers: [
-      { via: "builtin", name: "Reader", how: "Reader settings has a dark theme for articles. Mini does not repaint every site in dark colours.", target: { kind: "reader" } },
+      { via: "builtin", name: "Reader", how: "Reader appearance has a dark theme for articles. Mini does not repaint every site in dark colours.", target: { kind: "reader" } },
       { via: "builtin", name: "Appearance", how: "Settings › Appearance makes Mini itself dark.", target: { kind: "appearance" } },
     ],
   },
