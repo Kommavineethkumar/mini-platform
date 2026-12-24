@@ -50,9 +50,13 @@ export const lab = {
   settings: {} as Record<string, unknown>,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   onVisibility: undefined as ((v: boolean) => void) | undefined,
+  /** What the view is opened with. */
+  onParams: undefined as ((p: unknown) => void) | undefined,
   /** What other apps answer, and which apps are here. */
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string }[],
+  /** What the installed apps can do. */
+  actions: [] as { id: string }[],
   openView: vi.fn(),
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
   toast: undefined as ((text: string, action?: string) => void) | undefined,
@@ -73,11 +77,13 @@ export const lab = {
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
     if (lab.kvFails) throw new Error("storage is off");
+    if (op === "list") return { actions: lab.actions };
     if (op === "set") { lab.kv.set(input.key, input.value); return {}; }
     return { value: lab.kv.get(input.key) };
   }),
 };
 
+const seen = new Set<(v: boolean) => void>();
 export const sdkMock = (real: object) => ({
   ...real,
   mini: {
@@ -86,15 +92,23 @@ export const sdkMock = (real: object) => ({
     onActive: () => () => {},
     get settings() { return lab.settings; },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
-      if (name === "visibility") { lab.onVisibility = cb as unknown as (v: boolean) => void; return () => { lab.onVisibility = undefined; }; }
+      if (name === "visibility") {
+        const listen = cb as unknown as (v: boolean) => void;
+        seen.add(listen);
+        lab.onVisibility = (v) => { for (const l of [...seen]) l(v); };
+        return () => { seen.delete(listen); if (!seen.size) lab.onVisibility = undefined; };
+      }
       if (name === "command") { lab.onCommand = cb as unknown as (c: { name: string; args?: unknown }) => void; return () => { lab.onCommand = undefined; }; }
       if (name !== "settings") return () => {};
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
     },
-    onViewParams: (fn: (p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => void) => {
-      lab.onViewParams.add(fn);
-      return () => { lab.onViewParams.delete(fn); };
+    // Every reader hears the params, as in the host.
+    onViewParams: (cb: (p: unknown, h?: unknown) => void) => {
+      const was = lab.onParams;
+      lab.onParams = (p) => { was?.(p); cb(p, { initial: false, resume: false }); };
+      lab.onViewParams.add(cb);
+      return () => { lab.onViewParams.delete(cb); };
     },
     collab: {
       room: async (name: string) => {
@@ -146,6 +160,7 @@ export function setUp(now: number, width = 1200) {
   vi.setSystemTime(now);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   lab.settings = {};
+  lab.onParams = undefined;
   lab.kind = "workspace";
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
@@ -158,6 +173,7 @@ export function setUp(now: number, width = 1200) {
   lab.cap.mockClear();
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
+  lab.actions = [];
   lab.openView.mockReset();
   lab.toast = undefined;
   root = document.createElement("div");

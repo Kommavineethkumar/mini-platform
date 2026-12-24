@@ -43,8 +43,10 @@ export interface AgentEvent {
   link?: string;
   live?: true;
   busy?: true;
-  /** Only the person can see it. Mini's launcher leaves such events out of its search. */
-  onlyMe?: true;
+  /** Whether the person hosts it or was asked to it. Left out when Schedule has not been told who the person is here. */
+  yours?: boolean;
+  /** An event only the person can see, given out to themselves, or because they let Chat read those: never for a shared place. */
+  private?: true;
   /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
   answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
 }
@@ -59,6 +61,8 @@ export interface EventList {
   incomplete?: true;
   /** The answer holds details of events only the person can see. */
   private?: true;
+  /** Only events the person asked about hosts or is asked to. */
+  own?: true;
   untrusted?: { source: string; notice: string };
   problem?: string;
 }
@@ -66,6 +70,8 @@ export interface EventList {
 export interface ListOptions {
   includePrivate: boolean;
   incomplete: boolean;
+  /** The person's own ids here, as reminders remember them. None: whose a shared event is stays unsaid. */
+  me?: readonly string[];
   /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
   replies?: ReadonlyMap<string, readonly Said[]> | undefined;
 }
@@ -97,6 +103,11 @@ function rangeOf(input: unknown, now: number): { first: number; last: number } |
 const limitOf = (v: unknown): number =>
   typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.min(Math.floor(v), MAX_LIMIT) : DEFAULT_LIMIT;
 
+/** The person asked about (`person`, their user id), when one is named. */
+const personOf = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, 200) : "");
+/** Their own: an event only they can see, or one they host or are asked to. Matched by id, never by name. */
+const isOwn = (o: Occurrence, person: string): boolean => o.private || [o.value.host, ...o.value.attendees].some((p) => p.id === person || p.id.endsWith(`/${person}`));
+
 const byStart = (a: Occurrence, b: Occurrence): number => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 function busy(o: Occurrence): AgentEvent {
@@ -112,7 +123,7 @@ function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replie
   return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
 }
 
-function detail(o: Occurrence): AgentEvent {
+function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
   const host = clean(e.host.name, NAME_MAX);
@@ -127,7 +138,8 @@ function detail(o: Occurrence): AgentEvent {
     ...(notes ? { notes } : {}),
     ...(isJoinLink(e.link) ? { link: e.link } : {}),
     ...(!o.private && e.live ? { live: true as const } : {}),
-    ...(o.private ? { onlyMe: true as const } : {}),
+    ...(o.private ? { yours: true } : me.length ? { yours: [e.host, ...e.attendees].some((p) => me.includes(p.id)) } : {}),
+    ...(o.private ? { private: true as const } : {}),
   };
 }
 
@@ -139,10 +151,11 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const range = rangeOf(input, now);
   if ("problem" in range) return { events: [], now: localStamp(now), truncated: false, problem: range.problem };
   const given = typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
-  const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).sort(byStart);
+  const person = personOf(given.person);
+  const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).filter((o) => !person || isOwn(o, person)).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o), ...answersOf(o, stored, opts.replies) }));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies) }));
   const withDetail = events.some((e) => !e.busy);
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
   return {
@@ -153,6 +166,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
     truncated: all.length > limit,
     ...(opts.incomplete ? { incomplete: true as const } : {}),
     ...(sharesPrivate ? { private: true as const } : {}),
+    ...(person ? { own: true as const } : {}),
     ...(withDetail ? { untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE } } : {}),
   };
 }

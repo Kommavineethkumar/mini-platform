@@ -3,7 +3,7 @@
 //
 // It goes by what this schedule holds: its events and this person's own Only me events. Other calendars are not visible to it,
 // and the dialog says so. An Only me event makes only this person busy and its title is never handed out from here.
-import { openStretches, overlaps, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
+import { overlaps, samePerson, spacedTimes, takesTimeOf } from "./freeTime";
 import { workDay } from "./lengths";
 import { addDays, dayKey, rangeLabel, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 
@@ -26,24 +26,7 @@ export function fitsWorkDay(length: number, dayStart: number): boolean {
  */
 export function timesThatSuit(o: { occurrences: Occurrence[]; people: Person[]; me: Person; length: number; fromDay: number; now: number }): Span[] {
   const busy = o.occurrences.filter((x) => o.people.some((p) => takesTimeOf(x, p, o.me))).map((x) => x.value);
-  const first = Math.max(startOfDay(o.fromDay), startOfDay(o.now));
-  const out: Span[] = [];
-  for (let i = 0; i < LOOK_DAYS && out.length < SLOTS; i++) {
-    const day = addDays(first, i);
-    const noon = new Date(day).setHours(12, 0, 0, 0);
-    const open = openStretches(busy, day, Math.max(o.now, day));
-    const firstFrom = (from: number): Span | undefined => open
-      .map((s) => ({ start: quarterFrom(Math.max(s.start, from)), limit: s.end }))
-      .filter((s) => s.start + o.length <= s.limit)
-      .map((s) => ({ start: s.start, end: s.start + o.length }))[0];
-    const early = firstFrom(day);
-    if (!early) continue;
-    out.push(early);
-    if (early.start >= noon || out.length === SLOTS) continue;
-    const later = firstFrom(Math.max(noon, early.end));
-    if (later) out.push(later);
-  }
-  return out;
+  return spacedTimes({ busy, length: o.length, from: startOfDay(o.fromDay), now: o.now, days: LOOK_DAYS, most: SLOTS });
 }
 
 /** Someone on the event is taken at the chosen time. `title` is null for an Only me event: its title stays with it. */

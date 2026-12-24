@@ -79,7 +79,9 @@ export function eventRanges(now: number): { from: string; to: string; limit: num
 export function eventsOf(out: unknown): Row[] {
   const problem = str((out as Row | null | undefined)?.problem);
   if (problem) throw new Error(problem);
-  return rows(out, "events");
+  const list = (out as Row | null | undefined)?.events;
+  // The person's own Only me events come marked `private`: theirs to find here, and nowhere else (`facts.private`).
+  return Array.isArray(list) ? list.filter((e): e is Row => !!e && typeof e === "object" && (e as Row).busy !== true && (e as Row).redacted !== true) : [];
 }
 
 /** The soonest first, then those of the last days; a repeating event is one row, at its next time. */
@@ -93,7 +95,7 @@ export function hitsFromEvents(events: readonly Row[], q: string, appId: string,
     const left = wordsOf(q).filter((w) => w !== day.toLowerCase()).join(" ");
     if (!says(left, title, people.join(" "))) return [];
     const over = (Number.isFinite(end) ? end : start) <= now;
-    return [{ id, title, start, end, day: str(e.day) || str(e.start).slice(0, 10), people, over, onlyMe: e.onlyMe === true, named: titleMatch(left, title) > 0 }];
+    return [{ id, title, start, end, day: str(e.day) || str(e.start).slice(0, 10), people, over, onlyMe: e.private === true, named: titleMatch(left, title) > 0 }];
   });
   found.sort((a, b) => Number(b.named) - Number(a.named) || Number(a.over) - Number(b.over) || (a.over ? b.start - a.start : a.start - b.start));
   const seen = new Set<string>();
