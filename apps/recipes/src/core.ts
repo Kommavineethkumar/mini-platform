@@ -275,6 +275,9 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
   "dev.mini.schedule": { name: "Schedule", icon: "cal" },
   "dev.mini.focus": { name: "Focus", icon: "clock" },
+  "dev.mini.reader": { name: "Reader", icon: "reader" },
+  "dev.mini.checkin": { name: "Check-ins", icon: "check" },
+  "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
@@ -1110,6 +1113,9 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   if (days >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
+
+/** `formatWhen` after other words: "Next tomorrow 17:00", not "Next Tomorrow 17:00". A day's or month's name keeps its capital. */
+export const midLine = (when: string): string => when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
 
 export type TzSource = "given" | "device" | "assumed-utc";
 

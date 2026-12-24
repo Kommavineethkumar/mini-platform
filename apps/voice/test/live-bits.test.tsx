@@ -174,7 +174,7 @@ describe("word count on a recent request", () => {
   });
   it("shows on each row beside when it was said", async () => {
     const r = await mount(<HistoryList s={state({ history: [{ id: historyId(1), text: "what's on today?", at: Date.now(), agent: null, reply: "" }] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
-    expect(must(r.querySelector(".hist-words")).textContent).toBe("· 3 words");
+    expect(must(r.querySelector(".hist-words")).textContent).toBe(" · 3 words");
   });
 });
 

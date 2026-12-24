@@ -460,3 +460,16 @@ it("uses the narrowed recipe-action permission when Run now follows the checkbox
     await act(() => render(null, root)); root.remove();
   }
 });
+
+describe("a routine's row in words", () => {
+  it("says a failure once, and offers Edit rather than Edit inputs when there are none", async () => {
+    const none = must(BUILTIN.find((r) => r.inputs.length === 0)).id;
+    const v = await open([row("rt_a", "Weekly numbers", [rec({ status: "error", summary: "Failed: numbers.csv no longer exists.", steps: [{ action: "files.read.v1", label: "Read numbers", status: "error", error: "numbers.csv no longer exists.", ms: 1 }] })], { recipeId: none })]);
+    try {
+      await click(byLabel("Show history of Weekly numbers", v.root));
+      expect(v.root.querySelector(".rc-hist .sum")?.textContent).toBe("numbers.csv no longer exists.");
+      expect(byText("Edit", must(v.root.querySelector<HTMLElement>(".rc-fail")))).toBeDefined();
+      expect(byText("Edit inputs", v.root)).toBeUndefined();
+    } finally { await v.close(); }
+  });
+});
