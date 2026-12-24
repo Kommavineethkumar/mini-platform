@@ -3,9 +3,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherProblem, launcherSearchOf, readLauncherScreen,
+  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherItemLink, launcherProblem, launcherSearchOf, readLauncherScreen,
   type LauncherAction, type LauncherAnswer, type LauncherListScreen,
 } from "@mini/types/launcher";
+import { itemLink } from "@mini/types/itemLink";
 import { check } from "./jsonSchema";
 
 const { base, cases } = JSON.parse(readFileSync(new URL("../contract/launcher.cases.json", import.meta.url), "utf8")) as { base: Record<string, unknown>; cases: { name: string; error: string | null; launcher: unknown }[] };
@@ -98,7 +99,15 @@ describe("reading a screen", () => {
     expect(JSON.stringify(screen)).not.toMatch(/html|onClick|href/);
   });
 
-  it.each(["javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "mini://x", "https://a b", " https://a.b", "https://a.b/\u0000"])("refuses the address %j", (url) => {
+  it("lets a row open a shared item by the link its people send each other", () => {
+    for (const l of [{ app: "dev.mini.canvas", key: "board_1" }, { app: "dev.mini.notes", key: "a b/ü(1)&item=2", view: "main", workspace: "acct/w1", project: "acct/p1" }]) {
+      const url = itemLink(l)!;
+      expect(launcherItemLink(url), url).toBe(true);
+      expect(checkLauncherScreen({ screen: "detail", actions: [{ do: "link", title: "Open", url }] })).toBeNull();
+    }
+  });
+
+  it.each(["javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "mini://x", "mini://open", "mini://settings", "ai://chat/1", "mini://open?app=dev.a.b&view=main&prefill=x", "mini://open?app=dev.a.b&item=k&send=1", "mini://open?app=dev.a.b&item=k#x", "MINI://open?app=dev.a.b&item=k&prj=p", "https://a b", " https://a.b", "https://a.b/\u0000"])("refuses the address %j", (url) => {
     expect(checkLauncherScreen({ screen: "detail", actions: [{ do: "link", title: "Go", url }] })).toMatch(/do link needs an address/);
   });
 

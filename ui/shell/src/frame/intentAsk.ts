@@ -1,6 +1,7 @@
 // The send that waits for the person's choice of app: what the chooser (IntentDialog.tsx) shows, one at a time, later ones in turn.
 import { signal } from "@preact/signals";
 import type { IntentHandler } from "@mini/types";
+import type { Offered } from "../state/intents";
 
 /** The app picked, or the two or three ("Pick several"), in the order they were picked. */
 export interface Choice { handlers: IntentHandler[]; always: boolean }
@@ -11,7 +12,7 @@ export interface Ask {
   /** Where it comes from, as the chooser says it ("From Notes"). */
   from: string;
   /** In the order they are offered (`ranked`). */
-  handlers: IntentHandler[];
+  handlers: Offered[];
   /** How many of them lead for having been used here before. */
   known: number;
   /** The handler used last for this kind of thing, when it is still here: it leads, and says so. */

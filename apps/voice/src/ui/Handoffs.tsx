@@ -2,23 +2,23 @@
 // and one handoff opened, where questions are answered together and tasks are taken and finished. Everything a teammate wrote is drawn as text and nothing else.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Dialog, Disclosure, Icon, LinkButton, ListRow, Pill, SETTLE_SM, Skeleton, Waiting, ago, personActed, settle, useListMotion } from "@mini/kit";
-import { ANSWER_MOST, pointOf, stillOpen, type HandoffQuestion, type HandoffTask, type OpenPoint, type TeamHandoff } from "../core/teamHandoff";
+import { ANSWER_MOST, pointOf, stillOpen, type Answer, type HandoffQuestion, type HandoffTask, type OpenPoint, type TeamHandoff } from "../core/teamHandoff";
 import { questionPlace, type HandoffTeam } from "../session/handoffTeam";
 import { Group, GrowField } from "./DebriefParts";
 import { useKeepFocus } from "./keepFocus";
 import type { HandoffsView } from "./useHandoffs";
 
-const FEW = 5;
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const problem = (e: unknown) => (e as Error).message || "That did not go through. Try again.";
+export const FEW = 5;
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const problem = (e: unknown) => (e as Error).message || "That did not go through. Try again.";
 
-const WAITING = "Waiting to send";
+export const WAITING = "Waiting to send";
 const byWhom = (h: TeamHandoff) => <>Shared by {h.mine ? "you" : <bdi>{h.by}</bdi>}</>;
 
 /** Offline is said in one place; each thing that waits says so too. */
-function StatusLine({ v }: { v: HandoffsView }) {
+export function StatusLine({ v, what = "handoffs" }: { v: Pick<HandoffsView, "status" | "canWrite" | "phase"> & { team: { noun: string } | null }; what?: string }) {
   if (v.status === "offline") return <p class="sub" role="status">You are offline. This is what was here last.{v.canWrite && " What you add goes out when you are back online."}</p>;
-  if (v.phase === "open" && !v.canWrite && v.status !== "access-removed") return <p class="sub">You can read these handoffs. To add to them, ask someone who manages the {v.team?.noun}.</p>;
+  if (v.phase === "open" && !v.canWrite && v.status !== "access-removed") return <p class="sub">You can read these {what}. To add to them, ask someone who manages the {v.team?.noun}.</p>;
   return null;
 }
 
@@ -58,7 +58,7 @@ function StillOpen({ v, onOpen }: { v: HandoffsView; onOpen: (key: string, point
 
 // ------------------------------------------------------------------ the list
 
-export function HandoffList({ v, isNew, said, back, onOpen }: { v: HandoffsView; /** It was not here at the last look, and has not been opened since. */ isNew: (h: TeamHandoff) => boolean; /** What just happened to one of them. */ said: string; /** Where the person came back from: that row gets the keyboard. */ back: { key: string; point?: string } | null; onOpen: (key: string, point?: string) => void }) {
+export function HandoffList({ v, quiet, isNew, said, back, onOpen }: { v: HandoffsView; /** That there is no connection is said above it already. */ quiet?: boolean; /** It was not here at the last look, and has not been opened since. */ isNew: (h: TeamHandoff) => boolean; /** What just happened to one of them. */ said: string; /** Where the person came back from: that row gets the keyboard. */ back: { key: string; point?: string } | null; onOpen: (key: string, point?: string) => void }) {
   const [all, setAll] = useState(false);
   const root = useRef<HTMLDivElement>(null), listEl = useRef<HTMLUListElement>(null);
   const rows = all ? v.list : v.list.slice(0, FEW);
@@ -81,7 +81,7 @@ export function HandoffList({ v, isNew, said, back, onOpen }: { v: HandoffsView;
         {v.phase === "opening" && <Waiting class="vcard ho-list ho-wait" aria-label="Loading handoffs" role="status"><Skeleton width="62%" height={12} /><Skeleton width="38%" /><Skeleton width="54%" height={12} /><Skeleton width="30%" /></Waiting>}
         {v.phase === "failed" && <Banner tone="warn" action={<Button size="sm" onClick={v.retry}>Try again</Button>}>Your team's handoffs could not be opened. You can still make a draft.</Banner>}
         {v.phase === "open" && v.status === "access-removed" && <p class="sub">You no longer have access to the handoffs in {name}.</p>}
-        <StatusLine v={v} />
+        {!(quiet && v.status === "offline") && <StatusLine v={v} />}
         {v.phase === "open" && v.status !== "access-removed" && rows.length === 0 && <p class="sub">No handoffs yet. When someone shares one with {name}, it shows here.</p>}
         {rows.length > 0 && (
           <ul ref={listEl} class="vcard ho-list">
@@ -159,6 +159,24 @@ export function HandoffPage({ v, handoff: h, point, overDraft, onBack }: { v: Ha
   );
 }
 
+/** What people answered to `to`, a question or a message; the person's own answer can be changed and taken away. */
+export function Answers({ list, to, canWrite, onChange, onRemove }: { list: readonly Answer[]; to: string; canWrite: boolean; onChange: () => void; onRemove: (key: string) => void }) {
+  return (
+    <ul class="ho-answers" aria-label="Answers">
+      {list.map((a) => (
+        <li key={a.key}>
+          <p><strong>{a.by}</strong> <span class="ho-when num">{a.waiting ? WAITING : ago(a.at)}</span></p>
+          <p class="ho-text" dir="auto">{a.text}</p>
+          {a.mine && canWrite && <div class="ho-acts">
+            <LinkButton tone="muted" label={`Change your answer to “${to}”`} onClick={onChange}>Change</LinkButton>
+            <LinkButton tone="muted" label={`Remove your answer to “${to}”`} onClick={() => onRemove(a.key)}>Remove</LinkButton>
+          </div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface RowProps { h: TeamHandoff; team: HandoffTeam; canWrite: boolean; answers: HandoffsView["answers"]; act: Act; note: { row: string; text: string } | null; point?: string }
 
 function Question({ h, team, canWrite, answers, act, note, point, q, editing, onEdit }: RowProps & { q: HandoffQuestion; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -183,18 +201,7 @@ function Question({ h, team, canWrite, answers, act, note, point, q, editing, on
     <li class="ho-item" data-flip-key={q.id} tabIndex={point === pointOf("question", q.id) ? -1 : undefined}>
       <div class="ho-line"><span class="ho-text" dir="auto">{q.text}</span><Pill kind={q.open ? "progress" : "ok"}>{q.open ? "Open" : q.answers.length ? "Answered" : "Settled"}</Pill></div>
       {q.answers.length > 0 && (
-        <ul class="ho-answers" aria-label="Answers">
-          {q.answers.filter((a) => !(editing && a.mine)).map((a) => (
-            <li key={a.key}>
-              <p><strong>{a.by}</strong> <span class="ho-when num">{a.waiting ? WAITING : ago(a.at)}</span></p>
-              <p class="ho-text" dir="auto">{a.text}</p>
-              {a.mine && canWrite && <div class="ho-acts">
-                <LinkButton tone="muted" label={`Change your answer to “${q.text}”`} onClick={() => onEdit(true)}>Change</LinkButton>
-                <LinkButton tone="muted" label={`Remove your answer to “${q.text}”`} onClick={() => void act(q.id, () => team.removeAnswer(a.key), "Your answer is removed.")}>Remove</LinkButton>
-              </div>}
-            </li>
-          ))}
-        </ul>
+        <Answers list={q.answers.filter((a) => !(editing && a.mine))} to={q.text} canWrite={canWrite} onChange={() => onEdit(true)} onRemove={(a) => void act(q.id, () => team.removeAnswer(a), "Your answer is removed.")} />
       )}
       {editing ? (
         <div class="ho-form">

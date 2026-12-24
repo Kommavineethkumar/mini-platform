@@ -82,7 +82,7 @@ export function usageAdvice(runs: readonly RunSummary[], convs: readonly Convers
       tips.push({ id: "bot_checks", title: `${part.name} ran ${unasked.length} times on its own`, why: `It used ${pct(part.share)} of the week. A cheaper check-in model can look first and call the main one only when there is work, or it can run less often.`, action: "Open its settings", target: { kind: "bot", id }, tokens: part.tokens });
     } else if (part.kind === "chat" && list.length >= ADVICE.longChatRuns && sum(list, (r) => r.tokens.inputTokens - (r.tokens.cachedInputTokens ?? 0)) / list.length >= ADVICE.longChatInput) {
       const each = sum(list, (r) => r.tokens.inputTokens) / list.length;
-      tips.push({ id: "long_chat", title: `${part.name} has grown long`, why: `Each message sends about ${k(each)} tokens of what came before. Summarize it from the memory meter, or start a new chat for the next subject.`, action: "Open the chat", target: { kind: "chat", id }, tokens: part.tokens });
+      tips.push({ id: "long_chat", title: `${part.name} has grown long`, why: `Each message sends about ${k(each)} tokens of what came before. Its details show what fills it and what to shorten. For a new subject, start a new chat.`, action: "Open the chat", target: { kind: "chat", id }, tokens: part.tokens });
     }
   }
   const cheapest = Math.min(...week.filter((r) => r.model).map((r) => priceOf(r.model, prices)).filter((n) => n > 0));

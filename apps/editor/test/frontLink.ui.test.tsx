@@ -43,6 +43,14 @@ it("tells nothing until the Agent asks, refuses any other app, and forgets when 
   expect(f.closed).toBe(1);
 });
 
+it("tells Terminal too, while its menu asks", () => {
+  draw(TAB);
+  expect(link().onOpen?.({ appId: "dev.mini.terminal", version: "1" })).toBe(true);
+  expect(last()?.path).toBe("src/cart.ts");
+  link().onClose?.({ appId: "dev.mini.terminal" });
+  expect(last()).toBeNull();
+});
+
 it("never names a draft, a file from elsewhere, one that is not text or one that may hold keys", () => {
   for (const t of [undefined, { ...TAB, draft: true }, { ...TAB, external: true }, { ...TAB, unavailable: true }, { ...TAB, kind: "binary" }, { ...TAB, path: ".env.local" }, { ...TAB, path: "certs/site.pem" }]) expect(frontNow(t, 1, null)).toBeNull();
   for (const path of ["/etc/passwd", "../up.ts", "~/a", "C:\\a", "a\u202eb"]) expect(parseEditorFront({ v: 1, file: { path, line: 1 } })).toBeNull();

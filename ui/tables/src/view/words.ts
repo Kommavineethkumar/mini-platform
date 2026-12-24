@@ -119,7 +119,7 @@ const PLAIN_S = /^(customer|client|supplier|vendor|merchant|seller|buyer|product
 export function groupNoun(sheet: Sheet, a: Answer, every: Every | undefined, n = 2): string {
   const by = a.question.by, c = by && sheet.columns[by.column];
   if (c?.kind === "date" && every) return every === "weekday" ? (n === 1 ? "day of the week" : "days of the week") : n === 1 ? every : `${every}s`;
-  const word = c?.name.trim().toLowerCase() ?? "";
+  const name = c?.name.trim().toLowerCase() ?? "", word = name === "who" ? "person" : name;
   if (Object.hasOwn(PLURALS, word)) return n === 1 ? word : PLURALS[word] ?? word;
   return PLAIN_S.test(word) ? (n === 1 ? word : `${word}s`) : n === 1 ? "group" : "groups";
 }
@@ -162,6 +162,7 @@ export function answerTitle(sheet: Sheet, a: Answer): string {
   if (q.compare) return `${figure}, ${q.compare.of.map((p) => showPeriod(p)).join(" and ")}`;
   if (!by && q.pick && q.measure.of === "rows") return say(sheet, { measure: q.measure, only: [], pick: q.pick }).slice(1).map((p) => p.text).join("").trim();
   if (!by) return figure;
+  // "For each month of Date", but not "for each month of Month".
   const every = everyOf(sheet, a);
-  return `${figure}${a.mean ? " on average" : q.share ? " and shares" : ""} for each ${every && every !== "month" && every !== "year" ? `${every === "weekday" ? "day of the week" : every} of ` : ""}${by.name}`;
+  return `${figure}${a.mean ? " on average" : q.share ? " and shares" : ""} for each ${every && !by.name.toLowerCase().includes(every) ? `${every === "weekday" ? "day of the week" : every} of ` : ""}${by.name}`;
 }

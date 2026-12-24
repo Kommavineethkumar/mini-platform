@@ -321,6 +321,18 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
     return { ok: true, warning: cannotOpen([to.name], t.item.scope) };
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
+/**
+ * Hand an item over without its discussion being up, as when somebody hands over all of their work at once. The line goes into the
+ * discussion the item has. Throws when either half did not happen.
+ */
+export async function handItem(item: DiscussedItem, to: Actor, clientId: string): Promise<void> {
+  const by = meIn(item.scope), { id } = await join(item);
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body: handoverBody(to.id, ""), clientId, subject: HANDOVER_SUBJECT });
+  const m = parseMessage(r?.message);
+  if (!m) throw new Error("The Portal did not answer properly.");
+  await changeEntry(item, id, { kind: "hand", seq: m.seq, at: m.at, by, to });
+}
+
 export const newClientId = newId;
 
 const cannotOpen = (names: string[], s: CollabScope): string => `${new Intl.ListFormat("en").format(names)} cannot open this ${s.kind}, so they were not told.`;
