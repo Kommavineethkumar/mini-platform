@@ -17,7 +17,9 @@ import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { ShareDialog } from "./ShareDialog";
+import { shareOwn } from "./shareOwn";
 import { SharedChores } from "./SharedChores";
+import { waitsFor } from "./shared";
 import { chores, useChores, useWide, type Loaded } from "./useChores";
 import { useShared, type Shared } from "./useShared";
 import { useTeam } from "./useTeamRoom";
@@ -53,12 +55,12 @@ export function App() {
   const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
   useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
   useEffect(() => mini.shared?.onOpen((key) => { setSide("shared"); setWanted(key); }), []);
-  const yourTurn = shared?.list?.filter((c) => c.row.status === "due" && c.turn?.id === shared.me.id && (c.line.length > 1 || c.helps)).length ?? 0;
+  const yourTurn = shared?.list?.filter((c) => waitsFor(c, shared.me.id)).length ?? 0;
   // In a personal workspace there is nobody to share with, and nothing here says so.
   const switcher = shared && <Segmented label="Whose chores" value={side} onChange={setSide} items={[
     { value: "yours", label: "Yours" }, { value: "shared", label: <><span class="ch-place">{shared.place}</span>{yourTurn > 0 && <span class="ch-yours"><Badge>{yourTurn}</Badge><span class="sr-only"> waiting for you</span></span>}</> }]} />;
   return shared && side === "shared"
-    ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} wanted={wanted} onWanted={() => setWanted(null)} />
+    ? <SharedChores key={team?.key} shared={shared} today={own.list?.today ?? ""} switcher={switcher} reminding={reminding} own={own.list?.chores ?? []} onShareOwn={(rows) => shareOwn(rows, shared, own.reload)} wanted={wanted} onWanted={() => setWanted(null)} />
     : <OwnChores own={own} shared={shared} switcher={switcher} reminding={reminding} asked={asked} onAsked={() => setAsked(null)} />;
 }
 
@@ -108,7 +110,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id); // anything else done to it ends the wait in its old place
     if (what === "done-on" || what === "put-off" || what === "edit" || what === "share") { setDialog({ kind: what, row }); return; }
-    if (what === "ask-hand" || what === "help" || what === "note") return; // only of a shared one
+    if (what === "ask-hand" || what === "help" || what === "note" || what === "on-it" || what === "not-on-it") return; // only of a shared one
     if (what === "pause") { void setPaused(row, row.status !== "paused"); return; }
     void attempt(async () => {
       if (what === "delete") {
@@ -158,16 +160,12 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     await reload();
     say(change ? `Entry changed: ${row.name}` : `Entry removed: ${row.name}`, capital(r.chore.when), r.undo);
   }
-  /** The chore moves: it is on the shared list first, then off this one, where Deleted chores still has it with its notes. */
   async function share(row: ChoreRow) {
     if (!shared) return;
-    const { history } = await chores.call("chores.last.v1", { id: row.id, limit: 60 });
-    const added = await shared.add({ ...row, rhythm: `${row.every} ${row.unit}`, months: row.months ?? [] }, { days: history.map((e) => e.date), putOff: row.putOff ? row.due : undefined });
-    const r = await chores.call("chores.delete.v1", { id: row.id });
+    const r = await shareOwn([row], shared, reload);
     setDialog(null);
     if (openId === row.id) setOpenId(null);
-    await reload();
-    tell(`Shared with ${shared.place}: ${row.name}`, undefined, async () => { await mini.call(r.undo.action, r.undo.input); await reload(); await added.back(); });
+    tell(`Shared with ${shared.place}: ${row.name}`, undefined, r.back);
   }
   async function addIdeas(ideas: Idea[]) {
     const r = await chores.call("chores.addmany.v1", { chores: ideas });

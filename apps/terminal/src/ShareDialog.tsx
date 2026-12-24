@@ -1,7 +1,8 @@
 // "Share with …": the text that goes to the workspace, in fields the person can change, and the button that sends it. What stands
 // in the fields when it is pressed is what goes; nothing has left this device before that.
 import { Banner, Button, Dialog, ErrorNote, Field, TextArea, useKeepFocus } from "@mini/kit";
-import { useMemo, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { NAME_MAX, NOTE_MAX, OUTPUT_LINES, coverSnippet, coverText, linesLeftOut, plainName, problemWith, runLine, secretsIn, secretsInSnippet, shareTitle, stored, type Draft, type SnippetDraft } from "./commandShare";
 import { MINE_MOST, type Outgoing, type TeamShare, type TeamSnippet } from "./shareRoom";
 import "./teamShare.css";
@@ -24,6 +25,31 @@ export function useSend() {
     try { await f(); } catch (e) { setError((e as Error).message); setBusy(false); } finally { sending.current = false; }
   };
   return { busy, error, send };
+}
+
+/**
+ * Closing a dialog whose words were changed since `start` (null: they were not shared before either) asks first: Cancel, Escape and a
+ * press beside it all come to `close`. `ask` stands in the place of the buttons at the foot while it does.
+ */
+export function useLeave(words: string, start: string | null, busy: boolean, box: RefObject<HTMLElement>, onClose: () => void) {
+  /** The words it asked about. Others were written since: no question any more. */
+  const [about, setAbout] = useState<string | null>(null), leaving = about === words;
+  // The buttons at the foot take turns, so the keyboard follows them.
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    if (!leaving && !asked.current) return;
+    asked.current = leaving;
+    const dialog = box.current?.closest<HTMLElement>('[role="dialog"]');
+    if (leaving) dialog?.querySelector<HTMLElement>(".df .btn")?.focus();
+    else if (!document.activeElement?.matches(".inp")) dialog?.querySelector<HTMLElement>(".inp")?.focus();
+  }, [leaving]);
+  // Through a ref: the dialog hears Escape with the handler it was opened with, which would know only the first words.
+  const closing = useRef(() => {});
+  closing.current = () => { if (busy) return; if (words === start) onClose(); else setAbout(words); };
+  return {
+    close: () => closing.current(),
+    ask: leaving && <><span class="sharehint" role="alert">What you wrote is not shared yet.</span>{/* In the place of Cancel, so pressed twice it is not a press on Share. */}<Button onClick={() => setAbout(null)}>Keep writing</Button><Button kind="danger" onClick={onClose}>Throw it away</Button></>,
+  };
 }
 
 /** Lines a command takes in a field this wide (about 40 letters on a narrow window), so that none of it stands half cut; past `most` it scrolls. */
@@ -56,7 +82,7 @@ export function ShareDialog(p: {
   onClose(): void;
 }) {
   const { draft } = p;
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(draft.note ?? "");
   const [command, setCommand] = useState(draft.command ?? "");
   const [output, setOutput] = useState(draft.output);
   const { busy, error, send } = useSend();
@@ -65,7 +91,10 @@ export function ShareDialog(p: {
   const inOutput = useMemo(() => secretsIn("", output), [output]);
   const inWords = useMemo(() => secretsIn(command, note), [command, note]);
   const cover = () => { setNote(coverText(note).text); setCommand(coverText(command).text); setOutput(coverText(output).text); };
-  const { asks, banner } = useSecretAsk(inWords + inOutput, `${note}\n${command}\n${output}`, inOutput + coverText(command).n + coverText(note).n > 0 ? cover : null);
+  const words = `${note}\n${command}\n${output}`;
+  const { asks, banner } = useSecretAsk(inWords + inOutput, words, inOutput + coverText(command).n + coverText(note).n > 0 ? cover : null);
+  const [start] = useState(draft.note === undefined ? words : null);
+  const { close, ask } = useLeave(words, start, busy, box, p.onClose);
   const wrong = problemWith(command, output);
   const gone = p.makesWay(stored([note, command, output]));
   const ran = runLine(draft.run);
@@ -73,9 +102,9 @@ export function ShareDialog(p: {
   const share = () => { if (!asks && !wrong) void send(() => p.onShare({ command, output, left: draft.left, run: draft.run, note })); };
 
   return (
-    <Dialog width={640} onClose={p.onClose} title={draft.command === null ? "Share this text" : "Share this command"}
+    <Dialog width={640} onClose={close} title={draft.command === null ? "Share this text" : "Share this command"}
       sub={`Everyone in ${p.team} can read it. They get a copy of what is below, and nothing more: nobody can type in your terminal.`}
-      footer={<><Button onClick={p.onClose}>Cancel</Button><Button kind="primary" icon="users" busy={busy} disabled={busy || asks || !!wrong} onClick={share}>Share with {p.team}</Button></>}>
+      footer={ask || <><Button onClick={close}>Cancel</Button><Button kind="primary" icon="users" busy={busy} disabled={busy || asks || !!wrong} onClick={share}>Share with {p.team}</Button></>}>
       <TextArea label="What should they look at? (optional)" value={note} rows={1} maxLength={NOTE_MAX} onInput={setNote} />
       {draft.command !== null && <TextArea label="Command" mono value={command} onInput={setCommand} rows={rowsOf(command)} hint={draft.untold ? WHY[draft.untold] : undefined} />}
       <div class="sharebody" ref={box}>
@@ -114,15 +143,17 @@ export function ShareSnippetDialog(p: {
   const { busy, error, send } = useSend();
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
+  const words = `${name}\n${text}`, [start] = useState(words);
+  const { close, ask } = useLeave(words, start, busy, box, p.onClose);
   const cover = () => { setName(coverText(name).text); setText(coverSnippet(text).text); };
-  const { asks, banner } = useSecretAsk(secretsInSnippet(name, text), `${name}\n${text}`, coverText(name).n + coverSnippet(text).n > 0 ? cover : null);
+  const { asks, banner } = useSecretAsk(secretsInSnippet(name, text), words, coverText(name).n + coverSnippet(text).n > 0 ? cover : null);
   const long = name.trim().length > NAME_MAX, wrong = text.trim() ? problemWith(text, "") : null;
   const same = draft.key ? undefined : p.mine.find((s) => s.name === plainName(name));
   const share = () => { void send(() => p.onShare({ name, text }, draft.key ?? same?.key)); };
   return (
-    <Dialog width={560} onClose={p.onClose} title={draft.key ? "Change this snippet" : "Share this snippet"}
+    <Dialog width={560} onClose={close} title={draft.key ? "Change this snippet" : "Share this snippet"}
       sub={`Everyone in ${p.team} finds it in their snippets and can put it at their own prompt. It does not run until they press Enter.`}
-      footer={<><Button onClick={p.onClose}>Cancel</Button>
+      footer={ask || <><Button onClick={close}>Cancel</Button>
         <Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks || long || !!wrong || !plainName(name) || !text.trim()} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <Field label="Name" value={name} onInput={setName} error={long ? `Keep the name under ${NAME_MAX} characters.` : undefined} />
       <div class="sharebody" ref={box}>

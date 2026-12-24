@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.15.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2939,12 +2939,37 @@
                 "keptIn": {
                   "type": "string"
                 },
+                "goesWith": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The names of the shared things that go together with it, like a tripod with the camera"
+                },
                 "about": {
                   "type": "string"
                 },
                 "lookedAfterBy": {
                   "type": "string",
                   "description": "“You” for the person"
+                },
+                "askedBack": {
+                  "type": "object",
+                  "description": "Only when whoever looks after it asks whoever has it to bring it back",
+                  "properties": {
+                    "askedBy": {
+                      "type": "string",
+                      "description": "“You” for the person"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "The last day it is wanted, YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "askedBy",
+                    "by"
+                  ]
                 },
                 "needsSomeoneToLookAfterIt": {
                   "type": "boolean",

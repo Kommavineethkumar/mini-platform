@@ -1,5 +1,6 @@
 // What the Browser tells the shell's top band about itself (docs/design/browser-chrome-in-topbar.md). Pure: the state and the menu are
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
+import { MAKE_APP_LABEL } from "@mini/sdk";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
 import type { Suggestion } from "./suggest";
@@ -34,7 +35,14 @@ export const FOLLOW_SITE_ITEM = "menu:followSite";
 export const READ_ALOUD_ITEM = "menu:readAloud";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
+/** Collections (collectCard.ts): the page in front onto one of them, and the page that shows them all. */
+export const COLLECT_ITEM = "menu:addToCollection";
+export const COLLECTIONS_ITEM = "menu:collections";
+export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
+export const DATES_ITEM = "menu:dates";
+export const DATES_LABEL = "Add dates from this page…";
 /** Save files from this page (pageFiles.ts), in both menus as well. */
 export const FILES_ITEM = "menu:files";
 export const FILES_LABEL = "Save files from this page…";
@@ -109,6 +117,8 @@ export interface ToolbarInput {
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
   followSite?: boolean;
+  /** Labs, Make an app from this: Mini says it is on and Builder is here (@mini/kit makeApp.ts). */
+  makeApp?: boolean;
   /** The tab shows a PDF and Reader is here (openPdf.ts). */
   openPdf?: boolean;
   /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
@@ -119,6 +129,10 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
+  dates?: boolean;
+  /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
+  addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
   files?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
@@ -190,6 +204,9 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
+const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
+const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
 const MENU_FILES: ToolbarMenuEntry = { id: FILES_ITEM, label: FILES_LABEL, icon: "download" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
@@ -211,6 +228,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+const MENU_MAKE_APP: ToolbarMenuEntry = { id: "page:makeApp", label: MAKE_APP_LABEL, icon: "puzzle" };
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_THIS_PAGE: readonly ToolbarMenuEntry[] = [{ id: "s8", kind: "sep" }, { id: "t3", kind: "title", label: "This page" }];
 const MENU_SELECTED: readonly ToolbarMenuEntry[] = [{ id: "s9", kind: "sep" }, { id: "t4", kind: "title", label: SELECTED_TITLE }];
@@ -311,7 +329,8 @@ function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
   if (m.length <= TOOLBAR_LIMITS.menu) return m;
   const plain = m.filter((e) => !HEADINGS.has(e));
   for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
-  return plain;
+  // With none of them left, their title has nothing under it.
+  return plain.some((e) => e.id.startsWith("unsnooze:")) ? plain : plain.filter((e) => e.id !== "t2" && e.id !== "s4");
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
@@ -334,8 +353,10 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
+  m.push(MENU_COLLECTIONS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (i.web) m.push(...MENU_THIS_PAGE);
+  if (i.web && i.addCard) m.push(MENU_ADD_CARD);
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
@@ -357,6 +378,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
   if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.tables) m.push(MENU_TABLES);
+  if (i.web && i.dates) m.push(MENU_DATES);
   if (i.web && i.files) m.push(MENU_FILES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
@@ -364,6 +386,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
       if (entry.id === "page:askSelection") m.push(...MENU_SELECTED);
       m.push(entry);
       if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
+      if (entry.id === "page:recipe" && i.makeApp) m.push(MENU_MAKE_APP);
     }
   }
   if (i.web && (i.inspectable || i.agentStorage)) m.push(MENU_SEP_10);

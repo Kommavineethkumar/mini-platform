@@ -35,12 +35,12 @@ afterEach(() => { act(() => render(null, root)); root.remove(); resetFirstWeekFo
 const group = () => root.querySelector<HTMLElement>("[role='group'][aria-label='Suggested']");
 const titles = (el: ParentNode) => [...el.querySelectorAll(".pal-item .a")].map((r) => r.textContent);
 
-it("leads the empty bar with one Suggested group holding the step and Not now, and Not now takes it away", async () => {
+it("leads the empty bar with one Suggested group holding the step, what one can type and Not now, and Not now takes it away", async () => {
   act(() => render(h(Palette, {}), root));
   await flush();
   const g = group();
   expect(g).not.toBeNull();
-  expect(titles(g as HTMLElement)).toEqual(["Connect a model", "Hide: Connect a model"]);
+  expect(titles(g as HTMLElement)).toEqual(["Connect a model", "What you can type", "Hide: Connect a model"]);
   expect(titles(root).filter((t) => t === "Connect a model")).toHaveLength(1);
   const notNow = [...(g as HTMLElement).querySelectorAll<HTMLElement>(".pal-item")].find((r) => r.textContent?.includes("Hide: Connect a model"));
   act(() => notNow?.click());

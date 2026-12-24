@@ -248,6 +248,30 @@ describe("when the price changes", () => {
     expect(values()).toEqual({ "s:1": hosting });
     expect(shell.did).toEqual(["Hosting: changed the price", "Hosting: undid that"]);
   });
+  it("keeps the seats a teammate counted while the price was being typed", async () => {
+    team.put("u1", "s:1", hosting); team.put("u1", "n:1", { kind: "seats", count: 4 });
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Change what Studio sees…");
+    await type("Amount (₹)", "21,000");
+    await does(() => { team.put("u1", "n:1", { kind: "seats", count: 6 }); });
+    await press("Save changes");
+    expect(values()).toMatchObject({ "s:1": { amount: 2100000 }, "n:1": { count: 6 } });
+    // Both change the seats: the second one hears of it, and nothing is written over.
+    await press("More for Hosting"); await press("Change what Studio sees…");
+    await type("Seats paid for", "7");
+    await does(() => { team.put("u1", "n:1", { kind: "seats", count: 8 }); });
+    await press("Save changes");
+    expect(text()).toContain("Someone changed this first."); expect(values()["n:1"]).toMatchObject({ count: 8 });
+  });
+  it("leaves no earlier price behind when somebody was quicker", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Change what Studio sees…");
+    await type("Amount (₹)", "21,000");
+    await does(() => { team.put("u1", "s:1", { ...hosting, amount: 1900000 }); });
+    await press("Save changes");
+    expect(text()).toContain("Someone changed this first."); expect(values()).toEqual({ "s:1": { ...hosting, amount: 1900000 } });
+  });
   it("says it before the decision, and forgets a mistake", async () => {
     team.put("u1", "s:1", { ...hosting, amount: 2100000 }); team.put("u1", "p:1", { kind: "prices", past: [{ amount: 1800000, currency: "INR", until: "2026-09-01" }] });
     await mount();
@@ -272,6 +296,49 @@ describe("when the price changes", () => {
     expect(values()).toEqual({});
     await press("Undo");
     expect(Object.keys(values()).sort()).toEqual(["p:1", "s:1"]);
+  });
+});
+
+describe("a free trial", () => {
+  const free = "It is a free trial until then", tick = () => does(() => [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find((i) => [...(i.labels ?? [])].some((l) => plain(l.textContent) === free))?.click());
+  it("is told with a new one, asks before its first payment, and goes with Undo", async () => {
+    await mount();
+    await press("Studio");
+    await press("Add a subscription");
+    await type("Name", "Design tool"); await type("Amount (₹)", "999"); await tick();
+    await press("Add it");
+    expect(text()).toContain("Choose the day of the first payment.");
+    await type("First payment", "2026-12-24"); await press("Add it");
+    expect(text()).toContain("A free trial ends on a later day.");
+    await type("First payment", "2026-12-30"); await press("Add it");
+    const [key = ""] = Object.keys(values()).filter((k) => k.startsWith("t:"));
+    expect(values()[key]).toEqual({ kind: "trial", until: "2026-12-30" });
+    expect(group("Decide soon")).toContain("Keep or cancel Design tool by 29 DecFree until 30 Dec, then ₹999 every month");
+    await press("Undo");
+    expect(values()).toEqual({});
+  });
+  it("is kept for good with one press, as it is paid often after that", async () => {
+    team.put("me", "s:1", { ...mail, name: "Design tool", owner: me, start: "2026-12-30" }); team.put("me", "t:1", { kind: "trial", until: "2026-12-30" });
+    await mount();
+    await press("Studio");
+    await press("Keep Design tool");
+    expect(group("Running")).toContain("Free until 30 Dec");
+    expect(text()).not.toContain("Bills asks again");
+    await press("Design tool");
+    expect(text()).toContain("First payment");
+  });
+  it("can be put right, and taken back", async () => {
+    team.put("me", "s:1", { ...mail, name: "Design tool", owner: me, start: "2026-12-30" }); team.put("me", "t:1", { kind: "trial", until: "2026-12-30" });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Design tool");
+    await press("More for Design tool"); await press("Change what Studio sees…"); await type("First payment", "2027-01-20"); await press("Save changes");
+    expect(values()).toMatchObject({ "s:1": { start: "2027-01-20" }, "t:1": { until: "2027-01-20" } });
+    expect(shell.did).toEqual(["Design tool: changed what it says"]);
+    await press("More for Design tool"); await press("Change what Studio sees…"); await tick(); await press("Save changes");
+    expect(values()).not.toHaveProperty("t:1");
+    await does(() => buttons().find((b) => nameOf(b) === "Undo")?.click());
+    expect(values()["t:1"]).toEqual({ kind: "trial", until: "2027-01-20" });
   });
 });
 
@@ -467,6 +534,9 @@ describe("asking everyone whether they use it", () => {
     expect(has("Ask everyone if they use it")).toBe(false);
     await does(() => { team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true }); });
     expect(text()).toContain("You asked everyone today. 1 has answered.");
+    await press("Undo");
+    expect(values()["q:1"]).toBeUndefined();
+    await press("Ask everyone if they use it");
     await press("Stop asking");
     expect(values()["q:1"]).toBeUndefined();
     const undo = buttons().find((b) => nameOf(b) === "Undo" && plain(b.closest("[role=status],[role=alert],li,.mini-toast")?.textContent).includes("No longer asked"));

@@ -101,6 +101,12 @@ it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu({ ...base, tables: true, web: false }).some((m) => m.id === "menu:tables")).toBe(false);
 });
 
+it("offers a page's dates only where they can be read and Schedule is here", () => {
+  expect(toolbarMenu({ ...base, dates: true }).find((m) => m.id === "menu:dates")).toEqual({ id: "menu:dates", label: "Add dates from this page…", icon: "cal" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:dates")).toBe(false);
+  expect(toolbarMenu({ ...base, dates: true, web: false }).some((m) => m.id === "menu:dates")).toBe(false);
+});
+
 describe("toolbarMenu, Lasso a region (BRW-22)", () => {
   it("offers Lasso a region only for a page the person may picture", () => {
     expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
@@ -232,6 +238,12 @@ describe("toolbarMenu", () => {
     expect(m[at + 1]?.id).toBe("s9");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
+  it("offers Make an app from this right after the recipe row, only while Mini offers it", () => {
+    expect(ids(base)).not.toContain("page:makeApp");
+    const m = toolbarMenu({ ...base, makeApp: true });
+    expect(m[m.findIndex((x) => x.id === "page:recipe") + 1]).toEqual({ id: "page:makeApp", label: "Make an app from this…", icon: "puzzle" });
+    expect(ids({ ...base, makeApp: true, web: false })).not.toContain("page:makeApp");
+  });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
@@ -304,7 +316,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     // The shell cuts from the end: the rows that close tabs are still there.
     expect(full.slice(-3).map((x) => x.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);

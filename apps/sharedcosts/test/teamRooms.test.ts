@@ -250,6 +250,18 @@ describe("changes", () => {
     await asha.undo(linked.undo);
     await until(async () => (await ben.rows()).every((g) => !g.trip));
   });
+  it("to the budget reach everyone, and what was done names no amount", async () => {
+    ben.did.length = 0;
+    await ben.here("sharedcosts.group.update.v1", { group: flat, budget: "90,000" });
+    expect(await until(async () => (await asha.rows()).find((g) => g.budget))).toMatchObject({ id: flat, budget: { amount: 90_000 } });
+    const less = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 80_000 });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 80_000));
+    await asha.undo(less.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 90_000));
+    await ben.here("sharedcosts.group.update.v1", { group: flat, budget: "" });
+    await until(async () => (await asha.rows()).every((g) => !g.budget));
+    expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took away the budget"]);
+  });
   it("to the day to settle up by reach everyone, and it is in the Schedule of who still owes", async () => {
     const ben_ = (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "";
     ben.did.length = 0;

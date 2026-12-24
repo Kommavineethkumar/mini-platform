@@ -8,10 +8,10 @@ import { mini, onViewParams, ready, viewInstance } from "./mini";
 import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
-import { boot, refreshTabs, tabs } from "./state";
+import { boot, refreshTabs, settings, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
+import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
@@ -40,6 +40,7 @@ import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { startArticles } from "./articles";
+import { startPageDates } from "./pageDates";
 import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
@@ -74,6 +75,8 @@ const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(tex
 watchKinPage(mini);
 // Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page and in the Browser's lists.
 watchProjectHere(mini);
+// Make an app from this (Labs, @mini/kit makeApp.ts): whether the page menus offer it.
+watchMakeApp(mini);
 // And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
 watchProjectTabs(mini);
 
@@ -107,7 +110,7 @@ async function start() {
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
       if (note) { quietToast(note); return; }
     }
-    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: linkNotice.say }).catch((e) => { quietToast((e as Error).message); throw e; });
+    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: linkNotice.say, sameTab: settings.peek().labsSameTab }).catch((e) => { quietToast((e as Error).message); throw e; });
     // Living seams: once the tab is shown, a hand-back that names a passage (seamPassage.ts) finds it in the page. Not waited
     // on, so the hand-off is answered as soon as the tab is up; not again for a hand-off a pop-out passes on.
     if (passageParams(params) && !h.redelivered && !h.resume) {
@@ -137,7 +140,7 @@ async function start() {
     ]);
     registerAgentActions();
     registerPageChecks();
-    render(<Main />, root);
+    render(<Main say={linkNotice.say} />, root);
     watchSeams();
     placeSeams();
     watchReaderSelection(mini, laterPageOf);
@@ -162,6 +165,7 @@ async function start() {
     startLoginOffer();
     startLoginSave();
     startArticles();
+    startPageDates();
     // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
     watchNotices();
     startPageLinks();

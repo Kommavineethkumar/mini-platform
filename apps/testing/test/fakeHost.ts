@@ -49,7 +49,8 @@ export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> =
     vaultKeys: vi.fn(async () => ({ locked: false, keys: [{ id: "v1", label: "Live key", sub: "api.example.com", kind: "api_key" as const }, { id: "v2", label: "Ada", sub: "ada", kind: "login" as const }] })),
     keepInVault: vi.fn(async (_s, _site, label) => ({ id: "v9", label })),
     title: vi.fn(),
-    labs: () => ({ rows: false, compare: false, watch: false, ...labs }),
+    labs: () => ({ rows: false, compare: false, watch: false, pretend: false, ...labs }),
+    listen: () => { throw new Error("No action"); },
   };
   return { host, sent, copied, files, ...store };
 }

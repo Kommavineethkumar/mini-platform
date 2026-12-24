@@ -90,7 +90,7 @@ describe("whoever shares", () => {
     // Mini knows that the group is on screen by then, so the others hear that it was shared.
     expect(shell.did).toEqual(["shared it"]);
     await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Export as a spreadsheet", "Archive group", "Stop sharing…"]);
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "Archive group", "Stop sharing…"]);
     await press("Stop sharing…");
     await says("The group is yours alone again");
     await press("Stop sharing");
@@ -137,7 +137,7 @@ describe("a teammate", () => {
     await press("Ben");
     await says("You owe ₹300");
     if (!button("My shares in Spending")) await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Export as a spreadsheet", "My shares in Spending", "Archive group"]);
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "My shares in Spending", "Archive group"]);
     await press("My shares in Spending");
     expect(text()).toContain("The others in this group do not see any of this.");
     await press("Write my shares into Spending");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PageLinksItem } from "@mini/sdk/page-links";
-import { buildPageLinks, countLabel, countSentence, linksOf, pageIdentity, samePage, type PageLinksAnswer } from "./pageLinks";
+import { buildPageLinks, cameFromFirst, countLabel, countSentence, linkedByName, linkedIn, linksOf, linksOfRows, pageIdentity, samePage, thingsNamed, type PageLinksAnswer } from "./pageLinks";
 
 const item = (id: string, pages: string[], updatedAt?: number): PageLinksItem => ({ id, title: `Thing ${id}`, open: { view: "main", params: { id } }, pages, ...(updatedAt === undefined ? {} : { updatedAt }) });
 const app = (name: string, items: PageLinksItem[]): PageLinksAnswer => ({ appId: `dev.mini.${name.toLowerCase().replace(/\s/g, "")}`, appName: name, items });
@@ -105,5 +105,56 @@ describe("page links: the words", () => {
     expect(countLabel(groups(...apps))).toBe(label);
     expect(countLabel(groups(...apps)).length).toBeLessThanOrEqual(16);
     expect(countSentence(groups(...apps))).toBe(sentence);
+  });
+});
+
+describe("page links: finding a page by a thing's title", () => {
+  const titled = (title: string, pages: string[], over: Partial<PageLinksItem> = {}): PageLinksItem => ({ ...item(title, pages), title, ...over });
+  const find = (text: string, ...items: PageLinksItem[]) => thingsNamed(buildPageLinks([app("Notes", items)]), text).map((i) => i.title);
+  const page = ["https://example.com/a"];
+
+  it("needs three letters and every word, each at the start of a word", () => {
+    const harbor = titled("Harbor walk", page);
+    for (const text of ["har", "harbor walk", "walk harb", "  HARBOR  "]) expect(find(text, harbor)).toEqual(["Harbor walk"]);
+    for (const text of ["", "ha", "h w", "h !!", "arbor", "harbor run"]) expect(find(text, harbor)).toEqual([]);
+  });
+  it("reads letters with marks, and scripts written without spaces", () => {
+    expect(find("élan", titled("L’élan du port", page))).toEqual(["L’élan du port"]);
+    expect(find("京都旅", titled("春の京都旅行", page))).toEqual(["春の京都旅行"]);
+  });
+  it("puts titles that start with the words first, then the newest, each thing once", () => {
+    expect(find("harbor", titled("Old harbor", page, { updatedAt: 9 }), titled("Harbor walk", [...page, "https://example.com/b"], { updatedAt: 1 }), titled("Harbor map", page, { updatedAt: 5 }))).toEqual(["Harbor map", "Harbor walk", "Old harbor"]);
+  });
+  it("finds rows in a list, with the same rule for two addresses as the count", () => {
+    const index = buildPageLinks([app("Notes", [titled("Harbor walk", ["https://example.com/a?id=1"])])]);
+    const by = linkedByName(index, "harbor");
+    expect(by?.({ url: "http://www.example.com/a?id=1&utm_source=x" })?.title).toBe("Harbor walk");
+    expect(by?.({ url: "https://example.com/a?id=2" })).toBeUndefined();
+    expect(by?.({ url: "mini://newtab" })).toBeUndefined();
+    expect(linkedByName(index, "nothing")).toBeNull();
+  });
+  it("gives the drawn rows their things, and only those that have any", () => {
+    const index = buildPageLinks([app("Notes", [titled("Harbor walk", ["https://example.com/a?id=1"])])]);
+    const rows = linksOfRows(index, [{ url: "https://example.com/a?id=1" }, { url: "https://example.com/a?id=2" }, { url: "https://example.com/b" }]);
+    expect([...rows.keys()]).toEqual(["https://example.com/a?id=1"]);
+  });
+  it("says where a page is linked, for every kind of thing", () => {
+    expect(linkedIn({ title: "Harbor walk", kind: "Note" })).toBe("Linked in Harbor walk · Note");
+    expect(linkedIn({ title: "Harbor walk" })).toBe("Linked in Harbor walk");
+    expect(linkedIn({ title: "x".repeat(200) })).toBe(`Linked in ${"x".repeat(47)}…`);
+  });
+});
+
+describe("page links: the thing a tab was opened from", () => {
+  const groups = linksOf(buildPageLinks([app("Notes", [item("n1", ["https://example.com/a"], 9), item("n2", ["https://example.com/a"], 5)]), app("Board", [item("n2", ["https://example.com/a"], 1)])]), "https://example.com/a");
+  const order = (g: readonly { appName: string; items: { id: string }[] }[]) => g.map((x) => [x.appName, ...x.items.map((i) => i.id)]);
+  it("comes first, with its app", () => {
+    const got = cameFromFirst(groups, { appId: "dev.mini.board", id: "n2" });
+    expect(order(got.groups)).toEqual([["Board", "n2"], ["Notes", "n1", "n2"]]);
+    expect(got.item).toBe(groups[1]?.items[0]);
+    expect(order(cameFromFirst(groups, { appId: "dev.mini.notes", id: "n2" }).groups)).toEqual([["Notes", "n2", "n1"], ["Board", "n2"]]);
+  });
+  it("changes nothing when the app or the id is another one", () => {
+    for (const from of [undefined, { appId: "dev.mini.agent", id: "n2" }, { appId: "dev.mini.notes", id: "note:n2" }]) expect(cameFromFirst(groups, from)).toEqual({ groups });
   });
 });
