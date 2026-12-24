@@ -60,6 +60,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
@@ -1147,6 +1148,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const items = await contextItems({ scope: reviewScope, attachments });
     attachments = sendableAttachments(attachments, reviewScope, new Set(items.filter((x) => kept.get(x.id) === x.revision).map((x) => x.id)));
   }
+  // Labs (Compare sources, off by default): the message asks for a table over what it carries; its rules go to the model with it.
+  if (opts.labsCompare === true && !input.resume && !isSub && !conv.bot && interaction === "act") {
+    const ask = compareAsk(input.text, attachments);
+    if (ask) run.comparing = ask;
+  }
+  const compared = run.comparing && !input.resume ? textsOf(attachments) : undefined;
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
@@ -1161,7 +1168,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
     const fileNote = isSub ? undefined : takeFileNotes(conv);
     // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
-    appendUser(conv.history, tagMessage(userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments), roomOfContext(run.context)));
+    const said = userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments);
+    appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : said, roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -1912,6 +1920,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(failed) });
       }
     }
+    if (run.comparing) settleComparison(run, compared ?? textsFromHistory(conv?.history ?? [], run.prompt, run.comparing));
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n");
     // A bot with an output schema answers with a fenced JSON block: it becomes the run's structured result.
     if (status === "done" && conv!.botOutputSchema && run.result === undefined) {

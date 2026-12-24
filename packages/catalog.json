@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.34.0",
+    "version": "1.35.0",
     "sha256": "69f77ebc5e5196741ae010c3b3087d4445f3d12ee02c8419a9e4c1041ce39ea7",
     "size": 2591531,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.34.0",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5131,7 +5131,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open the run inspector, Requests and Settings."
+          "reason": "Open the run inspector, Requests and Settings, and put an answer on a board in Canvas."
         },
         {
           "id": "activity.read",
@@ -5689,6 +5689,13 @@
           "type": "boolean",
           "title": "Labs: Answers you can press",
           "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCompare",
+          "type": "boolean",
+          "title": "Labs: Compare sources",
+          "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -17572,7 +17579,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, and open your Dashboard or what a widget on the new tab page shows."
         },
         {
           "id": "condense",
@@ -39315,14 +39322,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "sha256": "1a7f116a8fe06da7baf470384b102799f459104b17015c27e62ad053e3052a79",
     "size": 464961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39351,7 +39358,7 @@
         {
           "id": "moldable.eval.v1",
           "title": "Run a script and look at the result",
-          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/line/treemap, defineView({title, when, build}).",
           "input": {
             "type": "object",
             "properties": {
@@ -42168,7 +42175,7 @@
       "capabilities": [
         {
           "id": "shell.views",
-          "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+          "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
         },
         {
           "id": "model",
@@ -46194,7 +46201,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study"
+          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study or put excerpts on a board"
         },
         {
           "id": "shell.sidebar",
@@ -57186,14 +57193,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "ecc31cae8e485e777fb6d3477be9e2f94909e224d85c9f64750ca3750f5a9cd3",
     "size": 898042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58423,7 +58430,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Send a selection or an error to the Agent."
+          "reason": "Send a selection or an error to the Agent. Labs, off unless you turn it on: open Notes with the text of a session you chose and read, which Notes saves only when you press Save there"
         },
         {
           "id": "host.fs",
@@ -58661,6 +58668,13 @@
           "type": "boolean",
           "title": "Labs: Say what you want done",
           "description": "Say in your own words what you want done, and get a command at the prompt, with a sentence on what it does. Your own commands and snippets that fit show first, as you type. When a command fails, What went wrong? explains the common failures on this computer. For the rest, the model you chose in Settings › Models can be asked, only when you press: it gets your words, your operating system, shell and folder name, or the failed command and the end of what it printed, with values that look like secrets taken out. That is a help, not a guarantee. Nothing runs until you press Enter. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSessionNote",
+          "type": "boolean",
+          "title": "Labs: Save a session as a note",
+          "description": "Keep what you did in a terminal: open More, then Save this session as a note, and choose which commands to keep and whether to include what they printed. You see the exact text before it goes to Notes, and Notes saves nothing until you press Save there. Values that look like secrets are taken out of the text. This is a help, not a guarantee: it can miss a secret, so look the text over. Choosing commands needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -62029,19 +62043,19 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.7.0",
+    "version": "2.8.0",
     "sha256": "23969e591abc95dea751c7a4b66a354bffcc1acc93f293fca68ed7b80e6971d1",
     "size": 320030,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.7.0",
+      "version": "2.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. Team debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share.",
+      "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. A debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share or send it to an app.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -62067,6 +62081,18 @@
             "topbar-island"
           ],
           "default": "topbar-island"
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Read aloud",
+          "view": "main"
+        },
+        {
+          "intent": "share.url",
+          "title": "Read aloud",
+          "view": "main"
         }
       ],
       "actions": [
@@ -62109,7 +62135,7 @@
         {
           "id": "voice.stop.v1",
           "title": "Stop talking or listening",
-          "description": "Stops any spoken reply and cancels a recording in progress.",
+          "description": "Stops any spoken reply or text being read aloud, and cancels a recording in progress.",
           "input": {
             "type": "object",
             "properties": {}
@@ -62349,7 +62375,7 @@
       "capabilities": [
         {
           "id": "model",
-          "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
+          "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and the text to speak go only to that provider."
         },
         {
           "id": "shell.views",
@@ -62361,7 +62387,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
@@ -62373,7 +62399,7 @@
         },
         {
           "id": "notify",
-          "reason": "Show \"Listening\" in the island while a voice session is on."
+          "reason": "Show \"Listening\" in the island while a voice session is on, and \"Reading aloud\" with a Stop button while a text is read."
         }
       ],
       "settings": [
@@ -62510,6 +62536,11 @@
         {
           "prefix": "voice.messages",
           "class": "transcripts"
+        },
+        {
+          "prefix": "voice.read.",
+          "class": "transcripts",
+          "days": 3
         }
       ],
       "roles": [
