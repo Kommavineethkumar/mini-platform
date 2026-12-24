@@ -426,7 +426,7 @@ export function takenBy(e: unknown): ExistingApp | undefined {
 
 /** Where an installed app came from, in words ("local" = the catalog bundled with Mini, "portal:<id>" = a connected portal). */
 export function sourceText(source: string): string {
-  if (source === "local") return "Mini's built-in catalog";
+  if (source === "local") return "Mini's built-in catalogue";
   if (source.startsWith("portal:")) return "your organisation's portal";
   if (source === "dev") return "a development build";
   if (source === "file") return "a package file";
@@ -447,7 +447,8 @@ export const REPLACE_LOSSES = ["Everything the app stored on this computer", "It
 export function uninstallSub(a: Pick<InstalledApp, "scope" | "installs">, tree?: ContextsTree): string {
   const same = (x: { kind: string; id?: string }) => x.kind === a.scope.kind && (x.id ?? "") === (a.scope.id ?? "");
   const others = (a.installs ?? []).filter((i) => !same(i.scope)).map((i) => badgeLabel(i.scope, tree));
-  const base = `This removes it from ${scopeLabel(a.scope, tree)} only.`;
+  // "Just me" is a choice's name, not a place: in this sentence it is the person, everywhere on this computer.
+  const base = a.scope.kind === "user" ? "This removes it for you, in every workspace." : `This removes it from ${scopeLabel(a.scope, tree)} only.`;
   return others.length ? `${base} Your other install${others.length > 1 ? "s" : ""} (${others.join(", ")}) ${others.length > 1 ? "stay" : "stays"} and ${others.length > 1 ? "take" : "takes"} over here.` : base;
 }
 

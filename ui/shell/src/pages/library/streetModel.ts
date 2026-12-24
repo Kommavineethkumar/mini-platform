@@ -8,6 +8,7 @@
 // Nothing here approves, installs or asks for anything: a shop's door adds an app only through the Library's own Get (the
 // install review), and what the catalogue does not list stays out of reach, as it is today.
 import { capabilityInfo, type ContextsTree } from "@mini/types";
+import { hereWords } from "../common/hereWords";
 import { orgName, projectName, workspaceName } from "../common/scopes";
 import { catalogKey, type RichEntry } from "./logic";
 
@@ -126,7 +127,7 @@ const LANE_FROM: Record<LaneKind, string> = { builtin: "Comes with Mini", public
 
 export function touchOf(e: RichEntry): TouchLine[] | null {
   if (!e.capabilities) return null;
-  return e.capabilities.map((c) => { const i = capabilityInfo(c.id, c); return { title: i.title, sentence: i.sentence, sensitive: i.sensitive }; });
+  return e.capabilities.map((c) => { const i = capabilityInfo(c.id, c); return { title: i.title, sentence: hereWords(i.sentence), sensitive: i.sensitive }; });
 }
 
 export function shopOf(e: RichEntry, tree: ContextsTree | undefined): Shop {

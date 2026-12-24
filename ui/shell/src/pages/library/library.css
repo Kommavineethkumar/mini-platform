@@ -438,3 +438,27 @@
 [data-testid="listing-touch"] .cmap-tile[data-state="dim"] { background: transparent; box-shadow: none; }
 [data-testid="listing-touch"] .cmap-says-text { font-size: var(--fs-body); }
 [data-testid="listing-touch"] .cmap-says-why, [data-testid="listing-touch"] .cmap-says-notes { font-size: var(--fs-sm); }
+
+/* The map in an install review and in App settings: an area out of reach is only its name (as in the details sheet), so no tall
+   empty boxes stand beside the lit ones, and a long name wraps instead of being cut ("Other apps' acti…"). */
+.lib-touch .cmap-tiles { align-items: start; }
+.lib-touch .cmap-tile[data-state="dim"]:not([data-revoked]) { background: transparent; box-shadow: none; }
+.lib-touch .cmap-top { align-items: flex-start; }
+.lib-touch .cmap-name { white-space: normal; overflow-wrap: anywhere; }
+
+/* Install from file: Settings has a `.pkg-drop` of its own (settings/packageDrop.css). Once Settings had been open, its dashed
+   frame and centring landed on this dialog too: a box in a box, with the drop area squeezed to its words. */
+.pkg-drop.lib-pkg { align-items: stretch; gap: var(--sp-3); padding: 0; border: 0; text-align: start; }
+
+/* App settings: a section that shows nothing for this app takes no room, so the gaps between sections stay even. */
+[data-app-section]:empty { display: none; }
+
+/* App settings, Technical details: air under the fold's own line and between its lists. Each action is its title, what it does
+   and its id, stacked; whether an agent may run it stands in one column at the right, level with the title. */
+[data-more="actions"] > section, [data-more="actions"] > [data-testid="app-connections"] { padding-top: var(--sp-3); }
+.lib-act { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); }
+.lib-act-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.lib-act-t b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lib-act-t .mono { font-size: var(--fs-meta); }
+.lib-act-free { color: var(--warn-ink); }
+.lib-act-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); font-size: var(--fs-meta); }
