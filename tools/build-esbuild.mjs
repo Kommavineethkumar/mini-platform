@@ -96,6 +96,21 @@ function createMiniEsbuildPlugins(state) {
       },
     },
     {
+      // Vite's `?worker&inline`: a script bundled on its own, kept as text and started from a blob: URL. An app's frame has no
+      // origin of its own, so a worker cannot be started from a file of its package.
+      name: "mini-inline-worker",
+      setup(build) {
+        build.onResolve({ filter: /\?worker&inline$/ }, async (args) => {
+          const resolved = await build.resolve(args.path.replace(/\?.*$/, ""), { resolveDir: args.resolveDir, kind: "import-statement" });
+          return resolved.errors.length ? { errors: resolved.errors } : { path: resolved.path, namespace: "mini-inline-worker" };
+        });
+        build.onLoad({ filter: /.*/, namespace: "mini-inline-worker" }, async (args) => {
+          const built = await esbuild.build({ entryPoints: [args.path], bundle: true, write: false, format: "iife", platform: "browser", target: "es2022", minify: true, charset: "utf8", legalComments: "none", define: viteEnvDefines("./") });
+          return { contents: `let url;\nexport default function () { return new Worker((url ??= URL.createObjectURL(new Blob([${JSON.stringify(built.outputFiles[0].text)}], { type: "text/javascript" })))); }`, loader: "js" };
+        });
+      },
+    },
+    {
       name: "mini-shared-kit-and-fonts",
       setup(build) {
         build.onLoad({ filter: /\.css$/ }, (args) => {
@@ -304,14 +319,14 @@ const appUiOptions = (outdir, plugins) => ({
 // ---------------------------------------------------------------- a common runtime for a group of apps
 //
 // Most of a small app's package is the parts of the kit, the SDK and Preact it uses. Apps that name the same group in
-// their package.json (`"mini": { "runtime": "everyday" }`) get those parts as files of their own: one build of what the
+// their package.json (`"mini": { "runtime": "everyday" }`, or `"tools"` for the larger apps) get those parts as files of their own: one build of what the
 // group's apps use between them, byte for byte the same in each package. Every package still carries its own copy and
 // runs alone; the Mini binary, which embeds a file that several packages share once, carries one (crates/mini-assets).
 
 const RUNTIME_MODULES = ["@mini/kit", "@mini/sdk", "preact", "preact/hooks", "preact/jsx-runtime"];
 const RUNTIME_RE = /^(?:@mini\/kit|@mini\/sdk|preact|preact\/hooks|preact\/jsx-runtime)$/;
-/** `import { … } from "x"` statements of a source file; `import type` ones do not match. */
-const NAMED_IMPORT_RE = /\bimport\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/g;
+/** `import { … } from "x"` and `export { … } from "x"` statements of a source file, each at the start of a line (a comment may say "import"); `import type` ones do not match. */
+const NAMED_IMPORT_RE = /^[ \t]*(?:import|export)\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/gm;
 
 const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).mini?.runtime ?? null;
 
@@ -326,7 +341,7 @@ export function runtimeNames(appDirs) {
       for (const [, clause, from] of readFileSync(join(src, file), "utf8").matchAll(NAMED_IMPORT_RE)) {
         if (!names[from]) continue;
         const list = /^\{([^}]*)\}$/.exec(clause.trim());
-        if (!list) throw new Error(`[mini] ${join(src, file)}: import names from ${from} in braces; its app shares a runtime with others (docs/APPS.md)`);
+        if (!list) throw new Error(`[mini] ${join(src, file)}: import and export names from ${from} in braces; its app shares a runtime with others (docs/APPS.md)`);
         for (const item of list[1].split(",")) {
           const name = item.trim().split(/\s+as\s+/)[0];
           if (name && !name.startsWith("type ")) names[from].add(name);
@@ -352,6 +367,13 @@ function groupRuntime(appDir) {
 async function buildRuntime(parent, group) {
   const appDirs = readdirSync(parent).sort().map((name) => join(parent, name)).filter((dir) => existsSync(join(dir, "package.json")) && runtimeOf(dir) === group);
   const names = runtimeNames(appDirs);
+  // A type may be imported without saying so; it is no value, so there is none of that name to give. Of Preact, which is small,
+  // everything is there: a library an app uses (preact/compat) may ask for any of it.
+  await Promise.all(RUNTIME_MODULES.slice(0, 4).map(async (m) => {
+    const all = await esbuild.build({ ...appUiOptions(join(parent, ".runtime"), createMiniEsbuildPlugins({ usedSharedKitCss: false })), stdin: { contents: `export * from "${m}";`, resolveDir: appDirs[0], loader: "js" }, write: false });
+    const given = Object.values(all.metafile.outputs).find((o) => o.entryPoint).exports.sort();
+    names[m] = m.startsWith("@") ? names[m].filter((name) => given.includes(name)) : given;
+  }));
   const alias = (m, name) => `m${RUNTIME_MODULES.indexOf(m)}_${name}`;
   const list = (m) => names[m].map((name) => `${name} as ${alias(m, name)}`).join(", ");
   const state = { usedSharedKitCss: false };

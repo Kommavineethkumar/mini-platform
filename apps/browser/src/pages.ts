@@ -17,7 +17,7 @@ import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { restingForPlayer } from "./playerGate";
 import { cardInSight } from "./cardInSight";
-import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
+import { FORM_CHECK_MS, FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
@@ -2525,6 +2525,15 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
  * Scripts that act on the page still run. An engine the host does not describe counts as answering.
  */
 export const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
+
+/** Whether what is in the page's form fields is what it loaded with. A page that does not say so in time counts as holding something. */
+export async function formIsClean(tabId: string): Promise<boolean> {
+  if (!answersScripts(tabId)) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), FORM_CHECK_MS); });
+  try { return await Promise.race([evalIn<unknown>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), late]) === false; }
+  finally { clearTimeout(timer); }
+}
 
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;

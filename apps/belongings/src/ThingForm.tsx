@@ -51,16 +51,19 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
   save();
 };
 
-export function ThingForm({ row, name: named = "", places, today, currency, onSave, onClose }: {
-  row?: ThingRow; name?: string; places: readonly string[]; today: string; currency: string; onSave: (fields: ThingFields, pictures: Picture[]) => Promise<void>; onClose: () => void;
+/** What a new thing's form begins with. */
+export interface Start { name?: string; place?: string; bought?: string; warrantyMonths?: number }
+
+export function ThingForm({ row, start, places, today, currency, onSave, onClose }: {
+  row?: ThingRow; start?: Start; places: readonly string[]; today: string; currency: string; onSave: (fields: ThingFields, pictures: Picture[]) => Promise<void>; onClose: () => void;
 }) {
-  const [text, setText] = useState({ name: row?.name ?? named, place: row?.place ?? "", maker: row?.maker ?? "", model: row?.model ?? "", serial: row?.serial ?? "", from: row?.from ?? "", notes: row?.notes ?? "", bought: row?.bought ?? "" });
+  const [text, setText] = useState({ name: row?.name ?? start?.name ?? "", place: row?.place ?? start?.place ?? "", maker: row?.maker ?? "", model: row?.model ?? "", serial: row?.serial ?? "", from: row?.from ?? "", notes: row?.notes ?? "", bought: row?.bought ?? start?.bought ?? "" });
   const [price, setPrice] = useState(row?.price ? String(row.price) : "");
   const [returns, setReturns] = useState(untilOf(row?.returnUntil, row?.returnDays));
-  const [warranty, setWarranty] = useState(untilOf(row?.warrantyUntil, undefined, row?.warrantyMonths));
+  const [warranty, setWarranty] = useState(untilOf(row?.warrantyUntil, undefined, row?.warrantyMonths ?? start?.warrantyMonths));
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [reading, setReading] = useState(false);
-  const [more, setMore] = useState(!!row);
+  const [more, setMore] = useState(!!row || !!start);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [leaving, setLeaving] = useState(false);

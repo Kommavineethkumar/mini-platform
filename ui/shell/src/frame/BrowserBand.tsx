@@ -14,6 +14,7 @@ import { BROWSER_APP_ID } from "../state/startPage";
 import { occlude } from "../state/occlusion";
 import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
+import { focusItsFrame } from "./focusReturn";
 import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
@@ -665,7 +666,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
           {rows.map((r, i) => (
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
               lead={<span aria-hidden="true" class="bb-row-ic"><Icon name={ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
-              title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
+              title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
           <div class="bb-foot">
@@ -783,7 +784,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
       </div>
     );
   }
-  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
+  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); if (e.label?.endsWith("…")) focusItsFrame(view.itemId, anchor); }}>{e.label}</MenuItem>;
 }
 
 /** How many page items the band shows at rest beside the bookmark: the one that applies most. */

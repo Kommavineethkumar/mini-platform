@@ -198,6 +198,8 @@ export interface Settings {
   labsHideParts: boolean;
   /** Labs, Notes on a video (videoNotesGate.ts, videoNotes.ts): notes beside a long video, each with its time as the way back. Off by default. */
   labsVideoNotes: boolean;
+  /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
+  labsSameTab: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -247,6 +249,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPageWords: false,
   labsHideParts: false,
   labsVideoNotes: false,
+  labsSameTab: false,
 };
 
 export const KV = {
@@ -261,6 +264,10 @@ export const KV = {
   readLater: "browser.readLater",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
+  /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
+  collection: "browser.collections/c/",
+  collectionPicture: "browser.collections/p/",
+  collectionPrefs: "browser.collectionsPrefs",
   /** Site searches (core/siteSearch.ts): the sites the address field can search, and the hosts taken off the list. Never from private tabs. */
   siteSearches: "browser.siteSearches",
   settings: "browser.settings",
@@ -329,6 +336,8 @@ export const KV = {
   siteCards: "browser.siteCards",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
+  /** Offers to watch a page (core/watchOffer.ts): when Mini last asked, how many in a row nobody took, whether it is off, and marks of pages not to ask about. No address. */
+  watchOffers: "browser.watchOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */

@@ -502,10 +502,11 @@ pub fn full_screen_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
 }
 
-/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, and whether it is expanded.
-/// `window.__MINI_SHELL__.islandShape({notch, safeTop, expanded})`.
-pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String {
-    let msg = json!({ "notch": notch, "safeTop": safe_top, "expanded": expanded });
+/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, how wide it is at rest (the window
+/// is already bigger when the card opens), and whether it is expanded.
+/// `window.__MINI_SHELL__.islandShape({notch, safeTop, width, expanded})`.
+pub fn island_shape_script(notch: bool, safe_top: f64, width: f64, expanded: bool) -> String {
+    let msg = json!({ "notch": notch, "safeTop": safe_top, "width": width, "expanded": expanded });
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.islandShape && window.__MINI_SHELL__.islandShape({})", js_json(&msg))
 }
 
@@ -1283,5 +1284,11 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         );
         let odd = system_app_failed_script("a\"b</script>\u{2028}");
         assert!(odd.contains("systemAppFailed({\"name\":\"a\\\"b") && !odd.contains('\u{2028}'), "{odd}");
+    }
+
+    #[test]
+    fn the_island_is_told_how_wide_it_is_at_rest() {
+        let s = island_shape_script(true, 32.0, 504.0, true);
+        assert!(s.contains(r#""width":504"#) && s.contains(r#""expanded":true"#) && s.contains(r#""safeTop":32"#), "{s}");
     }
 }

@@ -758,6 +758,7 @@ fn place_gtk(layer: &Layer, id: &str, widget: &impl IsA<gtk::Widget>, b: Bounds)
 /// Download handling. macOS: one delegate per webview, so the page is known. Linux: WebKit connects
 /// the hook to the shared context, so a second hook would double every event; register one per store
 /// and attribute the download to the page that was active last. Private pages have their own context.
+/// `store` in an event is for the host alone (`mini_host::engines::kept_downloads`), which takes it out.
 #[allow(clippy::too_many_arguments, unused_variables)]
 fn with_download_hooks<'a>(
     builder: WebViewBuilder<'a>,
@@ -792,7 +793,7 @@ fn with_download_hooks<'a>(
             *path = download_path(&downloads, path);
             if let Some(em) = target() {
                 let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
-                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename });
+                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename, "store": store.as_str() });
                 // The name saved has no hidden characters; the row says the page's suggestion had some.
                 if cleaned {
                     event["nameCleaned"] = json!(true);
@@ -806,7 +807,7 @@ fn with_download_hooks<'a>(
         if let Some(em) = target() {
             em.emit(
                 "download",
-                json!({ "state": if ok { "completed" } else { "failed" }, "url": url, "path": path.map(|p| p.to_string_lossy().to_string()) }),
+                json!({ "state": if ok { "completed" } else { "failed" }, "url": url, "path": path.map(|p| p.to_string_lossy().to_string()), "store": store.as_str() }),
             );
         }
     })

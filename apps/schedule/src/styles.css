@@ -128,7 +128,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
 .schedule-app .ev { container: sched-ev / inline-size; }
-@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
+@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t, .marks:has(.clash-mark)), .schedule-app .ev-title > .marks > :not(.clash-mark) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
 .schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
 .schedule-app .ev.ghost { z-index: 2; padding: 3px var(--sp-15); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
 .schedule-app .ev.ghost { overflow: hidden; }
@@ -717,6 +717,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- end a little early (Labs: labsEndEarly), under the form's times */
 .event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .event-form .early-note > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
+
+/* The Board tasks it is on (OnTasks.tsx, Labs: labsEventTasks): as quiet as the lines beside it, its words in line with them, cut when long. */
+.known .on-tasks { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.known .on-tasks .btn { max-width: 100%; min-width: 0; margin-left: calc(-1 * var(--sp-2)); color: var(--muted); font-weight: var(--fw-regular); }
+.known .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- "About this event" (EventKnown.tsx): one quiet group under the fields */
 .known { display: flex; flex-direction: column; min-width: 0; padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
