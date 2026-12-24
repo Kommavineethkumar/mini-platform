@@ -1,6 +1,7 @@
 // What a trip costs is kept by the person's Shared costs, when that app is here and on: one group for the trip. Trips reads that group and
 // opens it. A cost is saved there and only there, by the person.
 import { mini } from "@mini/sdk";
+import { homeNumbers } from "@mini/types/region";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Someone } from "./people";
 import { useHere } from "./neighbours";
@@ -80,7 +81,7 @@ export function useTripCosts(data: TripOut, alone: boolean, shown: boolean): Tri
 }
 
 /** An amount as the person's own computer writes it. English written elsewhere groups rupees in thousands; people who use rupees read lakhs. */
-export function money(amount: number, currency: string, language: string | undefined = typeof navigator === "undefined" ? undefined : navigator.language): string {
+export function money(amount: number, currency: string, language: string | undefined = homeNumbers()): string {
   try {
     return new Intl.NumberFormat(currency === "INR" && /^en\b/.test(language ?? "en") ? "en-IN" : language, { style: "currency", currency, currencyDisplay: "narrowSymbol", ...(Number.isInteger(amount) ? { maximumFractionDigits: 0 } : {}) }).format(amount);
   } catch { return `${currency} ${amount}`; }

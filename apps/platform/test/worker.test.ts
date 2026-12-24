@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { CapabilityGuide } from "@mini/types";
 import manifest from "../manifest.json";
@@ -459,6 +459,9 @@ describe("platform worker", () => {
     });
   });
   it("an earlier reminder comes back as it was: one changed, or taken off", async () => {
+    // Both ways back count from now, so the clock stands still between them.
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const day = 86_400_000, first = Math.ceil(Date.now() / day) * day + 7 * day + 9 * 3_600_000;
     for (const was of [
       { text: "Pay rent", at: first, again: { repeats: "month", day: new Date(first).getUTCDate(), minute: 9 * 60 + 330, zone: 330 } }, { text: "Call mum", at: first, about: { app: "dev.mini.notes", params: { noteId: "n1" } } },

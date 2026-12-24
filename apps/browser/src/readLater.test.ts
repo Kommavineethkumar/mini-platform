@@ -289,7 +289,7 @@ describe("a group", () => {
 });
 
 describe("where it is offered", () => {
-  it("in More: the save among the page's rows, inside the budget, and the list right behind More…; a page that waits offers Mark as read", async () => {
+  it("in More: the save among the page's rows, inside the budget, and the list behind More… with the other lists; a page that waits offers Mark as read", async () => {
     const more = () => act(() => { need(root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]'), "More").click(); });
     const press = async (text: string) => { await act(async () => { need([...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes(text)), text).click(); await wait(); }); };
     await more();
@@ -298,6 +298,7 @@ describe("where it is offered", () => {
     // The zoom strip is a row of its own small buttons; the rows with words keep to about ten, and "Send to…" (every app's way out) is one more.
     expect(at.filter((l) => l && !["Zoom out", "Zoom in", "", "100%"].includes(l)).length).toBeLessThanOrEqual(11);
     await act(() => { need([...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent === "More…"), "More…").click(); });
+    await press("Your lists");
     expect(rows()).toContain("Read later");
     await press("Read page later");
     expect((await stored())?.items).toHaveLength(1);

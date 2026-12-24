@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.99.1",
+    "version": "1.100.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.30.1",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.105.0",
+    "version": "1.109.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.30.4",
+    "version": "0.30.3",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -333,7 +333,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.19.1",
+    "version": "0.19.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -358,7 +358,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.11.1",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -387,7 +387,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.74.1",
+    "version": "1.74.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -457,7 +457,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.45.2",
+    "version": "1.45.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -612,7 +612,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.82.3",
+    "version": "0.82.2",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -635,7 +635,7 @@
     }
   },
   "dev.mini.spending": {
-    "version": "0.8.1",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -679,7 +679,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.51.1",
+    "version": "1.51.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -763,7 +763,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.28.2",
+    "version": "0.28.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -796,7 +796,7 @@
     }
   },
   "dev.mini.vehicles": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
       "storage.kv": {}
     }
@@ -814,13 +814,13 @@
     }
   },
   "dev.mini.watchread": {
-    "version": "0.1.2",
+    "version": "0.2.0",
     "permissions": {
       "storage.kv": {}
     }
   },
   "dev.mini.workouts": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": {
       "storage.kv": {}
     }

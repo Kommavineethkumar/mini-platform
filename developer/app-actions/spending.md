@@ -427,7 +427,7 @@ const out = await ctx.invoke("spending.update.v1", { id: "<its id>" });
 | `entry.note` | string |  |
 | `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
 | `message` | string |  |
-| `undo` | object or null | How to take this change back: one of Spending's own actions and its input. Null when nothing changed. |
+| `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
 
 ## Delete an entry
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.82.3",
+  "version": "0.82.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -368,6 +368,10 @@
           "unopened": {
             "type": "boolean",
             "description": "true when the team's schedule was never opened on this computer, so what the team shares is not known: say that, not that nobody is away or busy"
+          },
+          "asOf": {
+            "type": "string",
+            "description": "local time, YYYY-MM-DDTHH:mm, when what the team shares was last brought up to date on this computer. Only there when that was a day ago or more: say from which day it is"
           },
           "own": {
             "type": "boolean",

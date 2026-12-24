@@ -1293,6 +1293,13 @@ describe("Library · local build", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  it("an update of one that is here does not say it is not shared: it may well be", async () => {
+    const manifest = { name: "Focus timer", capabilities: [] };
+    act(() => render(h(LocalDoneDialog, { app: { id: "com.acme.focus", version: "0.1.1", scope: { kind: "user" }, manifest } as never, had: manifest as never, name: "Focus timer", onDone: () => {} }), env.root));
+    expect(text()).toContain("Updated on this computer only.");
+    expect(text()).not.toContain("not shared");
+  });
+
   it("an app from the catalogue keeps the scope question", () => {
     act(() => render(h(InstallFlow, { target: { source: { kind: "catalog", packageId: "com.acme.focus" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), env.root));
     expect(text()).toContain("Who is this for?");
