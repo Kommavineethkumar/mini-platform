@@ -233,3 +233,57 @@ fn stopping_takes_every_version_back_at_once() {
     p.ok(share(&p, &t, &t.asha.0, "1.0.3", None));
     assert_eq!(kinds(&p, &t, &t.ravi.0), ["app_shared"]);
 }
+
+#[test]
+fn the_switch_in_settings_and_the_publishing_policy_are_one_value() {
+    let p = start();
+    let t = team(&p);
+    let area = format!("/orgs/{}/policies/publishing", t.w.org);
+    let set = |who: &str, body: serde_json::Value| p.patch(&area, who, body);
+    let row = || {
+        let all = p.ok(p.get(&format!("/orgs/{}/policies", t.w.org), &t.w.op));
+        all["policies"].as_array().unwrap().iter().find(|r| r["area"] == "publishing").unwrap().clone()
+    };
+    assert!(p.ok(p.get("/health", ""))["features"].as_array().unwrap().iter().any(|f| f == "policy.keys"));
+    // Only who may change the policy may change the switch; anyone in the organization sees how it is set.
+    let guest = p.join(&t.w.op, &t.w.org, "gus@partner.test", "guest", &[&t.w.eng]);
+    for who in [&t.ravi.0, &guest.0] {
+        assert_eq!(set(who, json!({"memberShare": false})).0, 403);
+    }
+    assert_eq!(set(&t.w.op, json!({"memberShare": "no"})).0, 400);
+    assert_eq!(set(&t.w.op, json!({})).0, 400);
+    assert_eq!(set(&t.w.op, json!([])).0, 400);
+    assert!(row()["published"].is_null() && alone(&p, &t, &t.ravi.0), "a refused change changes nothing");
+
+    // Someone has published other rules and is still working on a draft.
+    p.ok(p.put(&area, &t.w.op, json!({"publishRequires": "member", "approverCanApproveOrg": false})));
+    p.ok(p.post(&format!("{area}/publish"), &t.w.op, json!({})));
+    p.ok(p.put(&area, &t.w.op, json!({"publishRequires": "developer", "approverCanApproveOrg": false})));
+
+    // Shared while members may; one more is still waiting when the switch goes back on.
+    assert_eq!(p.ok(share(&p, &t, &t.ravi.0, "1.0.1", None))["listing"]["status"], "approved");
+    p.ok(set(&t.w.op, json!({"memberShare": false})));
+    let off = row();
+    assert_eq!(off["published"]["json"], json!({"publishRequires": "member", "approverCanApproveOrg": false, "memberShare": false}));
+    assert_eq!(off["published"]["version"], 2);
+    assert_eq!(off["draft"]["json"], json!({"publishRequires": "developer", "approverCanApproveOrg": false, "memberShare": false}), "the draft keeps its edits and is not published");
+    assert_eq!(p.ok(p.get(&format!("/orgs/{}/policy", t.w.org), &t.ravi.0))["policies"]["publishing"]["json"]["memberShare"], false);
+    assert!(!alone(&p, &t, &t.ravi.0));
+    assert_eq!(gets(&p, &t, &t.priya.0).as_deref(), Some("1.0.1"), "what was shared stays shared");
+    let next = p.ok(share(&p, &t, &t.ravi.0, "1.0.2", None))["listing"].clone();
+    assert_eq!(next["status"], "pending");
+
+    // The same value again is not a new version.
+    p.ok(set(&t.w.op, json!({"memberShare": false})));
+    assert_eq!(row()["published"]["version"], 2);
+
+    p.ok(set(&t.w.op, json!({"memberShare": true})));
+    assert!(alone(&p, &t, &t.ravi.0));
+    assert_eq!(gets(&p, &t, &t.priya.0).as_deref(), Some("1.0.1"), "what was waiting still waits for its answer");
+    p.ok(p.post(&format!("/listings/{}/decide", next["id"].as_str().unwrap()), &t.asha.0, json!({"decision": "approve"})));
+    assert_eq!(gets(&p, &t, &t.priya.0).as_deref(), Some("1.0.2"));
+
+    // Publishing the draft afterwards does not undo the switch.
+    p.ok(p.post(&format!("{area}/publish"), &t.w.op, json!({})));
+    assert_eq!(row()["published"]["json"], json!({"publishRequires": "developer", "approverCanApproveOrg": false, "memberShare": true}));
+}

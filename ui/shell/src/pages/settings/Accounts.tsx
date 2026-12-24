@@ -11,6 +11,7 @@ import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
+import { MemberSharing } from "./MemberSharing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import "./settingsPages.css";
@@ -95,6 +96,9 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
             </div>
           ))}
         </div>
+      ))}
+      {shown.kind === "ok" && acct.orgs.map((o, i) => (
+        <MemberSharing key={o.id} account={acct.id} org={o} id={first && i === 0 ? "org-sharing" : `org-sharing-${o.id.replace(/\W+/g, "-")}`} named={acct.orgs.length > 1} toast={onToast} />
       ))}
       {acct.orgs.length > 0 && [
         { id: "org-rules", icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
