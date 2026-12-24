@@ -97,6 +97,12 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDo
     change((sets) => [...sets, { v: {} }]);
     setTimeout(() => { const rows = box.current?.querySelectorAll<HTMLElement>(".set"); rows?.[rows.length - 1]?.querySelector("input")?.focus(); }, 0);
   };
+  /** An empty set just goes; one with numbers in it can be put back. */
+  const takeLast = (): void => {
+    const at = item.sets.length - 1, gone = item.sets[at];
+    change((sets) => sets.slice(0, -1));
+    if (gone && !isBlank(gone.v)) desk.tell(`Set ${at + 1} of ${e.name} taken out.`, () => change((sets) => [...sets.slice(0, at), gone, ...sets.slice(at)]));
+  };
   /** From the last field of a set to the next field there is: Enter alone goes through the whole workout. */
   const onward = (from: HTMLElement): void => {
     const all = [...(box.current?.parentElement?.querySelectorAll<HTMLElement>(".set input") ?? [])], next = all[all.indexOf(from) + 1];
@@ -113,7 +119,7 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDo
           { label: "See every time", icon: "history", onSelect: () => desk.openExercise(e.id) },
           ...(onUp ? [{ label: "Move up", icon: "up" as const, onSelect: onUp }] : []),
           ...(onDown ? [{ label: "Move down", icon: "down" as const, onSelect: onDown }] : []),
-          ...(item.sets.length > 1 ? [{ label: "Take out the last set", icon: "minus" as const, onSelect: () => change((sets) => sets.slice(0, -1)) }] : []),
+          ...(item.sets.length > 1 ? [{ label: "Take out the last set", icon: "minus" as const, onSelect: takeLast }] : []),
           { label: "Take out exercise", icon: "trash", danger: true, onSelect: onRemove },
         ]} />
       </header>
