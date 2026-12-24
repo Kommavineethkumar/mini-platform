@@ -4,7 +4,7 @@
 .fill-hours > .card-head { margin-bottom: var(--sp-1); }
 .fill-hours > p { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
 .fill-hours > ol { margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
-.fill-hours li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--sp-10); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.fill-hours li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--sp-10); padding: var(--sp-25) 0; border-top: 1px solid var(--hair-0); }
 .fill-hours li > .mini-check { flex: 1 1 260px; min-width: 0; font-weight: var(--fw-regular); overflow-wrap: anywhere; } /* style-ok: the least that keeps a title readable beside its value */
 .fill-hours li strong { font-weight: var(--fw-medium); }
 .fill-hours li .time { color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }

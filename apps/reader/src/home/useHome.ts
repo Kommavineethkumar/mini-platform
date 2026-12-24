@@ -14,6 +14,7 @@ import { moveBookmarks } from "../bookmarks";
 import { moveCite } from "../cite/kept";
 import { pathId, type PlaceKv } from "../filePlace";
 import { carryOver, keepsHere, type CarryKv } from "./carry";
+import { markLabs } from "./markLabs";
 import { pdfsUnder, rank, theSame, type Entry, type FoundPdf } from "./folderPdfs";
 import { EMPTY_HOME, homeOf, loadHome, movedTo, readPrint, relinked, sameFile, unlinked, updateHome, withPrint, withWeb, type Home, type WebHome } from "./home";
 
@@ -69,11 +70,14 @@ export const namedApart = (path: string, other: string): string => (basename(pat
 export const renamedLine = (from: string, to: string): string =>
   basename(from) !== basename(to) ? `This PDF was renamed. It is ${basename(to)} now.` : `This PDF was moved. It is in ${to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "your workspace folder"} now.`;
 
-export function carriedLine(c: { excerpts: number; pin: boolean; page: number; bookmarks: number }, from: string, to: string): string {
+/** What the other Labs tools keep: marks, a ribbon, a stamp, dates. */
+const marksLine = (from: string, to: string): string => `What you kept on ${namedApart(from, to)} is here now.`;
+export function carriedLine(c: { excerpts: number; pin: boolean; page: number; bookmarks: number; marks?: number }, from: string, to: string): string {
   const name = namedApart(from, to);
   if (c.excerpts) return c.excerpts === 1 ? `Your excerpt from ${name} is here now.` : `Your ${c.excerpts} excerpts from ${name} are here now.`;
   if (c.pin) return `Your pin and your places from ${name} are here now.`;
   if (c.bookmarks) return `Your ${c.bookmarks === 1 ? "bookmark" : `${c.bookmarks} bookmarks`} from ${name} ${c.bookmarks === 1 ? "is" : "are"} here now.`;
+  if (c.marks) return marksLine(from, to);
   return c.page > 1 ? `Back at page ${c.page}, where you were in ${name}.` : "";
 }
 
@@ -123,7 +127,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   }, []);
 
   /** What was kept at `from` goes to `to`, and `from` leads there from now on. The line to say about it, with its Undo. */
-  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; left: number; undo(): Promise<void> }> => {
+  const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; marks: number; left: number; undo(): Promise<void> }> => {
     const { session, study } = deps.current;
     const { generation } = session.state, open = session.state.path === to && session.inThisWorkspace() ? session.state : null;
     const records = await api.library(30).then((r) => r.documents, () => []);
@@ -132,6 +136,8 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
     // Some of what is kept stayed: the old path is still where its own details are.
     const cited = carried.left ? null : await moveCite(kv, ws, from, to).catch(() => null);
+    const labs = carried.left ? null : markLabs();
+    const passed = labs && await import("./carryMarks").then((m) => m.carryMarks(kv, ws, from, to, labs)).catch(() => null);
     const before = await loadHome(kv, ws);
     // Some of it stayed: the old path is still where that is.
     if (!carried.left) await change(ws, (h) => relinked(h, from, to, Date.now()));
@@ -147,11 +153,12 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     if (carried.pin) deps.current.pinsChanged();
     if (!carried.left) deps.current.left(from);
     return {
-      ...carried, page, bookmarks: marks?.count ?? 0,
+      ...carried, page, bookmarks: marks?.count ?? 0, marks: passed?.count ?? 0,
       undo: async () => {
         await carried.undo();
         await marks?.undo();
         await cited?.undo();
+        await passed?.undo();
         await change(ws, (h) => unlinked(h, before, from, to));
         if (place) await api.saveProgress(from, place.page, place.pages, place.title, place.rotation).catch(() => undefined);
         if (page > 1 && session.state.path === to && session.state.page === page) session.goto(1);
@@ -189,6 +196,14 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
         if (!here() || !(await keepsHere(kv, ws, at, true)) || (await look(at)) !== "gone" || (await keepsHere(kv, ws, path, true))) continue;
         const c = await bring(ws, kv, at, path), line = carriedLine(c, at, path);
         if (here() && line) say(line, c.undo);
+      }
+      // The same for a tool that was off then. Its marks only come to where it has none, so what is here is never in the way.
+      const labs = old.length ? markLabs() : null, m = labs && await import("./carryMarks");
+      for (const at of labs && m ? old : []) {
+        if (!labs || !m || !here() || !(await m.keepsMarks(kv, ws, at, labs)) || (await look(at)) !== "gone" || !here()) continue;
+        if (!(await m.carryMarks(kv, ws, at, path, labs)).count) continue;
+        setMoves((n) => n + 1);
+        if (here()) deps.current.tell(marksLine(at, path));
       }
       if (print && here()) await change(ws, (h) => withPrint(h, path, print, Date.now()));
     })().catch(() => { /* it is looked at again the next time it opens */ });
