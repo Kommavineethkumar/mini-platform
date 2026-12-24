@@ -1,11 +1,11 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, IconButton, ListRow, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, IconButton, ListRow, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { useOpensRest } from "./motion";
-import { moveRows } from "./ThingList";
+import { Rows } from "./ThingList";
 import type { Equipment } from "./useEquipment";
 
 const SEARCH_FROM = 8;
@@ -32,7 +32,6 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false);
   const groups = useRef<HTMLDivElement>(null);
-  useKeepFocus(groups);
   const shown = useMemo(() => search(rows, query), [rows, query]);
   const chunk = useAutoChunk(shown.length, { resetKey: query });
   const looking = !!query.trim();
@@ -81,13 +80,12 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     <TeamNote shared={shared} />
     {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><Field ariaLabel={`Search what ${team} shares`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
     {shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => setQuery("") }} />
-      // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
-      : <div ref={groups} class="bl-groups" onKeyDown={moveRows}>
+      : <Rows box={groups}>
         {waiting.length > 0 && <section aria-labelledby="bl-s-wait"><h2 id="bl-s-wait" class="bl-group" data-first>For you</h2>{list(allWaiting ? waiting : waiting.slice(0, SHOWN), "waiting")}
           {!allWaiting && waiting.length > SHOWN && <Button size="sm" kind="ghost" class="bl-more" onClick={() => setAllWaiting(true)}>{`Show all ${waiting.length}`}</Button>}</section>}
         {withMe.length > 0 && <section aria-labelledby="bl-s-mine"><h2 id="bl-s-mine" class="bl-group">You have</h2>{list(withMe, "mine")}</section>}
         <section aria-labelledby="bl-s-all"><h2 id="bl-s-all" class={waiting.length + withMe.length ? "bl-group" : "sr-only"}>Everything shared</h2>{list(shown.slice(0, chunk.shown), "all")}
           {chunk.hasMore && <div ref={chunk.sentinelRef} class="bl-sentinel" aria-hidden="true" />}</section>
-      </div>}
+      </Rows>}
   </>;
 }
