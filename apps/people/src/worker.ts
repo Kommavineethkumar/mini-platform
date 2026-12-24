@@ -9,6 +9,7 @@
 //   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
 //   agent             { lookup: false } once the person turned off that Mini's Agent looks people up when they ask
 //   photo/<id>, loose/<id>   photos, beside the cards (photoStore.ts). A card holds the id of its own
+//   glance            whom the widget reads, only while there are more people than it can read (glance.ts)
 //   change/<id>       one change: its words, the `updatedAt` each contact got, and what was there before
 //   before/<id>/<n>   what was there before, when it is too much for one value
 //
@@ -25,10 +26,12 @@ import { cleanName, cleanRelated, cleanWord, connect, connectionsOf, endsOf, isL
 import { cleanAsked, cleanFields, lookUp } from "./core/lookup";
 import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
-import { findScreen } from "./launcherScreen";
+import { idsToRead, keepGlance } from "./glance";
+import { findScreen, namesFor, pickRows, reachOf } from "./launcherScreen";
 import { freePhotos, holdPhotos, keepPhotos, looseIds, photosOff, readPhotos, withPhotos } from "./photoStore";
 import { BEFORE, erase, keysOf, pool, read, readMany, write } from "./store";
 import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related } from "./types";
+import { yourPeople } from "./widget";
 
 /** The contract as a plain object type: an interface has no index signature, which `defineWorker` asks for. */
 type Actions = { [K in keyof PeopleActions]: PeopleActions[K] };
@@ -213,6 +216,7 @@ async function commit(ctx: WorkerCtx, at: number, label: string, cards: Step[], 
   try {
     if (me) await (me.to ? write(ctx, ME, { ...me.was, id: me.to }) : erase(ctx, ME));
     if (loose.length) await write(ctx, NOTSAME, pairs.filter((p) => !loose.includes(p)));
+    await keepGlance(ctx, cards, (await keysOf(ctx, PERSON)).length, () => everyone(ctx));
     const live = new Set(await liveChanges(ctx, at));
     const heads = new Set((await keysOf(ctx, CHANGE)).map((k) => k.slice(CHANGE.length)));
     const old = (id: string) => !live.has(id) && (heads.has(id) || !(madeAt(id) > at - ORPHAN_MS));
@@ -315,6 +319,7 @@ async function undo(ctx: WorkerCtx, id: unknown): Promise<{ undone: number; kept
       // The mark goes back with its card, unless the person has marked another since. What they ticked last stays.
       if (kept.me && (mine?.id ?? null) === kept.me.to) await write(ctx, ME, { ...kept.me.was, ...(mine?.show ? { show: mine.show } : {}) });
       else if (mine && !(await contactsOf(ctx, [mine.id])).size) await erase(ctx, ME);
+      await keepGlance(ctx, steps, (await keysOf(ctx, PERSON)).length, () => everyone(ctx));
       await freePhotos(ctx, (c) => c === kept.change.id, photosOff(steps), () => everyone(ctx));
       await dropChanges(ctx, (c) => c === kept.change.id);
     } catch (e) { ctx.log("the undone change was not cleared", String((e as Error)?.message ?? e)); }
@@ -654,6 +659,42 @@ const actions: WorkerActions<Actions> = {
     const query = typeof input?.query === "string" ? input.query.trim().slice(0, 200) : "";
     const all = await everyone(ctx);
     return { ...findScreen(findPeople(all, query), all.length > 0) };
+  },
+
+  async "people.pick.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query : "";
+    const [all, mine] = await Promise.all([everyone(ctx), mineOf(ctx)]);
+    return pickRows(findPeople(all.filter((p) => p.id !== mine?.id), query), all.length > (mine ? 1 : 0));
+  },
+
+  async "people.launcher.names.v1"(input, ctx) {
+    const [all, me] = await Promise.all([everyone(ctx), mineOf(ctx)]);
+    return namesFor(all, typeof input?.query === "string" ? input.query.slice(0, 200) : "", Array.isArray(input?.emails) ? input.emails : [], me?.id);
+  },
+
+  async "people.launcher.reach.v1"(input, ctx) {
+    return { value: reachOf(await contactOf(ctx, input?.id), input?.what) };
+  },
+
+  async "people.add.v1"(input, ctx) {
+    const { contact, change } = await actions["people.save.v1"]({ contact: cleaned({ name: input?.name }) }, ctx);
+    return { contact, undo: { action: "people.undo.v1", input: { change: change.id }, title: "Take the person off again" } };
+  },
+
+  async "people.star.v1"(input, ctx) {
+    const old = await contactOf(ctx, input?.id);
+    if (typeof input.starred !== "boolean") throw problem("invalid_input", "The star is either on or off.");
+    if ((old.starred ?? false) === input.starred) return { changed: false };
+    const { starred: _was, ...rest } = old;
+    const next: Contact = { ...rest, ...(input.starred ? { starred: true } : {}), updatedAt: timeAfter(old) };
+    await commit(ctx, Date.now(), `${input.starred ? "Starred" : "Took the star off"} ${nameOf(old)}`, [{ id: old.id, before: old, next }], NOT_SAVED);
+    return { changed: true };
+  },
+
+  async "people.widget.yours.v1"(_input, ctx) {
+    const ids = (await keysOf(ctx, PERSON)).map((k) => k.slice(PERSON.length));
+    const [some, mine] = await Promise.all([idsToRead(ctx, ids).then((read) => contactsOf(ctx, read)), mineOf(ctx)]);
+    return yourPeople([...some.values()], ids.length, mine?.id ?? null, new Intl.DateTimeFormat().resolvedOptions().timeZone, Date.now());
   },
 };
 

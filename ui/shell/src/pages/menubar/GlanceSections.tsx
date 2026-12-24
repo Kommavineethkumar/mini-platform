@@ -2,12 +2,13 @@
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ago, Chip, Icon, ListRow, useCountdown } from "@mini/kit";
-import type { GlanceAct, GlanceActivity, GlanceLine, GlanceModel, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
+import type { GlanceAct, GlanceActivity, GlanceLine, GlanceModel, GlanceRecent, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
 import type { GlanceBot } from "../../state/glanceChat";
 import { menubarActivities, widgetKey } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
 import { StainHint } from "../common/StainHint";
+import { rowWhen } from "../../state/rowTime";
 import { visibleInterval } from "../../state/visibleInterval";
 import { UnfoldMark, Unfolded, unfoldedId } from "./WidgetUnfold";
 
@@ -153,13 +154,17 @@ const activitiesOf = (m: GlanceModel, withRows?: boolean) => {
 const lineOf = (a: GlanceActivity, now: number): string =>
   a.endsAt === undefined || a.ended ? a.subtitle ?? a.appName : a.endsAt - now <= 60_000 ? "Under a minute left" : `${Math.ceil((a.endsAt - now) / 60_000)} min left`;
 
+/** The time, for words that count minutes: looking twice a minute is enough, and nothing ticks when nothing `counts`. */
+function useMinutes(counts: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { if (!counts) return; setNow(Date.now()); return visibleInterval(() => setNow(Date.now()), 30_000); }, [counts]);
+  return now;
+}
+
 /** What is running besides the Agent's runs (a copy, a timer), as rows of Working now. */
 function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
   const { busy, failed, run } = useActs();
-  // Minutes only, so looking twice a minute is enough; nothing ticks when nothing counts down.
-  const counts = list.some((a) => a.endsAt !== undefined && !a.ended);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => { if (!counts) return; setNow(Date.now()); return visibleInterval(() => setNow(Date.now()), 30_000); }, [counts]);
+  const now = useMinutes(list.some((a) => a.endsAt !== undefined && !a.ended));
   return (
     <>
       {list.map((a) => (
@@ -221,6 +226,12 @@ export function WorkingNow({ model, withRows }: { model: GlanceModel; withRows?:
   );
 }
 
+/** "On now · 12 min left" while a session is on, else how long ago the row was left off. */
+function recentWhen(r: GlanceRecent, now: number): string {
+  const w = rowWhen(r, now), at = r.time?.end ?? r.at;
+  return w && w.phase !== "over" ? [w.words, w.left].filter(Boolean).join(" · ") : at === undefined ? "" : ago(at);
+}
+
 /**
  * Chats and sessions to go back to. One of the Agent's chats goes on right here (`onHere`); one that has to stay in the Agent (a bot's,
  * a private one) opens there instead, as does everything else.
@@ -238,16 +249,17 @@ export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: (
     if (r.ok) onHere(); else open({ recent: key });
   };
   const recent = model.recent ?? [];
+  const now = useMinutes(recent.some((r) => r.time));
   if (!recent.length) return null;
   return (
     <section class="mb-sec" aria-label="Pick up where you left off">
       <h2 class="mb-h">Pick up where you left off</h2>
       <div class="mb-rows">
-        {recent.map((r) => (
-          <button type="button" class="mb-row" key={r.key} aria-label={`${r.title}, ${r.appName}${r.at ? `, ${ago(r.at)}` : ""}`} aria-busy={going === r.key ? "true" : undefined} onClick={() => { void press(r.key, r.here); }}>
+        {recent.map((r) => ({ r, when: recentWhen(r, now) })).map(({ r, when }) => (
+          <button type="button" class="mb-row" key={r.key} aria-label={[r.title, r.appName, when].filter(Boolean).join(", ")} aria-busy={going === r.key ? "true" : undefined} onClick={() => { void press(r.key, r.here); }}>
             <Icon name={rowIcon(r.appId)} size={15} />
             <span class="t">{r.title}</span>
-            {r.at !== undefined && <span class="when num">{ago(r.at)}</span>}
+            {when && <span class="when num">{when}</span>}
           </button>
         ))}
       </div>

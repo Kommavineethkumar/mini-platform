@@ -226,7 +226,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     title: "Standup and check-in prep",
     role: "Standup prep",
     identity: {
-      tagline: "Prepares your standup from your tasks, commits and notes",
+      tagline: "Writes what you did, what is next and what is stuck, for your team meeting",
       greeting: "I prepare your standup in three short sections: yesterday, today and blockers, from your tasks, commits, calendar and notes. Anything overdue goes under blockers.",
       starters: ["Prepare my standup", "What is blocking me?", "Draft my check-in answers"],
     },

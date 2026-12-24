@@ -8,11 +8,13 @@ import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
 import type { CopyAnswer, CopyAsk } from "./RepeatWeekDialog";
 import { manySaid, rowEvent, rowProblem, type Many, type ManyRow } from "./sentMany";
-import { LIMITS } from "./model";
+import { LIMITS, dayFromKey, daysBetween } from "./model";
 import { partSaid } from "./repeatWeek";
 
 export interface SeveralEventsProps {
   many: Many;
+  /** The person pasted it, so nothing was sent. */
+  pasted?: boolean | undefined;
   /** What it came with: its name and the way back to it. */
   title: string; from: Draft["from"];
   me: Person; apps: AppHere[] | null;
@@ -24,6 +26,7 @@ export interface SeveralEventsProps {
   onClose: () => void;
 }
 const VISIBILITY = [{ value: "everyone" as const, label: "Everyone here" }, { value: "me" as const, label: "Only me" }];
+const daysOn = (r: ManyRow): number => daysBetween(dayFromKey(r.date) ?? 0, dayFromKey(r.last) ?? 0) + 1;
 const eventsWord = (n: number): string => `${n} ${n === 1 ? "event" : "events"}`;
 
 export function SeveralEvents(p: SeveralEventsProps) {
@@ -58,7 +61,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
     setSaid(partSaid({ added: answer.added.length, queued: answer.queued.length, of: asks.length, why: answer.why }));
   };
   return (
-    <Dialog title={p.title ? `Events from “${p.title}”` : "Events from this text"} class="several" width={600} first=".df .btn.primary"
+    <Dialog title={p.title ? `Events from “${p.title}”` : p.pasted ? "Events from what you pasted" : "Events from this text"} class="several" width={600} first=".df .btn.primary"
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       onClose={() => { if (!busy.current) p.onClose(); }}
       footer={<>
@@ -69,9 +72,9 @@ export function SeveralEvents(p: SeveralEventsProps) {
       </>}>
       <div class="event-form">
         {p.from && <OriginLine origin={p.from} apps={p.apps} beside={p.title} onOpen={p.onOpenOrigin} />}
-        <p class="when-said">{manySaid(p.many)}</p>
+        <p class="when-said">{manySaid(p.many, p.pasted ? "what you pasted" : undefined)}</p>
         {p.chooseVisibility && <div class="kind-row"><span class="lbl">Who can see them</span><Segmented label="Who can see them" items={VISIBILITY} value={visibility} onChange={(v) => { if (!busy.current) setVisibility(v); }} /></div>}
-        <ul class="sv-rows" aria-label="Events in what was sent">{rows.map((r) => {
+        <ul class="sv-rows" aria-label={p.pasted ? "Events in what you pasted" : "Events in what was sent"}>{rows.map((r) => {
           const problem = tried && r.include ? rowProblem(r) : null, hint = `sv-${r.key}`;
           return <li key={r.key} class="sv-row" data-off={r.include ? undefined : ""}>
             <Checkbox checked={r.include} disabled={adding} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(include) => edit(r.key, { include })} />
@@ -79,9 +82,11 @@ export function SeveralEvents(p: SeveralEventsProps) {
               <div class="sv-fields">
                 <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={problem && !r.title.trim() ? true : undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
                 <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
-                <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />
+                {/* Several whole days: when they end. Emptied, it is one day, which can have a time. */}
+                {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
+                  : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.start ? "" : "Whole day. "}{r.under && <><q>{r.under}</q>, </>}<q>{r.line}</q></>}</p>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{r.under && <><q>{r.under}</q>, </>}<q>{r.line}</q></>}</p>
             </div>
           </li>;
         })}</ul>

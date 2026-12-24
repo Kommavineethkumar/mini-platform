@@ -5,11 +5,15 @@ import { ACTIVATE_TOOLS, FIND_TOOLS, READ_ONLY_VIRTUAL, SELF_NOTE_TOOLS } from "
 import { virtualActionId } from "./gate";
 import { plainFailure } from "./failureWords";
 
-/** What the reply ends with when the step limit stopped the run: that it is not finished, and what is still open. */
-export function stepLimitNote(maxSteps: number, todo: readonly TodoItem[] | undefined, shown = 5): string {
+/**
+ * What the reply ends with when the step limit stopped the run: that it is not finished, and what is still open.
+ * `answered`: the model still gave its own account of where things stand, so nothing more is claimed than the limit.
+ */
+export function stepLimitNote(maxSteps: number, todo: readonly TodoItem[] | undefined, shown = 5, answered = false): string {
   const open = (todo ?? []).filter((t) => t.status !== "done");
   const more = open.length > shown ? `; and ${open.length - shown} more` : "";
   const left = open.length ? ` Still open: ${open.slice(0, shown).map((t) => t.text).join("; ")}${more}.` : "";
+  if (answered && !left) return `Stopped: the step limit (${maxSteps}) was reached. Ask me to continue if something is missing.`;
   return `Stopped: the step limit (${maxSteps}) was reached, so this is not finished.${left} Ask me to continue if you want me to keep going.`;
 }
 
@@ -110,6 +114,55 @@ export function openWorkNote(items: readonly string[], shown = 3): string {
 
 /** How the note to a model that ended its reply by announcing an action begins. */
 export const PROMISED = "Your reply ended by saying what you were about to do";
+
+/** How the note to a model that stopped with checklist items it never got to begins. */
+export const OPEN_ITEMS = "You stopped, but your checklist still has open items";
+
+/** What a model is told when its reply ends while its own checklist has items nobody has started. */
+export function openItemsNote(items: readonly string[], shown = 5): string {
+  const more = items.length > shown ? ` (and ${items.length - shown} more)` : "";
+  return `${OPEN_ITEMS}: ${items.slice(0, shown).join("; ")}${more}. If they are part of what was asked, carry on now with a tool call. If one is not needed after all, or needs the person, mark it done or blocked (with the reason) and give a final answer that says where things stand.`;
+}
+
+/** What a model is told when its reply ends while commands it started in the background are still running. */
+export function stillRunningNote(tasks: readonly { taskId: string; command: string }[]): string {
+  return `Still running in the background: ${tasks.map((t) => `${t.taskId} (${t.command.slice(0, 120)})`).join("; ")}. Nobody reads the result once your reply ends. If the answer depends on it, wait for it now with task_wait. If it is meant to keep running (a server, a watcher), say in your final answer that it is, and how to stop it. Otherwise stop it with task_kill.`;
+}
+
+/** What a model is told after its reply was cut off at the length limit: the words before this stay as they are. */
+export function carryOnNote(said: boolean): string {
+  return said
+    ? "Your reply was cut off at its length limit. Go on from the very next character, as if nothing had happened: do not repeat, sum up or introduce anything. The person sees both parts as one answer."
+    : "Your reply reached its length limit before you said anything. Give the answer now, and keep it short.";
+}
+
+/** How many times its step limit a run may go on for by itself (`RunOptions.goOn`), and the most steps of any run. */
+export const GO_ON_TIMES = 4;
+const MOST_STEPS = 200;
+
+/** The next step limit of a run that got on with its checklist since the last one, or nothing when it has to stop there. */
+export function nextLimit(limit: number, first: number, todo: readonly TodoItem[] | undefined, doneBefore: number): number | undefined {
+  const next = Math.min(limit + first, first * GO_ON_TIMES, MOST_STEPS);
+  const done = doneItems(todo);
+  return next > limit && done > doneBefore && done < (todo?.length ?? 0) ? next : undefined;
+}
+export const doneItems = (todo: readonly TodoItem[] | undefined): number => (todo ?? []).filter((t) => t.status === "done").length;
+
+/** From this many tool calls left on, the model is told how many there are. */
+export const FEW_STEPS = 3;
+/** A run shorter than this is too short for the warning to mean anything. */
+const SHORT_RUN = 10;
+
+/** What a model is told as its step limit comes near, so that the last calls go to what matters. */
+export function stepsLeftNote(left: number, maxSteps: number): string {
+  if (maxSteps < SHORT_RUN || left > FEW_STEPS || left <= 0) return "";
+  return `${left} tool call${left === 1 ? "" : "s"} left in this run. Use ${left === 1 ? "it" : "them"} for what matters most, and leave things in a state that can be picked up later.`;
+}
+
+/** What a model is told once the step limit is reached: one reply, no more tools. */
+export function lastWordsNote(maxSteps: number): string {
+  return `You have used all ${maxSteps} tool calls of this run, so no tool will run any more. Write your final answer now: what is done, what you found, and what is still open. Do not say that you will do anything next.`;
+}
 
 const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;
 const TO_THE_PERSON = /^(?:let me know|i['’]ll (?:be|wait|need)|i will (?:be|wait|need))\b/i;

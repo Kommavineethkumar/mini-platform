@@ -326,7 +326,7 @@ function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: stri
     if (r.ok) onClose(); else setError(r.words);
   };
   return (
-    <Dialog title="Save a copy" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button></>}>
+    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button></>}>
       <Field label="Name" value={name} onInput={(v) => { setName(v); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus />
       <p class="hint">{folder ? `It goes in the folder “${folder}”, next to the original.` : "It goes in your workspace folder."}</p>
     </Dialog>

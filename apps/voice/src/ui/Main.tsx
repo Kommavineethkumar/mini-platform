@@ -32,6 +32,8 @@ import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView, mayBeCut, wordsTo
 import type { AskResult } from "../core/ownCalls";
 import { isKeptRow, KEEP_COUNTS } from "../core/recent";
 import { appLabel, readArrival } from "../core/readAloud";
+import { readAloudPressed } from "@mini/sdk/readAloud";
+import { readListen, type Listen } from "../core/keepThis";
 import { ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
@@ -126,7 +128,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
-  const handoffs = useHandoffs(), messages = useSaid(v, host, reader);
+  const theReader = useRef(reader);
+  theReader.current = reader;
+  /** Something kept while listening led back to a text that is gone. */
+  const [lost, setLost] = useState<Listen | null>(null);
+  const handoffs = useHandoffs(), messages = useSaid(v, host, reader, handoffs);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -165,13 +171,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return () => { offSettings(); offOpen(); };
   }, []);
 
-  // What other apps hand over: a text or a page to read aloud (it opens; the person presses Play), or the way back to a voice message.
+  // What other apps hand over: a text or a page to read aloud (it opens; the person presses Play here, or pressed "Read … aloud" there), or
+  // the way back to a voice message.
   const arrive = useRef<(i: unknown, restored: boolean) => void>(() => {});
   arrive.current = (raw, restored) => {
     const i = raw as { intent?: unknown; data?: unknown; from?: unknown };
     if (i.intent !== "share.text" && i.intent !== "share.url") return;
     const what = readArrival(i);
-    if (what) { void reader.arrive(what, restored).then((opened) => { if (opened) setSection("read"); }); return; }
+    if (what) { void reader.arrive(what, restored, readAloudPressed(i)).then((opened) => { if (opened) setSection("read"); }); return; }
     mini.ui.toastError(`${appLabel(typeof i.from === "string" ? i.from : "") || "That app"} sent only an address, so there is nothing to read aloud.`);
   };
   useEffect(() => {
@@ -183,6 +190,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         setBackTo(debrief);
         return;
       }
+      const listen = readListen(p);
+      if (listen) { void theReader.current.openAt(listen.id, listen.at).then((there) => { setLost(there ? null : listen); setSection("read"); }); return; }
       const id = (p as { message?: unknown } | null | undefined)?.message;
       if (typeof id === "string" && id && id.length <= 80) { setSection("live"); setShowMessage({ id }); }
     };
@@ -251,7 +260,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
-      {section === "read" && <ReadAloud reader={reader} host={host} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
+      {section === "read" && <ReadAloud reader={reader} host={host} lost={lost} onLost={() => setLost(null)} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
   );
@@ -261,7 +270,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 export function ModeNav({ section, reading = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** What a teammate shared since the last look. True is a handoff. */ fresh?: boolean | "handoff" | "message" | ""; onSection: (s: Page) => void }) {
   return (
     <Segmented<Page> label="Voice mode" value={section === "settings" ? "live" : section} onChange={onSection}
-      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={13} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
+      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={14} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
   );
 }
 
@@ -269,7 +278,7 @@ export function ModeNav({ section, reading = false, fresh, onSection }: { sectio
 function Starters({ onPage, setup, canRead }: { onPage: (p: Page) => void; setup: boolean; /** There is a voice to read with. */ canRead: boolean }) {
   return (
     <>
-      <div class="hist-head"><h3 class="cap">{setup ? "Ready to use now" : "You can also"}</h3></div>
+      <div class="hist-head"><h2 class="cap">{setup ? "Ready to use now" : "You can also"}</h2></div>
       <div class="starters">
         {canRead && <button type="button" class="starter" onClick={() => onPage("read")}><Icon name="speaker" size={16} /><span class="grow"><span class="starter-t">Read something aloud</span><span class="sub">Paste a text, or send one here from another app.</span></span><Icon name="right" size={14} /></button>}
         <button type="button" class="starter" onClick={() => onPage("debrief")}><Icon name="list" size={16} /><span class="grow"><span class="starter-t">Write a debrief</span><span class="sub">Type what happened and get a summary, open questions and tasks.</span></span><Icon name="right" size={14} /></button>
@@ -329,7 +338,7 @@ function Meter({ level, on }: { level: VoiceView["level"]; on: boolean }) {
 }
 
 function Orb({ kind, onClick, label, pressed, children }: { kind: "idle" | "on" | "ink" | "busy" | "muted"; onClick?: () => void; label: string; pressed?: boolean; children?: preact.ComponentChildren }) {
-  return <button type="button" class={`orb ${kind}`} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}</button>;
+  return <button type="button" class={`orb ${kind}`} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}>{children}</button>;
 }
 
 function AgentPill({ status }: { status: string | null }) {
@@ -418,11 +427,11 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
   const call = s.phase === "error" ? null : s.call;
   const messages = useMessages();
   const recent = useRecent(s.history, cfg.keepRecent, v.call);
-  // Nothing said and nothing left yet: the page says what it is for, and what else there is to do here.
-  const fresh = idle && recent.length === 0 && messages.length === 0;
   const chats = useChats(s, v.call);
   const fixes = useWordFixes();
   const often = useOften();
+  // Nothing said, left or kept yet: the page says what it is for, and what else there is to do here. Somebody with requests of their own knows.
+  const fresh = idle && recent.length === 0 && messages.length === 0 && (!often || (often.read && often.list.length === 0));
   const ask = (text: string) => v.call("ask", { text }) as Promise<AskResult | undefined>;
   useKeepFocus(".talk-card", ".talk-card button", idle ? "idle" : s.phase === "error" ? "error" : "on");
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
@@ -557,7 +566,7 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
       <div class="pack-text">
         <strong>{p.role === "transcribe" ? "Speech to text" : "Voice"} · {p.name}</strong>
         <span class="muted">{p.detail}</span>
-        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={13} /> : p.state === "failed" ? <Icon name="warn" size={13} /> : null}<span>{packStatus(p)}</span></span>
+        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={14} /> : p.state === "failed" ? <Icon name="warn" size={14} /> : null}<span>{packStatus(p)}</span></span>
         {p.state === "installing" && <div class="pack-bar" role="progressbar" aria-label={`Downloading ${p.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={n ?? undefined}><i style={{ transform: `scaleX(${(n ?? 0) / 100})` }} /></div>}
         {p.notice && p.state !== "unsupported" && <span class="muted pack-notice">{p.notice}</span>}
       </div>

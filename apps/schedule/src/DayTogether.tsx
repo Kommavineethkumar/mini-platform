@@ -118,7 +118,7 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
         <button type="button" class="ev-body" title={`${title}, ${time}`} onClick={() => onOpen(occ)}
           aria-label={[title, occ.private ? "an Only me event" : KIND_LABEL[v.kind], time, status === "live" ? "happening now" : "", zone ? spanIn(v, zone, hour12) : "", said?.toLowerCase(), asks && who ? askSaid(who) : "", c.me ? "on your day" : `on ${c.person.name}’s day`].filter(Boolean).join(", ")}>
           <span class="ev-title"><Icon name={occ.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{title}</span>
-            {asks && who && <span class="marks ask-mark" aria-hidden="true" title={askWords(who)}><Icon name="mail" size={11} /></span>}</span>
+            {asks && who && <span class="marks ask-mark" aria-hidden="true" title={askWords(who)}><Icon name="mail" size={12} /></span>}</span>
           <span class="ev-time">{time}{said ? ` · ${said}` : ""}</span>
         </button>
       </li>

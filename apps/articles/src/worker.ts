@@ -2,8 +2,9 @@
 // the widget, the hourly check and the Browser's "Save to read later" all go through these actions; storage is `storage.kv` (core/store.ts).
 //
 // Who may call (`allowed`): the person, Articles' own code, and for finding, following and saving also the Browser, which offers them on
-// the page in front of you. No agent, inside Mini or outside it, may use or read any of this yet: what a person reads is theirs, and
-// whether an agent may see it is a question for them.
+// the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts). No agent, inside Mini or
+// outside it, may use or read any of this yet: what a person reads is theirs, and whether an agent may see it is a question for them.
+import { isNotesActor, keptLimit, parseKeptItemInput, parseKeptSubject, type KeptActions, type KeptItemActions } from "@mini/sdk/kept";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { isNew } from "./core/cadence";
@@ -11,6 +12,7 @@ import { addWord, removeWord, shownPost, wordsSeen } from "./core/chosenStore";
 import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight, sweepHighlights } from "./core/keptHighlights";
+import { askedOf, keptAbout, keptItem, keptList } from "./core/kept";
 import { fail } from "./core/net";
 import { refresh } from "./core/refresh";
 import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, listPages, readTo, removePage, restorePage } from "./core/saved";
@@ -20,13 +22,14 @@ import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/
 import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
 import { ARTICLES_APP, BROWSER_APP, KEYS, LIMITS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
-import { foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
+import { findScreen, foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
 import { undoFollow, undoHighlight, undoRemove, undoUnfollow, undoWord, undoWordGone } from "./undo";
 
-type All = { [K in keyof Actions]: Actions[K] } & {
+type All = { [K in keyof Actions]: Actions[K] } & KeptActions<"articles"> & KeptItemActions<"articles"> & {
   "articles.widget.new.v1": { input: { limit?: number }; output: WidgetData };
   "articles.launcher.new.v1": { input: Record<string, never>; output: LauncherAnswer };
   "articles.launcher.saved.v1": { input: { query?: string }; output: LauncherAnswer };
+  "articles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 export const NO_AGENTS = "Only you can use Articles. Agents cannot read or change it yet.";
@@ -38,6 +41,10 @@ function allowed(ctx: WorkerCtx, browser = false): void {
   if (a.kind === "user" || a.kind === "system") return;
   if (a.kind !== "app") throw fail("forbidden", NO_AGENTS);
   if (a.appId !== ARTICLES_APP && !(browser && a.appId === BROWSER_APP)) throw fail("forbidden", NOT_THIS_APP);
+}
+/** The same callers, and Notes acting for the person with no agent run behind it. */
+function allowedKept(ctx: WorkerCtx): void {
+  if (!isNotesActor(ctx.actor as { kind?: string; appId?: string }, ctx.task)) allowed(ctx);
 }
 const isBrowser = (ctx: WorkerCtx): boolean => ctx.actor.kind === "app" && ctx.actor.appId === BROWSER_APP;
 
@@ -58,6 +65,8 @@ const searchable = (ctx: WorkerCtx, ms: number): Promise<void> => quietly(ctx, "
 const SEARCH_MS = 180, READY_MS = 250;
 /** Mini's launcher waits for a screen for 10 seconds. This much is only needed before the words of all pages are kept. */
 const LAUNCHER_MS = 2500;
+/** Notes gives an app 2.5 seconds, and shows this many of what it finds. */
+const NOTES_MS = 1200, NOTES_ROWS = 50;
 
 const following = async (ctx: WorkerCtx): Promise<boolean> => (await siteList(ctx)).length > 0;
 /** The widget as it is now, where it is on screen. */
@@ -66,8 +75,8 @@ const pushWidget = (ctx: WorkerCtx): Promise<void> => quietly(ctx, "widget not u
 });
 
 /** The saved pages a search finds, best first, with the line where the words stand. Mini's launcher asks once and waits. */
-async function searchSaved(ctx: WorkerCtx, query: string): Promise<{ page: SavedPage; line?: string }[]> {
-  const { found } = await search(ctx, { query }, { until: Date.now() + LAUNCHER_MS, pages: true, shown: LAUNCHER_ROWS });
+async function searchSaved(ctx: WorkerCtx, query: string, ms = LAUNCHER_MS, shown = LAUNCHER_ROWS): Promise<{ page: SavedPage; line?: string }[]> {
+  const { found } = await search(ctx, { query }, { until: Date.now() + ms, pages: true, shown });
   const values = found.length ? (await ctx.cap<{ values?: Record<string, StoredPage> }>("storage.kv", "getMany", { keys: found.map((f) => KEYS.saved(f.id)) }))?.values ?? {} : {};
   return found.flatMap((f) => { const page = values[KEYS.saved(f.id)]; return page ? [{ page: publicPage(page), ...(f.line ? { line: f.line } : {}) }] : []; });
 }
@@ -337,6 +346,29 @@ export default defineWorker<All>({
     return { article: await restoreHighlight(ctx, idOf(input?.article, "article"), idOf(input?.id)) };
   },
 
+  async "articles.kept.list.v1"(input, ctx) {
+    allowedKept(ctx);
+    const asked = askedOf(input), [{ pages }, marked] = await Promise.all([listPages(ctx), markedArticles(ctx)]);
+    const found = asked.words.length && (!asked.source || asked.source === "articles") ? await searchSaved(ctx, asked.query, NOTES_MS, NOTES_ROWS) : [];
+    return keptList(asked, pages.map(publicPage), marked, new Map(found.map((f) => [f.page.id, f.line])));
+  },
+
+  async "articles.kept.about.v1"(input, ctx) {
+    allowedKept(ctx);
+    const subject = parseKeptSubject(input?.subject), limit = keptLimit(input?.limit, 50, 10);
+    if (subject?.kind !== "page") return { sections: [] };
+    const [{ pages }, marked] = await Promise.all([listPages(ctx), markedArticles(ctx)]);
+    return keptAbout(subject, limit, pages.map(publicPage), marked);
+  },
+
+  async "articles.kept.item.v1"(input, ctx) {
+    allowedKept(ctx);
+    const asked = parseKeptItemInput(input);
+    if (!asked) return { item: null };
+    const [pages, marked] = await Promise.all([asked.source === "articles" ? listPages(ctx).then((l) => l.pages.map(publicPage)) : [], asked.source === "highlights" ? markedArticles(ctx) : []]);
+    return keptItem(asked, pages, marked);
+  },
+
   async "articles.widget.new.v1"(input, ctx) {
     allowed(ctx);
     const fresh = (await get<Record<string, FreshSite>>(ctx, FRESH)) ?? {};
@@ -354,5 +386,12 @@ export default defineWorker<All>({
     allowed(ctx);
     const query = typeof input?.query === "string" ? input.query : "";
     return query.trim() ? foundPages(await searchSaved(ctx, query), query) : savedScreen((await listPages(ctx)).pages.filter((p) => !p.auto));
+  },
+
+  // For the launcher's search, asked as the person types: by name alone. The words inside a page are for "Search saved pages".
+  async "articles.launcher.find.v1"(input, ctx) {
+    allowed(ctx);
+    const [sites, { pages }] = await Promise.all([siteList(ctx), listPages(ctx)]);
+    return findScreen(sites, pages.filter((p) => !p.auto), typeof input?.query === "string" ? input.query : "");
   },
 });

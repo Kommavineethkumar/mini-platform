@@ -254,7 +254,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .talk-row, .talk-send, .talk-by { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .talk-row { gap: var(--sp-05) var(--sp-4); }
 .talk-tasks, .talk-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
-.talk-new { color: var(--ink); font-weight: var(--fw-semibold); }
+.talk-new { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-weight: var(--fw-medium); }
+.talk-new::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .talk-new::before { forced-color-adjust: none; background: Highlight; } }
 .talk-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-block-start: var(--sp-1); padding-inline-start: var(--sp-3); border-inline-start: 1px solid var(--hair); }
 .talk-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .talk-by { gap: 0 var(--sp-2); min-height: var(--hit-sm); }
@@ -289,7 +291,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .sign-said, .sign-open { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sign-said { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; color: var(--muted); }
 .sign-said > span { min-width: 0; }
-.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--sp-05); }
+.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--icon-top-14); }
 .sign-said[data-say] { color: var(--ink2, var(--ink)); }
 .sign-said[data-say="signed"] > svg { color: var(--ok-ink); }
 .sign-said[data-say="not_ready"] > svg { color: var(--danger-ink); }

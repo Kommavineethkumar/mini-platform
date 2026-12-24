@@ -126,7 +126,7 @@ async fn call_as(
     };
     // A process, and the skills a run lists or reads (CONTRACT § 3.9), may name the run's own workspace and project:
     // checked like any context, so a run never lists the skills of a project the person cannot see.
-    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
+    let ctx = if cap == "host.process" && matches!(op, "run" | "start" | "runClosed" | "startClosed" | "runOnline" | "startOnline") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
         process_context(state, &ctx, &app_id, &args)?
     } else { ctx };
     if !mini_contract::CAPABILITIES.contains(&cap) {
@@ -655,7 +655,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 Actor::External { .. } | Actor::Agent { .. } => call.actor.clone(),
                 _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
             };
-            let mode = call.args.get("mode").and_then(|m| m.as_str()).map(String::from);
+            let mode = dispatch::call_mode(&call.args);
             let resp = Box::pin(dispatch::invoke_from_app(state, actor, req, mode, app)).await?;
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }
@@ -806,6 +806,9 @@ fn shell_views(
         // Other apps' views need an explicit (non-automatic) grant.
         let explicit = state.store.grants_for(&app.id, "shell.views")?.iter().any(|g| g.decision == mini_contract::RuleDecision::Allow);
         if !explicit {
+            if app.manifest.declares("shell.views").is_some() {
+                return Err(dispatch::not_allowed(app, "shell.views"));
+            }
             return Err(MiniError::new(ErrorCode::CapabilityNotGranted, "Apps can only open their own views."));
         }
     }
