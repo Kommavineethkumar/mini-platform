@@ -1,0 +1,86 @@
+// What the team shares in the launcher, the widgets and an agent's answer, from the copy on this device.
+import { checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import type { WidgetData } from "@mini/types";
+import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { mismatch } from "./schema";
+
+const SCOPE = "w:acc/org/ws", HERE = { context: { account: "acc", org: "org", workspace: "ws" } }, HOME = { context: { workspace: "ws" } }, TODAY = "2026-12-24";
+let host: ReturnType<typeof createTestHost>, restore: () => void, kv: Map<string, unknown>;
+const at = (room: string): string => `collab/v1/t/${SCOPE}/${room}`;
+const kept = (room: string, id: string, value: unknown, by = "u1", day = "2026-12-23") => kv.set(`${at(room)}/e/${id}`, { value, seq: 1, by, at: Date.parse(`${day}T09:00:00`) });
+const dal = { name: "Dal", serves: 4, minutes: 30, ingredients: ["200 g lentils", "2 onions"], steps: ["Cook them."], who: { id: "u1", name: "Asha" }, own: "d_1" };
+const run = <T,>(action: string, caller: object = HERE, input = {}) => host.run<T>(worker, action, input, caller);
+const screen = async (query = "", caller?: object) => { const s = await run<{ sections?: { title: string; items: LauncherItem[] }[]; items?: LauncherItem[] }>("cookbook.launcher.dishes.v1", caller, { query }); expect(checkLauncherScreen(s)).toBeNull(); return s; };
+const widget = async (id: "tonight" | "shopping", caller?: object) => { const w = await run<WidgetData>(`cookbook.widget.${id}.v1`, caller); expect(checkWidgetData(w)).toBeNull(); return w; };
+const ask = async (caller?: object) => { const s = await run<object>("cookbook.team.v1", caller); expect(mismatch(s, manifest.actions.find((a) => a.id === "cookbook.team.v1")?.output)).toBeNull(); return s; };
+
+beforeEach(async () => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); kv = host.kvFor("ws");
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" });
+  for (const room of ["dishes", "dinners", "shopping"]) kv.set(`${at(room)}/meta`, { head: 1 });
+  kept("dishes", "d:dal", dal); kept("dishes", "w:dal:u2", { name: "Ben" }, "u2");
+  kept("dishes", "d:soup", { ...dal, name: "Leek soup", ingredients: ["3 leeks"], minutes: undefined, who: { id: "u2", name: "Ben" } }, "u2");
+  kept("dinners", "d:one", { date: TODAY, at: 1, name: "Leek soup", serves: 3, from: "soup" }); kept("dinners", "r:one", { name: "Leek soup", serves: 2, ingredients: ["3 leeks"], steps: [] });
+  kept("dinners", "c:one:u1", { name: "Asha" }); kept("dinners", "e:one:u2", { name: "Ben", date: TODAY, in: true }, "u2"); kept("dinners", "e:one:u3", { name: "Vic", date: TODAY, in: false }, "u3");
+  kept("dinners", "d:two", { date: "2026-12-26", at: 2, name: "Leftovers" });
+  kept("dinners", "d:past", { date: "2026-12-22", at: 0, name: "Pie" }); kept("dinners", "d:far", { date: "2027-01-09", at: 0, name: "Stew" });
+});
+afterEach(() => restore());
+
+it("stand under my own dishes in the launcher, found by the same words, and open in Cookbook", async () => {
+  await run("cookbook.dish.add.v1", HERE, { name: "Onion tart", serves: 2, ingredients: ["4 onions"] });
+  const all = await screen();
+  expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["Your dishes", ["Onion tart"]], ["Shared in Studio, as of 23 December", ["Dal", "Leek soup"]]]);
+  expect(all.sections?.[1]?.items).toMatchObject([
+    { subtitle: "From Asha · You would like this", detail: { text: "lentils, onions\n\nYou would like this." }, actions: [{ do: "open", params: { shared: "dish:dal" } }] },
+    { subtitle: "From you · Planned for today", detail: { facts: [{ label: "Shared by", value: "You" }, { label: "Serves", value: "4" }, { label: "Planned", value: "Today" }] } },
+  ]);
+  for (const a of all.sections?.flatMap((s) => s.items).flatMap((i): LauncherAction[] => i.actions ?? []) ?? []) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+  expect((await screen("leeks")).sections).toMatchObject([{ items: [{ title: "Leek soup" }] }]);
+  expect(await screen("tart")).toMatchObject({ items: [{ title: "Onion tart" }] });
+  expect(await screen("fish")).toMatchObject({ items: [], empty: { title: "No dish has those words" } });
+});
+it("are in tonight's widget, with who cooks, before what I planned for myself", async () => {
+  const team = { title: "Leek soup", subtitle: "Asha cooks · You are in, Vic is not · as of 23 December", icon: "users", open: { params: { shared: "dinner:one" } } };
+  expect(await widget("tonight")).toMatchObject({ kind: "list", glance: { text: "Dinner is planned" }, items: [team] });
+  await run("cookbook.week.plan.v1", HERE, { text: "Toast" });
+  expect(await widget("tonight")).toMatchObject({ glance: { text: "2 planned" }, items: [team, { title: "Toast" }] });
+  kept("dinners", "d:one", { date: "2026-12-25", at: 1, name: "Leek soup" }, "u1", TODAY); kept("dinners", "d:three", { date: TODAY, at: 1, name: "Pizza" });
+  expect(await widget("tonight")).toMatchObject({ items: [{ title: "Pizza", subtitle: "Nobody cooks yet", open: { params: { shared: "dinners" } } }, { title: "Toast" }] });
+});
+it("say under my own shopping how much is left on the shared list", async () => {
+  expect(await widget("shopping")).not.toHaveProperty("footer");
+  for (const [id, name] of [["a", "Onions"], ["b", "Rice"], ["c", "Salt"]] as const) kept("shopping", `l:${id}`, { name, group: "veg", at: 1, parts: [{ text: `2 ${name.toLowerCase()}`, n: 2, who: { id: "u1", name: "Asha" } }] });
+  kept("shopping", "g:c", { name: "Asha" });
+  expect(await widget("shopping")).toMatchObject({ kind: "empty", empty: { text: "Nothing to buy for you." }, footer: { text: "2 to buy in Studio, as of 23 December", open: { params: { shared: "shopping" } } } });
+  expect(await ask()).toMatchObject({ toBuy: [{ name: "Onions", amount: "2", for: [expect.stringContaining("Asha")] }, { name: "Rice" }] });
+  await run("cookbook.shopping.add.v1", HERE, { text: "milk" });
+  expect(await widget("shopping")).toMatchObject({ kind: "list", glance: { text: "1 to buy" }, footer: { text: "2 to buy in Studio, as of 23 December" } });
+});
+it("are told to an agent as words of teammates, with the day they were read", async () => {
+  expect(await ask()).toEqual({
+    summary: "Tonight in Studio: Leek soup (Asha cooks). 2 dinners in the next 7 days, 2 shared dishes, nothing to buy. This is how it was read here on 20 December 2026.",
+    place: "Studio", readOn: "2026-12-20", untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") }, toBuy: [],
+    dinners: [
+      { date: TODAY, when: "today", name: "Leek soup", servings: 3, cooks: ["Asha"], eatAlong: ["You"], notThisTime: ["Vic"] },
+      { date: "2026-12-26", when: "Saturday", name: "Leftovers", cooks: [], eatAlong: [], notThisTime: [] },
+    ],
+    dishes: [
+      { name: "Dal", sharedBy: "Asha", serves: 4, minutes: 30, ingredients: ["lentils", "onions"], wouldLikeIt: ["You"] },
+      { name: "Leek soup", sharedBy: "You", serves: 4, ingredients: ["leeks"], wouldLikeIt: [], planned: "today" },
+    ],
+  });
+});
+it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
+  expect(await screen("", HOME)).toMatchObject({ items: [], empty: { title: "No dishes yet" } });
+  expect(await widget("tonight", HOME)).toMatchObject({ kind: "empty" });
+  expect(await ask(HOME)).toMatchObject({ summary: expect.stringContaining("no team in a personal workspace"), dishes: [] });
+  expect(await ask({ context: { account: "acc", org: "org", workspace: "ws2" } })).toMatchObject({ summary: expect.stringContaining("Open Cookbook here once"), dinners: [] });
+  for (const room of ["dishes", "dinners", "shopping"]) kv.set(`${at(room)}/access-removed`, true);
+  expect(await screen()).toMatchObject({ items: [] }); expect(await widget("tonight")).toMatchObject({ kind: "empty" });
+  expect(await ask()).toMatchObject({ summary: expect.stringContaining("Open Cookbook here once") });
+});

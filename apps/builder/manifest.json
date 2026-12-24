@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.8.0",
+  "version": "1.11.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -218,7 +218,7 @@
         "kind": "list",
         "title": "Drafts",
         "value": 3,
-        "subtitle": "drafts",
+        "subtitle": "apps started",
         "private": true,
         "glance": {
           "text": "3 drafts",
@@ -303,21 +303,21 @@
     {
       "key": "labsFirstLook",
       "type": "boolean",
-      "title": "Labs: First look",
+      "title": "Labs: A note with a new app version",
       "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsSentenceApp",
       "type": "boolean",
-      "title": "Labs: From sentence to app",
+      "title": "Labs: Start an app from a sentence",
       "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsRapid",
       "type": "boolean",
-      "title": "Labs: Rapid",
+      "title": "Labs: Several takes at once",
       "description": "Start an app from one sentence and get several takes on it at once, side by side, each running in the preview. Builder makes them itself from its blueprints and page layouts, without a model, so they appear at once. Pick one to make it your draft, or ask for more like it. Nothing is written until you pick one. Off by default.",
       "default": false
     },
@@ -349,7 +349,7 @@
     {
       "key": "labsPour",
       "type": "boolean",
-      "title": "Labs: Pour in from the top",
+      "title": "Labs: Quick Add in Builder",
       "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -368,7 +368,7 @@
     {
       "key": "labsTrail",
       "type": "boolean",
-      "title": "Labs: Where work has been",
+      "title": "Labs: Where work has been in Builder",
       "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -412,6 +412,13 @@
       "type": "boolean",
       "title": "Labs: Ask without changing",
       "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes."
+    },
+    {
+      "key": "labsSends",
+      "type": "boolean",
+      "title": "Labs: Apps that add to your other apps",
+      "description": "Ask for an app whose buttons add a task to Board or save a note in Notes, or send an event to an app that takes them. Each press asks you first: Mini shows what is sent and which app takes it. An app that has such a button keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
     },
     {
       "key": "labsAllSizes",

@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions } from "../src/worker";
@@ -174,7 +174,7 @@ describe("what is asked", () => {
   it("draws a widget without amounts or names in its glance, and says so when there is nothing", async () => {
     const w = await run("bills.widget.upcoming.v1", {});
     expect(checkWidgetData(w)).toBeNull();
-    expect(w).toMatchObject({ kind: "list", glance: { text: "3 bills this week" }, items: [{ title: "Rent", subtitle: "Was due 20 Dec · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
+    expect(w).toMatchObject({ kind: "list", unit: "bills", footer: { text: expect.stringMatching(/still to come in December$/) }, glance: { text: "1 to pay" }, items: [{ title: "Rent", subtitle: "Overdue 4 days · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
     expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
     const empty = await createTestHost({ manifest }).run(worker, "bills.widget.upcoming.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
@@ -194,6 +194,14 @@ describe("what is asked", () => {
     await press(water?.action?.undo);
     expect(await run("bills.widget.upcoming.v1", {})).toEqual(before);
     expect(JSON.stringify([water?.action?.done, water?.action?.label])).not.toContain("Water");
+  });
+
+  it("finds a bill for the launcher's search, and Return opens it", async () => {
+    expect(launcherSearchOf(manifest)?.action).toBe("bills.launcher.find.v1");
+    const s = await run("bills.launcher.find.v1", { query: "x" }), items: LauncherItem[] = "items" in s ? s.items : [];
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect(items.length).toBeGreaterThan(0);
+    for (const i of items) expect(i.actions?.[0]).toMatchObject({ do: "open", params: { bill: i.id } });
   });
   it("answers the launcher with a screen whose actions are its own", async () => {
     const s = await run("bills.launcher.upcoming.v1", {});

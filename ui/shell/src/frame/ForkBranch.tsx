@@ -35,7 +35,7 @@ function parentRoom(f: ForkInfo): Room | null {
 
 /** "Fork of Research at 2:20 PM" in a room row: where a fork came from. Empty for a room that is not a fork. */
 export function forkLine(r: Room, now = Date.now()): string {
-  return r.fork && labFork.value ? `Forked from ${r.fork.fromName} as it was at ${forkWhen(r.fork.at, r.fork.madeAt || now)}` : "";
+  return r.fork && labFork.value ? `Copied from ${r.fork.fromName} as it was at ${forkWhen(r.fork.at, r.fork.madeAt || now)}` : "";
 }
 
 /** The branch, at the top of the Rooms sidebar while you are in a fork you have not kept. */
@@ -48,7 +48,7 @@ export function ForkBranch() {
   const notes = forkNotes(fork);
   const fromName = parent && fork.from ? parent.name : fork.fromName;
   return (
-    <section class="fk-branch" aria-label="Fork">
+    <section class="fk-branch" aria-label="Copy of an earlier moment">
       <div class="fk-pair">
         <figure class="fk-side">
           {parent ? <Miniature room={parent} size="small" /> : <div class="fk-gone" aria-hidden="true" />}
@@ -57,7 +57,7 @@ export function ForkBranch() {
         <span class="fk-arrow" aria-hidden="true"><Icon name="branch" size={14} /></span>
         <figure class="fk-side here">
           <Miniature room={room} size="small" />
-          <figcaption><b>This fork</b><span>as the desk was at {when}</span></figcaption>
+          <figcaption><b>This copy</b><span>as the desk was at {when}</span></figcaption>
         </figure>
       </div>
       <p class="fk-sum">{forkSummary(fork)} Nothing the Agent did was run again.</p>
@@ -67,9 +67,9 @@ export function ForkBranch() {
         </ul>
       )}
       <div class="fk-acts">
-        <button type="button" class="rm-save" onClick={() => keepFork(room.id)}>Keep fork</button>
-        {parent && <button type="button" class="rm-ghost" onClick={() => backFromFork(room.id)} aria-label={`Back to ${fromName}, keep this fork in Rooms`}>Back to {fork.from ? fromName : "the desk"}</button>}
-        <button type="button" class="rm-ghost" onClick={() => closeFork(room.id)} aria-label={`Close this fork and go back to ${parent ? fromName : "the desk"}`}>Close fork</button>
+        <button type="button" class="rm-save" onClick={() => keepFork(room.id)}>Keep this copy</button>
+        {parent && <button type="button" class="rm-ghost" onClick={() => backFromFork(room.id)} aria-label={`Back to ${fromName}, keep this copy in Rooms`}>Back to {fork.from ? fromName : "the desk"}</button>}
+        <button type="button" class="rm-ghost" onClick={() => closeFork(room.id)} aria-label={`Close this copy and go back to ${parent ? fromName : "the desk"}`}>Close this copy</button>
       </div>
     </section>
   );

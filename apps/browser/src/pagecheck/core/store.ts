@@ -132,16 +132,22 @@ export const FILE_SAY = {
 // ------------------------------------------------------------------ the report
 
 const MARK: Record<StepResult["state"], string> = { passed: "Passed", failed: "FAILED", skipped: "Not run", waiting: "Not run", running: "Not run" };
-/** The last run as plain text for a bug ticket: what was done, where it stopped, what was there, and the page's own errors. */
-export function reportText(name: string, r: LastRun, when: string): string {
+/** The steps of a run as the report numbers them: one text per step, with its note on a line of its own. */
+export const stepLines = (steps: readonly StepResult[]): string[] =>
+  steps.map((s, i) => `${i + 1}. ${s.say} (${MARK[s.state]}${s.state === "passed" || s.state === "failed" ? `, ${s.ms} ms` : ""})${s.note ? `\n   ${s.note}` : ""}`);
+/**
+ * The last run as plain text for a bug ticket: what was done, where it stopped, what was there, and the page's own errors. `other`:
+ * its steps cut to fit somewhere, and what to say of the picture there ("" for nothing).
+ */
+export function reportText(name: string, r: LastRun, when: string, other: { steps?: readonly string[]; picture?: string } = {}): string {
   const out = [`${r.said}`, "", `Page check: ${name}`, `When: ${when}`];
   if (r.url) out.push(`Page at the end: ${r.url}`);
   if (r.width) out.push(`Page width: ${r.width} px`);
-  out.push("", "Steps");
-  r.steps.forEach((s, i) => { out.push(`${i + 1}. ${s.say} (${MARK[s.state]}${s.state === "passed" || s.state === "failed" ? `, ${s.ms} ms` : ""})`); if (s.note) out.push(`   ${s.note}`); });
+  out.push("", "Steps", ...(other.steps ?? stepLines(r.steps)));
   out.push("", r.errorsKnown ? (r.errors.length ? "Errors the page reported" : "The page reported no errors.") : "This browser engine can't list the page's errors.");
   r.errors.forEach((e) => { out.push(`- ${e}`); });
-  if (r.hasPicture) out.push("", "A picture of the failing step is kept in Mini.");
+  const picture = other.picture ?? (r.hasPicture ? "A picture of the failing step is kept in Mini." : "");
+  if (picture) out.push("", picture);
   return `${out.join("\n")}\n`;
 }
 

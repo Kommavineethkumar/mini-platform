@@ -162,7 +162,7 @@ it("keeps move, edit and delete behind each card's More", async () => {
   const more = () => named(cardOf("Customer day"), "More for Customer day");
   await click(more());
   expect(more()?.getAttribute("aria-expanded")).toBe("true");
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
   await click(item("Move to Shortlist"));
   expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day" }));
 
@@ -181,7 +181,7 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {

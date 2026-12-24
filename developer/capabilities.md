@@ -301,9 +301,9 @@ Call actions of other apps, or your own, through the dispatcher. The target's ru
 
 ```ts file=examples/cap-tour/src/worker.ts region=invoke
 // ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
-// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+// action's output, and rejects with the error code when the call is denied.
 async "captour.invoke.v1"(_input, ctx) {
-  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  const out = await ctx.invoke<{ count: number }>("captour.kv.v1", {});
   return { count: out.count };
 },
 ```
@@ -437,6 +437,7 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 - **Not granted automatically.** The person allows it at install.
 - **`get`** answers `{settings, commands}`: the whole setting, and the launcher commands of every app that is on, each with its row id.
 - **`update {changes}`** takes 1 to 50 changes and makes all of them or none. **`open {row?, query?}`** shows the launcher and never runs anything.
+- **`show {title, note?, items}`** shows [a list to pick from](launcher.md#show-a-list-to-pick-from). Nothing in it runs until the person presses a row, and it is not saved.
 - **A command you add is yours until the person agrees.** Mini writes who made it, and the person's first press shows what it does and asks. Changing it asks again. You cannot set or remove this.
 - **Ask first in your own screen.** The launcher is the person's; change it when they press something that says so.
 

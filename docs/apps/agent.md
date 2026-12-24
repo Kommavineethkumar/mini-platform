@@ -25,7 +25,7 @@ They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail
 Under an answer, `Sources` shows what was read: web pages, PDFs and notes, as chips. A page opens in the Browser; a PDF chip says its page (`Ring buffers, p. 12`) and opens the Reader there. `+N more` opens the whole list in place, with `Read` apart from `Also came up`: pages the run opened without reading, found in a search, or that a page it read only linked to. When nothing was read the chips say `Looked at` instead. A run saved before this shows its sources as it did, with links sorted out where its steps can tell.
 
 - **What you attach counts.** A tab, a tab group, `This page`, a PDF from the Reader, a note, and anything another app hands over keep the way back to where they came from (`from`, a `SourceRef`, [sources.md](../design/sources.md)). The address goes to the model with the text, as data, so it can cite it; the attachment is the run's source, and its chip in your message opens the place again. A page picked from history is only its title and address, so it is no source until it is read. The Browser refuses a private tab as before, and `This page` keeps its address only when the Browser's own tab list, which never holds a private tab, names that tab.
-- **Keeping an answer.** `Save to Notes` (an answer's `⋯` menu, a report, all of it or the part you selected) writes the answer and then `## Sources`, a numbered list of what was read, at most 20. The `⋯` menu offers `Copy with sources` when there are any. A run that used a private tab sends none.
+- **Keeping an answer.** `Save to Notes` (`Send to…` in an answer's `⋯` menu, a report, all of it or the part you selected) writes the answer and then `## Sources`, a numbered list of what was read, at most 20. The `⋯` menu offers `Copy with sources` when there are any. A run that used a private tab sends none.
 - **Long pages in a report.** A report says `Saved page text` only when the step still holds the whole text. A page too long to keep says `Read, too long to save in full`; it used to say it was not confirmed, though it had been read.
 - **A tab dropped on the chat.** Drag a Browser tab over the chat and let go on `Attach to this chat`, or choose `Attach to the open chat` in the tab's menu in the sidebar. It is what picking the tab in the `@` list does: the page is read once and waits as a chip, and nothing is sent. A sleeping or snoozed tab is not woken: its chip holds the title and address only. A private tab offers neither (`src/ui/pageDrop.ts`, `test/page-drop.test.tsx`).
 - **A note by its title.** Type `@` and two letters of a note's title, or `@note:` for the recent ones; `Add › Add context › A note…` starts it for you. Only titles are listed. The note is read when you pick it, by the same Notes action as the note beside the chat, under your rules; when Notes does not answer, it is not asked again until you open the list anew.
@@ -52,6 +52,21 @@ Under a finished answer, `Made or changed` shows a chip for each thing the run m
 - **A chat tied to another project.** The thing is there, so opening it takes you to that workspace and project, as opening a task from Focus does.
 
 The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `src/ui/MadeRow.tsx`; the tests are `test/made-things.test.ts` and `test/made-row.test.tsx`.
+
+## Sending an answer on
+
+`Send to…` in an answer's `⋯` menu turns the menu into a small panel with every place the answer can go. With words selected in the answer, the panel says `The part you selected` and the rows send just that part. When nothing but another app is left, the menu has `Send to…` instead of the panel.
+
+- **Save to Notes** opens Notes' own sheet, with the selected part first and the whole answer beside it. **Put on a board** makes stickies in Canvas, for an answer with three points or more. **Save as slides** writes a PowerPoint file, for an answer in sections or with a table.
+- **Make a task** shows the task's title first (the answer's first line, up to 200 characters) to read and change; the answer goes in its notes. `Make the task` then opens Mini's chooser, as every task an app sends does.
+- **Make 5 tasks** is there instead when the answer lists things to do: tick boxes, or a list under words like `Next steps`, `To do` or `Action items`; in a selected part, any list. Up to 40 are shown with ticks, the ones already done unticked, and nothing is made before the press. They are made one after another; at the first one Board does not take it stops, says why and keeps the rest. When it is not known whether one was made, it loses its tick, so it is not made twice by itself.
+- **Plan it** opens Schedule with a new event filled in: the answer's first line as its title and the answer in its notes. No day or time is guessed; you pick them there and make the event yourself.
+- **On a team's board** the panel says who can see it (`Everyone in Website can see it`).
+- **Another app…** opens Mini's chooser every time, for any app that takes text (People, Trips, Cookbook, Flashcards, the Editor, Creative). The sources go under the answer, as with Save to Notes.
+- **What stays here.** An app that is not installed or is switched off has no row. A run that used a private tab, ran Incognito or is walled in a Room goes on no board, and sends no sources, no name of the chat and no way back to it. The way back is also left out when any other run of the chat was one of those.
+- **Keyboard.** Up, Down, Home and End move, Escape goes back one step, and the focus returns to the `⋯` button.
+
+The code is `apps/agent/src/core/sendTo.ts`, `src/ui/SendPanel.tsx` and, for Another app, `src/ui/sendTo.ts`; the tests are `test/send-to.test.ts`, `test/send-to.ui.test.tsx` and `test/sendTo.ui.test.tsx`.
 
 ## Adding a skill from a file
 
@@ -84,6 +99,10 @@ With unsaved changes on a bot's Behaviour tab, or a changed trigger on Automatio
 ## Using fewer tokens
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
+
+### What fills one chat, and what to shorten
+
+The percentage in the message box is how full the chat's memory is. Press it to see what fills it, and to summarize older messages. `See details` (or ⌘K, Inspect context) lists everything with its size, and `Ways to save`: the same page kept twice, old results that go out again with every message, a chat read again at full price after a break, answers that failed. Each says whether its size was measured or estimated and has one button. `Shorten` makes an old result short in what the model is sent; the chat still shows it in full. No model is called to find any of this. More: [What fills a chat's memory](../design/agent-ways-to-save.md).
 
 ## A bot that introduces itself
 

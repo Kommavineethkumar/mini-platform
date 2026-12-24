@@ -279,15 +279,11 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .text-preview pre.markdown { font-family: var(--sans); font-size: var(--fs-body); }
 .numbered-code { box-sizing: border-box; display: flex; flex: 1; align-self: flex-start; min-width: 0; min-height: 100%; padding: var(--sp-35) 0; }
 .numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; }
-.numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: var(--sp-25); padding-right: var(--sp-25); border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 .numbered-code .code { flex: 1; min-width: 0; padding-left: var(--sp-35); padding-right: 18px; color: var(--ink2); }
-/* Unwrapped lines scroll with the pane, both ways, so the numbers stay beside them. */
-.numbered-code .code.unwrapped { white-space: pre; }
-.numbered-code:has(.unwrapped) { min-width: max-content; }
-.numbered-code:has(.unwrapped) .line-numbers { position: sticky; left: 0; background: var(--ground); }
 
-/* A line of code carries its own number, so the two stay side by side when a long line wraps. */
+/* A line of code carries its own number, so the two stay side by side when a long line wraps. Only the parts near what is in sight are laid out (NumberedCode.tsx). */
 .numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+.numbered-code .code-part { display: block; content-visibility: auto; }
 .numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
 .numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
 
@@ -419,7 +415,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .row-date { color: var(--faint); }
 .file-row.selected .row-date { color: var(--muted); }
 .file-list { container-type: inline-size; }
-@container (max-width: 240px) { .row-date { display: none; } }
+/* In em: with larger text the date goes sooner, while the name still has room. */
+@container (max-width: 18.5em) { .row-date { display: none; } }
 
 /* The "/" keycap at the end of the filter says how to jump here; it steps aside while the field is in use. */
 .search-key { flex: none; display: inline-flex; }

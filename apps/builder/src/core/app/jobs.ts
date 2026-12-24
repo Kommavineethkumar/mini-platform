@@ -50,6 +50,8 @@ export const JOB_LIMITS = {
   quickMs: 30_000,
   cpuMs: 2_000,
   memoryMb: 32,
+  /** For an app whose jobs read its tables, each of which may hold `RECORD_LIMITS.rows`: what every other call to a worker has. */
+  tablesMb: 64,
   /** How often an open app looks whether a job ran meanwhile (ms). */
   pollMs: 20_000,
   /** An open app does a job itself once it is this late: Mini has not, because background work is off. */
@@ -134,7 +136,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|onOpen|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
@@ -331,7 +333,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
         { id: `job-${j.id}-start`, on: "startup", action, input: { why: "start" } },
       ];
     }),
-    budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: JOB_LIMITS.memoryMb },
+    budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: jobs.some((j) => TABLE_USE.test(j.body)) ? JOB_LIMITS.tablesMb : JOB_LIMITS.memoryMb },
     // `caps` leaves out `actions.invoke`, which the manifest gains from the actions the code names (crossApp.ts).
     capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke"].filter((c) => wanted.has(c) && (c === "actions.invoke" || caps.includes(c))),
   };
@@ -480,8 +482,11 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
 export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTools>, saved: Map<string, AppRecord[]>, max: number) {
   const rows = new Map(tables.map((t) => [t.name, new Map((saved.get(t.name) ?? []).map((r) => [r.id, r] as const))] as const));
   const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean }>();
-  const rowsOf = (name: string): Iterable<AppRecord> => rows.get(name)?.values() ?? [];
-  const copy = (r: AppRecord): AppRecord => JSON.parse(JSON.stringify(r)) as AppRecord;
+  const rowsOf = (name: string) => tools.over(rows.get(name) ?? new Map<string, AppRecord>());
+  const copy = tools.copy;
+  const held = new Map(tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
+  /** The time of the last record made, per table, once one is added. */
+  const made = new Map<string, number>();
   const note = (t: TableSpec, id: string, record: AppRecord | null, fresh = false) => {
     const key = `${t.name}:${id}`;
     const had = changed.get(key);
@@ -502,17 +507,20 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
       add: (input: unknown) => {
         if (own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
         const now = Date.now();
-        const last = Array.from(own.values()).reduce((n, r) => Math.max(n, r.createdAt), 0);
-        const r = { ...tools.make(tables, t, input, null, rowsOf), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
+        const last = made.get(t.name) ?? Array.from(own.values()).reduce((n, r) => Math.max(n, r.createdAt), 0);
+        const r = { ...tools.make(tables, t, input, null, rowsOf, false, held.get(t.name)?.find), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
         own.set(r.id, r);
+        held.get(t.name)?.note(r);
+        made.set(t.name, r.createdAt);
         note(t, r.id, r, true);
         return copy(r);
       },
       update: (id: unknown, patch: unknown) => {
         const from = own.get(String(id));
         if (!from) throw new Error(`This ${t.one} is not there any more.`);
-        const r = { ...from, ...tools.make(tables, t, patch, from, rowsOf), updatedAt: Date.now() } as AppRecord;
+        const r = { ...from, ...tools.make(tables, t, patch, from, rowsOf, false, held.get(t.name)?.find), updatedAt: Date.now() } as AppRecord;
         own.set(r.id, r);
+        held.get(t.name)?.note(r);
         note(t, r.id, r);
         return copy(r);
       },
@@ -668,7 +676,7 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       if (records) {
         const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records);
         shared = await store.shared();
-        for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+        for (const t of cfg.tables) rows.set(t.name, ((await (shared ? shared(t.name).then((list) => list.map((r) => records.tools.read(t, r))) : store.load(t.name, (r) => records.tools.read(t, r)))) as Array<AppRecord | null>).filter((r): r is AppRecord => r !== null));
       }
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
