@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Avatar, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
@@ -149,9 +150,9 @@ export function ProgressMark({ done, total }: { done: number; total: number }) {
 }
 
 /** A mention's words with each `@{id}` as the person's name, never the raw id. */
-export function MentionText({ text, people }: { text: string; people: readonly { id: string; name: string }[] }) {
+export function MentionText({ text, people, mark }: { text: string; people: readonly { id: string; name: string }[]; /** Draws the words between them (LinkedText.tsx). */ mark?: (words: string) => ComponentChildren }) {
   return <>{text.split(/(@\{[^}]+\})/).map((part, i) => {
     const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
-    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : part;
+    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : mark ? mark(part) : part;
   })}</>;
 }

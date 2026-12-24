@@ -73,6 +73,9 @@ export type AppMessage =
   | { type: "pages.into"; into: PagesInto | null }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
+  /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
+  | { type: "words.want" }
+  | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -415,6 +418,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const into = parsePagesInto(d.into);
       return into || d.into === null ? { type: "pages.into", into } : null;
     }
+    case "words.want": return { type: "words.want" };
+    case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
       return pad || d.pad === null ? { type: "phone.show", pad } : null;

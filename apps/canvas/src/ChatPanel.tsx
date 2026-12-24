@@ -1,8 +1,8 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
-import type { Kv } from "@mini/sdk";
+import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges, useTeamWords } from "@mini/kit";
+import { mini, type Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
 /** Someone on the canvas now (a room peer). */
@@ -23,11 +23,12 @@ export const continuesRun = (before: Item | undefined, m: Item) => !!before && !
   !!m.from && before.from === m.from && m.at - before.at < RUN_MS && new Date(m.at).toDateString() === new Date(before.at).toDateString();
 
 function Body({ text, names, me }: { text: string; names: CanvasChat["names"]; me: Address | null }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <p class="chat-body">
       {segments(text).map((s, i) => ("mention" in s
         ? <span key={i} class="mention" data-me={s.mention === me ? "" : undefined}>@{names[s.mention] ?? "someone"}</span>
-        : s.text))}
+        : mark(s.text, seen)))}
     </p>
   );
 }
