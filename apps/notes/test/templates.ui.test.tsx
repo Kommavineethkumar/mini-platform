@@ -184,7 +184,7 @@ describe("your own templates", () => {
   it("looks after them: edit asks before changes are lost, rename, delete and Undo", async () => {
     keep("Call", "# {Client}"); keep("Week", "Mood: {Mood}"); await mount(true, {});
     await press(named("Start from a template…")); await press(all('[role="menuitem"]').find((b) => b.textContent === "Manage your templates…"));
-    expect(all(".tpl-name").map((e) => e.textContent)).toEqual(["CallClient", "WeekMood"]);
+    expect(all(".tpl-name").map((e) => e.textContent)).toEqual(["CallTo fill in: Client", "WeekTo fill in: Mood"]);
     await press(named("Edit Call"));
     const text = must(document.querySelector<HTMLTextAreaElement>("#tpl-text"));
     expect(all(".tpl-text mark").map((m) => m.textContent)).toEqual(["{Client}"]);
