@@ -8,7 +8,7 @@ import { FirstWeek } from "./FirstWeek";
 import type { FirstDish } from "./firstDinners";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sentences";
 
 /** From this many dishes on, there is a search box. */

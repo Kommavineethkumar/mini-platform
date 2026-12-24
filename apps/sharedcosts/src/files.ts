@@ -8,7 +8,7 @@
 import { columnKey, type CsvTable, readTable } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import { KEPT } from "./answers";
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { isDay, monthOf } from "./days";
 import { type Cost, effectsOf, type Entry, ENTRIES_MAX, type Group, isPayment, ME, NAME_MAX, nameProblem, NOTE_MAX, oneLine, PEOPLE_MAX, type Person, readEntry, sameName, type Share, SPLITS, WHAT_MAX } from "./group";
 import type { Item } from "./items";

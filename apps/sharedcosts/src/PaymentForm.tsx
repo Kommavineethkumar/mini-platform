@@ -2,7 +2,7 @@
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, Select, TextArea } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type PaymentFields, paymentFrom, type Place } from "./costs";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { ME, NOTE_MAX } from "./group";
 import { decimalsToShow, example } from "./money";
 import { useSaid } from "./motion";

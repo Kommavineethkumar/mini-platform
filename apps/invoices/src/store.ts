@@ -3,7 +3,7 @@
 // them, `logo:<id>`, and `undo:<token>` for what can be taken back. Every write raises `book.rev` and is made in one step only if
 // `book` is still what was read, so two changes at the same moment can neither take the same number nor lose each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { guessCurrency, isCurrency } from "./currencies";
+import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dayOf, yearOf } from "./days";
 import { type Client, type Details, DUE_DAYS_MAX, type Invoice, isObj, listOf, NO_DETAILS, readClients, readDetails, readInvoice, readRows, readTaxes, type Row, rowOf } from "./invoice";
 import { canCount, freeFrom, numberKey } from "./numbers";

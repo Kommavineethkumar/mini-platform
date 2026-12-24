@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
-import { currencyOf, guessCurrency } from "./currencies";
+import { currencyOf, guessCurrency } from "@mini/types/currencies";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";

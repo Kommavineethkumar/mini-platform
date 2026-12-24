@@ -2,7 +2,7 @@
 // followed there. The words of a page are only ever shown as text.
 import { Button, LinkButton, ListRow } from "@mini/kit";
 import { useMoney } from "./amounts";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dateText, rhythmText } from "./days";
 import type { BillOut, PriceChange } from "./outlook";
 import { moneyOf } from "./Price";

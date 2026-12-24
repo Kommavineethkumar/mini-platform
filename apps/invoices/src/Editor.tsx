@@ -5,7 +5,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf } from "./answers";
 import type { Content } from "./content";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay } from "./days";
 import { currencyOptions } from "./dialogs";
 import { NAME_MAX, WHAT_MAX } from "./invoice";

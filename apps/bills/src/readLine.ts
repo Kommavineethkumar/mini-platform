@@ -2,7 +2,7 @@
 // what it is for, how often, and when it is next. What the line does not say is what Bills assumes anyway: every month, and the first
 // payment one round from today. The view shows the reading before anything is kept. Pure.
 import type { BillInput } from "./core";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOfMonth, fullDate, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { type Cash, readMoney, toDecimal } from "./money";
 
