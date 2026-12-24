@@ -28,6 +28,17 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
   everyone, as it was, and the others read who did, also whoever had removed it. A guest or viewer sees what was removed and has no button.
 
+- **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
+  name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
+  app, whatever the app looks like. A change in the list above has **Comment** beside it too.
+- A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **Take back** removes one's own comment and puts its words back in the box, to be changed or let go. What was begun and not sent is still
+  there when the comments are opened again, until the app is closed. Guests and viewers read.
+- Someone who removes a record takes its comments out of sight. They come back with it.
+- **While the app is closed**, Mini's own **What changed** ([collaboration-framework.md](collaboration-framework.md)) says that something was
+  done here: "Priya added a deal", "commented on a deal", "shared these records". One line for each kind of record, never which one or
+  what it says. A press opens the app with the list above already open, one's own name first.
+
 - The line is drawn again when a teammate comes or goes. The keyboard stays on the button it was on; where that button is gone it
   goes to the last one, which only closes.
 
@@ -46,7 +57,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 | The way from a built page to the rooms | `bridge()` in `apps/builder/src/core/installedRuntime.ts` |
 
 - An app gets a random key once (`Draft.teamKey`), carried in its package, so two apps with one id never meet.
-- Rooms: `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
+- Rooms: `<key>.comments` holds what people say about records. `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
@@ -82,6 +93,12 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   kept beside the rest (`team/v1/<key>/<scope>/was`: the newest 100, 512 KB together) until it is read, and goes when sharing
   stops. A record that this person removed is kept there for a week, so they hear when someone puts it back. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
   that someone else brought back first.
+- Comments are entries of one more room, `<key>.comments`: the table, the record's id and the words, 1,000 letters at most. Who said it is the
+  Portal's word, not part of the entry. The record itself is not touched, so nobody's edit meets a comment. They are not sent while the
+  Portal is away: a question that arrives a day later answers nothing. When the connection goes at that very moment, it waits and says
+  **Not sent yet**. The room takes 2,000; close to that, those on records that are gone make place. They are deleted with the shared records.
+  An app's own code is not given them, and does not write any: the line answers only a person's key or press. The Agent does not read them.
+  An app published before this shows no comments until it is published again.
 - Who has the app open is the room's presence, sent for one table only. Someone whose app is hidden or closed is gone from it.
 
 ## The Agent, other apps and scheduled work
@@ -121,7 +138,11 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   the list, cannot be put back from here.
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 20,000 records.
   Sharing with more than 2,000 in one table is refused before anything is sent.
-- Every record is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
+- What changed is told only of what a person did by hand: within a few seconds of a press or a key, and once the Portal has it. What the
+  app does by itself, what its actions do for the Agent and what is changed offline is not. An app published before this tells nothing
+  until it is published again.
+- A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
+- Every record, and what is said about it, is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 
 ## Other ways, and what a switch would take
 

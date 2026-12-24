@@ -101,6 +101,8 @@ export interface EventDialogProps {
   meeting?: EventMeeting | null;
   /** A meeting that landed on this time, when it was set aside (LandedLine.tsx). `changed`: the form holds changes that are not saved. */
   landed?: ((changed: boolean) => ComponentChildren) | undefined;
+  /** "Meetings on Board tasks" (Labs): which tasks the saved event is on, and a way to add it to one (OnTasks.tsx). */
+  onTasks?: ComponentChildren;
   /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
   onAskTimes?: ((draft: Draft) => void) | undefined;
   /** What the time was set aside for in another app: the words, its title there and what opens it (left out where `more` lists several), and how it stands ("Fit my tasks", Labs). */
@@ -162,7 +164,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], onlyMeNote, finder, alongside, elsewhere, alsoThen, early, blank, meeting = null, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], onlyMeNote, finder, alongside, elsewhere, alsoThen, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -736,7 +738,8 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             {about.more}
           </>}
           acts={acts} can={can} row={row} meeting={others} openWith={meeting?.openWith ?? null} folds={people ? [people, ...folds] : folds} room={room}
-          news={(asking || linksNote) && <>
+          news={(asking || linksNote || mode === "edit" && onTasks) && <>
+            {mode === "edit" && onTasks}
             {asking && (
               <section aria-label="Open meeting links">
                 <p role="status">{`Open ${asking.urls.length === 1 ? "this page" : `these ${asking.urls.length} pages`} in Browser? ${hostsLine(asking.hosts)}`}</p>

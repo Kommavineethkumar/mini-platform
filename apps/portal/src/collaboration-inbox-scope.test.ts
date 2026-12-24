@@ -424,7 +424,7 @@ it.each([
     ["alpha", "GET", "/orgs/one/notifications", undefined],
   ]);
   expect(launchFor("Other owner").closest("li")?.querySelector('[aria-label="Unread"]')).not.toBeNull();
-  expect(label).toBe("Open in Team Board");
+  expect(label).toBe("Open in Board");
 });
 
 it("updates the open inbox from a burst of messages in the shown account and opens the exact mention", async () => {

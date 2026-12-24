@@ -165,7 +165,7 @@ describe("onboarding: zero-config models", () => {
     expect(runtimeLabel(rt("ollama", { reachable: false }))).toMatch(/not running/);
     expect(autoConnectName({ runtimes: [rt("ollama")] }, { kind: "ollama" })).toBe("Ollama");
     expect(isConnected("ollama", [{ kind: "ollama" }])).toBe(true);
-    expect(NO_MODEL_APPS).toContain("Team Board");
+    expect(NO_MODEL_APPS).toContain("Board");
   });
 });
 

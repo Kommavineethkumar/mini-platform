@@ -354,6 +354,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .bar > .grow { display: none; }
   .canvas-app .bar > .ib[aria-label="More"] { margin-inline-start: auto; }
 }
+/* The narrowest pane keeps its toolbar on one row. The board's name is in the pane's own title there, and Rename… in the sidebar. */
+@media (max-width: 400px) {
+  .canvas-app .bar { column-gap: var(--sp-05); }
+  .canvas-app .bar > .board-name:not(input) { display: none; }
+}
 /* A narrow board: the notice at the bottom (Undo after a delete, an export note) would sit on the overview in the corner,
    so the overview steps aside, fading, while a notice is up. */
 @media (max-width: 760px) {
@@ -454,7 +459,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-bar-in { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes canvas-bar-in-below { from { opacity: 0; transform: translateY(-4px) scale(.96); } to { opacity: 1; transform: none; } }
 .canvas-app .colour-chip { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 2px solid var(--faint); border-radius: var(--r-round); background: var(--raised); color: var(--ink); cursor: pointer; }
-.canvas-app .colour-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .size-chip:focus-visible, .canvas-app .colour-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* How large the words are, at the end of the row: two letters, as quiet as the row's ground. */
+.canvas-app .size-chip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.canvas-app .size-chip:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
 /* A chip answers the pointer: it grows a little on hover and settles back as it is pressed. */
 .canvas-app .colour-chip { transition: transform var(--dur-layout) var(--ease, ease-out); }
 .canvas-app .colour-chip:hover { transform: scale(1.1); }
@@ -512,7 +520,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    inert). It is absolutely placed, so nothing around it moves; on a narrow board the overview comes back as it fades. */
 @keyframes canvas-notice-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -4px); } }
 .canvas-app .toast-wrap[data-leaving] { pointer-events: none; animation: canvas-notice-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
-.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
+/* Not `both`: a panel that has arrived must keep no transform, or a dialog it asks ("Close without keeping…") is laid out in the panel and cut off. */
+.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) backwards; }
 .canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
 .canvas-app .layers .layer-fold > svg { flex: none; transition: transform var(--dur-fast) var(--ease); }
@@ -567,6 +576,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app .fb-pin::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { width: var(--hit); height: var(--hit); transition: transform var(--dur-fast) var(--ease); }
+  :root:not([data-pointer="fine"]) .canvas-app .size-chip { width: var(--hit); height: var(--hit); }
   :root:not([data-pointer="fine"]) .canvas-app .review-fills { flex-wrap: wrap; }
   :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: scale(.96); transition-duration: var(--dur-fast); }

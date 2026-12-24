@@ -60,7 +60,7 @@ afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); r
 
 it("shows what was said, and sends a reply that names whoever said it", async () => {
   await show(said("n1", "@{user:u} is 3 PM fine?", 10));
-  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("Is 3 PM fine?");
   act(() => must(button(row("n1"), "Reply")).click());
   await settle();
   const field = must(row("n1").querySelector("textarea"));
@@ -90,7 +90,7 @@ it("shows what was said around it once Reply is pressed, and only then", async (
   expect(row("n1").querySelector(".inbox-said")).toBeNull();
   await press(must(row("n1").querySelector("textarea")), "Escape");
   expect(row("n1").querySelector(".inbox-talk")).toBeNull();
-  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("is 3 PM fine?");
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("Is 3 PM fine?");
 });
 
 it("writing in a row is only writing: letters, arrows and presses in the box do nothing else, and Shift+Enter is a new line", async () => {
@@ -269,6 +269,24 @@ it("a task somebody wants back can be kept, and they are told", async () => {
   expect(patched()).toHaveLength(0);
   expect(posted("tasks/t_1/comments")[0].body).toEqual({ body: "I have this. @{ana}", parentId: "c_1" });
   expect(row("n1").textContent).toContain("You have this");
+});
+
+it("Looks good answers a look somebody asked for, once, and the task stays where it is", async () => {
+  const asked = (id: string, commentId: string) => ({ ...base, id, kind: "task", taskId: `t_${id}`, commentId, title: `Poster ${id}`, body: "Ready for review. @{u}\nThe second page", createdAt: 10 }) as OrgNotification;
+  const ask = (id: string) => ({ id, author: { id: "ana", name: "Ana Diaz" }, body: "Ready for review. @{u}\nThe second page", createdAt: 10 });
+  portal = (_m, path) => (path === "tasks/t_n1/comments" ? { comments: [ask("c_1")] } : path === "tasks/t_n2/comments" ? { comments: [ask("c_2"), { id: "c_3", author: { id: "u", name: "U" }, body: "Looks good. @{ana}", createdAt: 11 }] } : {});
+  await show(asked("n1", "c_1"), asked("n2", "c_2"));
+  expect(row("n1").textContent).toContain("wants you to look at");
+  act(() => must(button(row("n1"), "Looks good")).click());
+  await settle();
+  const wrote = () => calls.filter((c) => c.method !== "GET" && !c.path.endsWith("/read"));
+  expect(wrote()).toEqual([{ method: "POST", path: "tasks/t_n1/comments", body: { body: "Looks good. @{ana}", parentId: "c_1" } }]);
+  expect(row("n1").textContent).toContain("Said it looks good");
+  // Said on the board already: the row settles, and nothing is said twice.
+  act(() => must(button(row("n2"), "Looks good")).click());
+  await settle();
+  expect(wrote()).toHaveLength(1);
+  expect(row("n2").textContent).toContain("Said it looks good");
 });
 
 it("Got it leaves one thumbs up on the comment and writes nothing", async () => {
