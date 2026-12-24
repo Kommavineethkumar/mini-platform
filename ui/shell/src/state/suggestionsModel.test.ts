@@ -171,9 +171,9 @@ describe("app suggestions", () => {
     expect(appCandidate(undefined, { widget: "recent", reason: "x" })).toBeNull();
   });
   it("cuts the reason to 80 characters and strips control characters", () => {
-    const r = offer(emptyState(), { ...fromApp("dev.mini.notes", "recent"), reason: "A\u0000B " + "x".repeat(200) }, T0, open);
-    expect(Array.from(r.state.visible[0].reason).length).toBeLessThanOrEqual(80);
-    expect(r.state.visible[0].reason.startsWith("AB x")).toBe(true);
+    const r = offer(emptyState(), { ...fromApp("dev.mini.notes", "recent"), reason: `A\u0000B ${"x".repeat(200)}` }, T0, open);
+    expect(Array.from(r.state.visible[0]!.reason).length).toBeLessThanOrEqual(80);
+    expect(r.state.visible[0]!.reason.startsWith("AB x")).toBe(true);
   });
   it("relevance rules: a condition needs data and holds or not; none always holds", () => {
     const sys = app("dev.mini.sysmon", { widgets: [{ id: "load", title: "Load" }], relevance: [{ widget: "load", relevance: { reason: "CPU is high", when: { path: "$.value", op: ">", value: 90 } } }] });

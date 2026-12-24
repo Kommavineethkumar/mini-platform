@@ -177,7 +177,7 @@ describe("another agent's board, or a chat's", () => {
 
 describe("who draws", () => {
   it("is what the host says, cleaned, and never two callers as one", () => {
-    expect(whoDraws({ kind: "external", agentId: "a", name: " Evil\n· Agent " + "x".repeat(80) })?.name).toMatch(/^Evil - Agent x+$/);
+    expect(whoDraws({ kind: "external", agentId: "a", name: ` Evil\n· Agent ${"x".repeat(80)}` })?.name).toMatch(/^Evil - Agent x+$/);
     expect(whoDraws({ kind: "external", agentId: "a", name: "x".repeat(80) })?.name).toHaveLength(40);
     expect(whoDraws({ kind: "system" })).toBeNull();
     expect(whoDraws({ kind: "agent", appId: "dev.mini.agent" } as never)).toBeNull();
