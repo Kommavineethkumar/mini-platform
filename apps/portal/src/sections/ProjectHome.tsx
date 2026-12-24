@@ -21,7 +21,7 @@ import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
-import { meOf, useKeptRows, type Slots } from "./answerParts";
+import { Below, meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
@@ -218,7 +218,7 @@ function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) 
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}
       </button>
-      {answer?.actions}{answer?.panel}
+      {answer?.actions}<Below panel={answer?.panel} />
     </li>
   );
 }

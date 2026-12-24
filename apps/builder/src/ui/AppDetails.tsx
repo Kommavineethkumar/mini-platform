@@ -1,4 +1,4 @@
-import { BusyButton, Button, Icon, Sheet } from "@mini/kit";
+import { BusyButton, Button, Icon, Sheet, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
@@ -9,7 +9,6 @@ import { aboutScreen, screensSeen } from "../core/screens";
 import { FaceTile } from "./AppFace";
 import { AppHero } from "./AppHero";
 import { SHOT_HEIGHT, SHOT_WIDTH, ScreenPictureFrame, type ScreenPicture } from "./ScreenPictures";
-import { useFolds } from "./motion";
 import type { DownloadSaid } from "./useDownload";
 
 // More › About this app (docs/design/builder-no-code.md, part 2): one sheet that answers what the app does, what it keeps, what
@@ -128,7 +127,8 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
 export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
-  const fold = useFolds();
+  const lines = useRef<HTMLUListElement>(null);
+  useMakesRoom(lines, all ? "all" : "", `:scope > li:nth-child(n + ${SHOWN_LINES + 1})`);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
@@ -172,8 +172,8 @@ export function AppDetails({ name, face, version, description, app, pictures, na
         {origin}
         {does.length > 0 && (
           <Section title="What you can do">
-            <ul class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>
-            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={(e) => { fold((e.currentTarget as HTMLElement).previousElementSibling as HTMLElement | null, all, `:scope > li:nth-child(n+${SHOWN_LINES + 1})`); setAll(!all); }}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
+            <ul ref={lines} class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>
+            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
           </Section>
         )}
         <Section title={pictures && screens.length === 0 ? "Its screen" : "Its screens"}>
