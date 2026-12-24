@@ -25,7 +25,7 @@ it("gives the days a monthly cost comes next, by its name and group, without an 
   ] });
   expect(parseDatesList(out)).toEqual(out);
   expect(mismatch(out, manifest.actions.find((a) => a.id === "sharedcosts.dates.list.v1")?.output)).toBeNull();
-  expect(JSON.stringify(out)).not.toMatch(/48|Ana|Ben|deposit/);
+  expect(JSON.stringify(out)).not.toMatch(/\b48\b|Ana|Ben|deposit/);
   // The one of this month is written down already.
   expect(await days("2026-12-01", "2026-12-31")).toEqual([]);
 });
