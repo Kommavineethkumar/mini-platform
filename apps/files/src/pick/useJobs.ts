@@ -41,7 +41,7 @@ export interface Job {
 
 export interface Jobs {
   running: Running | undefined;
-  ended: { owner: string; result: JobResult; show?: () => void } owner: string; tag?: string; result: JobResult } | undefined;
+  ended: { owner: string; tag?: string; result: JobResult; show?: () => void } | undefined;
   /** The tag of the job that the preview shows now: the line under the list leaves it out. */
   shownBeside: { current: string | undefined };
   /** The caller has asked about unsaved edits and that nothing else is running. */
@@ -63,7 +63,7 @@ export function useJobs(host: JobHost): Jobs {
   useEffect(() => () => { live.current = false; }, []);
   const [running, paintRunning] = useState<Running>();
   const stop = useRef(false);
-  const [ended, setEnded] = useState<{ job: Job; owner: string; result: JobResult; show?: () => void } job: Job; owner: string; tag?: string; result: JobResult }>();
+  const [ended, setEnded] = useState<{ job: Job; owner: string; tag?: string; result: JobResult; show?: () => void }>();
   const shownBeside = useRef<string>();
   // A job's line belongs to its workspace.
   useEffect(() => { setEnded(undefined); }, [host.workspace]);
@@ -95,7 +95,7 @@ export function useJobs(host: JobHost): Jobs {
         words: explain,
       });
       if (!live.current) return;
-      if (current() && ownerOn(owner)) setEnded({ job, owner, result: out, ...(job.show && !undo && out.done.length ? { show: () => { job.show?.(out); setEnded((e) => e && { ...e, show: undefined }); } } : {}) } tag, result: out });
+      if (current() && ownerOn(owner)) setEnded({ job, owner, tag, result: out, ...(job.show && !undo && out.done.length ? { show: () => { job.show?.(out); setEnded((e) => e && { ...e, show: undefined }); } } : {}) });
       else mini.ui.toast(resultWords(out));
       if (current()) now.current.finished();
     } finally { if (live.current) paintRunning(undefined); }

@@ -15,8 +15,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady, onZip, share } share, onPapers }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; share?: {  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onZip?: () => void; share?: { label: string; open: () => void }; onPapers?: () => void;
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, onReady, onZip, onPapers, share }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; share?: { label: string; open: () => void };
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -34,12 +34,13 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
     </div>
     {picks.note && <p class="pick-note">{picks.note}</p>}
     <div class="pick-acts">
-      {onPapers && <Button size="sm" class="pick-wide" disabled={busy} onClick={onPapers}>Make a PDF…</Button>}
       <Button size="sm" disabled={busy} onClick={onMove}>Move to…</Button>
       <Button size="sm" disabled={busy} onClick={onCopy}>Copy to…</Button>
       <Button size="sm" disabled={busy} onClick={onRename}>Rename…</Button>
       <Button size="sm" disabled={busy} onClick={onTrash}>Move to Trash</Button>
-      {onReady && <Button size="sm" disabled={busy} style={{ gridColumn: "1 / -1" }} onClick={onReady}>Get ready to send…</Button>}
+      {/* What pictures can become: side by side when both are offered, else the whole width. */}
+      {onPapers && <Button size="sm" class={onReady ? undefined : "pick-wide"} disabled={busy} onClick={onPapers}>Make a PDF…</Button>}
+      {onReady && <Button size="sm" class={onPapers ? undefined : "pick-wide"} disabled={busy} title="Get ready to send…" onClick={onReady}>{onPapers ? "Ready to send…" : "Get ready to send…"}</Button>}
       {share && <Button size="sm" class="pick-share" disabled={busy} haspopup="dialog" title={share.label} onClick={share.open}><span>{share.label}</span></Button>}
     </div>
   </fieldset>;
