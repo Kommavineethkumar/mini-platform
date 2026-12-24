@@ -749,7 +749,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const [newFrom, setNewFrom] = useState(0);
   const placed = useRef(false);
   /** Where the log was last put or scrolled to; and, until the reader scrolls, where it was put to show the new ones. */
-  const top = useRef(0), tall = useRef(""), atNew = useRef<number | null>(null);
+  const top = useRef(0), tall = useRef(""), slipped = useRef(false), atNew = useRef<number | null>(null);
   const allRead = useRef(true);
   /** The reader is further up than the end: the newest message there was then, and whether it is out of sight. */
   const [up, setUp] = useState<{ seq: number; far: boolean } | null>(null);
@@ -939,6 +939,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     if (brief || status !== "ready" || !el || !list || typeof ResizeObserver === "undefined") return;
     const seen = new ResizeObserver(() => {
       const line = atNew.current === null ? null : el.querySelector<HTMLElement>("[data-fresh]");
+      if (slipped.current) stick.current = true;
+      slipped.current = false;
       if (stick.current) showEnd(el);
       else if (line) showNew(el, line);
     });
@@ -951,11 +953,14 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     const el = log.current;
     if (!el) return;
     const below = el.scrollHeight - el.scrollTop - el.clientHeight;
-    // Only the reader leaves the place it was put: a message or a card that came in since moves the log, too.
-    const byReader = tall.current === `${el.scrollHeight}/${el.clientHeight}`;
-    if (byReader && atNew.current !== null && Math.abs(el.scrollTop - atNew.current) > 2) atNew.current = null;
-    stick.current = below < 40 || (stick.current && (!byReader || el.scrollTop >= top.current));
-    if (stick.current && below >= 40) showEnd(el); else noted(el);
+    // Only the reader leaves the place it was put. A message or a card that came in since moves the log too: the observer above
+    // is told of that next, and puts it back.
+    const grew = tall.current !== `${el.scrollHeight}/${el.clientHeight}`;
+    if (!grew && atNew.current !== null && Math.abs(el.scrollTop - atNew.current) > 2) atNew.current = null;
+    const stays = below < 40 || (stick.current && el.scrollTop >= top.current);
+    slipped.current = grew && stick.current && !stays;
+    stick.current = stays;
+    noted(el);
     if (stick.current) { setUp(null); return; }
     const far = below > el.clientHeight / 2, seq = latestSeq(held.current);
     setUp(u => (u?.far === far ? u : { seq: u?.seq ?? seq, far }));
