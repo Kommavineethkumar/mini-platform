@@ -122,6 +122,16 @@ button { -webkit-tap-highlight-color: transparent; }
 .island .isl-line .mini-pline { height: 1.5px; background: transparent; }
 .island:hover { box-shadow: var(--hover-shadow); }
 .island .tx { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: var(--fw-semibold); }
+/* On a phone the pill has room for one of the two, and "12 requests" says more than "12 … Review"; a press opens the same card. */
+@media (max-width: 480px) {
+  .island .isl-act { display: none; }
+}
+/* With no sidebar and no title beside it, it is centred between the buttons, not in the window: at the window's middle it lay over the
+   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). */
+@media (max-width: 900px) {
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
+}
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
    title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */

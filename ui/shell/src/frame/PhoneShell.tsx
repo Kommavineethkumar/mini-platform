@@ -39,6 +39,13 @@ import "./phoneShell.css";
 export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewItem[]; shown: ViewItem | null; away?: readonly ViewItem[] }) {
   const at = shown ? steps.findIndex((s) => s.id === shown.id) : -1;
   const n = steps.length;
+  // The strip scrolls when the names need more room than it has: the one on screen is always the one in view.
+  const tabs = useRef<HTMLDivElement>(null);
+  const shownId = shown?.id;
+  useLayoutEffect(() => {
+    const box = tabs.current, tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box && tab) box.scrollLeft = tab.offsetLeft - box.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
+  }, [shownId, n]);
   const step = (dir: 1 | -1, refocus: boolean) => {
     // As a swipe does: the pane that comes on screen eases in from that side.
     stepPaneTo(dir === 1 ? "next" : "prev");
@@ -56,7 +63,7 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
       <button type="button" class="ph-btn" aria-label="Previous pane" title="Previous pane" disabled={at <= 0} onClick={() => step(-1, false)}>
         <Icon name="left" size={16} />
       </button>
-      <div class="ph-tabs" role="tablist" aria-label="Panes">
+      <div ref={tabs} class="ph-tabs" role="tablist" aria-label="Panes">
         {steps.map((it, i) => {
           const on = i === at;
           const name = itemTitle(it).app;
@@ -71,7 +78,7 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
                 e.preventDefault();
                 step(d, true);
               }}>
-              <span class="ps-title">{on ? positionLine(name, i, n) : name}</span>
+              <span class="ps-title">{on ? <><span class="ph-on-name">{name}</span><span class="ph-on-at">{positionLine(name, i, n).slice(name.length)}</span></> : name}</span>
             </button>
           );
         })}

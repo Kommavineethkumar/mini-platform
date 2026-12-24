@@ -64,6 +64,9 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+/* Under a finger a tile that can be pressed, and Undo, are as tall as any button. */
+:root[data-pointer="coarse"] button.cmap-tile { min-height: var(--hit); }
+:root[data-pointer="coarse"] .cmap-undo-btn { min-height: var(--hit-sm); padding: 0 var(--sp-1); }
 /* Focus wins over the new and off outlines. */
 .cmap .cmap-tile[data-state]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 

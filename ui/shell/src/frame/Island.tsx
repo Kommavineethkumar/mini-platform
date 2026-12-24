@@ -73,7 +73,7 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   // Idle, the island is a quiet dot (SIMPLE_FIRST): the word "Mini" stays for screen readers and tests, not for the eye.
   if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t sr-only">Mini</span></>;
   const ls = legacyState(a);
-  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
+  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span class="isl-act" style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
   if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "var(--r-round)", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
   // A tick is for a run that got to its end; one that failed or was stopped has its own mark.
   if (ls === "done") {
