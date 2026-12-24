@@ -2280,25 +2280,6 @@ impl EventHub {
         }
     }
 
-    /// Test-only direct connection registration for 10L (1,000,000) connection memory & latency benchmarks.
-    #[cfg(test)]
-    pub(crate) fn bench_register_and_drain(
-        &self,
-        org_id: &str,
-        user_id: Arc<str>,
-        token_digest: [u8; 32],
-        scopes: &StreamScopes,
-    ) -> (u32, Box<dyn Fn() -> usize + Send + Sync>) {
-        let (cid, conn, _, _, _) = self.register_stream(org_id, user_id, token_digest, scopes, None);
-        let drain = Box::new(move || {
-            let mut q = conn.queue.lock().unwrap_or_else(|e| e.into_inner());
-            let n = q.frames.len();
-            q.frames.clear();
-            n
-        });
-        (cid, drain)
-    }
-
     /// Captures replay events after `since` while resetting a lagged connection's push watermark atomically.
     fn catch_up_stream(&self, org_id: &str, conn: &StreamConn, since: u64) -> (Vec<Arc<Event>>, u64, bool) {
         let bus = self.org_log(org_id);

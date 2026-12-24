@@ -21,6 +21,7 @@ import { type CameIn, FilledIn, LeftOut, ReviewBody, WhatGoes, useReview } from 
 import { WhoRuns, tellable, useOwnLine } from "./Runners";
 import type { Discuss } from "./sharedItem";
 import { RunsNote, type Say, StopSharing, SuggestDialog, Suggested, SuggestionDialog, askedOf, asksFor, suggestionLine, useTrying } from "./Suggest";
+import { escapeClears } from "./slash";
 import type { Team } from "./useTeam";
 
 /** A name written from right to left leaves what comes after it in place. */
@@ -68,7 +69,8 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
       <div ref={bar} class="rc-bar">
         <p class="rt-lead">Shared with everyone in {team.name}.{team.items.length > 0 && ` Open ${some ? "a recipe" : "one"} to see what it does before you add a copy.`}</p>
         {(q || team.items.length + team.results.length + team.asks.length > FEW) && (
-          <div class="rc-search">
+          // biome-ignore lint/a11y/noStaticElementInteractions: the key is pressed in the field inside
+          <div class="rc-search" onKeyDown={escapeClears(q, clear)}>
             <Field value={q} onInput={setQ} placeholder={some ? "Search what is shared" : "Search shared recipes"} icon="search" width={compact ? "100%" : 220}
               trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clear} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
           </div>

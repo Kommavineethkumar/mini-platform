@@ -52,10 +52,13 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
   const toTick = dish.ingredients.filter((i) => !i.heading).length, ticked = [...place.ticked].filter((n) => dish.ingredients[n] && !dish.ingredients[n]?.heading).length;
   const tick = (n: number, on: boolean): void => { const next = new Set(place.ticked); if (on) next.add(n); else next.delete(n); set({ ticked: next }); };
   const last = step === steps.length - 1;
+  /** Done with it: the ticks and the step are not kept for the next time. */
+  const finish = (): void => { places.delete(id); onBack(); };
   return (
     <>
       {top}
       <div class="cook">
+        {(dish.ingredients.length > 0 || dish.notes) && <div class="cook-side">
         {dish.ingredients.length > 0 && (
           <Disclosure class="cook-needs" title={`Ingredients for ${dish.servings}`} sub={ticked ? `${ticked} of ${toTick} ticked` : undefined} defaultOpen>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
@@ -67,13 +70,18 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
             {ticked > 0 && <LinkButton onClick={() => set({ ticked: new Set() })}>Clear the ticks</LinkButton>}
           </Disclosure>
         )}
+        {dish.notes && <Disclosure title="Notes" defaultOpen><p dir="auto" class="words lines">{dish.notes}</p></Disclosure>}
+        </div>}
         <section class="cook-steps" aria-label="Steps">
           {steps.length === 0 ? <p class="muted">No steps are written down for this dish.</p> : (
             <>
               {steps.length > 1 && <div class="cook-choice"><Segmented kind="choice" label="Steps" value={place.all ? "all" : "one"} onChange={(v) => set({ all: v === "all" })} items={[{ value: "one", label: "One step" }, { value: "all", label: "All steps" }]} /></div>}
               {place.all || steps.length === 1 ? (
-                // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-                <ol role="list" class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
+                <>
+                  {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+                  <ol role="list" class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
+                  <div class="cook-nav" data-one=""><Button size="lg" kind="primary" onClick={finish}>Finish</Button></div>
+                </>
               ) : (
                 <>
                   <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live="polite">
@@ -82,7 +90,7 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
                   </div>
                   <div class="cook-nav">
                     <Button size="lg" icon="left" title={shortcutTitle("Step before", "Left")} disabled={step === 0} onClick={() => move(-1)}>Back</Button>
-                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" title={shortcutTitle("Next step", "Right")} onClick={() => move(1)}>Next step</Button>}
+                    {last ? <Button size="lg" kind="primary" onClick={finish}>Finish</Button> : <Button size="lg" kind="primary" title={shortcutTitle("Next step", "Right")} onClick={() => move(1)}>Next step</Button>}
                   </div>
                 </>
               )}
