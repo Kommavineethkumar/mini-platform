@@ -101,7 +101,15 @@ describe("offered by Focus itself", () => {
     expect(line()).toBe(`Write the launch post starts at ${t(at(14))}, before this block ends.`);
   });
 
-  it("is quiet once a block for it is done, on a break, and for an older Schedule", async () => {
+  it("leaves a block for it that was just cancelled to its own line", async () => {
+    schedule([planned("14:00", "15:00")]);
+    await mount();
+    await press("Focus on it"); await press("Focus until"); await press("Cancel");
+    expect(button("Bring it back")).toBeTruthy();
+    expect(line()).toBeUndefined();
+  });
+
+  it("is quiet once a block for it is done, and for an older Schedule", async () => {
     schedule([planned("14:00", "15:00")]);
     await mount();
     await press("Focus on it"); await press("Focus until");

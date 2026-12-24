@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { topbarActivities as ta } from "@mini/types";
 import manifest from "../manifest.json";
+import { commandAlert } from "../src/cmdStatus";
 import { ALERT_MIN_RUN_MS, endedAlert, type SessionView } from "../src/sessions";
 
 const view = (extra: Partial<SessionView> = {}): SessionView => ({ id: "p1", title: "zsh · work", cwd: "/home/v/work", ended: true, exitCode: 1, startedAt: 1_000, ...extra });
@@ -62,5 +63,14 @@ describe("long command alerts", () => {
     expect(ta.matches(done.triggers[0]!, ev(0))).toBe(true);
     expect(ta.matches(failed.triggers[0]!, ev(0))).toBe(false);
     expect(ta.matches(failed.triggers[0]!, ev(2))).toBe(true);
+  });
+  it("both lead back to the session the command ran in", () => {
+    const data = commandAlert({ since: 0 }, 2, 60_000, false, "zsh", "pty_7")?.data;
+    for (const id of ["command-finished", "command-failed"]) {
+      const a = ta.activitiesOf(manifest).find((x) => x.id === id), trigger = a?.triggers[0];
+      if (!a || !trigger) throw new Error(`no ${id}`);
+      const card = ta.render(a, trigger, data as Parameters<typeof ta.render>[2], 10_000, "high");
+      expect(card.actions).toEqual([{ id: "show", label: "Show", action: "terminal.show.v1", input: { sessionId: "pty_7" } }]);
+    }
   });
 });

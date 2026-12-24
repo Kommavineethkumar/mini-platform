@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { CapabilityGuide } from "@mini/types";
 import manifest from "../manifest.json";
@@ -214,6 +214,56 @@ describe("platform worker", () => {
     await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { id: "a b", text: "x", every: "1h" }, d.c));
+  });
+  describe("a reminder for one moment", () => {
+    const NOW = Date.parse("2026-12-24T11:20:30Z"), AT = Date.parse("2026-12-24T17:00:00Z");
+    const timer = (o: Record<string, (a: Args) => unknown> = {}) => { const x = ctx(o); (x.c as unknown as { actor: unknown }).actor = { kind: "app", appId: "dev.mini.platform" }; return x; };
+    const kept = (at: number) => ({ "storage.kv/get": () => ({ value: { text: "Call mum", at } }) });
+    beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("waits as long as it is until then, and says when that is", async () => {
+      const { c, calls } = ctx();
+      expect(await run("platform.reminder.set.v1", { id: "mum", text: "Call mum", at: "2026-12-24T22:30+05:30" }, c)).toEqual({ id: "mum", text: "Call mum", when: "Once", nextAt: AT });
+      expect(calls).toEqual([
+        { capability: "storage.kv", op: "set", args: { key: "reminder:mum", value: { text: "Call mum", at: AT } } },
+        { capability: "schedule", op: "set", args: { id: "reminder-mum", action: "platform.reminder.fire.v1", input: { id: "mum" }, label: "Call mum", every: 340, catchUp: true } },
+      ]);
+    });
+    it("shows once and is gone", async () => {
+      vi.setSystemTime(AT + 2_000);
+      const { c, calls } = timer(kept(AT));
+      expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: true });
+      expect(calls.slice(1)).toEqual([
+        { capability: "notify", op: "toast", args: { text: "Reminder: Call mum" } },
+        { capability: "schedule", op: "remove", args: { id: "reminder-mum" } },
+        { capability: "storage.kv", op: "delete", args: { key: "reminder:mum" } },
+      ]);
+    });
+    it("reaches a day further than the timer goes in steps, showing nothing on the way", async () => {
+      const far = NOW + 10 * 86_400_000;
+      const set = ctx();
+      await run("platform.reminder.set.v1", { id: "mum", text: "Call mum", at: new Date(far).toISOString() }, set.c);
+      expect(set.calls[1]?.args.every).toBe(7 * 24 * 60);
+      vi.setSystemTime(NOW + 7 * 86_400_000);
+      const { c, calls } = timer(kept(far));
+      expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: false });
+      expect(calls.at(-1)).toMatchObject({ capability: "schedule", op: "set", args: { every: 3 * 24 * 60 + 1 } });
+    });
+    it("shown by hand before its time, it still comes at its time", async () => {
+      const { c, calls } = ctx(kept(AT));
+      expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: true });
+      expect(calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "notify/toast"]);
+    });
+    it("lists its own moment, not the timer's next look", async () => {
+      const { c } = ctx({ ...kept(AT), "schedule/list": () => ({ schedules: [{ id: "reminder-mum", action: "platform.reminder.fire.v1", describe: "Every 340 minutes", nextAt: 9, input: { id: "mum" } }] }) });
+      expect(await run("platform.reminder.list.v1", {}, c)).toEqual({ reminders: [{ id: "mum", text: "Call mum", when: "Once", nextAt: AT }] });
+    });
+    it("refuses a time that has passed, one without its offset, one over a year away and two ways of saying when", async () => {
+      const { c, calls } = ctx();
+      for (const when of [{ at: "2026-12-24T11:00:00Z" }, { at: "2026-12-24T17:00" }, { at: "2028-01-01T09:00Z" }, { at: "2026-12-24T17:00Z", every: "1h" }]) await refused(run("platform.reminder.set.v1", { text: "x", ...when }, c));
+      expect(calls).toEqual([]);
+    });
   });
   it("reminders list, remove and fire", async () => {
     const { c, calls } = ctx({
