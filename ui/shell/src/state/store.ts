@@ -77,6 +77,7 @@ import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
 import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -2285,6 +2286,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {

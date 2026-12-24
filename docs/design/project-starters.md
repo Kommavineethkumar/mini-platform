@@ -409,3 +409,11 @@ either, because only they may change where it stands. "Not now" holds until more
 
 What counts as finished, the words and where a task may go are in `state/wrapUp.ts` (pure). `wrapUpStore.ts` is what Home knows, and
 `wrapUpDo.ts` does it, loaded with the dialog. `wrapUp.e2e.test.ts` has one person finish a project and another find their task in the next.
+
+## What Home asks for
+
+All these cards look when Home comes up, and several need the same two things: the core room `starters` and who is in the place. They ask
+through `startersIn` (`state/coreRooms.ts`) and `membersIn` (`state/firstDayStore.ts`), which share one read among those that ask while it
+is under way or within a quarter of a second after it (`state/sameRead.ts`). A write from this window and any event from the Portal end the
+sharing, so nobody is given an answer from before a change. Whoever reads in order to write asks for itself, with `readCoreRoom`.
+`frame/homeAsks.ui.test.ts` counts what a project with nothing up asks for. A new card that needs either of the two uses the same calls.

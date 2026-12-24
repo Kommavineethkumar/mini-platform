@@ -5,7 +5,7 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { COMING_MS, comingId, comingValue, invitedTo, mailKey, parseComing, waiting, type Coming, type Invited } from "./coming";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { readCoreRoom, startersIn, writeCoreRoom } from "./coreRooms";
 import { cleanWords, freeTasks } from "./firstDay";
 import { peopleOf } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
@@ -32,7 +32,7 @@ async function readInvited(scope: CollabScope): Promise<Invited[]> {
   const raw = await api.portal<unknown>(scope.account ?? "", "GET", `orgs/${encodeURIComponent(orgOf(scope))}/invites`);
   return invitedTo(raw, scope.self?.id ?? "", { kind: scope.kind, id: bare((scope.kind === "project" ? scope.projectId : scope.workspaceId) ?? "") }, Date.now());
 }
-const readAll = async (scope: CollabScope): Promise<Coming[]> => ((await readCoreRoom(scope, "starters"))?.entries ?? []).flatMap((e) => parseComing(e) ?? []);
+const readAll = async (scope: CollabScope): Promise<Coming[]> => (await startersIn(scope)).flatMap((e) => parseComing(e) ?? []);
 const keysOf = async (scope: CollabScope, people: readonly Member[]): Promise<Map<string, Member>> => new Map(await Promise.all(people.flatMap((m) => (m.mail ? [mailKey(orgOf(scope), m.mail).then((k) => [k, m] as const)] : []))));
 
 export interface ComingRead { waiting: Coming[]; tasks: { shown: BoardTask[]; more: number }; invited: Invited[]; /** Who is here already, by the key of their address. */ here: Map<string, Member> }
