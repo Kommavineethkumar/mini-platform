@@ -1,7 +1,7 @@
 // Make a PDF smaller (Labs): what it weighs and why, three outcomes with the size each really comes to, and one button.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Banner, Button, Icon, NumberField, ProgressLine, Radio, Segmented, Sheet } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Icon, NumberField, ProgressLine, Radio, Segmented, Sheet } from "@mini/kit";
 import { api } from "../api";
 import { savePdf } from "../pdfpages/read";
 import type { JobResult, JobWatch } from "../pick/job";
@@ -41,7 +41,7 @@ export function SmallerSheet({ pdfs, more, onMake, onClose }: {
   const planOf = (item: One, wish: Want | undefined) => wish && work.plan(item.path, wish);
   const usable = work.all.filter((item) => !item.problem), waiting = !!want && usable.some((item) => !planOf(item, want)), known = usable.flatMap((item) => { const plan = planOf(item, want); return plan ? [{ item, plan }] : []; });
   const going = known.flatMap(({ item, plan }) => { const good = made(plan); return good && item.book ? [{ item, plan: good, book: item.book }] : []; }), [first] = going;
-  const before = usable.reduce((n, item) => n + item.size, 0), after = known.reduce((n, { item, plan }) => n + (made(plan)?.size ?? item.size), 0);
+  const counted = waiting || !going.length ? usable : going.map(({ item }) => item), before = counted.reduce((n, item) => n + item.size, 0), after = going.reduce((n, { plan }) => n + plan.size, 0);
 
   // The page that is compared first, small: it says what the button leads to.
   const worst = one && first?.plan.worst !== undefined ? { book: first.book, page: first.plan.worst } : undefined, littleKey = worst ? String(worst.page) : "";
@@ -62,7 +62,7 @@ export function SmallerSheet({ pdfs, more, onMake, onClose }: {
     setRefused(onMake(going.length, (watch) => runSmaller(going.map(({ item, book }) => ({ path: item.path, size: item.size, make: (go, far) => book.make(want, go, far) })), { save: savePdf, drop: api.trashItem }, watch, want.limit)) ?? "");
   };
   const said = (): ComponentChildren => {
-    if (!usable.length) return <p>{one ? "It can't be made smaller" : "None of them can be made smaller"}</p>;
+    if (!usable.length) return <p>None of them can be made smaller</p>;
     if (!want) return <p>Type a size to stay under</p>;
     if (waiting) return <><p>{roughly(before)} becomes…</p><p class="ready-note" aria-hidden="true">{work.doing ? `${work.doing.words}…` : "Weighing the copy…"}</p></>;
     if (nothing) {
@@ -79,6 +79,10 @@ export function SmallerSheet({ pdfs, more, onMake, onClose }: {
   const facts = first && one ? notes({ signed: first.book.signed, archive: first.book.archive, plan: first.plan, pages: first.book.pages }) : [], lines = one ? only?.book?.lines ?? [] : [];
   const name = first && smallerName(first.item.path, first.plan.parts ? { at: 1, of: first.plan.files ?? 2 } : undefined);
 
+  if (one && only?.problem) return <Sheet title="Make this PDF smaller" width={600} scrim onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+    <EmptyPanel kind="error" icon={only.problem.startsWith("It is locked") ? "lock" : "warn"} title={`“${only.name}” can't be made smaller`} body={only.problem} />
+  </Sheet>;
+
   const footer = nothing || !usable.length ? <Button onClick={onClose}>Close</Button> : <>
     <span class="ready-where">{!one ? "They go beside the originals" : name ? <>Goes beside the original, as “{name}”{first.plan.parts ? " and so on" : ""}</> : "Goes beside the original"}</span>
     <Button kind="primary" disabled={!want || waiting} onClick={save}>{waiting || total === 1 || !total ? "Save a smaller copy" : first?.plan.parts && one ? `Save ${total} files` : `Save ${total} smaller copies`}</Button>
@@ -90,14 +94,12 @@ export function SmallerSheet({ pdfs, more, onMake, onClose }: {
       {said()}
       {want && usable.length > 0 && !nothing && (waiting ? <ProgressLine value={work.doing?.share} label="Working out the sizes" color="var(--ink2)" /> : <span class="ready-bar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, Math.max(0.01, after / Math.max(1, before)))})` }} /></span>)}
     </div>
-    {one && only?.problem && <p class="smaller-problem" role="alert"><Icon name={only.problem.startsWith("It is locked") ? "lock" : "warn"} size={15} />{only.problem}</p>}
-
     {usable.length > 0 && <fieldset class="ready-ways"><legend class="sr-only">What is it for?</legend>
       {WAYS.map((choice) => {
         const wish = wishes[choice.way], plan = one && only && !only.problem ? planOf(only, wish) : undefined, good = made(plan);
         return <div key={choice.way} class="ready-way smaller-way">
           <Radio name="smaller-way" checked={way === choice.way} onChange={() => setWay(choice.way)} label={choice.label} sub={choice.sub} />
-          {one && <span class="smaller-size num">{good ? good.parts ? plural(good.files ?? 2, "file") : roughly(good.size) : plan ? plan.kind === "small" && plan.fits ? "Under it already" : "Nothing to gain" : ""}</span>}
+          {one && <span class="smaller-size num">{good ? good.parts ? plural(good.files ?? 2, "file") : roughly(good.size) : plan ? plan.kind === "small" && plan.fits ? `Under ${megabytes(limit ?? 0)} already` : "Nothing to gain" : ""}</span>}
           {choice.way === "form" && way === "form" && <div class="ready-limit">
             <Segmented kind="choice" label="Size to stay under" value={size} onChange={(value) => { setSize(value); setSplit(false); }} items={[...SIZES.map((value) => ({ value, label: `${value} MB` })), { value: "other" as const, label: "Other" }]} />
             {size === "other" && <NumberField ariaLabel="Size to stay under, in megabytes" value={typed} onInput={(value) => { setTyped(value); setSplit(false); }} min={0.05} max={100} step={0.1} unit="MB" placeholder="0.5" error={typed !== null && limit === undefined ? "From 0.05 to 100 MB" : undefined} />}
@@ -115,7 +117,7 @@ export function SmallerSheet({ pdfs, more, onMake, onClose }: {
 
     {worst && first && <button type="button" class="ready-row smaller-compare" onClick={() => setCompared(first.item.path)}>
       <span class="ready-pic smaller-page" aria-hidden="true">{little && little.key === littleKey ? <img src={little.url} alt="" draggable={false} /> : <Icon name="doc" size={18} />}</span>
-      <span class="ready-what"><span class="ready-name">Compare before and after</span><span class="ready-fact">{first.book.pages > 1 ? `Opens page ${worst.page + 1}. No page changes more.` : "Look closely before you send it."}</span></span>
+      <span class="ready-what"><span class="ready-name">Compare before and after</span><span class="ready-fact">{first.book.pages > 1 ? `Opens page ${worst.page + 1}, which changes the most.` : "Look closely before you send it."}</span></span>
       <Icon name="right" size={14} />
     </button>}
 

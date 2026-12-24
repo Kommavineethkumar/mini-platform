@@ -76,8 +76,11 @@ function notArchived(words: Uint8Array): Uint8Array {
   return Uint8Array.from(text, (c) => c.charCodeAt(0));
 }
 
-/** `rest` is awaited every so often and says whether to go on. */
-export async function tidy(file: PdfFile, source: Uint8Array, rest: () => Promise<boolean>): Promise<Tidied | undefined> {
+/**
+ * `rest` is awaited every so often and says whether to go on. "loose": the file is damaged, and its pages were found although its own
+ * list does not lead to them.
+ */
+export async function tidy(file: PdfFile, source: Uint8Array, rest: () => Promise<boolean>): Promise<Tidied | "loose" | undefined> {
   const swap = unsign(file) ?? new Map<Value, Value>(), now = (value: Value): Value => { const other = swap.get(value); return other === undefined ? value : other; };
   const alone = (num: number): Value => now(file.object(num));
 
@@ -105,6 +108,8 @@ export async function tidy(file: PdfFile, source: Uint8Array, rest: () => Promis
   };
   const tops = ["Root", "Info"].map((key) => file.trailer.get(key) ?? null), first = list(tops, (num) => num);
   if (!(await rest())) return undefined;
+  const reached = new Set(first);
+  if (file.pages.some(({ num }) => num === undefined || !reached.has(num))) return "loose";
 
   // ---- the same thing twice ----
   const looks = new Set<Value>();

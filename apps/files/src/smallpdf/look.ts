@@ -32,18 +32,16 @@ export class Looker {
     return url;
   }
   async both(book: Book, want: Want, key: string, page: number): Promise<Both> {
-    let near: Both["near"];
-    const picture = async (doc: Shown, first: boolean) => {
+    const picture = async (doc: Shown) => {
       const own = (await doc.getPage(page + 1)).getViewport({ scale: 1 }), { canvas, ctx, page: shown } = await draw(doc, page, Math.min(LONGEST, (Math.max(own.width, own.height) / 72) * DOTS * (globalThis.devicePixelRatio || 1)));
-      if (first) near = busiest(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-      const blob = await new Promise<Blob | null>((ok) => { canvas.toBlob(ok, "image/png"); });
+      const { width: w, height: h } = canvas, { data } = ctx.getImageData(0, 0, w, h), blob = await new Promise<Blob | null>((ok) => { canvas.toBlob(ok, "image/png"); });
       shown.cleanup();
       canvas.width = canvas.height = 0;
       if (!blob) throw new Error("It could not be drawn.");
-      return blob;
+      return { blob, data, w, h };
     };
-    const was = await picture(await this.original(book), true), now = await picture(await this.copy(book, want, key), false);
-    return { was, now, ...(near ? { near } : {}) };
+    const was = await picture(await this.original(book)), now = await picture(await this.copy(book, want, key));
+    return { was: was.blob, now: now.blob, ...(was.w === now.w && was.h === now.h ? { near: busiest(was.data, now.data, was.w, was.h) } : {}) };
   }
   close() { this.closed = true; this.drop(this.was?.doc); this.drop(this.now?.doc); this.was = this.now = undefined; }
 }

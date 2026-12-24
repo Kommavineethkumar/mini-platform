@@ -41,7 +41,7 @@ export class Book {
   get pages(): number { return this.file.pages.length; }
   get signed(): boolean { return this.tidied.signed; }
   get archive(): boolean { return this.tidied.archive !== undefined; }
-  get lines(): Line[] { return heavy(this.tidied.weights, this.sorts.map((one): Found => ({ kind: one.kind, pages: one.pages, bytes: one.stream.bytes.length, full: one.cover > 0.8, ...(one.left ? { left: one.left } : {}) })), this.pages); }
+  get lines(): Line[] { return heavy(this.tidied.weights, this.sorts.map((one): Found => ({ kind: one.kind, pages: one.pages, bytes: one.stream.bytes.length, full: one.cover > 0.8, ...(one.known?.picture.drawn ? { dots: (one.known.picture.w / Math.max(1, one.known.picture.drawn.w)) * 72 } : {}), ...(one.left ? { left: one.left } : {}) })), this.pages); }
 
   /** `held`: bytes other PDFs take already. `far` goes from 0 to 1. */
   static async open(path: string, held: number, go: () => boolean, far: (share: number) => void): Promise<Book> {
@@ -59,6 +59,11 @@ export class Book {
     catch (e) { throw e instanceof PdfProblem && e.kind === "locked" ? new PdfProblem("locked", "It is locked, with a password or against changes. Save it without the lock first, then make it smaller.") : e; }
     const rest = stepper(go), count = Math.max(1, file.pages.length), walked = await walkPages(file, rest, (page) => far((page / count) * 0.6)), tidied = walked && await tidy(file, source, rest);
     if (!walked || !tidied) throw new Stopped();
+    if (tidied === "loose") {
+      // Its pages are put in order first, and the rest is as for any other.
+      const mended = arrange(file.pages.map((_, page) => ({ file, page, turn: 0 as const })), path.slice(path.lastIndexOf("/") + 1).replace(/\.pdf$/i, "")).pieces.all(), book = await Book.of(path, mended, go, far);
+      return new Book(path, source.length, source, book.file, book.tidied, book.sorts);
+    }
     // What says how much of another picture shows is no picture of its own.
     const veils = new Set(tidied.pictures.flatMap(({ stream }) => { const veil = stream.dict.get("SMask"); return veil && typeof veil === "object" && "num" in veil ? [veil.num] : []; }));
     const sorts: Sort[] = [];

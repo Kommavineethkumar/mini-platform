@@ -7,6 +7,7 @@
 .smaller-over { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); animation: mini-fade var(--dur-enter) var(--ease); }
 .smaller-over > svg { flex: none; align-self: flex-start; margin-top: 2px; color: var(--muted); }
 .smaller-over > span { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
+.smaller-over > .btn { margin-inline-start: auto; }
 .smaller-over b { font-weight: var(--fw-medium); }
 .smaller-over small { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .smaller-problem { display: flex; gap: var(--sp-2); margin: 0; color: var(--ink2); line-height: 1.4; }

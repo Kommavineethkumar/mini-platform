@@ -105,14 +105,29 @@ async function veilOf(veil: Picture, w: number, h: number, jpeg: OpenJpeg): Prom
 // ---- what it is ----
 
 const TILE = 16;
-export interface Look { kind: Exclude<Kind, "veil">; colour: boolean; few: (most: number) => Few; light: () => Light; most: number }
+export interface Look { kind: Exclude<Kind, "veil">; colour: boolean; /** Print, with the light falling unevenly on it. */ bent: boolean; few: (most: number) => Few; light: () => Light; most: number }
 
 /** Print, a photo, or both on one page: told by whether a few colours are enough, part by part. */
 export function lookAt(raster: Raster): Look {
-  const paper = paperOf(raster), clean = paper.grain < 0.7, few = inFew(raster, paper), most = clean ? 64 : 16, tried = few(most), { data, w, h, parts } = raster;
+  const paper = paperOf(raster), clean = paper.grain < 0.7, few = inFew(raster, paper), most = clean ? 64 : 16, tried = few(most), { w, h } = raster;
   const small = shrink(raster, fewer(w, Math.max(200, w * Math.min(1, 640 / Math.max(w, h)))), fewer(h, Math.max(200, h * Math.min(1, 640 / Math.max(w, h))))), rgba = new Uint8ClampedArray(small.w * small.h * 4);
   for (let i = 0; i < small.w * small.h; i++) { for (let c = 0; c < 3; c++) rgba[i * 4 + c] = small.data[i * small.parts + (small.parts === 3 ? c : 0)]; rgba[i * 4 + 3] = 255; }
-  let spoiled = 0, tiles = 0, colour = 0;
+  const { share, tiles, colour } = spoiled(raster, paper, tried), page = { rgba, w: small.w, h: small.h };
+  let light: Light | undefined;
+  const lit = () => (light ??= lightOf(page)), as = (kind: Look["kind"], bent = false): Look => ({ kind, bent, colour: colour > tiles * 0.002 || colour > 6, few, light: lit, most });
+  if (share < SPOILED && paper.share > (clean ? 0.35 : 0.6)) return clean ? as("drawing") : as("print", uneven(lit()));
+  if (w <= 200 || h <= 200 || !looksPrinted(page, 0.002)) return as("photo");
+  // Looked at once more as if the light were even: a page with a shadow over it is still print.
+  const even = evened(page, lit()), ground = paperOf(even);
+  if (ground.share > 0.6 && spoiled(even, ground, inFew(even, ground)(16)).share < SPOILED) return as("print", true);
+  return as(paper.share > 0.4 || ground.share > 0.4 ? "mixed" : "photo");
+}
+const SPOILED = 0.015;
+
+/** The part of the page a few colours are not enough for, and how many parts have strong colour. */
+function spoiled({ data, w, h, parts }: Raster, paper: ReturnType<typeof paperOf>, tried: Few): { share: number; tiles: number; colour: number } {
+  const most = paper.grain < 0.7 ? 4 : 6.5 + paper.grain * 0.5;
+  let bad = 0, tiles = 0, colour = 0;
   for (let ty = 0; ty < h; ty += TILE) for (let tx = 0; tx < w; tx += TILE) {
     let off = 0, inked = 0, n = 0, strong = 0;
     for (let y = ty; y < Math.min(h, ty + TILE); y++) for (let x = tx; x < Math.min(w, tx + TILE); x++, n++) {
@@ -128,12 +143,15 @@ export function lookAt(raster: Raster): Look {
     }
     tiles++;
     if (strong > n * 0.12) colour++;
-    if (inked > n * 0.3 && Math.sqrt(off / (inked * parts)) > (clean ? 4 : 6.5 + paper.grain * 0.5)) spoiled++;
+    if (inked > n * 0.3 && Math.sqrt(off / (inked * parts)) > most) bad++;
   }
-  const share = spoiled / tiles, page = { rgba, w: small.w, h: small.h };
-  let light: Light | undefined;
-  const kind = share < 0.015 && paper.share > (clean ? 0.35 : 0.6) ? (clean ? "drawing" : "print") : w > 200 && h > 200 && paper.share > 0.4 && looksPrinted(page, 0.002) ? "mixed" : "photo";
-  return { kind, colour: colour > tiles * 0.002 || colour > 6, few, light: () => (light ??= lightOf(page)), most };
+  return { share: bad / Math.max(1, tiles), tiles, colour };
+}
+/** The page as it would look with the same light all over it. */
+function evened({ rgba, w, h }: { rgba: Uint8ClampedArray; w: number; h: number }, light: Light): Raster {
+  const data = new Uint8Array(w * h * 3), row = new Float32Array(w * 3);
+  for (let y = 0; y < h; y++) { paperRow(light, w, h, y, row); for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) data[(y * w + x) * 3 + c] = Math.min(255, (rgba[(y * w + x) * 4 + c] / row[x * 3 + c]) * 240); }
+  return { data, w, h, parts: 3 };
 }
 
 /** Print as ink on nothing. The light of each part of the page is taken into account, so a shadow stays paper. */
@@ -241,7 +259,8 @@ export async function crunch(picture: Picture, jpeg: OpenJpeg, rest: () => Promi
   const top = across(TOP), first = await open(picture, data, top.w, top.h, jpeg);
   if (!first) return done("photo", true);
   await rest();
-  const plainGrey = picture.plain && first.parts === 3 ? greyOf(first, 14) : undefined, full = plainGrey ?? first, space = plainGrey ? "grey" as const : "same" as const;
+  // Only where nobody could tell: warm paper stays warm.
+  const plainGrey = picture.plain && first.parts === 3 ? greyOf(first, 5) : undefined, full = plainGrey ?? first, space = plainGrey ? "grey" as const : "same" as const;
   const held = new Map<string, { raster: Raster; look?: Look }>(), at = (dpi: number) => {
     const size = across(dpi), key = `${size.w} ${size.h}`, had = held.get(key);
     if (had) return had;
@@ -253,7 +272,7 @@ export async function crunch(picture: Picture, jpeg: OpenJpeg, rest: () => Promi
   main.look = look;
   await rest();
   // Light that falls unevenly would leave stripes in few colours. As ink it can still be read.
-  const bent = look.kind === "print" && uneven(look);
+  const { bent } = look;
   const two = picture.packed.how !== "jpeg" && picture.packed.bits === 1, asInk = drawn.w > 140 && drawn.h > 140 && !picture.clear && main.raster.w > 300;
   const ladder = (two ? [INK] : bent ? [...LADDERS.mixed, INK] : LADDERS[look.kind]).filter((step) => asInk || step !== INK);
   for (const step of ladder) {
@@ -277,7 +296,7 @@ function restless(data: Uint8Array, w: number, h: number): boolean {
   return turns > n * 0.14;
 }
 /** The paper is clearly darker in one part of the page than in another. */
-function uneven({ light }: Look): boolean {
-  const { paper } = light(), shades = Float32Array.from({ length: paper.length / 3 }, (_, c) => paper[c * 3 + 1]).sort();
+function uneven({ paper }: Light): boolean {
+  const shades = Float32Array.from({ length: paper.length / 3 }, (_, c) => paper[c * 3 + 1]).sort();
   return shades[Math.floor(shades.length * 0.95)] - shades[Math.floor(shades.length * 0.05)] > 22;
 }

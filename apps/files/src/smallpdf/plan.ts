@@ -24,7 +24,7 @@ export type Plan =
   | { kind: "small"; /** It is under the size already. */ fits: boolean };
 
 /** Less than this is no reason for a second file. */
-export const worthIt = (before: number, after: number): boolean => after < before * 0.97 && before - after > 2000;
+export const worthIt = (before: number, after: number): boolean => after < before * 0.97 && before - after > 10_000;
 
 const stem = (name: string) => name.slice(name.lastIndexOf("/") + 1).replace(/\.pdf$/i, "") || "PDF";
 /** "Contract (smaller).pdf", or its parts: "Contract (smaller, 1 of 2).pdf". */
@@ -33,13 +33,13 @@ export const freeName = (name: string, taken: readonly string[]): string => next
 
 // ---- where the weight is ----
 
-export interface Found { kind: Kind | undefined; /** Pages it is on, counted from 0. */ pages: readonly number[]; bytes: number; /** It covers a page. */ full: boolean; left?: string }
+export interface Found { kind: Kind | undefined; /** Pages it is on, counted from 0. */ pages: readonly number[]; bytes: number; /** It covers a page. */ full: boolean; /** Dots to the inch where it is drawn largest. */ dots?: number; left?: string }
 export interface Line { icon: string; line: string; more?: string }
 
 /** The largest of what the file is made of, in words. */
 export function heavy(weights: Weights, found: readonly Found[], pages: number): Line[] {
   const { all } = weights, lines: (Line & { bytes: number })[] = [], much = (bytes: number, share: number, least: number) => bytes >= all * share && bytes >= least;
-  const of = (bytes: number) => { const [a, b] = [roughly(bytes), roughly(all)]; return a === b ? `nearly all of the ${b}` : a.split(" ")[1] === b.split(" ")[1] ? `${a.split(" ")[0]} of the ${b}` : `${a} of the ${b}`; };
+  const of = (bytes: number) => { const [a, b] = [roughly(bytes), roughly(all)]; return a === b || bytes >= all * 0.97 ? `nearly all of the ${b}` : a.split(" ")[1] === b.split(" ")[1] ? `${a.split(" ")[0]} of the ${b}` : `${a} of the ${b}`; };
   if (much(weights.pictures, 0.1, 20_000)) {
     const on = new Set(found.flatMap((one) => [...one.pages])), weigh = (is: (one: Found) => boolean) => found.reduce((n, one) => n + (is(one) ? one.bytes : 0), 0), total = Math.max(1, weigh(() => true));
     const scans = weigh((one) => one.full && one.kind !== "photo") > total * 0.8, photos = weigh((one) => one.kind === "photo") > total * 0.6;
@@ -47,7 +47,8 @@ export function heavy(weights: Weights, found: readonly Found[], pages: number):
     const line = scans ? `${on.size === 1 ? "The scanned page is" : `${on.size} scanned pages are`} ${of(weights.pictures)}` : `${photos ? "Photos" : "Pictures"}${where} are ${of(weights.pictures)}`;
     const print = found.filter((one) => one.left === "print colours"), packed = found.filter((one) => one.left === "already packed" || one.left === "odd"), stays = [...print, ...packed].reduce((n, one) => n + one.bytes, 0);
     const why = stays > total * 0.05 ? `${roughly(stays)} of it stays as it is, ${stays - print.reduce((n, one) => n + one.bytes, 0) < stays / 2 ? "in colours meant for a printer" : "packed in a way Files leaves alone"}.` : undefined;
-    lines.push({ icon: "image", line, ...(why ? { more: why } : {}), bytes: weights.pictures });
+    const fine = found.reduce((n, one) => n + (one.dots ?? 0) * one.bytes, 0) / total, dots = scans && !why && fine >= 240 ? `They have ${Math.round(fine / 10) * 10} dots to the inch. Print is just as easy to read with 200.` : undefined;
+    lines.push({ icon: "image", line, ...(why ?? dots ? { more: why ?? dots } : {}), bytes: weights.pictures });
   }
   if (much(weights.left, 0.05, 40_000)) lines.push(weights.older
     ? { icon: "history", line: `An older version is still in the file, ${roughly(weights.left)}`, more: "What was changed or taken out can still be found there. The copy leaves it behind.", bytes: weights.left }

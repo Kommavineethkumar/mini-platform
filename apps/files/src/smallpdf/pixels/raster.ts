@@ -93,7 +93,8 @@ export function shrink(raster: Raster, w: number, h: number): Raster {
 export function greyOf({ data, w, h, parts }: Raster, slack: number): Raster | undefined {
   if (parts === 1) return undefined;
   let far = 0;
-  const most = (w * h) / 5000;
+  // A few stray dots of a scan, and no more: a small red mark is still a mark.
+  const most = slack ? 40 : 0;
   for (let i = 0; i < data.length; i += 3) if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > slack && ++far > most) return undefined;
   if (slack === 0 && far) return undefined;
   const out = new Uint8Array(w * h);
