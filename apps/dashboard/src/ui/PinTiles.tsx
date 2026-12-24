@@ -32,7 +32,7 @@ export function pinHeading(store: Store, inst: Instance): string | undefined {
 /** "2 of 5 done" beside a list's title. */
 export function pinCount(store: Store, inst: Instance): string | undefined {
   const k = store.pins.refOf(inst)?.k;
-  if (k === "task" || k === "event") return undefined;
+  if (k === "task" || k === "event" || store.pins.now(inst)?.s === "gone") return undefined;
   const p = store.pins.current(inst), n = p?.kind === "note" ? progressOf(p.text) : undefined;
   return n && pinShown() ? `${n.done} of ${n.all} done` : undefined;
 }
@@ -139,7 +139,7 @@ function NoteTile({ inst, pin, now, store }: { inst: Instance; pin: NotePin; now
   const boxes = lines.some((l) => l.t === "check"), clock = store.minute.value, app = store.pins.appName(pin.from);
   const about = store.pins.refOf(inst)?.k === "note";
   const fact = run ? <Pill kind={RUN_PILL[run].kind} dot>{RUN_PILL[run].text}</Pill>
-    : note ? `Changed ${ago(note.updatedAt)}`
+    : note ? `Changed ${ago(note.updatedAt).toLowerCase()}`
     : about && now?.s === "away" ? [copied(pin, clock), `couldn't check ${app ?? "its app"} just now`].filter(Boolean).join(", ")
     : about && !now ? undefined
     : [copied(pin, clock), boxes ? "ticks stay on this tile" : ""].filter(Boolean).join(", ").replace(/^t/, "T") || undefined;

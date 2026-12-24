@@ -25,7 +25,7 @@ export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "pa
 export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
 
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
-export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }
+export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;

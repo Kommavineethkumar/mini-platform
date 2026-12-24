@@ -33,7 +33,11 @@ export class Pins {
    * pane was opened with. A pane keeps those and hands them over again each time its page starts, so the last one taken in this
    * pane is remembered, and does nothing the second time.
    */
-  receive(a: Arrival, opened = false): Promise<void> { return (this.line = this.line.then(() => this.receiveOne(a, opened), () => this.receiveOne(a, opened))); }
+  receive(a: Arrival, opened = false): Promise<void> {
+    const next = () => this.receiveOne(a, opened);
+    this.line = this.line.then(next, next);
+    return this.line;
+  }
   /** One at a time, in the order they came: each is added to the dashboard the one before it left. */
   private line: Promise<void> = Promise.resolve();
   private async receiveOne(a: Arrival, opened: boolean): Promise<void> {
@@ -117,7 +121,7 @@ export class Pins {
   /** The pin with the words it has now: a live note's own text, a renamed task's title. */
   current(inst: Instance): Pin | null {
     const pin = pinOf(inst), now = pin?.kind === "note" ? this.now(inst) : undefined;
-    if (!pin || pin.kind !== "note" || now?.s !== "ok" || now.k === "chat") return pin;
+    if (pin?.kind !== "note" || now?.s !== "ok" || now.k === "chat") return pin;
     if (now.k !== "note") return now.title ? { ...pin, title: now.title } : pin;
     const { cut: _cut, ...rest } = pin;
     return { ...rest, text: now.text, ...(now.title ? { title: now.title } : {}), ...(now.cut ? { cut: true } : {}) };

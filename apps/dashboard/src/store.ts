@@ -13,6 +13,7 @@ import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
+import { Captures } from "./capturesState";
 import { Pins } from "./pinState";
 import { pinTitle } from "./core/pins";
 import { LIVE_SEC } from "./core/livePins";
@@ -80,6 +81,8 @@ export class Store {
   readonly dayParts: DayParts;
   /** Pin to Dashboard: what other apps send here. */
   readonly pins: Pins;
+  /** What was written down in the box today. */
+  readonly captures: Captures;
   private stopParts: () => void;
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
@@ -169,6 +172,7 @@ export class Store {
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
     this.pins = new Pins(this);
+    this.captures = new Captures(this, () => this.now());
     // A tile set aside stops refreshing, and one that comes back reads at once.
     this.stopParts = effect(() => { void this.dayParts.aside.value; untracked(() => this.schedule()); });
   }
@@ -702,6 +706,12 @@ export class Store {
   }
   /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
   refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
+  /** The other tiles about the same app: what was just pressed in one of them may show in them too. */
+  private refreshBeside(instId: string): void {
+    const about = (i: Instance): unknown => (i.ref.t === "app" ? i.ref.app : this.pins.refOf(i) ? i.input?.from : undefined);
+    const items = this.doc.peek()?.items ?? [], one = items.find((i) => i.id === instId), app = one && about(one);
+    if (app) for (const i of items) if (i.id !== instId && about(i) === app) this.refresh(i.id);
+  }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -850,6 +860,7 @@ export class Store {
     try {
       const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
+      this.refreshBeside(instId);
       const back = a.undo ?? (a.done ? await this.undoOf(a.id, output) : undefined);
       if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;

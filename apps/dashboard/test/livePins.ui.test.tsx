@@ -11,6 +11,7 @@ vi.mock("@mini/sdk", async () => ({
 }));
 import { redactWidgetOutput } from "@mini/types";
 import type { Instance } from "../src/core/types";
+import { modal } from "../src/ui/ctx";
 import { audience } from "../src/ui/Redacted";
 import { button, decl, labHost, mountLab, press, settle, type LabHost } from "./labKit";
 
@@ -102,5 +103,17 @@ it("a countdown asks for a day, then counts to it under its own name", async () 
   await settle();
   expect(root.querySelector(".cd-fig")?.textContent).toBe("12 days to go");
   expect(root.querySelector('section.w[data-kind="countdown"]')?.getAttribute("aria-label")).toMatch(/^Lisbon/);
+  store.dispose();
+});
+
+it("a countdown added from the catalog asks for its day at once", async () => {
+  const { store } = await mount({ id: "k", ref: { t: "builtin", id: "clock" }, size: "s" }, {});
+  await act(async () => { store.editing.value = true; });
+  await settle();
+  await vi.waitFor(() => expect(button("Add Countdown")).toBeDefined());
+  await press("Add Countdown");
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"] input[type="date"]')).not.toBeNull());
+  expect(store.doc.value?.items).toHaveLength(2);
+  await act(async () => { modal.value = null; });
   store.dispose();
 });

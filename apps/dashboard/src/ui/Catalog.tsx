@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
-import { BUILTINS, builtinsFor } from "../core/builtins";
+import { BUILTINS, builtinSpec, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
 import { cellsFor } from "../core/grid";
 import { newKeys, noteSeen, readSeen, writeSeen } from "../core/newWidgets";
@@ -59,8 +59,11 @@ export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { c
   if (e.kind === "library") { store.say(`Install ${e.appName} first to use ${e.title}.`); return false; }
   if (!e.placements.includes("dashboard")) { store.say(`${e.title} is not available on the Dashboard.`); return false; }
   if (e.kind === "builtin") {
-    store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
+    const id = store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
     store.did(`${e.title} added to your dashboard.`);
+    // One that says nothing until it is filled in opens its settings at once.
+    const instance = builtinSpec(e.builtinId ?? "")?.own ? store.doc.value?.items.find((i) => i.id === id) : undefined;
+    if (instance) modal.value = { t: "settings", instance };
     return true;
   }
   return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;

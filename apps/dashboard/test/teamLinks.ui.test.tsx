@@ -348,7 +348,7 @@ it("long titles and right-to-left names keep to their own line", async () => {
 });
 
 it("the catalog offers it with a team only, and counts it as new only there", async () => {
-  localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify({ "b:greeting": 0, "b:needs-you": 0, "b:activity": 0, "b:links": 0, "b:clock": 0, "b:summary": 0, "b:today": 0, "b:capture": 0 }));
+  localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify({ "b:greeting": 0, "b:needs-you": 0, "b:activity": 0, "b:links": 0, "b:clock": 0, "b:summary": 0, "b:today": 0, "b:capture": 0, "b:countdown": 0 }));
   await mount({ team: false, items: [] });
   await now(() => { must(store).editing.value = true; });
   await vi.waitFor(() => expect(root.querySelector(".cat-card")).toBeTruthy());
