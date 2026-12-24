@@ -291,6 +291,46 @@ describe("writing", () => {
     expect(said()).toEqual(["Over to @Priya"]);
   });
 
+  it("lists the team's items for #, and sends the link of the one picked, drawn as the item", async () => {
+    note("launch"); note("budget", {}, "Spring budget"); note("done", { resolved: { by: "u_priya", byName: "Priya", at: 1 } }, "Spring cleaning"); note("map", {}, "Spring map");
+    await show(); await open();
+    await type(box(), "As in #spr"); await flush();
+    const list = must(sheet().querySelector('[role="listbox"]')), rows = [...list.querySelectorAll('[role="option"]')];
+    expect(list.getAttribute("aria-label")).toBe("Team items to add");
+    // Neither a settled discussion nor the item this one is about.
+    expect(rows.map((r) => r.querySelector(".idisc-cut")?.textContent).sort()).toEqual(["Spring budget", "Spring map"]);
+    expect(box().getAttribute("aria-activedescendant")).toBe(rows[0].id);
+    await type(box(), "As in #launch"); expect(sheet().querySelector('[role="listbox"]')).toBeNull();
+    await type(box(), "As in #");
+    await press(box(), "Escape"); expect(discussionSheet.value).not.toBeNull(); expect(sheet().querySelector('[role="listbox"]')).toBeNull();
+    await type(box(), "As in #budg"); await press(box(), "Enter");
+    expect(box().value).toBe("As in #Spring budget ");
+    // That Enter took the item and sent nothing.
+    expect(portal.convs.flatMap((c) => c.messages)).toEqual([]);
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe(`As in mini://open?app=${CANVAS}&item=budget&ws=ws`);
+    expect(said()).toEqual(["As in Spring budget · Canvas"]);
+    expect(must(sheet().querySelector(".idisc-item")).getAttribute("aria-label")).toBe("Open Spring budget in Canvas");
+  });
+
+  it("keeps the item picked when the comment becomes a question, and takes one in a hand-over's note", async () => {
+    note("launch"); note("budget", {}, "Spring budget");
+    const link = `mini://open?app=${CANVAS}&item=budget&ws=ws`;
+    await show(); await open();
+    await type(box(), "Is #bud"); await press(box(), "Tab"); await type(box(), `${box().value}fine?`);
+    await click(button("Ask with answers"));
+    const [a, b] = [...sheet().querySelectorAll<HTMLInputElement>(".idisc-answers input")];
+    await type(a, "Yes"); await type(b, "No"); await click(button("Ask"));
+    expect(String(portal.convs[0].messages[0].body).split("\n")[0]).toBe(`Is ${link} fine?`);
+    await open({ hand: true });
+    const field = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(field, "@pr"); await flush(200); expect(field.getAttribute("aria-expanded")).toBe("false");
+    await type(field, "See #bud"); await press(field, "Enter"); expect(field.value).toBe("See #Spring budget ");
+    await flush(200); await click(must([...sheet().querySelectorAll<HTMLInputElement>('.idisc-pick input[type="radio"]')].find((r) => r.closest("label")?.textContent?.includes("Priya"))));
+    await click(button("Hand over"));
+    expect(portal.convs[0].messages.at(-1)?.body).toContain(`See ${link}`);
+  });
+
   it("opened to mention somebody, puts them in the comment being written, once for each time it was asked", async () => {
     const priya = { id: "u_priya", name: "Priya" };
     await show(); await open({ mention: priya });

@@ -52,6 +52,7 @@ import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ContactPickMount } from "./ContactPick";
+import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
@@ -88,6 +89,7 @@ const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
+const ItemPick = lazyComponent(() => import("./ItemPick").then((m) => m.ItemPick));
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
@@ -111,6 +113,13 @@ const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher
 function DiscussionMount() {
   useEffect(() => whenIdle(wireDiscussions), []);
   return discussionSheet.value ? <ItemDiscussion /> : null;
+}
+
+/** Choosing one of the team's items for the app that asked, in any window that shows apps. */
+function ItemPickMount() {
+  useEffect(wireItemPick, []);
+  const at = itemPick.value;
+  return at && <ItemPick key={`${at.ctx.itemId} ${at.id}`} at={at} />;
 }
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
@@ -174,6 +183,7 @@ export function Overlays() {
       <MakeStackMount />
       <ProjectPickMount />
       <ContactPickMount />
+      <ItemPickMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />

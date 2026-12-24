@@ -125,11 +125,11 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   const id = useId();
   useEffect(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
   const change = (d: Partial<AskDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepAsk(t.ref, next); };
-  const at = useMentions({ t, item: t.item, field, words: { text: draft.text, picked: draft.people }, change: (d) => change({ text: d.text, people: d.picked }) });
+  const at = useMentions({ t, item: t.item, field, words: { text: draft.text, picked: draft.people, items: draft.items }, change: (d) => change({ text: d.text, people: d.picked, items: d.items }) });
   const ready = readyQuestion(draft.text, draft.answers, draft.several);
   const cancel = () => {
     // Only a question so far is a comment again, unless another one was begun.
-    if (!draft.answers.some((a) => a.trim()) && !draftOf(t.ref).text) { keepAsk(t.ref, null); keepDraft(t.ref, { text: draft.text, picked: draft.people }); }
+    if (!draft.answers.some((a) => a.trim()) && !draftOf(t.ref).text) { keepAsk(t.ref, null); keepDraft(t.ref, { text: draft.text, picked: draft.people, items: draft.items }); }
     onDone();
   };
   const go = async () => {

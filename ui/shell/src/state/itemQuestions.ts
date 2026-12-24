@@ -10,7 +10,7 @@ import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
 import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
-import { wireBody } from "./itemThreadLogic";
+import { wireBody, withLinks, type PickedLink } from "./itemThreadLogic";
 import { CORE } from "./layout";
 import { selfWindowId } from "./runtimeBus";
 import { eventTaps } from "./store";
@@ -180,14 +180,14 @@ export async function reopenQuestion(t: Thread, m: Message): Promise<string | nu
 
 // ---------------------------------------------------------------- asking, and the words kept for as long as the window lives
 
-export interface AskDraft { text: string; people: Person[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+export interface AskDraft { text: string; people: Person[]; items?: PickedLink[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
 const drafts = new Map<string, AskDraft>();
 export const askDraft = (ref: string): AskDraft | undefined => drafts.get(ref);
 export function keepAsk(ref: string, d: AskDraft | null): void { if (d && (d.text || d.answers.some(Boolean))) drafts.set(ref, d); else drafts.delete(ref); }
 
 /** Send a question to the discussion. The words stay in the draft when it did not go. */
 export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
-  const body = questionBody({ ...q, text: wireBody(q.text, d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
+  const body = questionBody({ ...q, text: wireBody(withLinks(q.text, d.items), d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
   drafts.set(t.ref, { ...d, sent: { body, clientId } });
   let made: Message | undefined;
   const said = await sendWords(t, d.people, body, clientId, (m) => { made = m; drafts.delete(t.ref); }, QUESTION_SUBJECT);
