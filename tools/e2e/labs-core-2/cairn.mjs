@@ -111,7 +111,7 @@ try {
   log("OFF Settings has Hand-off entry:", hoNav ? "FAIL (present)" : "PASS (absent)");
   await shot(page, "cairn-11-off-settings");
   await nav(/Privacy/); const pr = await text();
-  log("OFF Privacy receipt Cairn line:", /Cairn stones/i.test(pr) ? "FAIL (shown)" : "PASS (absent)");
+  log("OFF Privacy receipt Cairn line:", /Pane notes/i.test(pr) ? "FAIL (shown)" : "PASS (absent)");
   await shot(page, "cairn-12-off-privacy");
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   await openLabs(page);
@@ -119,6 +119,6 @@ try {
   await page.keyboard.press("Escape");
   await palette("Stones"); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
   const back = (await page.locator("[role=dialog]").first().allInnerTexts())[0] ?? "(none)";
-  log("ON-again dialog:", back.replace(/\n/g, " | ").slice(0, 300), "=>", /Come back|Put the stone back/.test(back) ? "PASS stored stones return (a reopened one as Put the stone back)" : "FAIL");
+  log("ON-again dialog:", back.replace(/\n/g, " | ").slice(0, 300), "=>", /Come back|Put the note back/.test(back) ? "PASS stored stones return (a reopened one as Put the note back)" : "FAIL");
   await shot(page, "cairn-13-on-again-stones");
 } finally { await s.close(); }
