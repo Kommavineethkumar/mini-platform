@@ -101,13 +101,13 @@ const words = async (v: string) => { await act(async () => { const i = field(); 
 const last = () => { const a = f.asked.at(-1); if (!a) throw new Error("nothing was asked"); return a; };
 const answer = async (text = ANSWER) => { await act(async () => { last().answer(text); }); await pause(20); };
 const button = (w: string | RegExp) => by<HTMLButtonElement>(".say button", w);
-const openSay = async () => { await chord("Y"); await vi.waitFor(() => expect(say()).not.toBeNull()); await pause(20); };
+const openSay = async () => { await chord("I"); await vi.waitFor(() => expect(say()).not.toBeNull()); await pause(20); };
 const askFor = async (v: string) => { await words(v); await key(field(), "Enter"); };
 
 it("off, there is no key, no row and no button, and nothing is read", async () => {
   await boot({});
   await feed(ran("make", "make: *** No rule\r\n", 2));
-  await chord("Y");
+  await chord("I");
   expect(root.querySelector(".say")).toBeNull();
   expect(by("button", "What went wrong?")).toBeUndefined();
   await press(by("button", "More"));

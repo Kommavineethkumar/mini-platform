@@ -17,7 +17,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
-    commands: ["⌘⇧O", "Ctrl+Shift+O"], sayIt: ["⌘⇧H", "Ctrl+Shift+H"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
+    commands: ["⌘⇧O", "Ctrl+Shift+O"], sayIt: ["⌘⇧I", "Ctrl+Shift+I"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
     runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"],
   };
   const v = L[sc];
@@ -57,7 +57,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   const shift = os === "mac" ? e.shiftKey : false;
   if (commandList && k === "o" && e.shiftKey) return "commands";
   if (k === "y" && e.shiftKey) return "runAgain"; // the key that does something once more in many apps
-  if (sayIt && k === "h" && e.shiftKey) return "sayIt";
+  if (sayIt && k === "i" && e.shiftKey) return "sayIt";
   if (os === "mac" && shift) {
     if (k === "a") return "askAgent";
     if (k === "g") return "findPrev";

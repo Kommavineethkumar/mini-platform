@@ -2204,7 +2204,7 @@ export const LABS: readonly Lab[] = [
     id: "termsay",
     name: "Say what you want done",
     sentence: "Say what you want in your own words, such as find files bigger than 100 MB here, and get a command to read, with what each unusual part means. When a command fails, What went wrong? explains it in plain words. Your own commands and the common failures need no model; for the rest, the one you chose in Settings › Models is asked when you press. Nothing runs until you press Enter.",
-    get where() { return `Terminal, More › Say what you want done…, or ${formatShortcut("Mod+Shift+H")}, and the button beside the status pill after a command fails`; },
+    get where() { return `Terminal, More › Say what you want done…, or ${formatShortcut("Mod+Shift+I")}, and the button beside the status pill after a command fails`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSayIt" },
   },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,

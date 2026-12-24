@@ -54,7 +54,7 @@ writeFileSync(join(W, "notes.txt"), "hello\n");
 writeFileSync(join(W, "test.js"), `console.log("  ok   adds an item\\n  FAIL price with tax\\n       expected 119, got 100\\n  API_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\\n\\n2 failed, 14 passed"); process.exit(1);\n`);
 mkdirSync(join(W, "src"), { recursive: true });
 
-const KEY = "Control+Shift+H";
+const KEY = "Control+Shift+I";
 const say = (f) => f.locator('.say[aria-label="Say what you want done"]'), wrong = (f) => f.locator('.say[aria-label="What went wrong"]');
 const screen = (f) => f.evaluate(() => { const rows = document.querySelectorAll(".pane-term:not(.hidden) .xterm-rows > div"); return [...rows].map((r) => r.textContent.replace(/\u00a0/g, " ").trimEnd()).join("\n"); });
 const until = async (what, fn, ms = 8000) => { const end = Date.now() + ms; let last; for (;;) { last = await fn().catch((e) => String(e)); if (last === true) return; if (Date.now() > end) throw new Error(`${what}: ${JSON.stringify(last)?.slice(0, 1500)}`); await new Promise((r) => setTimeout(r, 80)); } };

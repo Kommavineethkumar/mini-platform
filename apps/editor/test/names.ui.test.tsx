@@ -67,7 +67,7 @@ it("off: the keys are not taken, nothing shows and no other file is read", async
   await open("app.ts"); await caret("total(");
   mocks.read.mockClear(); mocks.list.mockClear();
   expect(await press("F12")).toBe(false);
-  expect(await press("F2")).toBe(false);
+  // F2 is left to renaming the file, as without the lab.
   expect(await press("ArrowLeft", { altKey: true })).toBe(false);
   expect([card(), panel()]).toEqual([null, null]);
   expect(mocks.read).not.toHaveBeenCalled();

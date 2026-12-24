@@ -6,3 +6,5 @@
 .ed-keys :is(dt, dd):nth-last-child(-n + 2) { border-bottom: 0; }
 .ed-keys dt { padding-right: var(--sp-3); }
 .ed-keys dd { justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); }
+.ed-keys-tab { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(30px * var(--text-scale)); font-size: var(--fs-body); }
+.ed-keys-tab + h3 { margin-top: var(--sp-3); }
