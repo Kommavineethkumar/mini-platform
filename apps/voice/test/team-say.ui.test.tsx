@@ -31,11 +31,11 @@ const { openSayTeam } = await import("../src/session/sayTeam");
 const { openHandoffTeam } = await import("../src/session/handoffTeam");
 await import("../src/ui/Debrief");
 
-let root: HTMLElement, net: ReturnType<typeof portal>, voice = fakeVoice(), hasTts = true, settings: Record<string, unknown> = {};
+let root: HTMLElement, net: ReturnType<typeof portal>, voice = fakeVoice(), hasTts = true, listeners: unknown[] = [], settings: Record<string, unknown> = {};
 const settled = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const host = () => ({
   platform: { webSpeech: null, tts: hasTts ? voice.tts : null, now: () => Date.now(), after: (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } },
-  agentInstalled: () => true, refreshAgent: async () => true, speech: async () => ({ listeners: [], speakers: hasTts ? [{ id: "openai", kind: "openai", name: "OpenAI", model: "tts" }] : [] }), packs: async () => { throw new Error("none"); }, browserVoice: hasTts,
+  agentInstalled: () => true, refreshAgent: async () => true, speech: async () => ({ listeners, speakers: hasTts ? [{ id: "openai", kind: "openai", name: "OpenAI", model: "tts" }] : [] }), packs: async () => { throw new Error("none"); }, browserVoice: hasTts,
 }) as unknown as Host;
 let theHost: Host;
 const draw = () => act(() => render(<Main host={theHost} settings={{ current: readSettings(settings) }} />, root));
@@ -63,7 +63,7 @@ const readOut = async () => { await act(async () => { await voice.end(); }); awa
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: 1_700_000_600_000 });
-  root = document.createElement("div"); document.body.append(root); net = portal(); voice = fakeVoice(); hasTts = true;
+  root = document.createElement("div"); document.body.append(root); net = portal(); voice = fakeVoice(); hasTts = true; listeners = [];
   settings = {}; h.kv.clear(); h.shown = []; h.did = []; h.calls = []; h.state = emptyVoiceSession(); h.answers = { reading: { ok: true } };
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); document.body.textContent = ""; vi.useRealTimers(); });
@@ -73,7 +73,7 @@ describe("saying something to the team", () => {
     await show(); await press("Debrief");
     expect(messages().textContent).toContain("No messages yet.");
     await press("Say something to the team");
-    expect(dialog()?.textContent).toContain("Everyone in Design can read it, with your name, also when it is for one person. Only the words go, never a recording.");
+    expect(dialog()?.textContent).toContain("Everyone in Design can read it, with your name, also when it is for one person. They get only the words, never a recording.");
     h.answers.dictate = { n: 1 }; h.answers.dictated = { text: "The room moved to for." };
     await press("Speak");
     await session({ n: 1, phase: "listening", interim: "The room" });
@@ -96,6 +96,14 @@ describe("saying something to the team", () => {
     await write(box(), "Half a thought"); await press("Keep for later");
     await press("Talk"); await press("Debrief"); await press("Finish your message");
     expect(box().value).toBe("Half a thought"); expect(net.rows.size).toBe(0);
+  });
+
+  it("says who gets the recording to write it down, before anybody speaks, and nothing where that is this computer", async () => {
+    listeners = [{ id: "oa", kind: "openai", name: "OpenAI", model: "whisper-1", auto: true }];
+    await show(); await press("Debrief"); await press("Say something to the team");
+    expect(dialog()?.textContent).toContain("OpenAI writes down what you say. The recording is sent there."); expect(h.calls).toEqual([]);
+    await press("Cancel"); listeners = [{ id: "on-device", kind: "local_speech", model: "parakeet", auto: true }, ...listeners];
+    await press("Say something to the team"); expect(dialog()?.textContent).not.toContain("The recording is sent there.");
   });
 
   it("does not send a secret, and says so beside the words", async () => {
@@ -284,6 +292,22 @@ describe("what is new, all of it", () => {
     // The session is told who has the voice and nothing of what is said, so none of it can reach the Agent or Recent.
     expect(JSON.stringify(h.calls)).not.toMatch(/Lunch|export|rota|runbook/); expect(new Set(h.calls.map(([n]) => n))).toEqual(new Set(["reading"]));
     await act(() => render(null, root)); await show(); await press("Debrief"); expect(button("Listen to what is new")).toBeUndefined();
+  });
+
+  it("reads a long handoff whole, so that it is heard and not offered again", async () => {
+    await shares({ ...NOTES, summary: Array.from({ length: 40 }, (_, i) => `Point ${i} ${"and more ".repeat(20)}`) });
+    await show(); await press("Debrief"); await press("Listen to what is new");
+    let all = ""; while (voice.now) all += ` ${await hear()}`;
+    expect(all).toContain("Point 39"); expect(all).toContain("Call the vendor.");
+    expect(root.querySelector(".ho-new")).toBeNull(); expect(button("Listen to what is new")).toBeUndefined(); expect(player().textContent).toContain("That was the handoff from Kim");
+  });
+
+  it("stands before the box to write in, but does not push that away under somebody who types", async () => {
+    const before = () => !!(player().compareDocumentPosition(must(root.querySelector('[aria-label="Debrief text"]'))) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const { kim, key } = await shares(); await show(); await press("Debrief"); expect(before()).toBe(true);
+    await write(must(root.querySelector<HTMLTextAreaElement>('[aria-label="Debrief text"]')), "We met"); expect(before()).toBe(true);
+    await act(async () => { await kim.stop(key); }); await settled(); expect(root.querySelector(".li-now")).toBeNull();
+    await act(async () => { await kim.share("k2", NOTES); }); await settled(); expect(before()).toBe(false);
   });
 
   it("does not call a handoff heard that was skipped or stopped, and an opened one is not offered again", async () => {

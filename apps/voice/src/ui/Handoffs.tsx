@@ -37,11 +37,11 @@ const WHY = { mine: "You took this", forMe: "For you", free: "Free to take", que
 const MARK = { mine: "user", forMe: "user", free: "hand", question: "chat" } as const;
 const pointKey = (p: Pick<OpenPoint, "handoff" | "point">) => `${p.handoff}~${p.point}`;
 
-/** What this person can do in all the handoffs, what is theirs first, each line leading to its place in its handoff. Not shown while nothing was asked of anybody. */
+/** What this person can do in all the handoffs, what is theirs first, each line leading to its place in its handoff. Only there while there is something (`hasOpen`). */
 export function StillOpen({ v, back, onOpen }: { v: HandoffsView; /** Where the person came back from: that line gets the keyboard. */ back: { key: string; point?: string } | null; onOpen: (key: string, point: string) => void }) {
   const [all, setAll] = useState(false);
   const root = useRef<HTMLElement>(null), listEl = useRef<HTMLUListElement>(null);
-  const { points, others } = useMemo(() => stillOpen(v.list), [v.list]);
+  const points = useMemo(() => stillOpen(v.list), [v.list]);
   const mine = points.filter((p) => p.why === "mine" || p.why === "forMe").length;
   // What is this person's own is never behind "Show more".
   const few = Math.max(FEW, mine), rows = all ? points : points.slice(0, few);
@@ -49,30 +49,26 @@ export function StillOpen({ v, back, onOpen }: { v: HandoffsView; /** Where the 
   const lines = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-flip-key]") ?? [])];
   useLayoutEffect(() => { if (back?.point) lines().find((el) => el.dataset.flipKey === `${back.key}~${back.point}`)?.querySelector<HTMLElement>("button")?.focus(); }, []);
   // A line goes when a teammate takes or finishes it: the keyboard goes to the one in its place.
-  useKeepFocus(root, ({ at }) => lines()[at]?.querySelector<HTMLElement>("button") ?? root.current?.querySelector<HTMLElement>("#ho-open-title"), { rows: ".ho-list li" });
+  useKeepFocus(root, ({ at }) => lines()[at]?.querySelector<HTMLElement>("button") ?? document.querySelector<HTMLElement>("#ho-open-title, #ho-home-title"), { rows: ".ho-list li" });
   return (
     <section ref={root} class="ho-home" aria-labelledby="ho-open-title">
       <div class="hist-head"><h2 class="cap" id="ho-open-title" tabIndex={-1}>Still open</h2></div>
       {mine > 0 && <p class="sub">{count(mine, "task")} for you</p>}
-      {rows.length === 0 && <p class="sub">{others === 0 ? "Every question has an answer and every task is done." : `Nothing is waiting for you. ${others === 1 ? "1 task for someone else is" : `${others} tasks for other people are`} not done yet.`}</p>}
-      {rows.length > 0 && (
-        <ul ref={listEl} class="vcard ho-list">
-          {rows.map((p) => (
-            <li key={pointKey(p)} data-flip-key={pointKey(p)}>
-              <ListRow wrap lead={<Icon name={MARK[p.why]} />} onClick={() => onOpen(p.handoff, p.point)}
-                title={<span class="ho-title" dir="auto">{p.text}</span>}
-                sub={<span class="ho-from">{WHY[p.why]}{p.waiting && ` · ${WAITING}`} · <bdi>{p.from}</bdi></span>} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul ref={listEl} class="vcard ho-list">
+        {rows.map((p) => (
+          <li key={pointKey(p)} data-flip-key={pointKey(p)}>
+            <ListRow wrap lead={<Icon name={MARK[p.why]} />} onClick={() => onOpen(p.handoff, p.point)}
+              title={<span class="ho-title" dir="auto">{p.text}</span>}
+              sub={<span class="ho-from">{WHY[p.why]}{p.waiting && ` · ${WAITING}`} · <bdi>{p.from}</bdi></span>} />
+          </li>
+        ))}
+      </ul>
       {points.length > few && <Button size="sm" kind="ghost" class="msg-all" icon={all ? "up" : "down"} label={all ? "Show fewer that are still open" : `Show ${points.length - few} more that are still open`} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${points.length - few} more`}</Button>}
     </section>
   );
 }
-/** Whether anything was asked of anybody that this person may do. */
-export const hasOpen = (v: HandoffsView) => v.phase === "open" && v.status !== "access-removed" && v.canWrite && v.list.some((h) => h.questions.length + h.tasks.length > 0);
-
+/** Whether there is anything left that this person may do. */
+export const hasOpen = (v: HandoffsView) => v.phase === "open" && v.status !== "access-removed" && v.canWrite && stillOpen(v.list).length > 0;
 
 // ------------------------------------------------------------------ the list
 
