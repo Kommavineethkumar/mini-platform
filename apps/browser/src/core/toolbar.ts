@@ -366,7 +366,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web, MENU_RECIPE), ...when(i.web && i.makeApp, MENU_MAKE_APP), ...when(own && i.practice, MENU_PRACTICE), ...when(i.agentStorage, MENU_AGENT_STORAGE),
     ],
     save: [
-      ...when(i.web, MENU_NOTE_PAGE, MENU_TAKE_NOTES), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
+      ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
       ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
@@ -383,7 +383,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.detailsRow, { id: DETAILS_ROW, label: i.detailsRow, icon: "user" }),
       ...when(i.web && i.siteSearch, { id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" }),
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
-      ...when(i.web, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
+      ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...MENU_SELECTION),
     snooze: when(i.canSnooze, ...MENU_SNOOZE),
