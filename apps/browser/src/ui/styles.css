@@ -631,7 +631,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .agent-bar .sub { white-space: normal; }
   .agent-bar .err { max-width: 100%; }
   .agent-bar .ab-actions { flex-basis: 100%; justify-content: flex-end; }
-  .omni-warn,   /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
+  .omni-warn { display: none; }
+  /* The question keeps the first line to itself; its answers sit under it at the end, not squeezed beside a thin column of words. */
   .prompt-bar { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15) var(--sp-2); padding-block: var(--sp-2); }
   .prompt-bar > .prompt-t { flex: 1 1 calc(100% - var(--sp-10)); }
   .prompt-bar > .prompt-rem { margin-right: auto; }
