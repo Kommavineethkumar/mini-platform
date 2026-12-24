@@ -902,3 +902,9 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .sw-say { flex: 1; min-width: 0; }
 @media (max-width: 480px) { .sw-more { margin-left: 0; } }
 .sw-found { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+/* Windows contrast themes take fills and shadows away: these groups had no edge there, a saved routine's card among them. */
+@media (forced-colors: active) { .rc-list > :not(.st-fold), .rc-app, .rc-group, .rc-older, .ri-intro, .rd-diff, .rc-step-refs, .rc-finds, .pkl-rows, .rq-list, .pv-paper { border: 1px solid CanvasText; } .rc-finds .pv-paper { border: 0; } }
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
