@@ -88,6 +88,15 @@ it("moves nobody's page: one quiet line, then joining and leaving are one press 
   expect(round.update).not.toHaveBeenCalled();
 });
 
+it("one thing above the form at a time: while a round goes on, what my last check-in left waits", async () => {
+  state.updates = [post("m1", NOW - 60_000, body("", "- Plan the launch", ""), me), ...state.updates];
+  await mount(App, { labsLeftOff: true });
+  expect(root.textContent).toContain("Pick up where you left off");
+  await goes();
+  expect(line()).toBe("Asha is going round the check-ins. Join");
+  expect(root.textContent).not.toContain("Pick up where you left off");
+});
+
 it("is led from the keyboard, and only by whoever leads", async () => {
   await mount(App);
   await goes();
