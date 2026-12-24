@@ -82,12 +82,12 @@ another app sees and changes **only the watches it made**. The owner is the host
 
 | Action | Input | Answer |
 | --- | --- | --- |
-| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady}`. Sets nothing up |
+| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady, quietUntil}`. Sets nothing up. `quietUntil`: when the person's quiet hours end, or null outside them |
 | `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
-| `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches, quietUntil}`, those with a problem first. `quietUntil`: when the person's quiet hours end, or null outside them |
+| `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |

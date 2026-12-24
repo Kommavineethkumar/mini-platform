@@ -2701,7 +2701,7 @@
       "title": "Say what a page watch would look for",
       "description": "Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up.",
       "input": {"type": "object", "properties": {"ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}}},
-      "output": {"type": "object", "properties": {"rule": {"type": "object"}, "means": {"type": "string"}, "needsModel": {"type": "boolean"}, "modelReady": {"description": "Whether a model is set up; null when none is needed"}}},
+      "output": {"type": "object", "properties": {"rule": {"type": "object"}, "means": {"type": "string"}, "needsModel": {"type": "boolean"}, "modelReady": {"description": "Whether a model is set up; null when none is needed"}, "quietUntil": {"description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."}}},
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -2751,7 +2751,7 @@
       "title": "List watched pages",
       "description": "The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. Give id, url or ref for one of them. Another app gets only the watches it made.",
       "input": {"type": "object", "properties": {"id": {"type": "string"}, "url": {"type": "string"}, "ref": {"type": "string"}}},
-      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."}}, "quietUntil": {"description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."}}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "reads": "sealed",
       "handler": "worker"

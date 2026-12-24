@@ -204,10 +204,14 @@ function onlyMini(ctx: Ctx): void {
 // ------------------------------------------------------------------ the actions
 
 export const watchActions = {
-  /** What Mini makes of the words, before anything is set up. */
+  /**
+   * What Mini makes of the words, before anything is set up. `quietUntil`: when the person's quiet hours end if they are on now, so an app
+   * that tells of its own watches can keep to them. Here and not with the list, which holds private content: another app's background run
+   * would raise a question to the person each time it read that.
+   */
   async "browser.watch.plan.v1"(input: { ask?: unknown } | undefined, ctx: Ctx) {
     const ask = textOf(input?.ask, "ask", ASK_MAX), rule = ruleOf(ask), needsModel = rule.kind === "meaning";
-    return { rule, means: ruleWords(rule, ask), needsModel, modelReady: needsModel ? await modelReady(ctx) : null };
+    return { rule, means: ruleWords(rule, ask), needsModel, modelReady: needsModel ? await modelReady(ctx) : null, quietUntil: quietUntil(Date.now(), readPrefs(ctx.settings).quiet) };
   },
 
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
@@ -297,14 +301,11 @@ export const watchActions = {
     return { removed: removed === true };
   },
 
-  /**
-   * Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest.
-   * `quietUntil`: when the person's quiet hours end if they are on now, so an app that tells of its own watches can keep to them.
-   */
+  /** Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest. */
   async "browser.watch.list.v1"(input: { id?: unknown; url?: unknown; ref?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), url = input?.url === undefined ? undefined : watchUrl(input.url);
     const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
-    return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map(shown), quietUntil: quietUntil(Date.now(), readPrefs(ctx.settings).quiet) };
+    return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map(shown) };
   },
 
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */

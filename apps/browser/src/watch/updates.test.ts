@@ -160,7 +160,7 @@ describe("who may ask", () => {
 
 describe("an app that tells of its own watches", () => {
   it("learns when the person's quiet hours end, and that there are none", async () => {
-    const trips = { kind: "app", appId: "dev.mini.trips" }, ask = (h: ReturnType<typeof host>) => watchActions["browser.watch.list.v1"]({}, h.ctx(trips)).then((r) => r.quietUntil);
+    const trips = { kind: "app", appId: "dev.mini.trips" }, ask = (h: ReturnType<typeof host>) => watchActions["browser.watch.plan.v1"]({}, h.ctx(trips)).then((r) => r.quietUntil);
     expect(await ask(host())).toBeNull();
     clock = at(2, "04:30");
     expect(await ask(host())).toBe(at(2, "08:00"));
