@@ -150,6 +150,15 @@ describe("safe areas and the viewport (NU5)", () => {
     expect(decls("styles.css", ".lightbox img").get("max-height")).toContain("var(--vvh)");
   });
 
+  it("leaves a dialog's height to the kit, which ends it inside its pane and above the keyboard: a page's own limit once put Save below the window", () => {
+    const own = [...RULES].flatMap(([file, rules]) => rules.filter((r) => /\.mini-dialog$/.test(r.selector) && r.decls.has("max-height")).map((r) => `${file}: ${r.selector}`));
+    expect(own).toEqual([]);
+    for (const r of tokens.filter((r) => r.selector === ".mini-dialog" && r.decls.has("max-height"))) {
+      expect(r.decls.get("max-height")).toContain("calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))");
+      expect(r.decls.get("max-height")).toContain("calc(100% - var(--dlg-top) - 12px - var(--bottom-inset))");
+    }
+  });
+
   it("starts measuring the keyboard before the first paint", () => {
     const main = read("main.tsx");
     expect(main.indexOf("installViewport();")).toBeGreaterThan(0);
