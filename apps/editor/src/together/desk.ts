@@ -323,6 +323,8 @@ export class Desk {
 
   /** Close a joined text, with its tab. */
   leaveText(id: string): void { const s = this.sessions.get(id); if (s && !s.info.mine) this.host.closeTab(s.path); }
+  /** A teammate's text in which this person has words that nobody else has yet: closing it would lose them. */
+  holds(path: string): boolean { return [...this.sessions.values()].some((s) => s.path === path && !s.info.mine && (s.holding || s.aside !== null)); }
   /** The Editor closed the tab of `path`. */
   tabClosed(path: string): void {
     const s = [...this.sessions.values()].find((x) => x.path === path);

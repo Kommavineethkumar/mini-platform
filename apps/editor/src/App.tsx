@@ -1131,7 +1131,7 @@ export function App() {
     const t = tabsRef.current.find(x => x.path === path);
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
-    const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
+    const dirty = t.live ? !!together.now.current?.holds(path) : buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
     if (dirty) setConfirmClose({ path });
     else doClose(path);
   };
@@ -2509,7 +2509,7 @@ export function App() {
   const together = useTogether({
     view: () => view.current, front: () => activeRef.current, state: stateOf, change: changeBuffer, workspace: () => wsRef.current,
     tab: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); return t?.kind === "text" ? { path: t.path, name: t.name, file: !t.draft && !t.unavailable && saved.current.has(t.path) } : null; },
-    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab: doClose,
+    open: (path) => openFile(path), addTab: addLiveTab, show: (path) => activate(path), closeTab,
     saveCopy: (path) => setSaveAs({ token: Symbol(), path, name: tabsRef.current.find((t) => t.path === path)?.name ?? "", closeAfter: false, copy: true }),
   }, active);
   /** The last commit is a choice only where there is one. */
@@ -3037,9 +3037,9 @@ export function App() {
         </Dialog>
       )}
       {confirmClose && (
-        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => resolveClose(confirmClose, "cancel")}
+        <Dialog title={`Save changes to ${closingName}?`} sub={closingTab?.live ? "Your teammates don't have the last of what you typed. It will be lost if you don't save a copy." : "Your edits will be lost if you don't save them."} width={420} onClose={() => resolveClose(confirmClose, "cancel")}
           footer={<><Button kind="danger" onClick={() => resolveClose(confirmClose, "discard")}>Don't save</Button><Button onClick={() => resolveClose(confirmClose, "cancel")}>Cancel</Button>
-            <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>Save</Button></>}>
+            <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>{closingTab?.live ? "Save a copy…" : "Save"}</Button></>}>
           {closingDir && <span class="muted">In {closingDir}</span>}
         </Dialog>
       )}
