@@ -2,6 +2,7 @@
 // way to the full page. The same feed as the Diagnostics page, drawn for 200 px of width.
 import { Banner } from "@mini/kit";
 import { bytes, cpu as pct, clock } from "../core/format";
+import { loadStatus } from "../core/status";
 import type { Live } from "../live";
 import { Spark } from "./Spark";
 import { TakenNote } from "./Taken";
@@ -12,10 +13,12 @@ export function Compact({ live, openDiagnostics, openLibrary }: { live: Live; op
   const s = live.snap;
   if (!s && live.taken) return <main class="sm compact"><TakenNote live={live} compact openLibrary={openLibrary} /></main>;
   if (!s) return <main class="sm compact"><p class="muted t-meta" role={live.error ? "alert" : "status"}>{live.error ?? "Reading how much Mini uses…"}</p></main>;
+  const status = loadStatus(s);
   const tail = live.hist.slice(-30);
   const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
   return (
     <main class="sm compact" aria-label="Mini's resource use" data-mini-region="status" data-mini-region-label="System status">
+      {!live.taken && <p class="c-answer" data-busy={status.busy ? "" : undefined} title={status.why}><span class="sm-dot" aria-hidden="true" />{status.busy ? `Busy. ${status.why}` : status.label}</p>}
       <div class="c-row">
         <div><div class="c-l">Processor</div><div class="c-v num">{pct(s.totals.cpu)}</div></div>
         <Spark values={tail.map((p) => p.cpu)} max={Math.max(10, peak((p) => p.cpu) * 1.1)} width={96} height={28} />

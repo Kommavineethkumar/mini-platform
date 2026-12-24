@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
-import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
+import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
@@ -305,7 +305,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           {!taken && (!busyNote.note || busyNote.note.over) && <p class="sm-answer" data-busy={answer.busy ? "" : undefined}><span class="sm-dot" aria-hidden="true" /><b>{answer.busy ? "Mini is busy right now." : "Mini is running smoothly."}</b> <span>{answer.busy ? `${answer.why} It often passes by itself.` : ""}</span></p>}
           <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
         </div>
-        <div ref={headActs} class="row-gap">
+        <div ref={headActs} class="row-gap" data-two={pond ? "" : undefined}>
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Picture" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           <PageMore rows={moreRows} />
         </div>
@@ -334,10 +334,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <PondSection snap={snap} hist={hist} view={shown} nameOf={nameOf} onNumbers={(id) => { setView("numbers"); setFocusGroup(id); }} />
       ) : <>
       <dl class="tiles">
-        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={<><span class="whole">of one core,</span> <span class="whole">{plural(snap.host.cores, "core")} in this computer</span></>} spark={cpuSpark} />
-        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={<><span class="whole">of {bytes(snap.host.totalMemoryBytes)},</span> <span class="whole">{plural(snap.totals.processes, "process", "processes")}</span></>} spark={memSpark} />
+        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={<><span class="whole">of one core,</span> <span class="whole">{share(snap.totals.cpu, snap.host.cores * 100)} of this computer</span></>} title={`This computer has ${plural(snap.host.cores, "core")}`} spark={cpuSpark} />
+        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={<><span class="whole">{share(snap.totals.rssBytes, snap.host.totalMemoryBytes)} of {bytes(snap.host.totalMemoryBytes)},</span> <span class="whole">{plural(snap.totals.processes, "process", "processes")}</span></>} spark={memSpark} />
         <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
-        <Tile label="Health" value={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? "Slow" : "Good"} caption={<>answers in {snap.health.eventLoopLagMs} ms</>} title="Event loop lag" />
+        <Tile label="Health" value={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? "Slow" : "Good"} caption={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? `takes ${Math.round(snap.health.eventLoopLagMs)} ms to answer` : "answers right away"} title={`Event loop lag: ${snap.health.eventLoopLagMs} ms`} />
       </dl>
 
       <section class="card" aria-label="Memory right now">
