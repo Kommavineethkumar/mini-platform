@@ -113,6 +113,54 @@ it("a busy day: requests open their card, runs and places open as their sidebar 
   expect(sb.command.mock.calls).toEqual([[expect.objectContaining({ id: "run:a" }), "activate"], [expect.objectContaining({ id: "n1" }), "activate"]]);
 });
 
+const CREATIVE = "dev.mini.creative";
+const session = (id: string, start: number, end: number, over: Partial<SbEntry> = {}): SbEntry => ({
+  appId: CREATIVE, id, kind: "item", title: id, subtitle: "Brainstorm", lastActiveAt: NOW - 3_600_000, time: { start: NOW + start * 60_000, end: NOW + end * 60_000 }, ...over,
+});
+const seen = () => rows("now").map((r) => [r.dataset.state, ...[".home-row-title", ".home-row-sub", ".home-state"].map((s) => r.querySelector(s)?.textContent)]);
+/** The shared clock ticks (the sidebar's half minute); nothing else runs. */
+const tick = (min: number) => act(() => { vi.setSystemTime(NOW + min * 60_000); now.value = Date.now(); });
+
+it("a session that is on now or about to start is a row to join, once, with Creative closed", () => {
+  apps.value = [app(AGENT, "Agent", "agent"), app(CREATIVE, "Creative")];
+  sb.entries.value = [run("a", true), session("Copy review", 5, 65, { subtitle: "Review" }), session("Names", -18, 12), session("Private one", -1, 9, { private: true })];
+  show();
+  expect(seen()).toEqual([
+    ["live", "Names", "Creative · Brainstorm · 12 min left", "Join"],
+    ["soon", "Copy review", "Creative · Review", "In 5 min"],
+    ["working", "Task a", "Agent", "Working"],
+  ]);
+  expect(rows("recent")).toEqual([]);
+  expect(root.textContent).not.toContain("Private one");
+  expect(root.querySelector(".home [role=status]")?.textContent).toBe("");
+  act(() => { rows("now")[0]?.click(); });
+  expect(sb.command.mock.calls).toEqual([[expect.objectContaining({ id: "Names" }), "activate"]]);
+});
+
+it("a session comes, counts down and goes with the clock, then is a place to go back to", () => {
+  apps.value = [app(CREATIVE, "Creative")];
+  sb.entries.value = [session("Names", 20, 50)];
+  show();
+  expect([seen(), rows("recent").length]).toEqual([[], 1]);
+  tick(6);
+  expect([seen().map((r) => r[3]), rows("recent").length]).toEqual([["In 14 min"], 0]);
+  tick(20);
+  expect(seen()).toEqual([["live", "Names", "Creative · Brainstorm · 30 min left", "Join"]]);
+  tick(49);
+  expect(seen()[0]?.[2]).toBe("Creative · Brainstorm · 1 min left");
+  tick(50);
+  expect([sections(), rows("recent").length]).toEqual([["recent", "apps"], 1]);
+});
+
+it("a session open in the pane beside the page is not offered again", () => {
+  apps.value = [app(CREATIVE, "Creative")];
+  layout.value = { mode: 2, items: [{ id: "v1", appId: CREATIVE, viewId: "main", slot: "pane", col: 1 }] } as ShellLayout;
+  sb.entries.value = [session("Names", -5, 12, { state: { active: true } }), session("Copy review", -5, 20)];
+  show();
+  expect(seen().map((r) => r[1])).toEqual(["Copy review"]);
+  expect(rows("recent")).toEqual([]);
+});
+
 it("a very busy day shows the first few and offers the rest in place", () => {
   sb.entries.value = Array.from({ length: NOW_SHOWN + 2 }, (_, i) => run(`r${i}`, true));
   show();
@@ -136,12 +184,12 @@ it("only the first empty pane is the home page; an app opens in the pane it was 
 });
 
 it("presenting takes every title off the page", () => {
-  sb.entries.value = [run("a", true), note];
+  sb.entries.value = [run("a", true), note, session("Names", -5, 12)];
   pendingRequests.value = [request as never];
   show();
   act(() => { presenting.value = true; });
   expect(sections()).toEqual(["apps"]);
-  expect(root.textContent).not.toMatch(/Launch plan|Task a|checklist/);
+  expect(root.textContent).not.toMatch(/Launch plan|Task a|checklist|Names/);
 });
 
 it("a request the page is showing has no toast on top of it; it gets one when the page goes", () => {

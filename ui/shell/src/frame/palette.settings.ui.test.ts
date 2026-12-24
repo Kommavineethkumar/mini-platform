@@ -87,10 +87,10 @@ describe("a setting in the launcher", () => {
     labWipe.value = true;
     await open("wipe to dark theme");
     expect(titles()[0]).toBe("Dark mode");
-    expect(titles()).not.toContain("Wipe to dark theme");
+    expect(titles()).not.toContain("Sweep to dark theme");
     act(() => { launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { "command:theme.wipe": "wp" } }; });
     await type("wp");
-    expect(words(chosen())[0]).toBe("Wipe to dark theme");
+    expect(words(chosen())[0]).toBe("Sweep to dark theme");
   });
 
   it("has its name in Settings when it is pinned", async () => {

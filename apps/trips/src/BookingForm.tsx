@@ -39,7 +39,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const askWho = !!trip.shared && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
   const me = people.find((p) => p.you)?.id ?? "", was = booking && (booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
   const [its, setIts] = useState<string[]>(booking?.for ?? []), were = useRef(its), moved = its.join() !== were.current.join();
-  const { busy, error, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}), ...(moved ? { for: its } : {}) }));
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(people.length && by !== was ? { bookedBy: by } : {}), ...(moved ? { for: its } : {}) }));
   const first = useRef(v), startMe = useRef(onlyMe), { leave, question } = useLeave(!!found || JSON.stringify(v) !== JSON.stringify(first.current) || onlyMe !== startMe.current || moved || (!claim && by !== (was ?? me)), onClose);
   const codeRow = useRef<HTMLDivElement>(null);
   useEffect(() => { if (claim) codeRow.current?.querySelector("input")?.focus(); }, []);
@@ -59,7 +59,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
           </div>
         </div>}
         <div class="tr-row tr-row-title">
-          <Field label="Title" value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus={!claim} />
+          <Field label="Title" {...wrong(v.title)} value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus={!claim} />
           <Select label="Kind" value={v.type} onChange={(type) => { setChosen(true); set("type")(type); }} options={BOOKING_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
         </div>
         <fieldset class="tr-row"><legend class="lbl">{words.start}</legend>
@@ -85,7 +85,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
           </div>
         </Disclosure>
         {!trip.from && !v.from && <p class="hint">A booking with a day also shows on the plan.</p>}
-        <ErrorNote error={error} />
+        <ErrorNote id={errorId} error={error} />
       </div>
       {question}
     </Dialog>

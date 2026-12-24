@@ -62,7 +62,7 @@ describe("bindings and dispatch", () => {
     expect(on.find((b) => b.cmd === "pane.focus.3")).toMatchObject({ chord: "Hyper+3", builtin: false });
   });
 
-  it("leaves default keys to the shell, runs moved keys and Hyper chords, and passes a key whose action moved away", () => {
+  it("leaves default keys to the shell, runs moved keys and Hyper shortcuts, and passes a key whose action moved away", () => {
     const moved = assign({}, "togglePalette", "key", "Mod+J", mac);
     const list = bindings(moved, macH);
     expect(dispatchFor("Mod+J", list, "mac")).toEqual({ kind: "run", cmd: "togglePalette" });
@@ -241,7 +241,7 @@ describe("catalog and map", () => {
     expect(findActions(cat, "zzz")).toEqual([]);
   });
 
-  it("lights each Hyper chord on what it acts on, and pane chords only on panes the window has", () => {
+  it("lights each Hyper shortcut on what it acts on, and pane chords only on panes the window has", () => {
     const labels = mapLabels(bindings({}, macH), cat, 3);
     const chords = labels.map((l) => l.chord);
     expect(chords).toContain("Hyper+3");
