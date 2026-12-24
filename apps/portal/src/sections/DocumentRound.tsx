@@ -93,7 +93,7 @@ export function AskForm({ team, detail, st, refresh, tell: first, onClose }: Tur
         : !rows.length ? <p>{tell ? "Those who looked before are no longer in this project." : "Nobody else in this project can answer a review yet."}</p> : <>
           {tell && <TextArea label={`What changed in revision ${latest}? (optional)`} rows={2} value={changed} maxLength={LINE_MAX} disabled={busy} onInput={(v) => { setChanged(v); clear(); }} />}
           {(!tell || rows.length > 1) && <fieldset class="pt-doc-people"><legend class="lbl">{tell ? "Who to tell" : "Who should look at it?"}</legend>
-            <div>{rows.map((p) => <Checkbox key={p.id} label={p.name} sub={p.sub} checked={picked.has(p.id)} disabled={busy} onChange={(on) => { clear(); pick((was) => { const next = new Set(was); if (on) next.add(p.id); else next.delete(p.id); return next; }); }} />)}</div>
+            <div class={rows.length > 7 ? "pt-doc-many" : undefined}>{rows.map((p) => <Checkbox key={p.id} label={p.name} sub={p.sub} checked={picked.has(p.id)} disabled={busy} onChange={(on) => { clear(); pick((was) => { const next = new Set(was); if (on) next.add(p.id); else next.delete(p.id); return next; }); }} />)}</div>
           </fieldset>}
           {open.length > 0 && <p class="muted">{open.map((r) => `${plural(r.open, "note")} from ${r.name} ${r.open === 1 ? "is" : "are"} still open.`).join(" ")}</p>}
         </>}
