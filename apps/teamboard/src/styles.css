@@ -262,6 +262,8 @@ select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; pa
 .tb-mention-new { color: var(--progress-ink); font-weight: var(--fw-medium); }
 .tb-mention-row > .btn { flex: none; margin-left: auto; }
 .collab-disclosure > summary { cursor: pointer; min-height: var(--icon-hit); display: inline-flex; align-items: center; gap: var(--sp-1); }
+/* In the head it is a button like the inbox beside it: round corners for its focus ring, and as wide as it is tall when only the clock shows. */
+.tb-team > .collab-disclosure > summary { justify-content: center; min-width: var(--icon-hit); border-radius: var(--r-md); }
 .collab-disclosure[open] > :not(summary) { margin: var(--sp-1) 0; }
 @media (max-width: 720px) { .tb-team > .collab-disclosure > summary > span, .tb-team-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 

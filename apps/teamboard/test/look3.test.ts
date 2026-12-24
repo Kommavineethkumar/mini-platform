@@ -19,3 +19,7 @@ it("keeps the faces of who has a card open above the card under it", () => {
 it("gives the count's place in a narrow head to the teammates who are here", () => {
   expect(css).toMatch(/@media \(max-width: 480px\) \{ \.tb-head-count:has\(~ \.tb-team > \.presence-stack\) \{ display: none/);
 });
+
+it("gives Recent activity in the head a full place to press and round corners for its focus ring", () => {
+  expect(css).toMatch(/\.tb-team > \.collab-disclosure > summary \{[^}]*min-width: var\(--icon-hit\); border-radius: var\(--r-md\)/);
+});
