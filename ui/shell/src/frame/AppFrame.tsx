@@ -54,6 +54,7 @@ import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/anno
 import { moltHeld } from "../state/molt";
 import { notePaneVersion } from "../state/moltShell";
 import { buildOf, mustSaveFirst, SAVE_MS } from "../state/updateHold";
+import { tellToSave } from "./tellToSave";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
@@ -211,9 +212,9 @@ export function AppFrame(props: AppFrameProps) {
     const go = () => { savedFor.current = next; letGo((n) => n + 1); };
     const ctx = frameById(item.id);
     if (!ctx?.ready) { go(); return; } // nothing is running that could save
-    post(ctx, { type: "lifecycle", state: "discarding" });
-    const t = setTimeout(go, SAVE_MS);
-    return () => clearTimeout(t);
+    let t: ReturnType<typeof setTimeout> | undefined, gone = false;
+    void tellToSave(ctx, item.viewId, surface).then(() => { if (!gone) t = setTimeout(go, SAVE_MS); });
+    return () => { gone = true; clearTimeout(t); };
   }, [saving, next, item.id]);
   if (!binding.current || (!isParked && !held && !saving)) {
     binding.current = { app, context: contextOverride ?? activeContext.value };
