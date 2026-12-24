@@ -77,6 +77,9 @@
   margin-bottom: var(--sp-35);
   font-size: var(--fs-sm);
 }
+/* A group of an action's inputs: the inspector's hairline box, not the browser's grooved frame. */
+.studio-inspector fieldset { min-width: 0; margin: 0 0 var(--sp-35); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.studio-inspector fieldset > legend { padding: 0 var(--sp-05); font-size: var(--fs-sm); }
 .studio-panes h3 {
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
