@@ -100,7 +100,8 @@ export function readDay(text: string, clock: Clock): string | undefined {
     const month = m + (span[2] === "month" ? n : 12 * n), last = new Date(y, month, 0).getDate();
     return dayOf(new Date(y, month - 1, Math.min(d, last)).getTime());
   }
-  if (said === "next week") return from(7 - into);
+  // The Monday of it, also where the week begins on a Sunday.
+  if (said === "next week") return from(7 - into + ((8 - clock.firstDay) % 7));
   if (said === "next month") return dayOf(new Date(y, m, 1).getTime());
   if (said === "next year") return exact(y + 1, 1, 1);
   if (/^(?:this |end of (?:the |this )?)week$/.test(said)) return from(weekday <= 5 ? 5 - weekday : 7 - weekday);

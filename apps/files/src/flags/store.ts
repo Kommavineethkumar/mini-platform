@@ -36,11 +36,26 @@ export async function changeMark(kv: Kv, workspace: string | undefined, { path, 
     return "done";
   } catch { return "failed"; }
 }
-/** Many of them, a few at a time. Answers how each went, in the same order. */
-export async function changeMarks(kv: Kv, workspace: string | undefined, changes: readonly Change[]): Promise<Said[]> {
-  const out: Said[] = new Array(changes.length);
+/** Many changes in one step, where the host can: all of them, or none when one record is not what it was. Undefined where it cannot. */
+export type Batch = (checks: Record<string, unknown>, entries: Record<string, unknown>, deleteKeys: string[], workspace: string | undefined) => Promise<boolean | undefined>;
+const BATCH = 240, FEW = 4;
+/** Many of them. Answers how each went, in the same order. A batch in which something changed meanwhile goes one by one, so only that one is left. */
+export async function changeMarks(kv: Kv, workspace: string | undefined, changes: readonly Change[], batch?: Batch): Promise<Said[]> {
+  const out: Said[] = new Array(changes.length), single: number[] = [];
+  for (let from = 0; from < changes.length; from += BATCH) {
+    const some = changes.slice(from, from + BATCH), each = () => { for (let i = 0; i < some.length; i++) single.push(from + i); };
+    if (!batch || !kv.getMany || some.length <= FEW) { each(); continue; }
+    try {
+      const keys = some.map((c) => markKey(c.path)), raws = await kv.getMany<unknown>(keys, workspace), had = (key: string) => Object.hasOwn(raws, key) && raws[key] !== null && raws[key] !== undefined;
+      if (new Set(keys).size < keys.length || some.some((c, i) => !sameMark(had(keys[i] ?? "") ? readMark(keys[i] ?? "", raws[keys[i] ?? ""]) : undefined, c.was))) { each(); continue; }
+      const entries: Record<string, unknown> = {}, gone: string[] = [];
+      some.forEach((c, i) => { const key = keys[i] ?? ""; if (c.next) entries[key] = c.next; else gone.push(key); });
+      if (await batch(Object.fromEntries(keys.map((key) => [key, had(key) ? { present: true, value: raws[key] } : { present: false }])), entries, gone, workspace)) for (let i = 0; i < some.length; i++) out[from + i] = "done";
+      else each();
+    } catch { each(); }
+  }
   let at = 0;
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, changes.length) }, async () => { while (at < changes.length) { const i = at++, change = changes[i]; if (change) out[i] = await changeMark(kv, workspace, change); } }));
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, single.length) }, async () => { while (at < single.length) { const i = single[at++] ?? 0, change = changes[i]; if (change) out[i] = await changeMark(kv, workspace, change); } }));
   return out;
 }
 /** A small list or record, changed as it is stored now. */

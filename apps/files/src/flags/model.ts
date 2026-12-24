@@ -58,6 +58,8 @@ export const sameMark = (a: Mark | undefined, b: Mark | undefined): boolean => a
 
 export const inTrash = (path: string): boolean => path.startsWith(`${TRASH_DIR}/`);
 export const leaf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+/** A name for a line of its own: a long one is cut in the middle, so its ending stays. */
+export const short = (path: string): string => { const name = [...leaf(path)]; return name.length > 44 ? `${name.slice(0, 28).join("")}…${name.slice(-14).join("")}` : name.join(""); };
 export const placeOf = (path: string): string => parentPath(path) || "Workspace";
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 

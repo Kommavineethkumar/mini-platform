@@ -24,6 +24,9 @@ describe("a day in plain words", () => {
     expect(day("Freitag", { locale: "de-DE" })).toBe("2026-12-25"); expect(day("12. Januar", { locale: "de-DE" })).toBe("2027-01-12"); expect(day("morgen", { locale: "de-DE" })).toBe("2026-12-25");
     expect(day("12 de enero de 2027", { locale: "es-ES" })).toBe("2027-01-12"); expect(day("friday", { locale: "ja-JP" })).toBe("2026-12-25"); expect(day("3/2", { locale: "en-US" })).toBe("2027-03-02");
   });
+  it("next week is its Monday, also where weeks begin on a Sunday", () => {
+    expect(day("next week", { firstDay: 7 })).toBe("2026-12-28"); expect(day("next week", { firstDay: 7, now: new Date(2026, 11, 27).getTime() })).toBe("2027-01-04"); expect(day("next week", { firstDay: 6 })).toBe("2026-12-28");
+  });
   it("a month from the last of January is the last of February", () => { expect(day("in a month", { now: new Date(2027, 0, 31).getTime() })).toBe("2027-02-28"); });
   it("says how near it is, neutrally", () => {
     const say = (d: string) => dueWords(d, clock);
@@ -139,7 +142,7 @@ it("a mark that changed meanwhile is not written over", async () => {
 });
 
 describe("a file that is no longer there", () => {
-  const list = (fake: ReturnType<typeof fakeCtx>) => (folder: string) => worker["files.list.v1"]({ path: folder, includeHidden: true }, fake.ctx);
+  const list = (fake: ReturnType<typeof fakeCtx>) => async (folder: string) => worker["files.list.v1"]({ path: folder, includeHidden: true }, fake.ctx);
   const look = async (fake: ReturnType<typeof fakeCtx>, marks: Mark[], over = list(fake)) => { const out = new Map<string, Seen>(); await lookAt(marks, { list: over, stopped: () => false, found: (part) => { for (const [k, v] of part) out.set(k, v); } }); return out; };
   it("is told from one that is, one whose capitals changed, and a folder that cannot be read", async () => {
     const t = setUp(["a/here.pdf", "a/Plan.md", "b/x"], []);

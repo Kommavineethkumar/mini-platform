@@ -7,7 +7,7 @@ import type { Change, Said } from "./store";
 import { dueWords, fullDay, type Clock } from "./day";
 import { NamesForm } from "./MarkForm";
 import { MarkShape } from "./MarkShape";
-import { groupMarks, inTrash, leaf, MARKS, nameOf, placeOf, plural, type Mark, type MarkId, type Names } from "./model";
+import { groupMarks, inTrash, leaf, MARKS, nameOf, placeOf, plural, short, type Mark, type MarkId, type Names } from "./model";
 import { lookAt, seek, type Lead, type Seen, type Trail } from "./seek";
 
 /** What stays as it was while Files is open. */
@@ -128,7 +128,7 @@ export function MarkedPanel({ host }: { host: PageHost }) {
       for (const { m } of moved) { known.current.delete(m.path); found.delete(m.path); }
       setTrails((t) => new Map([...t, ...found]));
       const to = lost.length === 1 ? moved[0]?.changes[0]?.path : undefined, some = moved.length > 0;
-      const words = [to ? `Found “${leaf(to)}” in ${placeOf(to)}.` : some ? `Found ${moved.length.toLocaleString("en-US")} of ${lost.length.toLocaleString("en-US")}.` : "", moved.length < lost.length && !whole ? "Not every folder could be looked at." : ""].filter(Boolean).join(" ");
+      const words = [to ? `Found “${short(to)}” in ${placeOf(to)}.` : some ? `Found ${moved.length.toLocaleString("en-US")} of ${lost.length.toLocaleString("en-US")}.` : "", moved.length < lost.length && !whole ? "Not every folder could be looked at." : ""].filter(Boolean).join(" ");
       if (some) setLast({ words, changes: moved.flatMap((p) => p.changes) });
       setSaid(words || "Not found by its name and size.");
     } catch { if (live.current) setSaid("Files could not look through this workspace. Try again."); }
@@ -137,7 +137,7 @@ export function MarkedPanel({ host }: { host: PageHost }) {
   const use = async (m: Mark, lead: Lead) => {
     const changes = follow(m, lead);
     if ((await host.change(changes)).some((s) => s !== "done") || !live.current) return;
-    took(m.path); const words = `The mark is on “${leaf(lead.path)}” now.`; setLast({ words, changes }); setSaid(words); focusNear(0);
+    took(m.path); const words = `The mark is on “${short(lead.path)}” now.`; setLast({ words, changes }); setSaid(words); focusNear(0);
   };
 
   const row = (m: Mark) => {
@@ -146,23 +146,22 @@ export function MarkedPanel({ host }: { host: PageHost }) {
       const trail = trails.get(m.path), busy = seeking.includes(m.path);
       return <li key={m.path} class="flag-item flag-lost" data-path={m.path}>
         <MarkShape mark={m.mark} size={12} />
-        <div class="flag-what"><bdi class="flag-name" title={m.path}>{name}</bdi><span class="flag-sub">No longer in <bdi>{placeOf(m.path)}</bdi></span>
+        <div class="flag-what"><bdi class="flag-name" title={m.path}>{name}</bdi><span class="flag-sub flag-away">No longer in <bdi>{placeOf(m.path)}</bdi></span>
           {trail && !trail.leads.length && <span class="flag-sub">Nothing here has its name or its size.</span>}
           {trail && trail.leads.length > 0 && <ul class="flag-leads">{trail.leads.map((lead) => <li key={lead.path}><span><bdi title={lead.path}>{leaf(lead.path) === name ? placeOf(lead.path) : lead.path}</bdi><small>{lead.why}</small></span><Button size="sm" label={`Use ${lead.path}`} onClick={() => void use(m, lead)}>Use this one</Button></li>)}</ul>}
           <div class="flag-acts">{busy ? <span class="flag-busy"><Spinner size={12} label="" /> Looking…</span> : !trail && <Button size="sm" label={`Find ${name}`} onClick={() => void find([m])}>Find it</Button>}
-            <Button size="sm" kind="ghost" label={`Remove the mark of ${name}`} onClick={() => void remove(m, `The mark of “${name}” is removed.`)}>Remove mark</Button></div></div>
+            <Button size="sm" label={`Remove the mark of ${name}`} onClick={() => void remove(m, `The mark of “${short(name)}” is removed.`)}>Remove mark</Button></div></div>
       </li>;
     }
     return <li key={m.path} class={`flag-item${host.selection === m.path ? " open" : ""}`} data-path={m.path}>
       <button type="button" class="flag-open" title={m.path} aria-current={host.selection === m.path ? "true" : undefined} onClick={() => host.open(m)}>
         <MarkShape mark={m.mark} size={12} />
         <span class="flag-what"><bdi class="flag-name">{name}</bdi>
-          <span class="flag-sub">{by === "mark" ? null : <span class="flag-in-words">{nameOf(m.mark, names)}</span>}{m.words && <bdi>{m.words}</bdi>}</span>
-          <span class="flag-sub flag-where"><span class="sr-only">In </span><bdi>{placeOf(m.path)}</bdi>{m.kind === "dir" && <span>Folder</span>}</span></span>
+          <span class="flag-sub">{by === "day" && <span>{nameOf(m.mark, names)}</span>}{m.words && <bdi>{m.words}</bdi>}<span class="flag-where"><span class="sr-only">in </span><bdi>{placeOf(m.path)}</bdi></span></span></span>
         {late && <span class="flag-day-said" data-past={late.endsWith("late") ? "" : undefined} title={m.day && fullDay(m.day, clock)}>{late}</span>}
       </button>
       <span class="flag-tools"><IconButton icon="edit" size={14} label={`Change the mark on ${name}`} haspopup="dialog" onClick={(e) => host.edit(m, e.currentTarget as HTMLElement)} />
-        <IconButton icon="check" size={15} label={`Done with ${name}`} title="Done" onClick={() => void remove(m, `“${name}” is done.`)} /></span>
+        <IconButton icon="check" size={15} label={`Done with ${name}`} title="Done" onClick={() => void remove(m, `“${short(name)}” is done.`)} /></span>
     </li>;
   };
   let room = more;
@@ -170,13 +169,13 @@ export function MarkedPanel({ host }: { host: PageHost }) {
   return <section ref={box} class={`flags-page${host.covered ? " hidden-narrow" : ""}`} aria-label="Marked files" data-mini-region="marked" data-mini-region-label="Marked files" onKeyDown={onKey}>
     <header class="flags-top"><h2>Marked</h2>{all.length > 0 && <span class="flags-count">{all.length.toLocaleString("en-US")}</span>}<span class="toolbar-grow" />
       {all.length > 0 && <Segmented label="Group by" kind="choice" value={by} onChange={(v) => { setBy(v); setMore(ROWS); }} items={[{ value: "day", label: "By day" }, { value: "mark", label: "By mark" }]} />}
-      {all.length > 0 && <IconButton icon="edit" label="Change the names of the marks" haspopup="dialog" expanded={!!naming} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNaming({ x: Math.max(0, r.right - 280), y: r.bottom + 4 }); }} />}
+      {all.length > 0 && <IconButton icon="tag" label="Names of the marks" haspopup="dialog" expanded={!!naming} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNaming({ x: Math.max(0, r.right - 280), y: r.bottom + 4 }); }} />}
       <IconButton icon="x" label="Close and show the files" onClick={host.close} /></header>
     {used.length > 1 && <ChipGroup class="flags-chips" label="Show one mark">{used.map((m) => <Chip key={m.id} lead={<MarkShape mark={m.id} />} pressed={filter === m.id} count={m.n.toLocaleString("en-US")} onClick={() => { setOnly(filter === m.id ? undefined : m.id); setMore(ROWS); }}>{nameOf(m.id, names)}</Chip>)}</ChipGroup>}
     <span class="sr-only" role="status">{said}</span>
     {all.length === 0 ? <div class="flags-body"><EmptyPanel size="compact" icon="flag" title="Nothing is marked" body="Choose “Mark…” in a file’s menu to find it here again." action={{ label: "Show the files", onClick: host.close }} /></div>
       : <div class="flags-body flag-rows mini-scroll-fade">
-        {gone.length > 1 && <div class="flags-gone"><span>{plural(gone.length, "marked file is", "marked files are")} not where they were.</span>{seeking.length ? <span class="flag-busy"><Spinner size={12} label="" /> Looking…</span> : <Button size="sm" onClick={() => void find(gone)}>Find them</Button>}</div>}
+        {gone.length > 1 && <div class="flags-gone"><span>{plural(gone.length, "marked file is", "marked files are")} not where they were.</span>{seeking.length ? <span class="flag-busy"><Spinner size={12} label="" /> Looking…</span> : <Button size="sm" onClick={() => void find(gone)}>{gone.every((m) => trails.has(m.path)) ? "Look again" : "Find them"}</Button>}</div>}
         {groups.map((g) => { const items = g.items.slice(0, Math.max(0, room)); room -= g.items.length; return items.length > 0 && <section key={g.id} aria-label={g.title}>
           <h3>{g.mark && <MarkShape mark={g.mark} />}{g.title}<span class="num">{g.items.length.toLocaleString("en-US")}</span></h3><ul>{items.map(row)}</ul></section>; })}
         {total > more && <p class="flags-more"><LinkButton onClick={() => setMore((n) => n + ROWS)}>{`Show ${Math.min(ROWS, total - more).toLocaleString("en-US")} more`}</LinkButton></p>}

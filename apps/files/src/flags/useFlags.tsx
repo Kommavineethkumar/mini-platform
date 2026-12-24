@@ -12,8 +12,8 @@ import { dueWords, fullDay, isNear, type Clock } from "./day";
 import type { PageHeld, PageHost } from "./MarkedPanel";
 import type { MarkFormProps } from "./MarkForm";
 import { MarkShape } from "./MarkShape";
-import { addLately, cleanDraft, countInside, FLAGS_KEY, inTrash, LATELY_KEY, leaf, MARK_PREFIX, markWords, nameOf, NAMES_KEY, readLately, readNames, type Draft, type Mark, type Names } from "./model";
-import { changeMarks, changeValue, loadMarks, type Change, type Said } from "./store";
+import { addLately, cleanDraft, countInside, FLAGS_KEY, inTrash, LATELY_KEY, leaf, MARK_PREFIX, markWords, nameOf, NAMES_KEY, readLately, readNames, short, type Draft, type Mark, type Names } from "./model";
+import { changeMarks, changeValue, loadMarks, type Batch, type Change, type Said } from "./store";
 import "./flags.css";
 
 const MarkedPanel = lazyPanel(() => import("./MarkedPanel").then((m) => m.MarkedPanel));
@@ -74,6 +74,7 @@ function useClock(on: boolean): Clock {
   }, [on, now]);
   return useMemo(() => ({ now, firstDay: firstDayOf(localeNow()), locale: localeNow() }), [now]);
 }
+const batch: Batch = (checks, entries, deleteKeys, expectedWorkspace) => mini.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys, ...(expectedWorkspace ? { expectedWorkspace } : {}) }).then((r) => r?.swapped, () => undefined);
 const NOTHING: ReadonlyMap<string, Mark> = new Map();
 
 export function useFlags(needs: FlagNeeds): Flags {
@@ -111,7 +112,7 @@ export function useFlags(needs: FlagNeeds): Flags {
   useEffect(() => { setAsking(undefined); undoable.current = undefined; }, [workspace]);
 
   const change = async (changes: Change[]): Promise<Said[]> => {
-    const at = mini.context?.workspace, out = await changeMarks(mini.kv, at, changes);
+    const at = mini.context?.workspace, out = await changeMarks(mini.kv, at, changes, batch);
     if (at === mini.context?.workspace) {
       setKept((k) => {
         if (!k || k.workspace !== at) return k;
@@ -146,7 +147,7 @@ export function useFlags(needs: FlagNeeds): Flags {
     setAsking(undefined);
     void change(changes).then((out) => {
       const n = out.filter((s) => s === "done").length, said = nameOf(clean.mark, names);
-      if (!did(changes, out, n === 1 && items.length === 1 ? `Marked ${leaf(items[0]?.path ?? "")}: ${said}` : `Marked ${n.toLocaleString("en-US")} ${n === 1 ? "item" : "items"}: ${said}`)) return;
+      if (!did(changes, out, n === 1 && items.length === 1 ? `Marked ${short(items[0]?.path ?? "")}: ${said}` : `Marked ${n.toLocaleString("en-US")} ${n === 1 ? "item" : "items"}: ${said}`)) return;
       done?.();
       const lately = (value: unknown) => addLately(readLately(value), clean);
       setKept((k) => k && { ...k, lately: lately(k.lately) });
@@ -156,7 +157,7 @@ export function useFlags(needs: FlagNeeds): Flags {
   const unmark = (path: string) => {
     const was = marksNow.current.get(path);
     setAsking(undefined);
-    if (was) { const changes = [{ path, was, next: undefined }]; void change(changes).then((out) => did(changes, out, `${leaf(path)} is done`)); }
+    if (was) { const changes = [{ path, was, next: undefined }]; void change(changes).then((out) => did(changes, out, `${short(path)} is done`)); }
   };
   const setNames = (next: Names) => {
     const clean = readNames({ names: next });
@@ -227,7 +228,7 @@ export function useFlags(needs: FlagNeeds): Flags {
       const m = path ? marks.get(path) : undefined;
       if (!m) return null;
       return <div class="flag-line" role="group" aria-label="Mark" data-mini-region="preview/mark" data-mini-region-label="Mark">
-        <MarkShape mark={m.mark} size={12} /><p><strong>{nameOf(m.mark, names)}</strong>{m.words && <bdi>{m.words}</bdi>}{m.day && <span class="flag-line-day" title={fullDay(m.day, clock)}>{dueWords(m.day, clock)}</span>}</p>
+        <MarkShape mark={m.mark} size={12} /><p><strong>{nameOf(m.mark, names)}</strong>{m.day && <span class="flag-line-day" title={fullDay(m.day, clock)}>{dueWords(m.day, clock)}</span>}{m.words && <bdi>{m.words}</bdi>}</p>
         <Button size="sm" kind="ghost" haspopup="dialog" onClick={(e) => ask([m], e.currentTarget as HTMLElement)}>Change</Button>
         <Button size="sm" onClick={() => { unmark(m.path); setTimeout(() => document.querySelector<HTMLElement>('.preview-head [aria-haspopup="menu"]')?.focus({ preventScroll: true }), 0); }}>Done</Button></div>;
     },
