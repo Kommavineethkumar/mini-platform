@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   kvReads: 0,
   workspace: "w1",
   onContext: new Set<() => void>(),
+  files: [] as string[],
+  listed: [] as string[],
 }));
 
 vi.mock("@mini/sdk", async () => ({
@@ -36,6 +38,7 @@ vi.mock("@mini/sdk", async () => ({
     theme: "light", view: { params: {}, slot: "full-page" }, get context() { return { workspace: h.workspace }; },
     get settings() { return h.settings; },
     kv: { get: async () => { h.kvReads++; return null; }, set: async () => {} },
+    fs: { list: async (folder: string) => { h.listed.push(folder); return h.files.map((name) => ({ name, kind: "file", size: 1, mtime: 1 })); } },
     on: (name: string, cb: (v: unknown) => void) => {
       if (name === "context") { h.onContext.add(cb as () => void); return () => { h.onContext.delete(cb as () => void); }; }
       if (name !== "settings") return () => {};
@@ -344,6 +347,23 @@ describe("what changed between two PDFs", () => {
     expect(panel()?.textContent).toContain("No changes were found in the text that was compared.");
     expect(panel()?.textContent).toContain("No text was found on 1 page of the earlier version, so nothing on it was compared.");
     expect(panel()?.textContent).not.toContain("say the same thing");
+  });
+
+  it("offers the other versions in the same folder first, named by their files", async () => {
+    const read = other([PAY], [LAW]);
+    vi.spyOn(session(), "inThisWorkspace").mockReturnValue(true);
+    h.files = ["deal.pdf", "Deal 2026 (final).pdf", "Dealer list.pdf", "deal.csv"];
+    h.library = [{ path: "Deal 2026 (final).pdf", title: "Deal" }, { path: "old/a.pdf", title: "First" }];
+    try {
+      await set({ labsCompare: true });
+      expect(h.listed).toEqual([]);
+      await openMore(COMPARE);
+      await vi.waitFor(() => expect([...must(panel()).querySelectorAll("h3")].map((e) => e.textContent)).toEqual(["In the same folder", "Or a recent PDF"]));
+      expect(h.listed).toEqual(["/workspace"]);
+      expect(rows().map((r) => r.querySelector(".cmp-doc")?.textContent)).toEqual(["Deal 2026 (final)", "First"]);
+      await press(rows()[0]);
+      expect(read).toHaveBeenCalledWith({ path: "Deal 2026 (final).pdf" }, expect.anything());
+    } finally { h.files = []; h.listed.length = 0; }
   });
 
   it("asks again for recent PDFs in another workspace, and does not wait for ever on one put away", async () => {
