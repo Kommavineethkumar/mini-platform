@@ -1,7 +1,7 @@
 // Start from your tasks (Labs): the list under the Start button. And the link from a block to the task it came from, picked
 // from that list or handed over by another app, which works whether or not the lab is on.
 import { mini } from "@mini/sdk";
-import { LinkButton } from "@mini/kit";
+import { Disclosure, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkOf, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
 import { changeKey, readKey } from "./store";
@@ -11,7 +11,7 @@ export const here = (): TaskPlace | undefined => placeOf(mini.context);
 type Read = { kind: "none" } | { kind: "failed" } | { kind: "tasks"; tasks: OfferedTask[]; place: TaskPlace };
 
 /** The person's own open tasks. Mounted only while no block runs, so nothing is asked during one. */
-export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** Tasks another card shows already. */ hidden?: (task: OfferedTask) => boolean; /** Another number after Focus changed a task: the list is read again. */ changed?: number; onPick: (task: OfferedTask, place: TaskPlace) => void }) {
+export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** One row until it is opened: something else speaks under the timer (underTimer.ts). */ folded?: boolean; /** Tasks another card shows already. */ hidden?: (task: OfferedTask) => boolean; /** Another number after Focus changed a task: the list is read again. */ changed?: number; onPick: (task: OfferedTask, place: TaskPlace) => void }) {
   const [read, setRead] = useState<Read>({ kind: "none" });
   const [shown, setShown] = useState(FIRST_TASKS);
   const turn = useRef(0);
@@ -60,8 +60,7 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** Ta
   if (tasks.length === 0) return null;
   const now = Date.now(), rest = tasks.length - shown;
   const showMore = () => { focusAt.current = shown; setShown(shown + MORE_TASKS); };
-  return <section class="lab-tasks" aria-labelledby="focus-tasks-h">
-    <h3 id="focus-tasks-h">Your open tasks</h3>
+  const body = <>
     <ul ref={list}>
       {tasks.slice(0, shown).map((t) => <li key={t.id}>
         <button type="button" class="lab-task" disabled={props.disabled} aria-pressed={props.pickedId === t.id} title={t.title} onClick={() => props.onPick(t, read.place)}>
@@ -71,6 +70,11 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** Ta
       </li>)}
     </ul>
     {rest > 0 && <LinkButton tone="muted" onClick={showMore}>Show more</LinkButton>}
+  </>;
+  if (props.folded) return <Disclosure class="lab-tasks-fold" title={<>Your open tasks <span class="planned-count">{tasks.length}</span></>}><div class="lab-tasks">{body}</div></Disclosure>;
+  return <section class="lab-tasks" aria-labelledby="focus-tasks-h">
+    <h3 id="focus-tasks-h">Your open tasks</h3>
+    {body}
   </section>;
 }
 

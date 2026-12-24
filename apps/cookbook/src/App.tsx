@@ -2,26 +2,36 @@
 // through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
 import { Button, Dialog, EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
-import { call, type Desk, type ToastExtra, type Undo, words } from "./api";
+import { call, type Desk, type Done, type ToastExtra, type Undo, words } from "./api";
 import { CookView } from "./CookView";
 import { addDays, dayOf, WEEK } from "./days";
-import type { DishRow } from "./dish";
+import { type DishRow, findDishes } from "./dish";
 import { DishesPage } from "./DishesPage";
+import { DishesTab, ShareDishesDialog, type TeamActs } from "./DishesTab";
 import { DishForm } from "./DishForm";
 import { DishPage } from "./DishPage";
+import { ExportDialog } from "./ExportDialog";
+import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
-import { makeNote, openNote, useNotes } from "./neighbours";
+import { everyWeek, makeNote, openNote, useEveryWeek, useNotes } from "./neighbours";
 import { focusSoon } from "./parts";
 import { PlanDialog, type Side } from "./PlanDialog";
+import { useRowStops } from "./rowStops";
 import { SAMPLES } from "./samples";
 import { readSent, type Sent } from "./sent";
 import { counted } from "./sentences";
 import { SharedDish } from "./SharedDish";
 import { sharedTitle, ShoppingTab } from "./ShoppingTab";
+import { useReminder } from "./RemindDialog";
+import { TeamDishPage } from "./TeamDish";
+import { type TeamRow, teamRow, toPlan } from "./teamDishes";
 import { useDinners } from "./useDinners";
+import { useNotEaten } from "./useNotEaten";
 import { useSharedList } from "./useSharedList";
+import { useTrips } from "./useTrips";
+import { GONE_DISH, keepDish, useTeamDishes } from "./useTeamDishes";
 import { useTeam } from "./useTeamRoom";
 import { ownWeek, WeekTab } from "./WeekTab";
 import type { ListOut, WeekOut } from "./worker";
@@ -33,15 +43,22 @@ type Screen =
   | { at: "cook"; id: string; servings?: number }
   /** The dish of a dinner on the team's week. */
   | { at: "dinner"; id: string; servings?: number }
-  | { at: "cook dinner"; id: string; dish: DishOut }
+  /** One of the dishes the team keeps together. */
+  | { at: "team dish"; id: string; servings?: number }
+  /** A shared dish, and where it was opened. */
+  | { at: "cook shared"; id: string; dish: DishOut; from: "dinner" | "team dish" }
   /** `id`: change this dish. `paste`: begin with a whole recipe as text. `sent`: handed over by another app; `turn` tells one from the next. */
   | { at: "form"; id?: string; paste?: boolean; sent?: Sent; turn?: number };
 interface Data { dishes: DishRow[]; tags: { name: string; count: number }[]; week: WeekOut; list: ListOut }
 
 const TABS = [{ value: "dishes", label: "Dishes" }, { value: "week", label: "This week" }, { value: "shopping", label: "Shopping" }] as const;
+/** The tab of each thing the team shares, by the name Mini knows it under. */
+const SHARED_TABS: Partial<Record<string, Tab>> = { shopping: "shopping", dinners: "week", dishes: "dishes" };
 const isTab = (v: unknown): v is Tab => TABS.some((t) => t.value === v);
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
+/** What the SDK and teamCopy.ts keep of the team's rooms. */
+const BESIDE = /^(collab\/|me:)/;
 let ids = 0;
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
@@ -69,24 +86,34 @@ export function App() {
   const [data, setData] = useState<Data | null>(null), [error, setError] = useState("");
   /** Goes up whenever something may have changed: an open dish reads itself again. */
   const [stamp, setStamp] = useState(0);
-  const [planning, setPlanning] = useState<{ id: string; name: string; serves: number } | null>(null);
+  /** Recipes coming in or going out as a file; `dish`: only this one. */
+  const [files, setFiles] = useState<{ way: "import" } | { way: "export"; dish?: { id: string; name: string } } | null>(null);
+  const [planning, setPlanning] = useState<{ id: string; name: string; serves: number; /** One of the team's: it can only go on the shared week. */ team?: true } | null>(null);
+  /** Asking before dishes go to the team: those the person chooses, or the one it was opened from. */
+  const [sharing, setSharing] = useState<{ one?: { id: string; name: string } } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const [place, setPlace] = useState(mini.context?.workspace), [picked, setSide] = useState<Side | null>(null), side: Side = picked ?? "yours";
-  const from = addDays(today, weeksAway * WEEK), team = useTeam(place), shared = useSharedList(team, today), dinners = useDinners(team, shared, from, today);
+  const [place, setPlace] = useState(mini.context?.workspace), [picked, setSide] = useState<Side | null>(null);
+  const from = addDays(today, weeksAway * WEEK), team = useTeam(place), shared = useSharedList(team, today), pot = useTeamDishes(team), eaters = useNotEaten(team), trips = useTrips(team, today), dinners = useDinners(team, shared, pot, eaters, from, today);
+  const potDishes = pot?.dishes, planned = dinners?.all, me = pot?.me ?? "";
+  const teamRows = useMemo(() => findDishes((potDishes ?? []).map((d) => teamRow(d, planned ?? [], me, today))) as TeamRow[], [potDishes, planned, me, today]);
+  // Until they pick, the dishes of the team when they have none of their own.
+  const side: Side = picked ?? (tab === "dishes" && data && !data.dishes.length && teamRows.length ? "shared" : "yours");
   const root = useRef<HTMLDivElement>(null), asked = useRef(0), workspace = useRef(mini.context?.workspace);
   useKeepFocus(root);
+  useRowStops(root);
   /** What another part of Mini asked to open while a dish was being written: it waits for an answer. */
   const [held, setHeld] = useState<{ screen: Screen; tab?: Tab } | null>(null), unsaved = useRef(false);
-  const notes = useNotes(), noting = useRef(false);
-  const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); if (on) setTab(on); go(to); };
-  // A teammate's link to the shared list, the shared week or one dinner of it.
-  useEffect(() => mini.shared?.onOpen((key) => {
-    const dinner = /^dinner:([A-Za-z0-9_-]{1,60})$/.exec(key)?.[1];
-    if (key !== "shopping" && key !== "dinners" && !dinner) return;
-    const to: Parameters<typeof arrive>[0] = { screen: dinner ? { at: "dinner", id: dinner } : { at: "tab" }, tab: key === "shopping" ? "shopping" : "week" };
+  const notes = useNotes(), weekly = useEveryWeek(), reminding = useReminder(), noting = useRef(false);
+  const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); setSharing(null); if (on) setTab(on); go(to); };
+  // A teammate's link to the shared list, the shared week, the shared dishes, or one of either.
+  const shareTo = (key: string): void => {
+    const [, kind, id = ""] = /^(dinner|dish):([A-Za-z0-9_-]{1,60})$/.exec(key) ?? [], on = kind === "dinner" ? "week" : kind === "dish" ? "dishes" : SHARED_TABS[key];
+    if (!on) return;
+    const to: Parameters<typeof arrive>[0] = { screen: kind === "dinner" ? { at: "dinner", id } : kind === "dish" ? { at: "team dish", id } : { at: "tab" }, tab: on };
     setSide("shared");
     if (unsaved.current) setHeld(to); else arrive(to);
-  }), []);
+  };
+  useEffect(() => mini.shared?.onOpen(shareTo), []);
 
   const wanted = useRef(from);
   wanted.current = from;
@@ -106,22 +133,29 @@ export function App() {
     let timer: ReturnType<typeof setTimeout>;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
     const offs = [
-      mini.on("storage.changed", soon), mini.on("events.lagged", soon), mini.on("visibility", (visible) => { if (visible) soon(); }),
+      // What is kept of the team's rooms beside it is no news of one's own cookbook. While rooms open that is written many times
+      // over, and each time the page would ask for all of it again.
+      mini.on("storage.changed", (e) => { if (typeof e?.key !== "string" || !BESIDE.test(e.key)) soon(); }),
+       mini.on("events.lagged", soon), mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("context", (c) => {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own cookbook: nothing of the last one stays on screen.
         workspace.current = c.workspace;
         setPlace(c.workspace); setSide(null);
-        setData(null); setToasts([]); setHeld(null); setScreen({ at: "tab" }); void refresh();
+        setData(null); setToasts([]); setHeld(null); setSharing(null); setPlanning(null); setScreen({ at: "tab" }); void refresh();
       }),
       // Opened from the launcher, the widget, Notes' shelf, or with something another app hands over.
       mini.onViewParams((p, handoff) => {
+        // Something shared that the launcher or a widget names, called what a teammate's link calls it.
+        if (typeof p.shared === "string") { shareTo(p.shared); return; }
         const servings = typeof p.servings === "number" ? p.servings : undefined, sent = readSent(p);
         const to: Parameters<typeof arrive>[0] | null = sent ? { screen: { at: "form", sent, turn: ++ids } }
           : typeof p.dish === "string" ? { screen: { at: p.cook === true ? "cook" : "dish", id: p.dish, servings } }
           : isTab(p.tab) ? { screen: { at: "tab" }, tab: p.tab } : null;
         // A pane that was drawn again is told what it was opened with once more: a dish that was handed over then is not a new one.
         if (!to || (sent && handoff?.resume)) return;
+        // Their own dish or list, also when the shared side was last in front.
+        if (!sent) setSide("yours");
         if (unsaved.current) setHeld(to); else arrive(to);
       }),
     ];
@@ -130,7 +164,7 @@ export function App() {
 
   const week = side === "shared" && dinners ? dinners.plan?.week : data?.week;
   const tonight = week?.days.find((d) => d.date === today)?.meals[0]?.name, left = data?.list.left ?? 0;
-  const state = !data ? undefined : tab === "shopping" ? (shared && side === "shared" ? sharedTitle(shared) : toBuyText(left)) : tab === "week" ? (tonight ? `Today: ${tonight}` : undefined) : data.dishes.length ? counted(data.dishes.length, "dish", "dishes") : undefined;
+  const state = !data ? undefined : tab === "shopping" ? (shared && side === "shared" ? sharedTitle(shared) : toBuyText(left)) : tab === "week" ? (tonight ? `Today: ${tonight}` : undefined) : side === "shared" && potDishes ? counted(teamRows.length, "dish", "dishes") : data.dishes.length ? counted(data.dishes.length, "dish", "dishes") : undefined;
   useEffect(() => { mini.ui.setTitle("Cookbook", state); }, [state]);
 
   /** The last message, and its Undo, stay behind with the screen it was about. */
@@ -151,6 +185,7 @@ export function App() {
       } }] : []),
     ], "check");
   };
+  const onSide = (s: Side): void => { setSide(s); setToasts([]); };
   const showList = (on: Side): ToastExtra => ({ label: "Show list", run: () => { setTab("shopping"); setSide(on); go({ at: "tab" }); } });
 
   const desk: Desk = {
@@ -159,6 +194,9 @@ export function App() {
     editDish: (id) => go({ at: "form", id }),
     cook: (id, servings) => go({ at: "cook", id, servings }),
     planDish: setPlanning,
+    bringIn: () => setFiles({ way: "import" }),
+    takeOut: (dish) => setFiles({ way: "export", dish }),
+    shareDish: pot?.mayWrite ? (dish) => setSharing({ one: dish }) : undefined,
     shopFor: async ({ id }, servings) => {
       const add = async (again: boolean): Promise<void> => {
         try {
@@ -178,6 +216,7 @@ export function App() {
         tell(done, undefined, { label: "Open note", run: () => openNote(id) });
       } catch (e) { fail(e); } finally { noting.current = false; }
     },
+    everyWeek: weekly ? everyWeek : undefined,
     deleteDish: async ({ id }) => {
       try {
         const r = await call("cookbook.dish.delete.v1", { id });
@@ -198,6 +237,14 @@ export function App() {
     } catch (e) { await refresh(); fail(e); }
   }
   const saved = (d: DishOut, message: string, undo: Undo | undefined, isNew: boolean): void => { void refresh(); go({ at: "dish", id: d.id }); tell(message, isNew && undo ? async () => { await mini.call(undo.action, undo.input); leave(); } : undo); };
+  const change = async (work: () => Promise<Done> | undefined): Promise<void> => { try { const r = await work(); await refresh(); if (r) tell(r.message, r.undo); } catch (e) { fail(e); } };
+  const teamActs: TeamActs = {
+    open: (d) => go({ at: "team dish", id: d.id }),
+    wish: (d, on) => void change(() => pot?.wish(d, on)),
+    plan: dinners?.plan?.mayWrite ? ({ id, name, serves }) => setPlanning({ id, name, serves, team: true }) : undefined,
+    keep: (d) => void change(async () => { const dish = pot?.value(d.id); if (!dish) throw new Error(GONE_DISH); return keepDish(dish); }),
+    takeOff: (d) => void change(async () => { const r = await pot?.takeOff(d); if (screen.at === "team dish") leave(); return r as Done; }),
+  };
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
 
   // Another place, dish or step settles under the tabs, and so does the list once the first dish is in it.
@@ -221,16 +268,21 @@ export function App() {
             : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>
         ) : screen.at === "dish" ? <DishPage key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} stamp={stamp} desk={desk} onBack={() => leave(screen.id)} />
           : screen.at === "cook" ? <CookView key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} today={today} onBack={() => go({ at: "dish", id: screen.id, servings: screen.servings })} />
-          : screen.at === "dinner" ? <SharedDish key={screen.id} id={screen.id} servings={screen.servings} shared={dinners} desk={desk} onCook={(dish) => go({ at: "cook dinner", id: screen.id, dish })} onBack={() => leave(screen.id)} />
-          : screen.at === "cook dinner" ? <CookView key={screen.id} id={`dinner ${screen.id}`} name={screen.dish.name} given={screen.dish} today={today} onBack={() => go({ at: "dinner", id: screen.id, servings: screen.dish.servings })} />
+          : screen.at === "dinner" ? <SharedDish key={screen.id} id={screen.id} servings={screen.servings} shared={dinners} eaters={eaters} desk={desk} onCook={(dish) => go({ at: "cook shared", id: screen.id, dish, from: "dinner" })} onBack={() => leave(screen.id)} />
+          : screen.at === "team dish" ? <TeamDishPage key={screen.id} id={screen.id} servings={screen.servings} shared={pot} eaters={eaters} row={teamRows.find((d) => d.id === screen.id)} acts={teamActs} desk={desk} onCook={(dish) => go({ at: "cook shared", id: screen.id, dish, from: "team dish" })} onBack={() => leave(screen.id)} />
+          : screen.at === "cook shared" ? <CookView key={screen.id} id={`${screen.from} ${screen.id}`} name={screen.dish.name} given={screen.dish} today={today} onBack={() => go({ at: screen.from, id: screen.id, servings: screen.dish.servings })} />
           : screen.at === "form" ? <DishForm key={screen.id ?? `new${screen.turn ?? ""}`} id={screen.id} paste={screen.paste} sent={screen.sent} tags={data.tags} unsaved={unsaved} onSaved={saved} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
-          : tab === "dishes" ? <DishesPage dishes={data.dishes} tags={data.tags} desk={desk} onAdd={(paste) => go({ at: "form", paste })} onSamples={() => void addSamples()} />
-          : tab === "week" ? <WeekTab week={data.week} shared={dinners} side={side} onSide={(s) => { setSide(s); setToasts([]); }} dishes={data.dishes} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList}
-              onDinner={(m, cook) => { const at = cook ? dinners?.dish(m.id) : null; go(at ? { at: "cook dinner", id: m.id, dish: at.dish } : { at: "dinner", id: m.id }); }} />
-          : <ShoppingTab list={data.list} shared={shared} side={side} onSide={(s) => { setSide(s); setToasts([]); }} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={!!week?.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
+          : tab === "dishes" ? <DishesTab shared={pot} rows={teamRows} side={side} onSide={onSide} own={data.dishes.length} acts={teamActs} onShare={() => setSharing({})}
+              yours={<DishesPage dishes={data.dishes} tags={data.tags} desk={desk} onAdd={(paste) => go({ at: "form", paste })} onSamples={() => void addSamples()} />} />
+          : tab === "week" ? <WeekTab week={data.week} shared={dinners} eaters={eaters} side={side} onSide={onSide} dishes={side === "shared" && dinners ? toPlan(data.dishes, teamRows) : data.dishes} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList} reminding={reminding}
+              onDinner={(m, cook) => { const at = cook ? dinners?.dish(m.id) : null; go(at ? { at: "cook shared", id: m.id, dish: at.dish, from: "dinner" } : { at: "dinner", id: m.id }); }} />
+          : <ShoppingTab list={data.list} shared={shared} trips={trips} side={side} onSide={onSide} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={!!week?.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
         </div>
       </div>
-      {planning && data && <PlanDialog dish={planning} side={side} weeks={{ yours: { plan: ownWeek(data.week, desk).plan }, ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place } } : {}) }} dishes={data?.dishes ?? []} desk={desk} onClose={() => setPlanning(null)} />}
+      {files?.way === "import" && <ImportDialog dishes={data?.dishes ?? []} desk={desk} onClose={() => setFiles(null)} />}
+      {files?.way === "export" && <ExportDialog dishes={data?.dishes ?? []} dish={files.dish} desk={desk} onClose={() => setFiles(null)} />}
+      {planning && data && <PlanDialog dish={planning} side={planning.team ? "shared" : side} weeks={{ ...(planning.team ? {} : { yours: { plan: ownWeek(data.week, desk).plan } }), ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place } } : {}) }} dishes={planning.team ? teamRows : data.dishes} desk={desk} notFor={eaters?.notFor} onClose={() => setPlanning(null)} />}
+      {sharing && pot && data && <ShareDishesDialog one={sharing.one} dishes={data.dishes} shared={pot} rows={teamRows} desk={desk} onClose={() => setSharing(null)} onDone={() => { setSharing(null); if (screen.at === "tab") setSide("shared"); }} />}
       {held && (
         <Dialog title={held.screen.at === "form" ? "Open the new dish?" : "Leave without saving?"} sub="The dish you are writing is not saved yet." width={380} onClose={() => setHeld(null)}
           footer={<><Button onClick={() => setHeld(null)}>Keep writing</Button><Button kind="danger" onClick={() => arrive(held)}>{held.screen.at === "form" ? "Discard and open" : "Discard"}</Button></>} />

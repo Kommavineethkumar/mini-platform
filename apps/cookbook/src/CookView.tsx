@@ -1,5 +1,5 @@
 // Cooking from a dish: large text, the ingredients to tick off, and the steps one at a time or all together.
-import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, shortcutTitle, Skeleton, useDelayed } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
@@ -72,7 +72,8 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
             <>
               {steps.length > 1 && <div class="cook-choice"><Segmented kind="choice" label="Steps" value={place.all ? "all" : "one"} onChange={(v) => set({ all: v === "all" })} items={[{ value: "one", label: "One step" }, { value: "all", label: "All steps" }]} /></div>}
               {place.all || steps.length === 1 ? (
-                <ol class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
+                // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+                <ol role="list" class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
               ) : (
                 <>
                   <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live="polite">
@@ -80,8 +81,8 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
                     <p class="cook-text"><Words>{steps[step] ?? ""}</Words></p>
                   </div>
                   <div class="cook-nav">
-                    <Button size="lg" icon="left" disabled={step === 0} onClick={() => move(-1)}>Back</Button>
-                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" onClick={() => move(1)}>Next step</Button>}
+                    <Button size="lg" icon="left" title={shortcutTitle("Step before", "Left")} disabled={step === 0} onClick={() => move(-1)}>Back</Button>
+                    {last ? <Button size="lg" kind="primary" onClick={() => { places.delete(id); onBack(); }}>Finish</Button> : <Button size="lg" kind="primary" title={shortcutTitle("Next step", "Right")} onClick={() => move(1)}>Next step</Button>}
                   </div>
                 </>
               )}

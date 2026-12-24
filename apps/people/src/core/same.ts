@@ -1,12 +1,13 @@
 // Two cards for one person: finding them, saying why, joining them without losing anything, and working out what an import
 // would do. Pure, and close to linear: cards meet through maps of what they share, never by comparing each with each.
-import { LIMITS, type Contact, type Detail, type Draft, type ImportPlan, type NamedDay, type SamePair, type SameReason } from "../types";
+import { LIMITS, type Contact, type Detail, type Draft, type Filled, type ImportPlan, type NamedDay, type SamePair, type SameReason } from "../types";
 import { joinLabels, oneLine } from "./clean";
 import { dayWords } from "./days";
-import { emailKey, fold, isFullName, nameKey, nameWords, phoneCountry, phoneKey, samePhone } from "./keys";
+import { addRelated, newNames } from "./links";
+import { emailKey, fold, isFullName, nameKey, nameWords, pairKey, phoneCountry, phoneKey, samePhone } from "./keys";
+import { zoneName } from "./zones";
 
-/** The key a "these are two people" answer is kept under: the same for a, b and b, a. */
-export const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+export { pairKey };
 
 /** A value on this many cards is a switchboard or a shared inbox, and says nothing about who they are. */
 const SHARED = 3;
@@ -69,15 +70,16 @@ export function samePairs(people: readonly Contact[], notSame: readonly string[]
 // ---------------------------------------------------------------- joining two cards
 
 /** The parts of a card that hold one value, so two cards can disagree on them. */
-export type SingleField = "name" | "nickname" | "company" | "role" | "birthday";
-const SINGLE: SingleField[] = ["name", "nickname", "company", "role", "birthday"];
-const FIELD_WORD: Record<SingleField, string> = { name: "name", nickname: "nickname", company: "company", role: "role", birthday: "birthday" };
+export type SingleField = "name" | "nickname" | "company" | "role" | "birthday" | "zone";
+const SINGLE: SingleField[] = ["name", "nickname", "company", "role", "birthday", "zone"];
+const FIELD_WORD: Record<SingleField, string> = { name: "name", nickname: "nickname", company: "company", role: "role", birthday: "birthday", zone: "time zone" };
 /** A value two cards disagree on, in words. */
 export interface Differing { field: SingleField; keep: string; drop: string }
 export type MergeChoice = Partial<Record<SingleField, "keep" | "drop">>;
 
 function inWords(d: Draft, field: SingleField): string {
   if (field === "birthday") return d.birthday ? dayWords(d.birthday) : "";
+  if (field === "zone") return d.zone ? zoneName(d.zone) : "";
   return oneLine(d[field] ?? "");
 }
 
@@ -156,8 +158,8 @@ function addText(text: string | undefined, more: string | undefined, between: st
 type Gains = Map<string, number>;
 const GAIN_WORDS: Record<string, [string, string]> = {
   name: ["a name", ""], nickname: ["a nickname", ""], emails: ["an email", "emails"], phones: ["a phone number", "phone numbers"], codes: ["a country code", "country codes"],
-  links: ["a link", "links"], addresses: ["an address", "addresses"], company: ["a company", ""], role: ["a role", ""], birthday: ["a birthday", ""], year: ["a birth year", ""],
-  dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], starred: ["a star", ""],
+  links: ["a link", "links"], addresses: ["an address", "addresses"], company: ["a company", ""], role: ["a role", ""], birthday: ["a birthday", ""], year: ["a birth year", ""], zone: ["a time zone", ""],
+  dates: ["a day to remember", "days to remember"], tags: ["a tag", "tags"], about: ["a note", ""], photo: ["a photo", ""], starred: ["a star", ""], related: ["a connection", "connections"],
 };
 const gainWords = (gains: Gains): string[] => [...Object.keys(GAIN_WORDS), ...SINGLE.map((f) => `other ${f}`)].flatMap((key) => {
   const n = gains.get(key) ?? 0;
@@ -204,7 +206,17 @@ function join(a: Draft, b: Draft, { choice = {}, word, bothLabels, worth = () =>
   const tags = new Map(a.tags.map((t) => [fold(t), t]));
   for (const t of b.tags) if (!tags.has(fold(t))) { tags.set(fold(t), t); gain("tags"); }
   next.tags = [...tags.values()];
+  if (b.related?.length) {
+    next.related = (a.related ?? []).map((r) => ({ ...r }));
+    for (const r of b.related) if (addRelated(next.related, r)) gain("related");
+  }
   if (b.starred && !a.starred) { next.starred = true; gain("starred"); }
+  // The photo that is on the first card stays. A file's picture adds one only where there is none.
+  if (!a.photo && !a.picture) {
+    if (b.photo) next.photo = b.photo;
+    if (b.picture) next.picture = b.picture;
+    if (b.photo || b.picture) gain("photo");
+  }
   if (!a.from && b.from) next.from = b.from;
 
   let about = addText(a.about, b.about, "\n\n");
@@ -298,9 +310,10 @@ function fits(draft: Draft): Draft | undefined {
 /**
  * What importing would do, before anything is written. A draft is someone who is here when it has their email or number and a
  * name that does not say otherwise, or their full name and nothing against it. Then the card here keeps all it says, and gains
- * what it did not have. Every draft is counted once: add + fill + same + joined is the number of drafts.
+ * what it did not have. Every draft is counted once: add + fill + same + joined is the number of drafts. `connected`: the names
+ * a person is connected to already, which are nothing new.
  */
-export function planImport(drafts: readonly Draft[], people: readonly Contact[]): ImportPlan {
+export function planImport(drafts: readonly Draft[], people: readonly Contact[], connected: (id: string) => readonly string[] = () => []): ImportPlan {
   const { rows, joined } = joinRepeats(drafts);
   const plan: ImportPlan = { add: [], fill: [], same: 0, joined };
   const byEmail = group(people, emailKeys), byPhone = group(people, phoneKeys), byFull = group(people, (c) => [fullKey(c)].filter(Boolean));
@@ -311,7 +324,7 @@ export function planImport(drafts: readonly Draft[], people: readonly Contact[])
     const found = here.get(key) ?? [];
     return found.length >= SHARED || file.has(key) ? [] : found;
   };
-  const filled = new Map<string, { next: Contact; gains: Gains }>();
+  const filled = new Map<string, { next: Filled; gains: Gains }>();
   for (const draft of rows) {
     const shared = new Set([
       ...emailKeys(draft).flatMap((k) => tells(byEmail, fileEmail, k)),
@@ -327,11 +340,12 @@ export function planImport(drafts: readonly Draft[], people: readonly Contact[])
     const [{ id, createdAt, updatedAt }] = found;
     const before = filled.get(id);
     const gains: Gains = new Map();
-    const joinedCard = join(draftOf(before?.next ?? found[0]), draft, FILE_JOIN, gains);
+    const news = draft.related ? { ...draft, related: newNames(draft.related, connected(id)) } : draft;
+    const joinedCard = join(draftOf(before?.next ?? found[0]), news, FILE_JOIN, gains);
     if (!gains.size) { plan.same++; continue; }
     // Over a limit: kept as a card of its own rather than cut.
     if (!fits(joinedCard)) { plan.add.push(draft); continue; }
-    const next: Contact = { ...joinedCard, id, createdAt, updatedAt };
+    const next: Filled = { ...joinedCard, id, createdAt, updatedAt };
     if (!before) { filled.set(id, { next, gains }); continue; }
     plan.joined++;
     before.next = next;

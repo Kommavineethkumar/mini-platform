@@ -145,11 +145,11 @@ const NATIVE = [
 // here (so an upgrade that changes either fails the check), the licence must pass POLICY, and the folder's LICENSE file is reproduced.
 const VENDORED_JS = [
   {
-    name: "pdfjs-dist", dir: "apps/reader/vendor/pdfjs", usedBy: "apps/reader", license: "Apache-2.0",
+    name: "pdfjs-dist", dir: "apps/reader/vendor/pdfjs", usedBy: ["apps/reader", "ui/filetext"], license: "Apache-2.0",
     // The banner of both files: `/*! pdf.js v4.5.136 (build 3a21f03b0) | Copyright 2024 Mozilla Foundation | Apache-2.0 | https://github.com/mozilla/pdf.js | ... */`
     banner: ["pdf.min.mjs", "pdf.worker.min.mjs"], bannerName: "pdf.js", version: "4.5.136",
     repository: "https://github.com/mozilla/pdf.js", homepage: "https://mozilla.github.io/pdf.js/",
-    via: "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package",
+    via: "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader and Files app packages and in the shell",
   },
 ];
 
@@ -456,7 +456,7 @@ function collectVendoredJs(problems) {
   const out = [];
   for (const v of VENDORED_JS) {
     const dir = join(ROOT, v.dir);
-    const c = { ecosystem: "js", name: v.name, version: v.version, dir, declared: v.license, platforms: new Set(["linux", "macos", "windows"]), usedBy: [v.usedBy], via: v.via, repository: v.repository, homepage: v.homepage, source: "vendored", vendoredFiles: [] };
+    const c = { ecosystem: "js", name: v.name, version: v.version, dir, declared: v.license, platforms: new Set(["linux", "macos", "windows"]), usedBy: v.usedBy, via: v.via, repository: v.repository, homepage: v.homepage, source: "vendored", vendoredFiles: [] };
     for (const f of v.banner) {
       const rel = `${v.dir}/${f}`;
       let head = "";

@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArrangeMenu } from "../src/boardMenus";
-import { anyVotes, colourCount, colsOf, gapOf, LINE_UP_GAP, LINE_UP_GAP_MAX, LINE_UP_GAP_MIN, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, readRows } from "../src/lineup";
+import { anyVotes, colourCount, colsOf, gapOf, LINE_UP_GAP, LINE_UP_GAP_MAX, LINE_UP_GAP_MIN, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, readRows, tidyScope } from "../src/lineup";
 import { LineUpNote } from "../src/LineUpNote";
 import { applyOp, type BoxShape, type Doc, type DocOp, type Fill, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
@@ -211,5 +211,48 @@ describe("Line up: the note and the Arrange row", () => {
     act(() => { render(h(ArrangeMenu, { count: 3, onOrder: () => {}, onTidy: () => {} }), host); });
     act(() => { host.querySelector<HTMLButtonElement>("button[aria-label=Arrange]")?.click(); });
     expect([...document.querySelectorAll("[role=menuitem]")].some((el) => el.textContent?.includes("Tidy up"))).toBe(false);
+  });
+});
+
+describe("Tidy up with one frame selected", () => {
+  const F = "f:1", held = (x: number, y: number, o: Partial<BoxShape> = {}) => box(x, y, { parent: { id: id(F), pos: "V" }, ...o });
+  const framed = (w: number, h: number, inside: Record<string, BoxShape>) => layoutOf({ [F]: box(1000, 500, { kind: "frame", w, h }), "o:1": box(0, 0), ...inside });
+
+  it("puts what is in it in even rows, inside the frame, and leaves the frame and the rest alone", () => {
+    const l = framed(400, 400, { "a:1": held(10, 5), "b:1": held(150, 30), "c:1": held(290, -10), "d:1": held(60, 200) });
+    const plan = planLineUp(l, [id(F)]);
+    if (!plan) throw new Error("no plan");
+    const ops = lineUpOps(l, plan, "grid"), done = apply(l, ops);
+    expect(ops.map((o) => o.id).some((x) => x === F || x === "o:1")).toBe(false);
+    for (const k of ["a:1", "b:1", "c:1", "d:1"]) {
+      const b = done.bounds(id(k));
+      if (!b) throw new Error(k);
+      expect(b.x).toBeGreaterThan(1000); expect(b.y).toBeGreaterThan(500);
+      expect(b.x + b.w).toBeLessThan(1400); expect(b.y + b.h).toBeLessThan(900);
+    }
+  });
+
+  it("uses fewer columns when the frame is not wide enough for the row they are in", () => {
+    const l = framed(300, 900, { "a:1": held(0, 0), "b:1": held(130, 0), "c:1": held(260, 0) });
+    expect(planLineUp(l, [id(F)])?.cols).toBe(2);
+  });
+
+  it("a shape that is locked or hidden stays where it is, and a frame with one shape has nothing to tidy", () => {
+    const l = framed(400, 400, { "a:1": held(0, 0), "b:1": held(130, 0, { locked: true }), "c:1": held(260, 0, { hidden: true }) });
+    expect(tidyScope(l, [id(F)])).toEqual({ ids: ["a:1"], frame: F });
+    expect(planLineUp(l, [id(F)])).toBeNull();
+    expect(tidyScope(l, [id(F), id("o:1")]).ids).toEqual([F, "o:1"]);
+  });
+
+  it("Arrange names it", () => {
+    const at = document.createElement("div");
+    document.body.append(at);
+    act(() => { render(h(ArrangeMenu, { count: 1, loose: 4, onOrder: () => {}, onTidy: () => {}, onLineUp: () => {} }), at); });
+    act(() => { at.querySelector<HTMLButtonElement>("button[aria-label=Arrange]")?.click(); });
+    const rows = [...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent ?? "");
+    expect(rows.some((t) => t.includes("Tidy up this frame"))).toBe(true);
+    expect(rows.some((t) => t.includes("Align"))).toBe(false);
+    act(() => { render(null, at); });
+    at.remove();
   });
 });

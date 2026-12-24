@@ -20,6 +20,7 @@ import type { GlanceLine } from "../state/glanceModel";
 import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { labTide } from "../state/labSignals";
+import { askSentence } from "../state/askWords";
 import { failToast, livePending, refreshRequests, toast } from "../state/store";
 import { cardFor, cardKey, decideRefusal, inPlace, type ApprovalCard } from "../state/trustModel";
 import { useClickGuard } from "./ApprovalCard";
@@ -44,7 +45,7 @@ export function islandAnswerOf(r: ApprovalRequest, tide: boolean, shown: boolean
 
 /** Whether the island shows a request's own words now (not while someone else may be looking). */
 const showsWords = (r: ApprovalRequest) => {
-  const seen = glanceRequest({ summary: r.summary, actor: "", kindLabel: r.kind }, glanceAudience.peek());
+  const seen = glanceRequest({ summary: askSentence(r), actor: "", kindLabel: r.kind }, glanceAudience.peek());
   return seen.inPlace && !seen.reduced;
 };
 

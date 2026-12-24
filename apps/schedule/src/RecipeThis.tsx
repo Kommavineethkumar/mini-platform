@@ -2,17 +2,17 @@
 // the event's id and title travel, never its people, notes or link; a recipe reads the event itself when the person runs one.
 // Nothing runs from here. Nothing is drawn until the host has said Recipes is here.
 //
-// An event only the person can see is a busy block with no words to every other app (agentEvents.ts) unless they let Chat read
-// those. Until then its title does not leave either: a press says what to turn on.
+// An event only the person can see is a busy block with no words to every other app (agentEvents.ts) unless they let recipes
+// and routines read those. Until then its title does not leave either: a press says what to turn on.
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import { chatReadsPrivate } from "./agentEvents";
+import { recipesReadPrivate } from "./agentEvents";
 
 export const RECIPES_APP = "dev.mini.recipes";
 const RUN = "recipes.run.v1";
 const TITLE_MAX = 200;
-export const WHY_NOT = "Recipes can’t read an event only you can see. To let it, turn on “Let Chat read my Only me events” in Schedule’s settings.";
+export const WHY_NOT = "Recipes can’t read an event only you can see. To let it, turn on “Let recipes and routines read my Only me events” in Schedule’s settings.";
 
 /** What Recipes is told: which event, by id, and what to call it. `key` is `meetingId`'s: `me:` for an Only me event, `@day` for one time of a series. */
 export interface ForEvent { kind: "event"; id: string; title: string }
@@ -31,7 +31,7 @@ export function RecipeThis({ id, title, onlyMe, alone = false }: { id: string; t
   }, []);
   if (!here) return null;
   const press = () => {
-    if (onlyMe && !chatReadsPrivate(settingsNow())) { setRefused(true); return; }
+    if (onlyMe && !recipesReadPrivate(settingsNow())) { setRefused(true); return; }
     setRefused(false);
     mini.ui.openView({ app: RECIPES_APP, view: "main", params: { forThing: forEvent(id, title) } });
   };

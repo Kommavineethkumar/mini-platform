@@ -302,4 +302,24 @@ describe("align and distribute", () => {
     await keyboard("keydown", { key: "V", code: "KeyV", altKey: true, shiftKey: true });
     expect(await saved()).toMatchObject({ a: { y: 0 }, b: { y: 170 }, c: { y: 300 } }); // 350 tall, 210 of it shapes: gaps of 70
   });
+
+  it("two shapes are resized by a corner of the box round them: Shift keeps the proportions, and one Undo puts both back", async () => {
+    const before = await saved();
+    await press([20, 20]);
+    await press([253, 60], { shiftKey: true });
+    // The box round them is 303 by 100, and its corner is drawn 4 px outside it.
+    await pointer("pointerdown", 307, 104);
+    await pointer("pointermove", 400, 104, { shiftKey: true });
+    await pointer("pointermove", 610, 104, { shiftKey: true });
+    await pointer("pointerup", 610, 104, { shiftKey: true });
+    await vi.waitFor(async () => {
+      const now = await saved();
+      expect(now.a.w).toBe(now.a.h);
+      expect(now.a.w).toBeGreaterThan(195);
+      expect(now.b.x).toBeGreaterThan(400);
+      expect(now.c).toEqual(before.c);
+    });
+    await click("Undo");
+    await vi.waitFor(async () => { expect(await saved()).toEqual(before); });
+  });
 });

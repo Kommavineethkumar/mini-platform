@@ -1,10 +1,11 @@
 // A version that a teammate suggests for an app (docs/design/builder-team-apps.md): they made their own copy of it, changed that and
 // showed it as a suggestion. The maker tries it and may use it: then it is the next version in the app's own chat, and Undo goes back.
-import { commit, withApp } from "./app/history";
+import { commit, MAX_TURNS, withApp } from "./app/history";
 import { asksSentence } from "./capabilities";
 import { appCapabilities } from "./generate";
 import { MAX_CHANGED, MAX_QUESTION, type TeamApp, type TeamPage } from "./teamApps";
 import { MAX_BEFORE, type TeamBase, type TeamOrigin } from "./teamBase";
+import { askLineOf, turnsAfter } from "./teamTodo";
 import type { AppDraft, CapDraft, Draft } from "./types";
 
 /** The app that this copy can be suggested for: one that a teammate shows, here and now. */
@@ -30,6 +31,20 @@ export function baseOf(draft: Pick<Draft, "fromTeam" | "app">, shown?: Pick<Team
   const last = [originOf(draft), of, used].reduce((a, b) => (a && (!b || b.number <= a.number) ? a : b), undefined);
   return last && { app: last.app, number: last.number, version: last.version };
 }
+/** The maker used what this copy suggested, and the team still has the version from before that. Taking that one in would take the person's
+ *  own changes out of the copy again. */
+export function aheadOf(draft: Pick<Draft, "fromTeam" | "app">, origin: Pick<TeamApp, "version" | "at">, shown?: Pick<TeamApp, "of" | "used" | "version">): boolean {
+  const base = baseOf(draft, shown), used = shown?.used;
+  return Boolean(base && used && !used.both && base.version === used.version && base.version !== origin.version && origin.at <= used.at);
+}
+/** The maker used a suggested version and went back to before it since: it is not in the app any more. */
+export function takenOut(app: AppDraft | undefined, used: NonNullable<TeamApp["used"]>): boolean {
+  // Of a very long history only the newest is kept: what is not in it may still be in the app.
+  if (!app || app.turns.length >= MAX_TURNS) return false;
+  const kept = app.turns.slice(0, app.head + 1);
+  // Put together with the maker's own changes it is a page of its own, known by what the chat says there.
+  return used.both ? !kept.some((t) => /^Add what .+ changed to my version\.$/.test(t.ask)) : !kept.some((t) => t.sha === used.version);
+}
 /** The maker's page of a version that the copy took in, where the copy still has it. */
 export const keptPage = (draft: Pick<Draft, "fromTeam">, version: string): string | undefined => (draft.fromTeam?.version === version ? draft.fromTeam.page : undefined);
 
@@ -40,7 +55,7 @@ const TAKEN = /^(?:Use|Add what is new in) version \d+ from /;
  *  starts with version 1, so what comes after that is what they changed in it. */
 export function whatChanged(app: AppDraft | undefined, since = 1, most = MAX_QUESTION): string {
   const after = app?.turns.slice(since, app.head + 1) ?? [], whole = after.map((t) => TAKEN.test(t.ask) && t.ask.startsWith("Use")).lastIndexOf(true);
-  const asks = after.slice(whole + 1).filter((t) => t.status === "done" && !TAKEN.test(t.ask)).map((t) => t.ask.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "")).filter(Boolean);
+  const asks = after.slice(whole + 1).filter((t) => t.status === "done" && !TAKEN.test(t.ask)).map((t) => askLineOf(t.ask)).filter(Boolean);
   let note = "";
   // Whole asks only, the newest of them when there are more than fit.
   for (const ask of asks.reverse()) {
@@ -52,7 +67,7 @@ export function whatChanged(app: AppDraft | undefined, since = 1, most = MAX_QUE
 }
 
 /** The same for the team, about what is new since the version that they have. */
-export const newSince = (app: AppDraft | undefined, shown: number): string => whatChanged(app, shown, MAX_CHANGED);
+export const newSince = (app: AppDraft | undefined, shown: { number: number; version: string }): string => whatChanged(app, turnsAfter(app, shown), MAX_CHANGED);
 
 const draftOfPage = (page: TeamPage): AppDraft => ({ html: page.html, header: page.header, turns: [], head: -1, snapshots: {} });
 

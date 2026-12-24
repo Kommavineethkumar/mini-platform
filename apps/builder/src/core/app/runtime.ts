@@ -28,8 +28,11 @@ import { printBootSource } from "./print";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
-import { type AppSurfaces, surfaceBootSource } from "./surfaces";
-import { RECORD_PREFIX, type RecordStore } from "./records";
+import type { OpenedAt } from "./openRecord";
+import { type SendAnswer, sendBootSource } from "./sends";
+import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
+import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
+import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
 import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
@@ -37,29 +40,31 @@ export const KV_PREFIX = "ls:";
 /** Most keys the preload reads; the host clamps `getPrefix` to this. */
 export const PRELOAD_LIMIT = 2000;
 /** Writes inside this window go out as one `setMany` / `deleteMany`. */
-export const FLUSH_MS = 300;
-/** The host's per-call batch limit for `setMany` / `deleteMany`. */
-export const BATCH_MAX = 500;
+export const FLUSH_MS = SAVE_LIMITS.everyMs;
 /** The most the host keeps under one key, as JSON (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). */
 export const VALUE_MAX = 1024 * 1024;
-/** The longest wait between tries at a save Mini refused, in ms. */
-export const RETRY_MAX_MS = 30_000;
 
 import { reachBootSource } from "./reach";
 
 /** What the shim talks to: the installed page's `cap()` or `__mb.memory(seed)`. */
 export interface AppHost {
-  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  cap(capability: string, op: string, args: Record<string, unknown>, how?: CallHow): Promise<unknown>;
+  /** Mini says something about this page: it is about to close it ("leaving"), or it can be reached (again) ("back"). */
+  page?(fn: (what: "leaving" | "back") => void): void;
   /** Calls `fn` with the keys of the app's own storage that changed, by whom ever; null when some may have been missed. */
   watch?(fn: (keys: string[] | null) => void): void;
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
-  share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string }>): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
+  /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
+  onOpen?(fn: (at: OpenedAt) => void): void;
   /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
   open?(url: string): Promise<OpenAnswer>;
+  /** Asks Mini to hand a task, a note or an event to another app (sends.ts). Absent in the preview and the smoke run. */
+  send?(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -71,37 +76,43 @@ export interface AppErrorMessage {
   trigger?: string;
 }
 
-/** Posted when saved data could not be read or written. Not the app's fault, so never a repair. */
-export interface AppStorageErrorMessage {
-  type: "app-storage-error";
-  message: string;
-}
-
 interface BootConfig {
   prefix: string;
   /** Prefix of the keys records are kept under (records.ts). */
   records: string;
   limit: number;
-  flushMs: number;
-  batch: number;
+  save: typeof SAVE_LIMITS;
   valueMax: number;
-  retryMax: number;
+  /** localStorage keys an app writes for Mini as it draws: read again when they change elsewhere, but no reason to draw again. */
+  quiet: string[];
   /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
   notes: Record<string, string>;
 }
 
-/** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, valueMax: VALUE_MAX, retryMax: RETRY_MAX_MS, notes: PREVIEW_NOTES };
+/** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends">, html = "", panel = ""): string {
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
-  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
+  // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts) or
+  // `mini.send` (sends.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
 type LineMap = { at: number; from: number };
 
-function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
+/** What the other parts of the page's runtime save through (records.ts, files.ts, jobs.ts): `__mb.saving`. */
+export interface PageSaving {
+  queue: ReturnType<typeof saveQueue>;
+  /** Reads what was saved before, again and again until it is here. False: Mini will not give it, and the app starts without. */
+  read(load: () => Promise<void>): Promise<boolean>;
+  /** An error whose message is for the person who tried to save something. When the app's code does not show it, Mini does. */
+  no(err: unknown): unknown;
+  /** One change that is not kept, and what was in it. */
+  say(why: string, value?: unknown): void;
+}
+
+function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQueue: typeof saveQueue, makeNotice: typeof saveNotice) {
   if (win.__mb) return;
   const doc = win.document;
   const post = (msg: object) => {
@@ -117,8 +128,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   // Storage-like object over a Map. `onWrite` / `onRemove` let localStorage persist; sessionStorage
   // passes neither.
-  const storage = (map: Map<string, string>, onWrite?: (k: string, v: string) => void, onRemove?: (k: string) => void, refuse?: (k: string, v: string) => void) =>
-    Object.freeze({
+  const storage = (map: Map<string, string>, onWrite?: (k: string, v: string) => void, onRemove?: (k: string) => void, refuse?: (k: string, v: string) => void) => {
+    const own = Object.freeze({
       get length() {
         return map.size;
       },
@@ -148,8 +159,25 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         }
       },
     });
+    // A browser's own storage also takes `localStorage.name = value`. On a plain object that would be kept nowhere, without a word.
+    return new Proxy({} as typeof own, {
+      get: (_, k) => (typeof k === "string" && !(k in own) ? map.get(k) : Reflect.get(own, k)),
+      set: (_, k, v) => {
+        if (typeof k === "string" && !(k in own)) own.setItem(k, v);
+        return true;
+      },
+      deleteProperty: (_, k) => {
+        if (typeof k === "string") own.removeItem(k);
+        return true;
+      },
+      has: (_, k) => k in own || (typeof k === "string" && map.has(k)),
+      ownKeys: () => Array.from(map.keys()),
+      getOwnPropertyDescriptor: (_, k) => (typeof k === "string" && map.has(k) ? { value: map.get(k), writable: true, enumerable: true, configurable: true } : undefined),
+      defineProperty: () => false,
+    });
+  };
 
-  let host: { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null = null;
+  let host: AppHost | null = null;
   let notify = false;
   // What reach.ts needs to know about this app (`mini.fetch`, `mini.ask`); passed through to `__mbReach` untouched.
   let reach: unknown;
@@ -159,182 +187,155 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   let uses: string[] = [];
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
-  let flush: () => Promise<void> = async () => {};
+  // Everything the page keeps goes through one queue, bound to the host in `kv` (saving.ts).
+  const queue = makeQueue(async (op, args, how) => (host ? host.cap("storage.kv", op, args, how) : null), config.save);
+  // Null in the preview and the smoke run: nothing there is meant to stay, and what fails is Builder's to show.
+  let notice: ReturnType<typeof makeNotice> | null = null;
+  let wake: () => void = () => {};
+  const read = async (load: () => Promise<void>): Promise<boolean> => {
+    const slow = setTimeout(() => notice?.load("away"), config.save.slowMs);
+    try {
+      for (let tries = 1; ; tries++) {
+        try {
+          await load();
+          notice?.load(null);
+          return true;
+        } catch (err) {
+          const e = (err instanceof Error ? err : new Error(String(err))) as SaveError;
+          const no = e.outside || (e.status !== undefined && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status));
+          if (no || !notice) {
+            notice?.load(e.outside ? "outside" : "refused", e.message);
+            return false;
+          }
+          // The app does not start on nothing: what it saved then would go over what is there.
+          if (tries > 1) notice.load("away", e.message);
+          await new Promise<void>((next) => {
+            const t = setTimeout(next, Math.min(config.save.retryMs * 2 ** (tries - 1), config.save.retryMax));
+            wake = () => {
+              clearTimeout(t);
+              next();
+            };
+          });
+        }
+      }
+    } finally {
+      clearTimeout(slow);
+    }
+  };
   let refresh: (keys: string[]) => Promise<void> = async () => {};
   const session = storage(new Map());
 
-  // What could not be saved or read, by who says it (`values`, `records`, a file), until it works again. The person sees one
-  // notice at the foot of the app. It sits in a shadow root, outside the app's own page: neither styles the other.
-  type Trouble = "save" | "load" | "full";
-  const troubles = new Map<string, Trouble>();
-  let notice: HTMLElement | null = null;
-  const TEXT: Record<Trouble, [title: string, what: string, button: string]> = {
-    save: ["Your latest changes aren't saved.", "Keep this app open so you don't lose them. Mini keeps trying.", "Try again"],
-    load: ["This app couldn't read what you saved.", "Nothing was deleted, but changes you make now aren't kept.", "Open again"],
-    full: ["Your latest changes aren't saved.", "One list in this app is longer than Mini can keep. Take some of it out, or ask for a change in Builder so the app can hold more.", ""],
-  };
-  const showNotice = () => {
-    const kinds = Array.from(troubles.values());
-    const kind = (["load", "full", "save"] as const).find((k) => kinds.includes(k));
-    if (!kind) {
-      notice?.remove();
-      notice = null;
-      return;
-    }
-    if (notice?.getAttribute("data-mini-notice") === kind) return;
-    notice?.remove();
-    const el = doc.createElement("div");
-    notice = el;
-    el.setAttribute("data-mini-notice", kind);
-    el.setAttribute("data-no-print", "");
-    const root = el.attachShadow({ mode: "open" });
-    const style = doc.createElement("style");
-    style.textContent =
-      ":host{position:fixed;left:0;right:0;bottom:16px;z-index:2147483000;display:flex;justify-content:center;padding:0 16px;pointer-events:none}" + // style-ok: in a shadow root over an app whose own layers are unknown
-      "div{pointer-events:auto;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;max-width:560px;padding:12px 16px;background:var(--card);color:var(--text);border:1px solid var(--danger);border-radius:var(--r-lg);box-shadow:var(--shadow-2);font:14px/1.4 var(--font,system-ui)}" + // style-ok: the size is the generated app's own body text, kit.ts
-      "p{margin:0;flex:1 1 240px}strong{display:block;font-weight:600}span{color:var(--muted)}" +
-      "button{font:inherit;color:inherit;background:transparent;border:1px solid var(--border);border-radius:var(--r-md);min-height:32px;padding:4px 12px;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" + // style-ok: a button the shadow root keeps the kit's classes from
-      "@media print{:host{display:none}}";
-    const [title, what, button] = TEXT[kind];
-    const box = doc.createElement("div");
-    box.setAttribute("role", "alert");
-    const words = doc.createElement("p");
-    const strong = doc.createElement("strong");
-    strong.textContent = title;
-    const more = doc.createElement("span");
-    more.textContent = what;
-    words.append(strong, more);
-    box.append(words);
-    if (button) {
-      const b = doc.createElement("button");
-      b.type = "button";
-      b.textContent = button;
-      b.addEventListener("click", () => {
-        if (kind === "load") win.location.reload();
-        else void saveAll();
-      });
-      box.append(b);
-    }
-    root.append(style, box);
-    doc.documentElement.append(el);
-  };
-  const trouble = (who: string, kind: Trouble | null, err?: unknown) => {
-    if (kind === null) {
-      if (troubles.delete(who)) showNotice();
-      return;
-    }
-    const known = troubles.get(who) === kind;
-    troubles.set(who, kind);
-    if (!known) {
-      const why = err === undefined ? "" : `: ${err instanceof Error ? err.message : String(err)}`;
-      post({ type: "app-storage-error", message: `${kind === "load" ? "Could not load saved data" : "Could not save"}${why}` });
-    }
-    showNotice();
-  };
-
-  const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
+  const kv = (h: AppHost | null, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
     if (ready) return local;
     host = h;
     notify = !!opts?.notify;
     reach = opts?.reach;
     use = !!opts?.use;
     uses = Array.isArray(opts?.uses) ? opts.uses.map(String) : [];
+    if (h && typeof (h as { dump?: unknown }).dump !== "function")
+      notice = makeNotice(win, queue, async () => {
+        wake();
+        await queue.again();
+      });
+    h?.page?.((what) => {
+      if (what === "back") wake();
+      // About to be closed by Mini: there is a moment left, so what waits goes now.
+      void queue.again(what === "back");
+    });
     const values = new Map<string, string>();
-    const sets = new Map<string, string>();
-    const dels = new Set<string>();
-    // Until the preload succeeds nothing is written back: an app that saw an empty list because
-    // the read failed must not overwrite the person's saved data with it.
-    let persist = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const schedule = () => {
-      if (persist && !timer) timer = setTimeout(() => void flush(), config.flushMs);
+    // When each value was last written here, so an answer that was asked for before is not taken.
+    const wrote = new Map<string, number>();
+    let writes = 0;
+    // Values that changed elsewhere and are still to be read.
+    const elsewhere = new Set<string>();
+    let looking: ReturnType<typeof setTimeout> | null = null;
+    const look = () => {
+      if (looking || !Array.from(elsewhere).some((k) => !queue.has(config.prefix + k))) return;
+      looking = setTimeout(() => {
+        looking = null;
+        const keys = Array.from(elsewhere);
+        elsewhere.clear();
+        // What could not be read comes with the next change.
+        void refresh(keys).catch(() => undefined);
+      }, 30);
     };
-    let failed = 0;
-    flush = async () => {
-      if (timer) clearTimeout(timer);
-      timer = null;
-      if (!persist || !host || (!sets.size && !dels.size)) return;
-      const entries = Array.from(sets);
-      const keys = Array.from(dels);
-      sets.clear();
-      dels.clear();
-      try {
-        while (entries.length > 0) {
-          const part = entries.slice(0, config.batch);
-          await host.cap("storage.kv", "setMany", { entries: Object.fromEntries(part.map(([k, v]) => [config.prefix + k, v])) });
-          entries.splice(0, part.length);
-        }
-        while (keys.length > 0) {
-          const part = keys.slice(0, config.batch);
-          await host.cap("storage.kv", "deleteMany", { keys: part.map((k) => config.prefix + k) });
-          keys.splice(0, part.length);
-        }
-        // Another save may still be waiting for its next try, or have been refused meanwhile.
-        if (sets.size || dels.size) return;
-        failed = 0;
-        trouble("values", null);
-      } catch (e) {
-        // What was not saved is sent again, always as the app has it now: a later save may already have gone through.
-        for (const k of [...entries.map(([key]) => key), ...keys]) {
-          if (sets.has(k) || dels.has(k)) continue;
-          const now = values.get(k);
-          if (now === undefined) dels.add(k);
-          else sets.set(k, now);
-        }
-        failed += 1;
-        trouble("values", "save", e);
-        if (!timer) timer = setTimeout(() => void flush(), Math.min(config.retryMax, 1000 * 2 ** failed));
-      }
-    };
-    // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
+    queue.watch(look);
+    // What a job saved behind this page (jobs.ts), or another open copy of the app: read again and told as a browser tells it, with
+    // a "storage" event. Not over a write of this page's own that is still on its way: that one is read once it is stored.
     refresh = async (keys) => {
-      for (const key of keys) {
-        const res = (await host?.cap("storage.kv", "getPrefix", { prefix: config.prefix + key, limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
-        const row = (res?.entries ?? []).find((r) => r?.key === config.prefix + key);
-        if (sets.has(key) || dels.has(key)) continue;
-        if (row) values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
-        else values.delete(key);
+      for (let i = 0; i < keys.length; i += config.save.entries) {
+        const part = keys.slice(i, i + config.save.entries);
+        const asked = writes;
+        const res = (await host?.cap("storage.kv", "getMany", { keys: part.map((k) => config.prefix + k) })) as { values?: Record<string, unknown> } | null;
+        if (!res?.values) return;
+        for (const key of part) {
+          if (queue.has(config.prefix + key) || (wrote.get(key) ?? 0) > asked) {
+            elsewhere.add(key);
+            continue;
+          }
+          const saved = res.values[config.prefix + key] ?? null;
+          const newValue = saved === null || typeof saved === "string" ? saved : JSON.stringify(saved);
+          const oldValue = values.get(key) ?? null;
+          if (newValue === oldValue) continue;
+          if (newValue === null) values.delete(key);
+          else values.set(key, newValue);
+          if (config.quiet.includes(key)) continue;
+          const Told = (win as unknown as { StorageEvent: typeof StorageEvent }).StorageEvent;
+          win.dispatchEvent(new Told("storage", { key, oldValue, newValue }));
+        }
       }
+      look();
     };
+    // Mini tells which keys change only to an app that keeps records or has jobs (installedRuntime.ts `caps.watch`).
+    const listen = () =>
+      host?.watch?.((keys) => {
+        if (keys) {
+          for (const k of keys) if (k.startsWith(config.prefix)) elsewhere.add(k.slice(config.prefix.length));
+          return look();
+        }
+        // Some changes were missed: every key there was or is now.
+        void host?.cap("storage.kv", "list", { prefix: config.prefix }).then((res) => {
+          for (const k of (res as { keys?: string[] } | null)?.keys ?? []) elsewhere.add(k.slice(config.prefix.length));
+          for (const k of values.keys()) elsewhere.add(k);
+          look();
+        }, () => undefined);
+      });
     local = storage(
       values,
       (k, v) => {
-        dels.delete(k);
-        sets.set(k, v);
-        schedule();
+        wrote.set(k, ++writes);
+        queue.put(config.prefix + k, v);
       },
       (k) => {
-        sets.delete(k);
-        dels.add(k);
-        trouble(`full:${k}`, null);
-        schedule();
+        wrote.set(k, ++writes);
+        queue.drop(config.prefix + k);
       },
       // As a browser's own localStorage does when it is full: the app is told at once, and what was kept before stays.
       (k, v) => {
-        if (v.length * 6 + 2 <= config.valueMax || new TextEncoder().encode(JSON.stringify(v)).length <= config.valueMax) return trouble(`full:${k}`, null);
+        if (v.length * 6 + 2 <= config.valueMax || new TextEncoder().encode(JSON.stringify(v)).length <= config.valueMax) return;
         const err = new Error(`"${k}" is larger than the 1 MB Mini keeps under one key, so it was not saved. Keep a list this long as records, with mini.table.`);
         err.name = "QuotaExceededError";
-        trouble(`full:${k}`, "full");
+        queue.full(config.prefix + k, v, err);
         throw err;
       },
     );
-    ready = (async () => {
-      try {
-        const res = (await h?.cap("storage.kv", "getPrefix", { prefix: config.prefix, limit: config.limit })) as {
-          entries?: Array<{ key: string; value: unknown }>;
-        } | null;
-        for (const row of res?.entries ?? []) {
-          if (typeof row?.key !== "string" || !row.key.startsWith(config.prefix)) continue;
-          const key = row.key.slice(config.prefix.length);
-          if (sets.has(key) || dels.has(key)) continue;
-          values.set(key, typeof row.value === "string" ? row.value : JSON.stringify(row.value));
-        }
-        persist = true;
-        schedule();
-      } catch (e) {
-        trouble("values", "load", e);
+    ready = read(async () => {
+      const call = async (op: string, args: Record<string, unknown>) => (h ? h.cap("storage.kv", op, args) : null);
+      const res = (await call("getPrefix", { prefix: config.prefix, limit: config.limit })) as { entries?: Array<{ key: string; value: unknown }> } | null;
+      const rows: Array<[string, unknown]> = (res?.entries ?? []).map((r) => [r?.key, r?.value]);
+      if (rows.length >= config.limit) {
+        // More than one read gives. A value the app does not see is one it would write over.
+        const seen = new Set(rows.map(([k]) => k));
+        const rest = (((await call("list", { prefix: config.prefix })) as { keys?: string[] } | null)?.keys ?? []).filter((k) => !seen.has(k));
+        for (let i = 0; i < rest.length; i += 500) rows.push(...Object.entries(((await call("getMany", { keys: rest.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null)?.values ?? {}));
       }
-    })();
+      for (const [at, value] of rows) {
+        if (typeof at !== "string" || !at.startsWith(config.prefix) || queue.has(at)) continue;
+        values.set(at.slice(config.prefix.length), typeof value === "string" ? value : JSON.stringify(value));
+      }
+      queue.open();
+      listen();
+    }).then(() => undefined);
     return local;
   };
 
@@ -397,10 +398,26 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     post({ type: "app-error", ...entry });
   };
   const describe = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  // A record that does not fit is refused with a sentence for the person. An app whose code does not show it would leave them
+  // with a press that did nothing, so Mini says it.
+  const noes = new WeakSet<object>();
+  const no = (err: unknown) => {
+    if (err && typeof err === "object") noes.add(err);
+    return err;
+  };
+  const unsaid = (err: unknown) => {
+    if (err && typeof err === "object" && noes.has(err)) notice?.say(describe(err));
+  };
 
   const add = win.addEventListener.bind(win);
-  add("error", (e: ErrorEvent) => report(e.message, e.lineno > 0 ? mapLine(e.lineno) : lineOf(e.error)));
-  add("unhandledrejection", (e: PromiseRejectionEvent) => report(describe(e.reason), lineOf(e.reason)));
+  add("error", (e: ErrorEvent) => {
+    unsaid(e.error);
+    report(e.message, e.lineno > 0 ? mapLine(e.lineno) : lineOf(e.error));
+  });
+  add("unhandledrejection", (e: PromiseRejectionEvent) => {
+    unsaid(e.reason);
+    report(describe(e.reason), lineOf(e.reason));
+  });
   doc.addEventListener(
     "click",
     (e) => {
@@ -429,6 +446,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
             if (typeof listener === "function") listener.call(target, event);
             else listener.handleEvent(event);
           } catch (err) {
+            unsaid(err);
             report(describe(err), lineOf(err));
           }
         });
@@ -439,9 +457,13 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   const start = async (fn: (localStorage: unknown, sessionStorage: unknown, mini: unknown) => unknown, map?: LineMap) => {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
+    // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
+    const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
     await ready;
     // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
     for (const first of before) await first(host).catch(() => undefined);
+    clearTimeout(opening);
+    notice?.opening(false);
     patch();
     const h = host;
     type ReachApi = {
@@ -527,6 +549,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     try {
       await fn(shim, session, given);
     } catch (err) {
+      unsaid(err);
       report(describe(err), lineOf(err));
     }
   };
@@ -535,18 +558,14 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const plugs: Plug[] = [];
   const before: Array<(host: unknown) => Promise<void>> = [];
-  const saves: Array<() => Promise<void>> = [];
-  const plug = (fn: Plug, first?: (host: unknown) => Promise<void>, save?: () => Promise<void>) => {
-    if (typeof save === "function") saves.push(save);
+  const plug = (fn: Plug, first?: (host: unknown) => Promise<void>) => {
     if (typeof fn === "function") plugs.push(fn);
     if (typeof first === "function") before.push(first);
   };
 
-  const saveAll = () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined);
-  const onHide = () => void flush();
-  add("pagehide", onHide);
+  add("pagehide", () => queue.leave());
   doc.addEventListener("visibilitychange", () => {
-    if (doc.visibilityState === "hidden") onHide();
+    if (doc.visibilityState === "hidden") void queue.flush();
   });
 
   // A generated app stays on its one screen: it may not open another window, which would also be a way to send what it
@@ -563,10 +582,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       kv,
       memory,
       start,
-      flush: saveAll,
+      flush: () => queue.flush(),
+      saving: Object.freeze({ queue, read, no, say: (why: string, value?: unknown) => notice?.say(why, value) }),
       refresh: (keys: string[]) => refresh(keys),
       errors,
-      trouble,
       plug,
     }),
     configurable: false,

@@ -3,7 +3,7 @@ import {
   changeEntry, compareRows, findByName, lastSentence, LOG_MAX, markDone, newChore, nextDue, NOTES_MAX, parseLater, parsePast, parseRhythm, putOffTo, readChore, removeEntry, rowOf, soonDays, summaryText, usualGap, withFields, type Chore,
 } from "../src/core";
 import { addDays, addMonths, addRhythm, agoText, aheadText, dateText, daysBetween, gapText, isDay, localDay, monthsText } from "../src/days";
-import { IDEAS, STARTERS } from "../src/ideas";
+import { IDEAS, SHARED_IDEAS, STARTERS } from "../src/ideas";
 
 const chore = (x: Partial<Chore> = {}): Chore => ({ v: 1, id: "a", name: "Change the water filter", every: 3, unit: "month", log: [], logNotes: {}, ...x });
 const T = "2026-12-24";
@@ -226,7 +226,8 @@ describe("what is given and what is stored", () => {
     expect(readChore({ id: "a", name: "A", every: 1, unit: "day", log: [4, "x", "2026-01-01"], logNotes: { "2026-01-01": 5 }, months: ["a", 99], putOff: { to: "soon" }, place: 7 })).toEqual({ v: 1, id: "a", name: "A", every: 1, unit: "day", log: ["2026-01-01"], logNotes: {} });
   });
   it("offers ideas that every rule accepts, each once", () => {
-    const all = IDEAS.flatMap((g) => g.ideas);
+    const all = SHARED_IDEAS.flatMap((g) => g.ideas);
+    expect(all).toEqual(expect.arrayContaining(IDEAS.flatMap((g) => g.ideas)));
     for (const i of all) expect(newChore("x", { ...i }, T)).toMatchObject({ name: i.name, place: i.place });
     expect(new Set(all.map((i) => i.name.toLowerCase())).size).toBe(all.length);
     expect(STARTERS).toHaveLength(3);

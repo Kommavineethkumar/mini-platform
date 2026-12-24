@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addCard, allCards, type Book, cleanCards, cleanDeck, newDeck, type Pair, removeCard, replaceCard, returnCard, Refusal, cardIn } from "../src/decks";
 import { NEW_PLAN } from "../src/schedule";
-import { bringTogether, cleanTeam, cleanWho, deckProblem, freeName, indexProblem, link, type Outgoing, PUSH_MAX, saying, TEAM_CARDS_MAX, touched } from "../src/team";
+import { bringTogether, cleanTeam, cleanWho, deckProblem, freeName, indexProblem, link, looked, NEWS_MAX, type Outgoing, PUSH_MAX, saying, TEAM_CARDS_MAX, touched } from "../src/team";
 
 const T = "tag000";
 let tags = 0;
@@ -158,6 +158,41 @@ describe("leaving and coming back", () => {
   });
 });
 
+describe("what others did since the person last looked", () => {
+  const news = (p: Person) => { const { added = [], changed = [] } = p.book.deck.team?.news ?? {}, say = (id: string) => allCards(p.book).find((c) => c.shared?.id === id)?.front; return { added: added.map(say).sort(), changed: changed.map(say).sort() }; };
+  it("is nothing for the cards that were there from the start, nor for one's own", () => {
+    const { room, asha, ben } = two();
+    expect(news(ben)).toEqual({ added: [], changed: [] });
+    ben.add("mine"); ben.edit("uno", "uno B"); ben.sync(room); ben.sync(room);
+    expect(news(ben)).toEqual({ added: [], changed: [] });
+    asha.sync(room); expect(news(asha)).toEqual({ added: ["mine"], changed: ["uno B"] });
+  });
+  it("stays until they look, and what comes in meanwhile stays after that", () => {
+    const { room, asha, ben } = two();
+    asha.add("tres"); asha.sync(room); ben.sync(room); const seen = new Set(ben.book.deck.team?.news?.added);
+    asha.edit("tres", "tres, 3"); asha.edit("dos", "dos, 2"); asha.sync(room); ben.sync(room);
+    expect(news(ben)).toEqual({ added: ["tres, 3"], changed: ["dos, 2"] });
+    if (ben.book.deck.team) looked(ben.book.deck.team, seen);
+    expect(news(ben)).toEqual({ added: [], changed: ["dos, 2"] });
+    expect(cleanDeck(JSON.parse(JSON.stringify(ben.book.deck)))?.team).toEqual(ben.book.deck.team);
+  });
+  it("is not a card that was deleted since, or put back, or written on the person's other computer", () => {
+    const { room, asha, ben } = two();
+    asha.add("tres"); asha.sync(room); ben.sync(room); removeCard(asha.book, asha.card("tres").id); const gone = removeCard(asha.book, asha.card("dos").id); asha.sync(room); ben.sync(room);
+    expect(news(ben)).toEqual({ added: [], changed: [] });
+    returnCard(asha.book, gone); asha.sync(room); ben.sync(room); expect(ben.words()).toEqual(["dos", "uno"]); expect(news(ben).added).toEqual([]);
+    room.cards.set("elsewhere1", { front: "x", back: "y" });
+    bringTogether(ben.book, { cards: [{ id: "elsewhere1", front: "x", back: "y", mine: true }], all: { ids: [...room.cards.keys()], name: room.name }, write: true, taken: [], newId });
+    expect(ben.words()).toContain("x"); expect(news(ben)).toEqual({ added: [], changed: [] });
+  });
+  it("is kept short, and read with care", () => {
+    const { room, asha, ben } = two();
+    for (let i = 0; i < NEWS_MAX + 5; i++) asha.add(`w${i}`);
+    asha.sync(room); ben.sync(room); expect(ben.book.deck.team?.news?.added).toHaveLength(NEWS_MAX);
+    expect(cleanTeam({ ...ben.book.deck.team, news: { added: ["../x", 3, "goodone1"], changed: "all" } })?.news).toEqual({ added: ["goodone1"], changed: [] });
+  });
+});
+
 describe("what is read is checked", () => {
   it("in the rooms", () => {
     const head = { name: "Spanish", from: "u1", who: "Asha" };
@@ -168,6 +203,22 @@ describe("what is read is checked", () => {
     for (const bad of [{ ...head }, { ...head, cards: -1 }, { ...head, cards: 1.5 }]) expect(indexProblem(`d:${T}`, bad)).not.toBeNull();
     expect(deckProblem("c:../x", { front: "a", back: "b", who: "A" })).not.toBeNull(); expect(indexProblem("x", { ...head, cards: 1 })).not.toBeNull();
     expect(cleanWho("  ")).toBe("Someone"); expect(cleanWho("a".repeat(200)).length).toBeLessThanOrEqual(80);
+  });
+  it("in the list, a time for a live round", () => {
+    const plan = { name: "Spanish", from: "u1", who: "Asha", at: Date.UTC(2026, 11, 25) };
+    expect(indexProblem(`t:${T}`, plan)).toBeNull();
+    for (const bad of [{ ...plan, at: Number.NaN }, { ...plan, at: 9e15 }, { ...plan, at: "soon" }, { ...plan, who: "" }, null]) expect(indexProblem(`t:${T}`, bad)).not.toBeNull();
+    expect(indexProblem("t:../x", plan)).not.toBeNull();
+  });
+  it("in the list, a round that people take in their own time", () => {
+    const own = { name: "Spanish", from: "asha", who: "Asha", tag: "tag000001", day: 20_800, cards: 10 };
+    expect(indexProblem(`o:${T}`, own)).toBeNull(); expect(indexProblem("o:../x", own)).not.toBeNull();
+    for (const bad of [{ ...own, tag: "" }, { ...own, day: 1.5 }, { ...own, cards: 0 }, { ...own, who: "" }, null]) expect(indexProblem(`o:${T}`, bad)).not.toBeNull();
+  });
+  it("in the list, a day to know a deck by", () => {
+    const by = { name: "Spanish", from: "u1", who: "Asha", day: 20_820 };
+    expect(indexProblem(`b:${T}`, by)).toBeNull();
+    for (const bad of [{ ...by, day: 1.5 }, { ...by, day: -1 }, { ...by, day: 1e9 }, { ...by, day: "Friday" }, { ...by, name: "" }, null]) expect(indexProblem(`b:${T}`, bad)).not.toBeNull();
   });
   it("in storage, where a deck without a link stays as it was", () => {
     const { asha } = two(), back = cleanDeck(JSON.parse(JSON.stringify(asha.book.deck)));

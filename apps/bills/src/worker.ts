@@ -1,6 +1,7 @@
 // The actions of Bills. The one place that writes: the view, the launcher, the widget and the Agent all come through here. The rules
 // are in core.ts, the words and sums in outlook.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
@@ -8,11 +9,15 @@ import {
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
 import { paymentsText } from "./forNote";
-import { upcomingScreen, upcomingWidget } from "./glances";
+import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
+import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
 import { remind } from "./remind";
+import { readCopies, readHere } from "./teamCopy";
+import { type TeamCopy, teamList, type TeamSubs } from "./teamGlance";
+import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
 import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -39,8 +44,11 @@ export type Actions = {
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
+  "bills.dates.list.v1": { input: DatesInput; output: DatesList };
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
+  "bills.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "bills.widget.upcoming.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -100,6 +108,10 @@ const undoOf = (id: string, rev: number) => (title: string): Undo => ({ action: 
 // ---------------------------------------------------------------- words
 
 const sayIn = (cash: Cash): Say => (amount, estimated) => `${estimated ? "about " : ""}${plainMoney(Math.round(amount * 10 ** cash.scale), cash)}`;
+/** The list of the team in front, as this device last read it. */
+const teamHere = (ctx: WorkerCtx, day: string) => readHere<Value>(ctx, ROOM, entryProblem, day);
+/** Beside the person's own bills. A copy that can not be read must not take those away. */
+const besides = async (ctx: WorkerCtx, day: string): Promise<TeamCopy | null> => { const c = await teamHere(ctx, day).catch(() => null); return c === "none" ? null : c; };
 /** "₹499 every month, next in 3 days, 27 Dec." */
 function sentence(b: BillOut, cash: Cash): string {
   const stands = b.waiting ? b.when : b.next ? `next ${b.when}` : b.when;
@@ -256,8 +268,18 @@ export default defineWorker<Actions>({
     return { written: written.length, message, more };
   },
 
+  async "bills.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), day = today();
+    return { icon: "refresh", dates: datesInRange(billDates((await readAll(ctx)).bills, range, day), range) };
+  },
+
   async "bills.remind.v1"(_input, ctx) {
-    const sent = await remind(ctx, async (day) => { const { bills, cash, decided } = await readAll(ctx); return reminderText(overview(bills, cash, decided, day)); });
+    const sent = await remind(ctx, async (day) => {
+      // What the team's list says must not keep the person from hearing about their own bills.
+      const [{ bills, cash, decided }, teams] = await Promise.all([readAll(ctx), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)));
+    });
     // The payments that go into Spending by themselves go now too. What fails here is tried again when Bills is opened.
     const { bills, cash } = await readAll(ctx);
     await writeDue(ctx, bills, cash, today()).catch(() => {});
@@ -265,12 +287,23 @@ export default defineWorker<Actions>({
   },
 
   async "bills.launcher.upcoming.v1"(_input, ctx) {
+    const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return upcomingScreen(overview(bills, cash, decided, day), sayIn(cash), team);
+  },
+
+  async "bills.team.v1"(_input, ctx) {
+    const day = today();
+    return teamList(await teamHere(ctx, day), day);
+  },
+
+  // Every bill: Mini picks the ones that have the words.
+  async "bills.launcher.find.v1"(_input, ctx) {
     const { bills, cash, decided } = await readAll(ctx);
-    return upcomingScreen(overview(bills, cash, decided, today()), sayIn(cash));
+    return findScreen(overview(bills, cash, decided, today()), sayIn(cash));
   },
 
   async "bills.widget.upcoming.v1"(_input, ctx) {
-    const { bills, cash, decided } = await readAll(ctx);
-    return upcomingWidget(overview(bills, cash, decided, today()), sayIn(cash));
+    const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return upcomingWidget(overview(bills, cash, decided, day), sayIn(cash), team);
   },
 });

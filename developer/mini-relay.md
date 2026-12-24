@@ -1,21 +1,21 @@
 # Mini Relay
 
 Mini Relay is a host service with a launchable shell page and a shared panel in
-**Settings → Mini Relay**. Open it from the command palette or Settings. Removing
+**Settings → Devices and remote access → Use Mini remotely**. Open it from the command palette or Settings. Removing
 the standalone page does not remove the service or its Settings controls.
 
 ## Start and pair
 
-1. Select **Quick tunnel** for a temporary `trycloudflare.com` URL. No Cloudflare
-   account is needed. A first run discovers a bundled/existing `cloudflared`, or
+1. Keep **Temporary address (easiest)** (a quick tunnel) for a temporary `trycloudflare.com`
+   URL. No Cloudflare account is needed. A first run discovers a bundled/existing `cloudflared`, or
    downloads a pinned official binary, checks SHA-256, and installs it privately
    under the Mini profile. No package manager or system service is installed.
-2. Optionally enable **Use Cloudflare DNS in Mini**. Choose a DNS protocol and
+2. Optionally, under **More options**, enable **Use Cloudflare DNS in Mini**. Choose a DNS protocol and
    save. **Test connection** probes that saved Cloudflare DNS protocol even if
    the use toggle is off; it does not activate the tunnel.
-3. Start the tunnel. A URL alone does not indicate connectivity: Running means
+3. Press **Turn on remote access**. A URL alone does not indicate connectivity: On means
    cloudflared has registered an edge connection.
-4. Under **Pair another device**, choose the access level and select **Create
+4. Under **Connect another device**, choose the access level and select **Create
    pairing link**. On the other device, scan the QR code or open the full link
    from **Copy pairing link**. With a Quick tunnel it looks like
    `https://<tunnel>.trycloudflare.com/#pair=<code>`. A named tunnel uses your
@@ -32,8 +32,8 @@ the standalone page does not remove the service or its Settings controls.
 
 ### Connect through mini-relay.web.app
 
-1. On the host computer, open **Settings → Mini Relay**, select **Start
-   tunnel**, and wait for **Running**. Enable **Persistent link** and select
+1. On the host computer, open **Use Mini remotely** in Settings, press
+   **Turn on remote access**, and wait for **On**. Enable **Persistent link** and select
    **Copy persistent link**.
 2. On the other device, open and bookmark that entire link, including
    `/#/k/<key>`. It finds this computer even when a Quick tunnel changes
@@ -50,7 +50,7 @@ reconnect without a new code** before creating the pairing link. Pair through
 the bookmark, then select **Remember this device on Mini Relay** on the
 connected screen. Next time, open the bookmark and select **Reconnect**.
 
-The **Public URL** shown on the host is the current tunnel address. It opens
+The **Address** shown on the host is the current tunnel address. It opens
 Mini for an active session or shows a pairing prompt to a new browser.
 
 Mini generates the QR code locally. The pairing code travels in the URL
@@ -94,11 +94,11 @@ missed events and older hosts. See [transport and verification details](mini-rel
 ## Daily operation and reconnects
 
 The shell top bar shows **Relay** while starting, running or in error, with the
-paired session count; click it to open Mini Relay. **Start automatically** starts
-the configured relay once the local host is listening. An explicit Stop keeps it
+paired session count; click it to open Mini Relay. **Turn on remote access when
+Mini starts** starts the configured relay once the local host is listening. An explicit Stop keeps it
 stopped until the next host launch or manual Start.
 
-**Keep this computer awake while Relay runs** holds off idle sleep while
+**Keep this computer awake while remote access is on** holds off idle sleep while
 starting, running or reconnecting: `caffeinate -i -w <pid>` on macOS, and the
 desktop portal plus logind's idle inhibitor on Linux. Disabling it, stopping the
 relay, connector failure or Mini exit releases it. It does not change power

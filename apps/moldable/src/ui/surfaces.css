@@ -15,6 +15,8 @@
 .sf-p { margin: 0; font-size: var(--fs-body); }
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sf-toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-end; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
+/* A field keeps room for its words; the buttons after it go to the next line first. */
+.sf-toolbar > .sf-grow:has(input) { flex-basis: 10em; }
 .sf-switch { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .sf-error { display: flex; gap: var(--sp-15); align-items: center; margin: var(--sp-1) 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--danger-wash); color: var(--danger-ink); }
 .sf-error-text { color: var(--danger-ink); font-size: var(--fs-meta); margin: var(--sp-05) 0; }
@@ -44,12 +46,9 @@
 .sf-main { min-width: 0; overflow: auto; }
 .sf-page { display: flex; flex-direction: column; }
 /* On a page a team shares */
-.sf-page > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
+:is(.sf-page, .sf-tool-edit) > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
 .sf-page-title { margin: 0; min-height: var(--hit); align-content: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .sf-page-about { margin: 0; padding: var(--sp-2) var(--sp-3) 0; overflow-wrap: anywhere; }
-.sf-people { display: inline-flex; align-items: center; min-height: var(--hit); }
-.sf-people-all { list-style: none; margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.sf-people-all li { padding: var(--sp-05) 0; }
 .sf-made { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sf-made li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 /* A teammate is writing in this snippet: their colour and shape, and their name in words. It sits on the edge, so nothing moves. */
@@ -61,8 +60,28 @@
 .sf-goes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
 .sf-goes dt { color: var(--muted); }
 .sf-goes dd { grid-column: 2; margin: 0; }
+/* Results pinned under a snippet, and a copy before it goes: a long one scrolls in its place. */
+.sf-result > .btn { margin-top: var(--sp-1); }
+.sf-pins { margin-top: var(--sp-2); border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+.sf-pin { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.sf-pin > * { max-width: 100%; }
+.sf-pin-copy { box-sizing: border-box; width: 100%; min-width: 0; max-height: 320px; overflow: auto; }
+.sf-pin-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); width: 100%; }
+.sf-pin-sides > div { min-width: 0; }
+.sf-pin-sides h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+/* How a shared page ran for people: a quiet line at its top, each person's own line inside, and a copy before it goes. */
+.sf-ran { margin: var(--sp-1) var(--sp-1) 0; }
+.sf-ran .mini-disc-title { font-size: var(--fs-sm); }
+.sf-ran-people, .sf-ran-failed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); overflow-wrap: anywhere; }
+.sf-ran-failed { gap: var(--sp-1); margin-bottom: var(--sp-1); }
+.sf-ran-failed li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.sf-ran-failed .sf-error-text { min-width: 0; }
+.sf-ran-mine { flex-wrap: wrap; }
+.sf-ran-goes { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-sm); }
+.sf-snip[data-found]:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
-.sf-snip { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }
+@media (forced-colors: active) { .sf-snip { border: 1px solid CanvasText; } }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
 /* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
 .sf-snip.text { position: relative; padding-top: var(--sp-2); }
@@ -84,9 +103,12 @@
 .sf-ex-list li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .sf-back { padding: var(--sp-2) var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; border-top: 1px solid var(--hair); }
 .sf-back h4 { margin: 0 var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
+/* The notebook is a surface itself, and a box is never asked about its own width: the box around it is. */
+.mo-fill:has(> .sf-nb) { container-type: inline-size; }
 @container (max-width: 640px) {
   .sf-nb, .sf-tools, .sf-files, .sf-outline { grid-template-columns: minmax(0, 1fr); }
-  .sf-pages { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 40%; }
+  .sf-nb { grid-template-rows: auto minmax(0, 1fr); }
+  .sf-pages { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 40vh; }
 }
 
 /* examples */
@@ -107,8 +129,8 @@
 /* With no view yet the templates are the screen, each a button that starts one. */
 .sf-tool-start { width: min(100%, 640px); margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
 .sf-tool-start ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
-.sf-tool-start li button { display: grid; gap: var(--sp-05); width: 100%; height: 100%; align-content: start; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
-.sf-tool-start li button:hover { background: var(--hover); }
+.sf-tool-start li button { display: grid; gap: var(--sp-05); width: 100%; height: 100%; align-content: start; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.sf-tool-start li button:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); box-shadow: var(--card-lift); }
 .sf-tool-start li b { font-weight: var(--fw-semibold); }
 .sf-tool-start li span { color: var(--muted); font-size: var(--fs-sm); }
 .sf-tool-list ul { list-style: none; margin: 0; padding: 0; }
@@ -116,6 +138,13 @@
 .sf-tool-title { flex: 1; min-width: 0; min-height: 28px; text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .sf-tool-title:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-tool-title[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.sf-tool-team { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.sf-shared-row { display: flex; flex-direction: column; width: 100%; padding: var(--sp-1) var(--sp-2); }
+.sf-shared-about { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-3); overflow-wrap: anywhere; }
+/* A script to read before it is trusted: long lines wrap, so nothing in it sits out of sight. */
+.sf-script .mo-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-tool-edit > .sf-script { margin: 0 var(--sp-3); }
+.sf-share .sf-script .mo-code { max-height: 40vh; }
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }
 .sf-preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); }

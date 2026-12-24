@@ -1,6 +1,7 @@
 // Look inside a zip (Labs): making one. Each file is packed on its own and kept as it is when packing does not make it smaller. The
 // zip has a hidden name until it is whole. What nobody means to send (a Mac's .DS_Store, node_modules) stays out, and is named.
 import { nextFreeName } from "../core";
+import { KEPT_DIR } from "../keepfolder/keep";
 import type { Failed } from "../pick/job";
 import { joinPath, pathSafety } from "../policy";
 import { crc32 } from "./format";
@@ -18,7 +19,7 @@ export interface PackSteps extends WriteSteps {
 }
 export interface PackWatch { go(): boolean; progress(finished: number, share: number, total: number): void }
 
-const JUNK = new Set([".ds_store", "thumbs.db", "ehthumbs.db", "desktop.ini", "__macosx", "node_modules", ".git", ".mini-trash"]);
+const JUNK = new Set([".ds_store", "thumbs.db", "ehthumbs.db", "desktop.ini", "__macosx", "node_modules", ".git", ".mini-trash", KEPT_DIR]);
 const LINKS = "links", PROTECTED = "protected files";
 
 /** Everything that goes in, found before anything is written, so one that is too large is refused at once. */

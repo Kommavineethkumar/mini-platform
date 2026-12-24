@@ -9,19 +9,21 @@ export type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 export const TINTS: Tint[] = ["accent", "agent", "ok", "warn", "danger"];
 
 export interface OpenTarget { app: string; view?: string; params?: unknown }
-export interface ActionRef { id: string; input?: unknown; label: string; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
+export interface ActionRef { id: string; input?: unknown; label: string; icon?: string; done?: string; hint?: string; undo?: { id: string; input?: unknown } }
 export interface AddRef { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
   /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
   avatar?: { seed: string; hue?: number; glyph?: string };
   open?: OpenTarget; action?: ActionRef;
+  /** The row's "More" menu: other things to do with it, at most four. */
+  more?: ActionRef[];
   /** AK9: this item is private (a bar in Presenting mode and on the lock screen). */
   private?: boolean;
 }
 export interface WidgetData {
   kind: Kind;
-  title?: string; subtitle?: string; updatedAt?: number;
+  title?: string; subtitle?: string; updatedAt?: number; /** What it counts down to (ms); the kit draws the time left. */ endsAt?: number;
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   items?: WidgetItem[];
   series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";

@@ -286,7 +286,7 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
         </>
       )}
       {note && <span class="muted" role="status">{note}</span>}
-      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={closeReview}>
+      {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" role="dialog" modal onClose={closeReview}>
         <RewindPanel key={at.key} c={c} cp={cp} locked={locked}
           active={(writing = false) => openAt.current === at && (!writing || !active.current.locked)} />
       </Popover>}

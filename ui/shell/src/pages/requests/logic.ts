@@ -3,7 +3,7 @@ import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, 
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
-import { cardFor, hostCard, isNetAsk } from "../../state/trustModel";
+import { cardFor, hostCard, isNetAsk, offerLabel, saysCost } from "../../state/trustModel";
 import { capabilityInfo } from "../common/capabilities";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -66,12 +66,12 @@ export interface DecisionButton { decision: Decision; label: string; primary?: b
 export const DONT_ALLOW = "Don't allow";
 export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
   // One own-network address or one saved key: the buttons of the host's card, in its words.
-  if (r && isNetAsk(r) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: o.label, ...(o.primary ? { primary: true } : {}) }));
+  if (r && isNetAsk(r) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: offerLabel(cardFor(r).kind, o), ...(o.primary ? { primary: true } : {}) }));
   switch (kind) {
     case "question":
       return []; // answered with the question form, or cancelled with its own button
     case "credential":
-      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Fill once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
+      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
     case "agent_connect":
       return [{ decision: "deny", label: "Don't connect" }, { decision: "allow_once", label: "Connect", primary: true }];
     case "install":
@@ -81,7 +81,7 @@ export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionBu
       const host = r ? taskSite(r) : undefined;
       const buttons: DecisionButton[] = [
         { decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true },
-        ...(host ? [{ decision: "allow_task_site" as Decision, label: `Allow on ${host} for this task` }] : []),
+        ...(host ? [{ decision: "allow_task_site" as Decision, label: `Allow ${host} for this task` }] : []),
         { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow" },
       ];
       if (kind !== "capability" || !r) return buttons;
@@ -245,7 +245,7 @@ const MADE_ID = /^(?:[a-z]{2,6}_[0-9a-f]{16,}\/?)+$/i;
 function cardRows(card: unknown): [string, string][] {
   if (!plainObject(card)) return [];
   const said = (k: string): string => { const c = card[k]; return plainObject(c) && typeof c.text === "string" ? c.text.trim() : ""; };
-  return ([["Where", said("where")], ["Undo", said("undo")], ["Cost", said("cost")]] as [string, string][]).filter(([, v]) => v);
+  return ([["Where", said("where")], ["Undo", said("undo")], ["Cost", saysCost(card) ? said("cost") : ""]] as [string, string][]).filter(([, v]) => v);
 }
 
 const TITLE: Record<string, string> = { taskTitle: "Task", actionTitle: "Action", appName: "App", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
@@ -270,12 +270,62 @@ export function scalar(v: unknown, depth = 0): string {
 }
 
 /** Rows Mini keeps for its own books (ids, the card it draws the request from): true, but no help in deciding. */
-const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId"]);
+const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId", "via"]);
 const TECHNICAL_LABELS = new Set([...TECHNICAL].flatMap((k) => [label(k), `${label("input")} · ${label(k)}`]));
-/** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. */
-export function splitDetailRows(rows: DetailView["rows"]): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
-  return { plain: rows.filter(([k]) => !TECHNICAL_LABELS.has(k)), technical: rows.filter(([k]) => TECHNICAL_LABELS.has(k)) };
+
+/**
+ * The words that make a call's field one a person decides by, whatever Mini's card already says: who it goes to, how much, which
+ * file, folder, page or command, what would be sent or written, who could see it, and what makes it reach further. A field with one
+ * of them in its name (`recipientEmail`, `target_path`, `isPublic`) is always in sight.
+ */
+const DECIDES = new Set((
+  "to cc bcc from recipient recipients email emails address addresses phone phones number numbers iban account accounts payee amount amounts total price currency cost cents quantity count " +
+  "path paths file files folder folders dir directory cwd destination dest target source command cmd args script code sql url urls uri link links href host hosts server site domain origin port query search branch remote repo repository " +
+  "name title subject body text message content contents note notes caption comment description markdown html prompt question answer value " +
+  "visibility public private access role roles permission permissions share shared people person user users member members guest guests attendees channel workspace project " +
+  "force recursive permanent permanently overwrite replace delete all when at date time start end due until schedule items attachment attachments"
+).split(" "));
+const decides = (field: string): boolean => field.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).some((w) => DECIDES.has(w));
+/** A value written for a program: an object, a list of them, or text that is JSON. */
+const forPrograms = (v: unknown): boolean => {
+  if (Array.isArray(v)) return v.some((x) => x !== null && typeof x === "object");
+  if (v !== null && typeof v === "object") return true;
+  return typeof v === "string" && /^\s*[[{][\s\S]*[\]}]\s*$/.test(v);
+};
+
+/**
+ * The labels of the raw call fields that wait under Technical details, for a request whose card says in Mini's own plain words what
+ * will happen. Without such a card (none, or one Mini could not fill in, or one in the agent's words) nothing is put away: the
+ * fields are then all the person has. A field they decide by stays, except a body that is JSON, which nobody reads.
+ */
+function putAway(detail: unknown): Set<string> {
+  const out = new Set<string>();
+  const card = plainObject(detail) ? detail.card : undefined;
+  if (!plainObject(detail) || !plainObject(card)) return out;
+  const what = card.what;
+  if (!plainObject(what) || typeof what.text !== "string" || !what.text.trim() || what.unknown || what.source === "agent") return out;
+  for (const k of ["input", "args"]) {
+    const call = detail[k];
+    if (!plainObject(call)) continue;
+    for (const [field, v] of Object.entries(call)) {
+      if (!decides(field) || (/^(?:body|content|contents|value|text)$/i.test(field) && forPrograms(v))) out.add(`${label(k)} · ${label(field)}`);
+    }
+  }
+  return out;
 }
+
+/** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. `detail`: the request's own, so its card can stand for its raw call. */
+export function splitDetailRows(rows: DetailView["rows"], detail?: unknown): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
+  const away = putAway(detail);
+  const technical = ([k]: [string, string]) => TECHNICAL_LABELS.has(k) || away.has(k);
+  return { plain: rows.filter((r) => !technical(r)), technical: rows.filter(technical) };
+}
+
+/** A call field's label in front of a person: "Input · To" is "To", unless another row already has that name. */
+export const plainRowLabel = (k: string, rows: DetailView["rows"]): string => {
+  const bare = /^(?:Input|Arguments) · (.+)$/.exec(k)?.[1];
+  return bare && !rows.some(([x]) => x === bare) ? bare : k;
+};
 
 /** Render a request's free-form `detail` as a sentence, key/value rows and checks. Secret-looking fields are never shown. */
 export function detailView(detail: unknown): DetailView {
@@ -547,7 +597,7 @@ export const toggleFacet = (f: RequestFilter, c: Pick<FacetChip, "kind" | "key">
 export type RowLead = { kind: "app"; appId: string; name: string } | { kind: "agent"; seed: string; name: string } | { kind: "kind"; icon: string };
 export function rowLead(r: Pick<ApprovalRequest, "actor" | "kind">, apps: AppNames): RowLead {
   const a = r.actor;
-  if (a.kind === "app") return { kind: "app", appId: a.appId, name: apps[a.appId] ?? actorLabel(a, apps) };
+  if (a.kind === "app") return { kind: "app", appId: a.appId, name: actorLabel(a, apps) };
   if (a.kind === "agent") return { kind: "agent", seed: a.appId, name: apps[a.appId] ?? "Agent" };
   if (a.kind === "external") return { kind: "agent", seed: `ext:${a.agentId}`, name: a.name || "External agent" };
   return { kind: "kind", icon: KIND_META[r.kind].icon };

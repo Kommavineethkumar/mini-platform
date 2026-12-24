@@ -3,7 +3,7 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { ago } from "@mini/kit";
 import { hereRef, markSeen, parseLooks, putLook, teamRows, type Look, type TeamNote, type TeamRow, type Thing } from "./homeTeam";
-import { inboxItems, inboxTeam } from "./inbox";
+import { inboxHeard, inboxMutes, inboxSnoozed, inboxTeam } from "./inbox";
 import { TEAMBOARD_APP, bare, group, isDiscussion, targetOf, type InboxItem } from "./inboxLogic";
 import { activeTeamScope, indexOf, noteWords, readSeq } from "./itemDiscussions";
 import { unreadIn } from "./itemDiscussionsLogic";
@@ -59,20 +59,21 @@ export function pressedHere(row: TeamRow & { kind: "here" | "talk" }): void {
 // ------------------------------------------------------------------ the rows
 
 /**
- * The inbox's unread rows of this workspace or project. A mention in an item's discussion is that discussion's row, except for
- * someone who may only look: they read a discussion once they are mentioned in it, so the mention is what they can open.
+ * The inbox's unread rows of this workspace or project. A mention in the discussion of an item of this very place is that
+ * discussion's row (a workspace's Home has none for its projects' items), except for someone who may only look: they read a
+ * discussion once they are mentioned in it, so the mention is what they can open.
  */
 function notesHere(now: number): TeamNote[] {
   const scope = activeTeamScope.value, at = inboxTeam.value;
   if (!scope || !at) return [];
   const mine = (it: InboxItem): boolean => {
     const n = it.note;
-    if (it.account !== scope.account || n.readAt !== null || !n.workspaceId || bare(n.workspaceId) !== bare(scope.workspaceId) || (scope.capabilities.canWrite && isDiscussion(n))) return false;
+    if (it.account !== scope.account || n.readAt !== null || !n.workspaceId || bare(n.workspaceId) !== bare(scope.workspaceId) || (scope.capabilities.canWrite && isDiscussion(n) && bare(n.projectId ?? "") === bare(scope.projectId ?? ""))) return false;
     if (scope.kind === "project" && bare(n.projectId) !== bare(scope.projectId)) return false;
     // What the person's own bot did is not a teammate's doing; the Agent and "Right now" say it.
     return !(n.kind === "task_work" && scope.self && n.assignee.startsWith(`bot:${scope.self.id}/`));
   };
-  return group(contexts.value, inboxItems.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
+  return group(contexts.value, inboxHeard.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
     const n = v.item.note, app = "packageId" in n;
     return {
       id: v.id, stamp: n.id, at: n.createdAt, who: v.who, what: v.what, title: v.title, inline: !app, appId: targetOf(v.item).appId,
@@ -86,9 +87,13 @@ export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now:
   const scope = activeTeamScope.value;
   if (!scope?.self) return [];
   const me = scope.self.id, layout = layoutHere();
+  // A discussion snoozed or muted in the inbox stays off this list too, until something in it is given to this person.
+  const muted = new Set(inboxMutes.value.filter((m) => m.kind === "conversation").map((m) => bare(m.id)));
+  for (const { snooze: s } of inboxSnoozed.value) if (s.item.note.kind === "message") muted.add(bare(s.item.note.conversationId));
+  for (const { note: n } of muted.size ? inboxHeard.value : []) if (n.readAt === null && n.kind === "message") muted.delete(bare(n.conversationId));
   return teamRows({
     me, look, covered, now, people: peopleHere.value, gone: gone.value,
-    entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE) : [],
+    entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE && !muted.has(bare(e.conversation))) : [],
     unread: (e) => unreadIn(e, readSeq(scope, e.conversation), me),
     notes: notesHere(now),
     layout: layout && layout.rev !== ownLayoutRev.value ? layout : null,

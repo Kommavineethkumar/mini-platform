@@ -98,6 +98,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["platform.text.shorten.v1"],
     build: '{"id":"condense","reason":"…"}; mini.condense.text({text,level:"short"|"line",kind}) in a view, or ctx.cap("condense","text",{text,level,kind}) in a worker, gives {text,words,sourceWords,unchanged}. mini.condense.translate({texts,to:"en"}) gives {texts}, null for a passage the model lost.',
   },
+  "web.pdf": {
+    id: "web.pdf", title: "PDFs from the web", does: "Saves one PDF, from a public web address or the Downloads folder, into the PDFs folder of the workspace. For a person's press; an agent is refused.",
+    when: "An app the person reads PDFs in. To read a page or a PDF yourself, fetch its address instead.",
+    tools: [],
+    build: '{"id":"web.pdf","reason":"…"}; in a view mini.capStream("web.pdf","get",{url},{signal}) gives {type:"progress",received,total?} then {type:"done",path,name,size,reused,url} or {type:"error",error}; mini.cap("web.pdf","keep",{path}) takes a PDF from Downloads. Needs host.fs to read it.',
+  },
   "actions.invoke": {
     id: "actions.invoke", title: "Other apps' actions", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
     when: "This is how every tool call you make runs. Prefer an app's own action (Notes, Files, Browser) over a raw platform tool when both fit.",
@@ -112,8 +118,8 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   "portal.api": {
     id: "portal.api", title: "Portal", does: "Talks to the organisation's portal as the person.",
-    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items, and what it did while the person was away. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
-    tools: ["platform.team.items.v1", "platform.team.recap.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.item.handover.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "teamboard.*", "checkin.*", "portal.*"],
+    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items (also of one item by its mini://open? link), who is here now and what they say of themselves (Out today, Back on Monday), what it did while the person was away, and where it said or decided something. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
+    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "teamboard.*", "checkin.*", "portal.*"],
     build: '{"id":"portal.api","reason":"…"}; ctx.cap("portal.api","request",{method,path,body?}).',
   },
   "shell.views": {
@@ -180,8 +186,9 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   "collab.messages": {
     id: "collab.messages", title: "Shared messages", does: "Messages and rooms shared with teammates through the portal.",
     when: "Work with teammates' boards and tasks. Agents reach it through Team board, Canvas and Portal.",
-    tools: ["teamboard.*", "canvas.*"],
+    tools: ["teamboard.*", "canvas.board.*"],
     build: '{"id":"collab.messages","reason":"…"}; see developer/capabilities.md § collab.messages.',
+    agentNote: "To draw for the person on Canvas, Mini's own agent uses its board tools (board_open, then board_draw), which its chat has while Live board is on in Settings › Labs. An agent from outside Mini uses canvas.board.draw.v1.",
   },
   "channels.read": {
     id: "channels.read", title: "Read channels", does: "Reads messages from connected chat channels.",
@@ -209,11 +216,11 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     build: '{"id":"skills.write","reason":"…"}; ctx.cap("skills.write","save",{…}).',
   },
   "shell.launcher": {
-    id: "shell.launcher", title: "Launcher", does: "Reads and changes the person's launcher (Mod+K): aliases, pins, hidden rows and commands of their own; shows it at a row.",
-    when: "The person asks to add a command to their launcher, pin or hide something there, give it an alias, or see it.",
-    tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1"],
-    build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}). For commands of your own app use the manifest\'s launcher block.',
-    agentNote: "A command you add is asked about the first time the person uses it.",
+    id: "shell.launcher", title: "Launcher", does: "Reads and changes the person's launcher (Mod+K): aliases, pins, hidden rows and commands of their own, also of several steps; shows it at a row, or with a list to pick from.",
+    when: "The person asks to add a command to their launcher, pin or hide something there, give it an alias, or see it, or wants options to pick from.",
+    tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1", "platform.launcher.show.v1"],
+    build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}) or "show",{title,items:[…]}. For commands of your own app use the manifest\'s launcher block.',
+    agentNote: "A command you add is asked about the first time the person uses it. A list you show runs nothing until they press a row.",
   },
 };
 

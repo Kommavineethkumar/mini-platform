@@ -401,7 +401,7 @@ describe("Chrome on demand: setting a pane's pace", () => {
     act(() => { render(h(ChromeMenuItems, { item: NOTES, onClose: close }), menu); });
     const row = [...menu.querySelectorAll("button")];
     expect(row).toHaveLength(1);
-    expect(row[0]?.textContent).toContain("Band steps aside");
+    expect(row[0]?.textContent).toContain("Hide the top bar");
     expect(row[0]?.textContent).toContain("Never");
     act(() => { row[0]?.click(); });
     const choices = [...menu.querySelectorAll("button")];
@@ -410,7 +410,7 @@ describe("Chrome on demand: setting a pane's pace", () => {
     act(() => { choices[1]?.click(); });
     expect(close).toHaveBeenCalled();
     expect(chromePrefs.value.panes.notes?.after).toBe(8);
-    expect(toasts.value.at(-1)?.text).toMatch(/the band steps aside after 8 s of typing or reading\. The window's buttons stay\./);
+    expect(toasts.value.at(-1)?.text).toMatch(/the top bar hides after 8 s of typing or reading\. The window's buttons stay\./);
     act(() => { render(null, menu); });
     menu.remove();
   });

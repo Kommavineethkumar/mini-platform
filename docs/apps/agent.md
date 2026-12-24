@@ -41,7 +41,9 @@ The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.
 
 ## Adding a skill from a file
 
-Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+Drop a `SKILL.md`, the folder it is in, or a package (`.skill` or `.zip`) on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+
+**From a package.** A package goes through the same review. When it holds several skills, Mini lists them and you pick the one to read; Back returns to the list. Other files in the package are not added. A package can come from anyone, so only its `SKILL.md` files are unpacked, in memory, and nothing in it is written to disk. Limits: 10 MB, 2,000 files, 40 skills, 64 KB for each skill as it is unpacked (what the file claims about its size is not trusted), 8 folders deep. A package with a password, damage, another way of packing, or file names that step outside it is refused with the reason. macOS 13.0 to 13.2 cannot unpack a compressed one in the window; there Mini says to unpack it and drop the folder.
 
 ## A skill as a runbook
 
@@ -55,17 +57,62 @@ A setup is the model, effort and mode for one kind of work, saved under a name: 
 
 `Move to another model…` in the model menu (and ⌘K) takes the same steps every time: choose, try, compare, switch. Trying runs the chat's last three messages again on both models in the Test Bench's sandbox, after showing the price: actions that change something are only simulated, and the chat is not touched. The answers sit side by side; the label counts problems only (it failed, gave no answer, went in circles). Switch changes this chat, plus new chats, setups and bots on the old model when they are ticked. A chat that changes files, and an outside agent such as Claude Code, cannot be tried but can be switched to. The code is `apps/agent/src/core/chat-test.ts` and `src/ui/controllerModelCheck.ts`; the tests are `test/chat-test.test.ts`, `test/model-check.test.ts` and `test/model-check-ui.test.tsx`.
 
+## What went wrong with a run
+
+A run that failed, or that Mini noticed a problem in, has `What went wrong?` beside its `Noticed` line; an open Issue has it for its latest run. The sheet shows what would be sent, with the exact text under `See exactly what is sent`, and one button with the model and the price. It asks your background model once and answers in three lines: what likely went wrong, why, and what to do. For a chat it may suggest a message, for the message box or to copy; it is never sent for you and undoes nothing. For a bot it may suggest a small change to the instructions, now and with the change; `Open it in the bot's settings` types it in there, and nothing changes until Save (`History` brings the earlier version back). A change that is not in the instructions exactly once is not offered.
+
+It uses `Background AI` (the Issues tab): off until you turn it on there or in this sheet, one model you agreed to with its price, and a daily limit. Past the limit `Run anyway` goes up to twice it. What is sent is a digest: the request, the answer, and each step with whether it worked, and a bot's instructions; never what the steps were given or returned, Mini's memory, or anything that looks like a password or key (an answer that retells a result in its own words can still mention it). A run in a Room or a private tab is never sent. If your organization does not allow the call it is skipped and nothing is spent. The answer is kept only while the view is open. The code is `apps/agent/src/core/diagnose.ts`, `src/ui/controllerDiagnose.ts` and `src/ui/Diagnose.tsx`; the tests are `test/diagnose*.test.ts(x)`.
+
+## Checking a bot edit before saving it
+
+With unsaved changes on a bot's Behaviour tab, or a changed trigger on Automation, `Check this change` sits beside Save. It shows the price first, then runs up to five of the bot's latest real inputs (the trigger payloads its ledger kept, or the words it was sent) on the saved bot and on the edited one, in the Test Bench's sandbox, and shows the two answers side by side with tokens, cost and whether one had more problems. Nothing is sent, saved or changed, and Save stays its own press. An input the edited trigger would no longer take is named and not run; one the change does not touch is not run either. A bot with no recorded input uses its saved test cases. An outside agent such as Claude Code is refused on either side. Results stay only while Bot Studio is open and say when they are out of date. The code is `apps/agent/src/core/bot-check.ts`, `src/core/check-side.ts` (shared with moving to another model) and `src/ui/bots/changeCheck.ts`; the tests are `test/bot-check.test.ts` and `test/change-check.test.tsx`.
+
 ## Using fewer tokens
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
+
+### What fills one chat, and what to shorten
+
+The percentage in the message box is how full the chat's memory is. Press it to see what fills it, and to summarize older messages. `See details` (or ⌘K, Inspect context) lists everything with its size, and `Ways to save`: the same page kept twice, old results that go out again with every message, a chat read again at full price after a break, answers that failed. Each says whether its size was measured or estimated and has one button. `Shorten` makes an old result short in what the model is sent; the chat still shows it in full. No model is called to find any of this. More: [What fills a chat's memory](../design/agent-ways-to-save.md).
+
+## What a run sends, and what it costs
+
+Every step of a run sends the whole request again: the tools, the system prompt, the conversation. A provider reads the start that did not change from its cache at a fraction of the price, so the order is kept strictly:
+
+- **Nothing that changes stands before something that stays.** The checklist, a bot's notes, the goal, a reminder to check the work and the corrections go in `tail`, after the conversation and after the cache mark (`crates/mini-caps/src/model/wire.rs`). Put inside the last message they made the provider's cache useless for the whole history. The list of apps with more tools is part of the system prompt and always names every app.
+- **The tool list stays the same during a run.** `todo_update` and `read_output` are offered from the first step. A new tool of the loop should be too: one that joins later changes the start of every request that follows.
+- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words ("add an event to the calendar") and loads up to five tools (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Results are short to read.** A list has one line per item. A file's or note's text comes as it is, after the other fields, not as an escaped string. A web page's result stays JSON, which the marking of page text relies on.
+- **Nothing long is sent twice.** The same result word for word is answered with a line that points to the first. An older result that is cut to save room is kept whole (`core/old-results.ts`), and the cut says how to read it back with `read_output`, which is offered from the first step.
+
+`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
 
 ## A bot that introduces itself
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
 
+### A bot that looks around by itself
+
+A bot does nothing by itself until its person starts it. Then it compares what is in the apps they chose every 15 minutes inside their hours, which costs no AI. When something changed it asks one small model whether that is worth a closer look, and only then runs, reading only. What it finds comes as an update: one matter, why, and what it got ready. It is kept with the bot and shown once, never outside the hours or on Do Not Disturb. Every AI call fits the daily limit for background AI first, which all bots share. Nothing it does this way can send, change or delete anything. How it works: [the design](../superpowers/specs/2026-12-24-bots-come-to-you-design.md).
+
+### A bot your team already has
+
+When that card offers a new bot and you are signed in to an organisation, Mini looks at the bots published there (Portal › Team bots). If one does this work, the card names it, and `Meet the bot` says who published it, what it is for, what it may use and when it is meant to run; its instructions can be read first. `Add this bot` makes your own copy in this workspace through the same action as the Portal's `Add to my agent`. It gets no more than its published actions, and its schedule stays off until you turn it on. `Make my own instead` and `Not now` are beside it. If you have a copy already, the card offers yours.
+
+The card never waits for this: a portal that is slow (5 seconds), refuses or is not reachable leaves the card as it was. Nothing is asked before a bot is on offer, the requests say nothing about your work, and nothing a team wrote reaches a model before you add the bot. In a team workspace, `See the bots your team publishes` on the Bots page opens the Portal's list. The code is `apps/agent/src/core/team-bot-offer.ts` and `src/ui/controllerTeamBots.ts`; the tests are `test/team-bot-offer.test.ts` and `test/team-bot-offer-card.test.tsx`.
+
 ## Tests and outside agents
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
+
+## Memory
+
+The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent remembers. Its tabs are **Notes**, **To check** (only when something needs the person), **Past tasks** and **Not in use** (replaced, turned off, or not used for a long time); Files and History are under More memory views.
+
+- **Where a note came from** is one line under it: You added this, You said this in a chat, The agent saved this after reading a site or looking at your files, with the date. The chat's name opens the chat. The rest (what kind of note it is, where it applies, how often it was used) is under More › Show details.
+- **Changing a note:** Edit and Forget on the row; Pin, Stop using and where it applies under More. Each has Undo until the sheet closes.
+- **Forgetting** takes the words out of the notes, their change log, their history, the written summary and any suggestion that quoted them. A one-way mark stays so the agent does not save the same thing again on its own for a year. The chat it came from keeps its words; deleting the chat is separate.
+- **To check** gathers suggestions, notes that disagree, notes that are not the person's words (from a page, a file or an app) and notes that may be out of date. The rules are in D162 and `core/memory/upkeep.ts`.
 
 ## What the Agent lists in Notes
 
@@ -82,7 +129,7 @@ With **A helper's work, told in order** on in Settings › Labs (off by default)
 
 ## Drawing on a board
 
-With **Live board** on in Settings › Labs (off by default), a chat has two sides, and a switch above the message box: **Chat** and **Canvas**. A chat starts on Chat, where nothing is drawn and no board opens. On Canvas the Agent draws what it is doing on a board as it works, and the board opens beside the chat. The chat stays on the side you left it. A task on Chat that has three or more steps gets one line that says Canvas can show them. The setting **Live board** can also start a board for tasks with several steps (Automatic) or for every task (Always). While a board is drawn, the strip says which board, why it was started and where it stands, and holds **Open board** and, after the task, **Continue from this board**. On Canvas, the strip also offers the board to use: this chat's own, which only you see, or a workspace's or project's shared board. What is on the board and how to change it: [Session boards](canvas.md#session-boards). It works the same when Claude Code, Codex or another agent that Mini starts does the work: it draws with a block in its reply, which the chat does not show.
+With **Live board** on in Settings › Labs (off by default), a chat has two sides, and a switch above the message box: **Chat** and **Canvas**. A chat starts on Chat, where nothing is drawn and no board opens. On Canvas the Agent draws what it is doing on a board as it works, and the board opens beside the chat. The chat stays on the side you left it. Asking in words does the same as the switch: "draw how an index works" or "show me this on the canvas" in a chat on Chat moves it to Canvas, and the Agent draws there. It does not do that on its own idea. A task on Chat that has three or more steps gets one line that says Canvas can show them. The setting **Live board** can also start a board for tasks with several steps (Automatic) or for every task (Always). While a board is drawn, the strip says which board, why it was started and where it stands, and holds **Open board** and, after the task, **Continue from this board**. On Canvas, the strip also offers the board to use: this chat's own, which only you see, or a workspace's or project's shared board. What is on the board and how to change it: [Session boards](canvas.md#session-boards). It works the same when Claude Code, Codex or another agent that Mini starts does the work: it draws with a block in its reply, which the chat does not show.
 
 The board also explains the work while it goes on, as a film to watch or an article to read, and has a box to ask or steer from: [It explains itself](canvas.md#it-explains-itself).
 

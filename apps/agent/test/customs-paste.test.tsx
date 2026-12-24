@@ -58,7 +58,7 @@ describe("matching a paste (pure)", () => {
   it("says where the words are kept, in counts, never the words", () => {
     expect(pasteLine({ roomName: "Client Birch", notes: 1, turns: 0, hallway: false })).toBe("This paste matches a note kept in Client Birch. If you send it, the agent here reads it.");
     expect(pasteLine({ roomName: "Client Birch", notes: 2, turns: 3, hallway: false })).toBe("This paste matches 2 notes and words this chat kept in Client Birch. If you send it, the agent here reads it.");
-    expect(pasteLine({ notes: 0, turns: 1, hallway: true })).toBe("This paste matches words this chat kept in another room. Sent from the hallway, every room can read it.");
+    expect(pasteLine({ notes: 0, turns: 1, hallway: true })).toBe("This paste matches words this chat kept in another room. Sent from outside your rooms, every room can read it.");
   });
 });
 
@@ -258,7 +258,7 @@ describe("the message box (controller and Composer)", () => {
   it("in the hallway, says every room can read it", async () => {
     const { c, paste, line } = await setup({ id: "", name: "", hallway: true } as never);
     await paste(PASTE);
-    expect(must(line(), "line").textContent).toContain("Sent from the hallway, every room can read it.");
+    expect(must(line(), "line").textContent).toContain("Sent from outside your rooms, every room can read it.");
     c.dispose();
   });
 });

@@ -6,6 +6,8 @@
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
 import { mcpStart, type McpStart } from "./mcpConsentWords";
+import { askSentence, askingApp } from "./askWords";
+import { looksLikeSecret } from "./secretWords";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -278,6 +280,39 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
   return out;
 }
 
+/**
+ * What a choice is called wherever the person sees it (the review dialog and the Requests page): one choice, one name. Only the
+ * words: which choices there are, and which one is the default, stay the host's (`offersFor`). "Always allow…" ends in dots
+ * where a press asks for a place and an end first.
+ */
+export function offerLabel(kind: ActionKind, o: Pick<Offer, "id" | "label" | "maxExpiryMs">): string {
+  if (o.id === "always") return o.maxExpiryMs !== undefined ? "Always allow…" : o.label;
+  if (o.id === "once" && (kind === "install" || kind === "update")) return "Allow";
+  return o.label;
+}
+
+/**
+ * The choices in sight and the ones behind "More ways to allow": the no, the one-time yes and the card's own default show, every
+ * longer or wider yes waits. Splits only: nothing is added, left out or made the default here.
+ */
+export function splitOffers<T extends Pick<Offer, "decision" | "primary">>(offers: readonly T[]): { main: T[]; more: T[] } {
+  const inSight = (o: T) => o.decision === "deny" || o.decision === "allow_once" || Boolean(o.primary) || offers.length <= 2;
+  return { main: offers.filter(inSight), more: offers.filter((o) => !inSight(o)) };
+}
+
+/** Words that mean money may move: deliberately wide, since a cost nobody can see is worth saying when it might be one. */
+const MONEY = /\b(?:pay|pays|paid|paying|payments?|buy|buys|bought|purchas\w*|orders?|ordering|checkout|subscri\w*|donat\w*|invoic\w*|refund\w*|transfer\w*|bill|bills|billing|charg\w*|tips?|rent|rents|book|books|booking|reserv\w*|pric\w*|costs?|fees?|money|cards?|bank\w*|credits?|wallet|sell|sells|trades?|bids?|hire|plans?|upgrad\w*|renew\w*|amount)\b|[€£$¥₹₩]\s?\d|\d\s?(?:EUR|USD|GBP|JPY|INR|KRW|CHF)\b/i;
+
+/**
+ * Whether a card says its Cost. A cost Mini cannot see is worth a line only where money may be involved: a payment, or a request whose
+ * own words speak of money. For the rest "Not stated" told the person nothing. Any cost that is known is always said.
+ */
+export function saysCost(card: { kind?: unknown; title?: unknown; cost?: Partial<CardCell>; what?: Partial<CardCell>; where?: Partial<CardCell>; because?: { text?: unknown }; preview?: { text?: unknown } }): boolean {
+  if (!card.cost?.text) return false;
+  if (!card.cost.unknown || card.cost.text !== "Not stated" || card.kind === "pay") return true;
+  return [card.title, card.what?.text, card.what?.sub, card.where?.text, card.because?.text, card.preview?.text].some((t) => typeof t === "string" && MONEY.test(t));
+}
+
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
 /** Middle ellipsis so a path keeps its file name and an address keeps its domain. */
@@ -289,8 +324,7 @@ export function middleEllipsis(s: string, max = 40): string {
   return `${t.slice(0, keep - tail)}…${t.slice(t.length - tail)}`;
 }
 
-const SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:pass(?:word|code)?|pin|otp|2fa|secret|token|api[ _-]?key)\b\s*[:=]/i;
-export const looksLikeSecret = (text: string): boolean => SECRET_RE.test(text);
+export { looksLikeSecret };
 export const SECRET_HIDDEN = "(looks like a secret, hidden)";
 /** A value for a cell or a preview: never a secret. */
 export const safeText = (text: string): string => (looksLikeSecret(text) ? SECRET_HIDDEN : text);
@@ -338,8 +372,11 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 /** An action on the person's own tabs (Browser: tidy tabs into groups) is about no one site. */
 export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
 
-/** The kind's words for the review dialog: a tab action is not "Open site". */
-export const kindTitleFor = (kind: ActionKind, action?: string): string => (kind === "site" && isTabAction(action) ? "Your tabs" : KIND_TITLE[kind]);
+/** Whether an edit is of a file: Files, the Editor, or a harness's own tool (which names no action). Any other app changes its own things. */
+const editsFile = (action?: string): boolean => !action || /^(?:files|editor|cap:|mcp)\b/.test(action) || !/\.v\d+$/.test(action);
+/** The kind's words for the review dialog: a tab action is not "Open site", and a new task on Board is not "Edit file". */
+export const kindTitleFor = (kind: ActionKind, action?: string): string =>
+  (kind === "site" && isTabAction(action) ? "Your tabs" : kind === "edit" && !editsFile(action) ? "Make a change" : KIND_TITLE[kind]);
 
 const tabUndo = (action: string): UndoCell | undefined => {
   if (!isTabAction(action)) return undefined;
@@ -425,7 +462,8 @@ function whoOf(r: Pick<ApprovalRequest, "actor" | "via">, appName?: string): App
   const a = (r.actor ?? { kind: "system" }) as ApprovalRequest["actor"];
   if (a.kind === "external") return { kind: "external", name: a.name || "An external agent" };
   if (a.kind === "agent") return { kind: r.via === "mcp" ? "external" : "agent", name: "Agent" };
-  if (a.kind === "app") return { kind: "app", name: appName ?? a.appId };
+  // The app that asks, never the one it asks (`detail.appName` is the action's own app).
+  if (a.kind === "app") return { kind: "app", name: askingApp(a.appId) };
   if (a.kind === "user") return { kind: "app", name: "You" };
   return { kind: "app", name: appName ?? "Mini" };
 }
@@ -740,9 +778,12 @@ export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boo
  * not. Without one, the shell builds a card from what the request carries for the kinds whose cells it can state, and falls
  * back to `cardFromLegacy` for the rest.
  */
-export function cardFor(r: ApprovalRequest): ApprovalCard {
+export function cardFor(asked: ApprovalRequest): ApprovalCard {
+  // The asking app by name, not by id, wherever the card reads the summary (./askWords.ts).
+  const r = asked.actor?.kind === "app" ? { ...asked, summary: askSentence(asked) } : asked;
   const stain = stainOf(r);
-  const host = hostCard(r);
+  const built = hostCard(r);
+  const host = built && askedByApp(built, r);
   if (host) {
     const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
     const flags: CardFlag[] = stain && !host.flags.includes("stained") ? [...host.flags, "stained"] : host.flags;
@@ -755,6 +796,18 @@ export function cardFor(r: ApprovalRequest): ApprovalCard {
   if (!stain) return card;
   const flags: CardFlag[] = card.flags.includes("stained") ? card.flags : [...card.flags, "stained"];
   return { ...card, flags, stain, offers: withPrimary(card.offers.filter((o) => o.id === "once" || o.id === "deny")) };
+}
+
+/**
+ * A host card for a request another app raised. The host names the action's own app as who asks (`who_of` in card.rs reads
+ * `detail.appName`), so the asker is named here from the request's actor, which the host vouches for. A title that only repeats
+ * the action's says who wants what instead ("Check-ins wants to add a task to your Board: “…”"); one the host worded itself
+ * ("Send an email to …") stays, and so does every cell.
+ */
+function askedByApp(c: ApprovalCard, r: ApprovalRequest): ApprovalCard {
+  if (r.actor?.kind !== "app") return c;
+  const title = r.kind === "action" && r.summary && c.title === c.what.text ? safeText(r.summary) : c.title;
+  return { ...c, title, who: whoOf(r) };
 }
 
 /** A host cell as the card shows it (`numbersMasked`): the host already cut it, so only what it kept can be masked. */

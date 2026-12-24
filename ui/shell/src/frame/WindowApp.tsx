@@ -6,6 +6,7 @@ import { Frame, Gate, hasOnboardingPage } from "./Frame";
 import { lazyComponent } from "./lazy";
 import { installUiInvoke } from "./uiInvoke";
 import { IntentChooser, installIntents } from "./IntentChooser";
+import { TakeDialog } from "./TakeDialog";
 import { installAddOns } from "./addOnsBridge";
 import { Lasso } from "./Lasso";
 import { LassoCapture } from "./LassoCapture";
@@ -54,8 +55,8 @@ export function WindowApp() {
     // processor and the connections to itself.
     return whenIdle(wireSuggestions);
   }, []);
-  if (isStandaloneWindow) return <><StandaloneWindow /><IntentChooser /></>;
-  if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><Lasso /><LassoCapture /></>;
+  if (isStandaloneWindow) return <><StandaloneWindow /><IntentChooser /><TakeDialog /></>;
+  if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><TakeDialog /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
-  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;
+  return <><Frame /><IntentChooser /><TakeDialog /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;
 }

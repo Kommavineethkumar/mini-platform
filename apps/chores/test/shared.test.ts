@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsId, goneOps, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
+import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, handFor, handId, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
 
 const TODAY = "2026-12-24", C = "bins1";
 const facts = (more: Partial<FactsValue> = {}): FactsValue => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: [], ...more });
@@ -11,6 +11,8 @@ const one = (more: SharedEntry[], f = facts(), me = "Ben") => { const c = readSh
 describe("what is in the room", () => {
   it("takes only the entries it writes itself", () => {
     expect(entryProblem(factsId(C), facts())).toBeNull();
+    // What an older Portal makes of "brought back" here and "renamed" there.
+    expect(entryProblem(factsId(C), { ...facts(), gone: null, notes: null, putOff: null })).toBeNull();
     expect(entryProblem(doneId(C, TODAY, "me"), { name: "Ben", note: "New bags" })).toBeNull();
     expect(entryProblem(turnId(C, "me"), { name: "Ben", since: 1, to: { id: "x", name: "Asha", round: "", at: 2 } })).toBeNull();
     for (const [id, value] of [
@@ -71,6 +73,88 @@ describe("whose turn", () => {
   });
 });
 
+describe("asking for a hand", () => {
+  const asking = (who: string, since: number, round = "", note?: string) => entry(turnId(C, who), { name: who, since, ask: { round, ...(note ? { note } : {}) } }, who);
+  const offers = (who: string, to: string, round = "", at = 0) => entry(handId(C, who), { name: who, for: to, round }, who, at);
+  const ben = asking("Ben", 1, "", "Late on Thursday"), asha = takes("Asha", 2);
+  it("takes only what it writes itself", () => {
+    expect(entryProblem(ben.id, ben.value)).toBeNull();
+    expect(entryProblem(handId(C, "acc:7"), { name: "Asha", for: "Ben", round: "" })).toBeNull();
+    expect(entryProblem(ben.id, { name: "Ben", since: 1, ask: "please" })).toBe("ask");
+    expect(entryProblem(ben.id, { name: "Ben", since: 1, ask: { round: "", note: "x".repeat(301) } })).toBe("ask");
+    expect(entryProblem(handId(C, "Asha"), { name: "Asha", round: "" })).toBe("for");
+  });
+  it("is said to everyone, and leaves the turn where it is until someone offers", () => {
+    const c = one([ben, asha]);
+    expect(c.asks).toEqual({ by: { id: "Ben", name: "Ben" }, note: "Late on Thursday" });
+    expect([c.turn?.id, turnText(c, "Ben"), turnText(c, "Asha")]).toEqual(["Ben", "You asked for a hand", "Ben asks for a hand"]);
+    expect([handFor(c, "Ben"), handFor(c, "Asha"), handFor(one([takes("Ben", 1), asha]), "Ben"), handFor(one([takes("Ben", 1), asha]), "Asha")]).toEqual([undefined, "help", "ask-hand", undefined]);
+  });
+  it("gives this turn to the first who offers, from outside the line too, and the next one to whoever asked", () => {
+    const c = one([ben, asha, offers("Cara", "Ben", "", 5), offers("Asha", "Ben", "", 9)]);
+    expect([c.turn?.id, c.helps?.note, c.asks, c.line.map((p) => p.id)]).toEqual(["Cara", "Late on Thursday", undefined, ["Ben", "Asha"]]);
+    expect([turnText(c, "Cara"), turnText(c, "Ben"), turnText(c, "Asha")]).toEqual(["You do it for Ben", "Cara does it for you", "Cara does it for Ben"]);
+    const after = one([ben, asha, offers("Asha", "Ben"), did("Asha", "2026-12-20")]);
+    expect([after.turn?.id, after.asks, after.helps]).toEqual(["Ben", undefined, undefined]);
+  });
+  it("works for the only one who takes turns", () => expect(turnText(one([ben]), "Asha")).toBe("Ben asks for a hand"));
+  it("does not hold for an older turn, for someone whose turn it is not, or for an offer to somebody else", () => {
+    expect(one([asking("Ben", 1, "2026-12-01"), asha]).asks).toBeUndefined();
+    expect(one([takes("Ben", 1), asking("Asha", 2)]).asks).toBeUndefined();
+    expect(one([ben, asha, offers("Asha", "Cara")]).turn?.id).toBe("Ben");
+    expect(one([ben, asha, entry(handId(C, "Cara"), { name: "Cara", for: "Ben", round: "" }, "Ben")]).turn?.id).toBe("Ben");
+    expect(one([takes("Ben", 1), asha, offers("Asha", "Ben")]).helps).toBeUndefined();
+  });
+});
+
+describe("being away", () => {
+  const off = (who: string, ...times: Away[]) => entry(awayId(who), { name: who, times }, who);
+  const turns = [takes("Asha", 1), takes("Ben", 2), takes("Cara", 3)], week = { from: "2026-12-20", until: "2026-12-28" };
+  const names = (more: SharedEntry[]) => one([...turns, ...more]).line.map((p) => p.id);
+  it("passes someone over, and only from the first day until the day they are back", () => {
+    const c = one([...turns, off("Asha", week)]);
+    expect([c.turn?.id, c.line.map((p) => p.id), c.back.get("Asha")]).toEqual(["Ben", ["Ben", "Cara", "Asha"], "2026-12-28"]);
+    expect(turnText(c, "Asha")).toBe("Ben's turn");
+    expect(names([off("Asha", { from: "2026-12-20", until: TODAY })])[0]).toBe("Asha");
+    expect(names([off("Asha", { from: "2026-12-25", until: "2026-12-28" })])[0]).toBe("Asha");
+    expect(names([off("Asha", { from: TODAY, until: "2026-12-25" })])[0]).toBe("Ben");
+  });
+  it("lets no turn wait for the day they are back", () => {
+    // Asha's turn came while she was away, and Ben did it. Back again, it is Cara's, then Asha's.
+    const away = off("Asha", { from: "2026-12-10", until: "2026-12-20" });
+    expect(names([away, did("Ben", "2026-12-15")])).toEqual(["Cara", "Asha", "Ben"]);
+    // The day she left and the day she came back: only the first is a day away.
+    expect(names([away, did("Ben", "2026-12-10")])).toEqual(["Cara", "Asha", "Ben"]);
+    expect(names([away, did("Ben", "2026-12-20")])).toEqual(["Asha", "Cara", "Ben"]);
+  });
+  it("does not count what somebody else wrote in their name", () => {
+    expect(names([entry(awayId("Asha"), { name: "Asha", times: [week] }, "Ben")])[0]).toBe("Asha");
+  });
+  it("holds a turn passed to someone who is away for nobody, and is nobody's turn when all are away", () => {
+    expect(one([takes("Asha", 1, { id: "Cara", round: "", at: 5 }), takes("Ben", 2), takes("Cara", 3), off("Cara", week)])).toMatchObject({ turn: { id: "Asha" } });
+    const none = one([...turns, off("Asha", week), off("Ben", week), off("Cara", week)]);
+    expect([none.turn, turnText(none, "Ben"), none.line.length]).toEqual([undefined, undefined, 3]);
+  });
+  it("keeps the times that are over, and ends the one that is running today", () => {
+    const over = { from: "2026-12-01", until: "2026-12-05" }, was = { name: "Asha", times: [over, week] };
+    expect(awayOf([off("Asha", over, week)], "Asha", TODAY)).toEqual(week);
+    expect(awayOf([off("Asha", over)], "Asha", TODAY)).toBeUndefined();
+    expect(awayTimes(was, null, TODAY)).toEqual([over, { from: "2026-12-20", until: TODAY }]);
+    expect(awayTimes({ name: "Asha", times: [{ from: "2026-12-26", until: "2026-12-28" }] }, null, TODAY)).toEqual([]);
+    expect(awayTimes(was, { from: "2026-12-20", until: "2027-01-02" }, TODAY)).toEqual([over, { from: "2026-12-20", until: "2027-01-02" }]);
+    expect(awayTimes({ name: "Asha", times: Array.from({ length: 6 }, (_, i) => ({ from: `2026-1${i % 2}-0${i + 1}`, until: `2026-1${i % 2}-1${i}` })) }, week, TODAY)).toHaveLength(6);
+  });
+  it("refuses days that cannot be", () => {
+    const tried = (from: string, until: string) => () => awayTimes(undefined, { from, until }, TODAY);
+    expect(tried("2026-12-28", "2026-12-28")).toThrow("The day you are back comes after the day you leave.");
+    expect(tried("2026-12-01", TODAY)).toThrow("Pick a day after today to be back.");
+    expect(tried(TODAY, "2028-01-01")).toThrow("Pick days within one year.");
+    expect(tried("", "2026-12-28")).toThrow("comes after the day you leave");
+    expect([[week], [], [{ from: "2026-12-28", until: "2026-12-20" }], [{ from: "soon", until: "2026-12-20" }], "x"].map((times) => entryProblem(awayId("acc:7"), { name: "Asha", times }))).toEqual([null, null, "times", "times", "times"]);
+    expect(keyOf("a:")).toBeNull();
+  });
+});
+
 describe("thanks", () => {
   const thanked = (who: string, day: string) => entry(thanksId(C, day, who), { name: who }, who);
   it("is offered for the newest time someone else did it, once, for a week", () => {
@@ -106,4 +190,12 @@ describe("the list", () => {
     expect(namesText([p("Ben"), p("Asha")], "Ben")).toBe("Asha and you");
     expect(namesText([p("Asha"), p("Cara"), p("Dev"), p("Eli")], "Ben")).toBe("Asha, Cara and 2 others");
   });
+});
+
+it("takes back one's own change and nothing anyone made since", () => {
+  const was = facts({ place: "Hall", putOff: { to: "2026-12-30", from: null } }), made: FactsValue = { ...was, name: "New name" };
+  delete made.putOff;
+  expect(factsBack(was, made, { ...made, notes: "Theirs" })).toEqual({ ...was, notes: "Theirs" });
+  expect(factsBack(was, made, { ...made, name: "Their name" })).toEqual({ ...was, name: "Their name" });
+  expect(factsBack(made, was, { ...was, putOff: { from: null, to: "2026-12-30" } })).toEqual(made);
 });

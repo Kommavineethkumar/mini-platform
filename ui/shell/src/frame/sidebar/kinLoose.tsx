@@ -74,10 +74,10 @@ export function looseOfferLabels(threads: readonly LooseThread[]): string[] {
  */
 export function notNowLoose(t: LooseThread): void {
   looseNotNow.value = new Set([...looseNotNow.peek(), t.id]);
-  announce(`Not now. ${looseThreadWords(t)} stay loose.`);
+  announce(`Not now. ${looseThreadWords(t)} stay ungrouped.`);
   const label = looseOfferLabel(t);
   // Round two hundred and ninety-four: quiet, since the status line has just said it, naming the tabs (said once, not twice).
-  toast(`Not now. These ${t.tabs.length} tabs stay loose.`, {
+  toast(`Not now. These ${t.tabs.length} tabs stay ungrouped.`, {
     action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true, quiet: true,
     onAction: () => { undoNotNowLoose(t.id, label); },
   });
@@ -135,7 +135,7 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
     notNowLoose(t);
   };
   return (
-    <ul class="kin-loose" aria-label="Loose tabs that came from one another">
+    <ul class="kin-loose" aria-label="Ungrouped tabs that came from one another">
       {threads.map((t) => {
         const words = looseThreadWords(t);
         const shown = kinShown.value === pullKey(t);
@@ -153,7 +153,7 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
               aria-label={looseOfferLabel(t)} onClick={(ev) => { void stack(t, ev); }}>
               <Icon name="layers" size={12} />Group them
             </button>
-            <button type="button" class="rm-ghost kin-loose-not" title="Not now" aria-label={`Not now, keep ${words} loose`}
+            <button type="button" class="rm-ghost kin-loose-not" title="Not now" aria-label={`Not now, keep ${words} ungrouped`}
               onClick={(ev) => { notNow(t, ev); }}>
               <Icon name="x" size={11} />
             </button>

@@ -29,7 +29,7 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
   return [reminder, change];
 }
 
-export function RemindDialog({ was, own, onSave, onClose }: { was: Reminder; /** There are shared chores beside them, which it does not count. */ own: boolean; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
+export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /** There are shared chores too, and it says when one waits for this person. */ team: boolean; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
   const [on, setOn] = useState(was.on);
   const [at, setAt] = useState(was.at);
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ export function RemindDialog({ was, own, onSave, onClose }: { was: Reminder; /**
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
-          <SettingRow first title="Morning reminder" sub={`Says how many ${own ? "of your own chores" : "chores"} are due, and nothing on a day when none is. Only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
+          <SettingRow first title="Morning reminder" sub={`Says how many chores are due${team ? ", and when it is your turn on a shared one. Nothing on other days." : ", and nothing on a day when none is."} Only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
           {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />}
         </div>
         <ErrorNote error={error} />

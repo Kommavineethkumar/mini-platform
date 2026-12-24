@@ -37,6 +37,16 @@ describe("buildDigest", () => {
     expect(JSON.parse(text).steps).toEqual([{ id: "s1", tool: "unknown", status: "ok" }]);
   });
 
+  it("leaves out an answer's sentence that only quotes a tool's result or input in part, and keeps the person's own words", () => {
+    const steps = [step({ input: { query: "find the plan for the Berlin office move", path: "/Users/ann/private/berlin-plan.md" }, output: { rows: [{ text: "Ann Lee will move to Berlin in March and keep her salary." }] } })];
+    const d = built(run({
+      prompt: "Please find the plan for the Berlin office move.", steps,
+      segments: [{ type: "text", text: "I looked. The file says Ann Lee will move to Berlin in March, I think. It is in /Users/ann/private/berlin-plan.md now. I stopped there." }] as Run["segments"],
+    }));
+    expect(JSON.parse(d.text)).toMatchObject({ request: "Please find the plan for the Berlin office move.", answer: "I looked. I stopped there." });
+    expect(d.dropped.copiedFromTools).toBe(2);
+  });
+
   it("strips credentials", () => {
     const d = built(run({ prompt: "Use sk-abcdefghijklmnop1234 and ghp_abcdefghijklmnop1234 please." }));
     expect(d.text).not.toContain("sk-abcdefghijklmnop1234");

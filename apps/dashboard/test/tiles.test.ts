@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Store, type Kv } from "../src/store";
 import { DOC_KEY, sanitizeDoc } from "../src/core/doc";
-import { INBOX_KEY, applyInbox, queueTile } from "../src/core/inbox";
+import { INBOX_KEY, INBOX_PREFIX, applyInbox, queueTile, queueTileRemoval } from "../src/core/inbox";
 import { parseTeamLayout, teamDoc } from "../src/core/orgPolicy";
 import { parseDecl, type HostApi, type HostWidget } from "../src/client";
 import type { ActionDef, Doc, WidgetDecl } from "../src/core/types";
@@ -144,6 +144,45 @@ describe("tiles queued by the shell", () => {
     expect(r.doc.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.sysmon", widget: "cpu" }, { t: "action", app: "dev.mini.notes", action: "notes.sync.v1", label: "Sync notes" }]);
     expect(r.doc.items[0]!.size).toBe("m");
     expect(applyInbox(r.doc, box).added).toEqual([]);
+  });
+
+  it("come out again by the ids adding answered, and nothing else does", () => {
+    const add = (widget: string) => queueTile([], { kind: "widget", app: "dev.mini.notes", widget }).entry as { id: string };
+    const own: Doc = doc([{ id: "w_own", ref: { t: "app", app: "dev.mini.notes", widget: "own" }, size: "s" }]) as Doc;
+    const a = add("one"), b = add("two");
+    const added = applyInbox(own, [a, b]);
+    expect(added.doc.items.map((i) => i.id)).toEqual(["w_own", a.id, b.id]);
+    const back = applyInbox(added.doc, [queueTileRemoval({ ids: [a.id, "w_own"] }).entry]);
+    expect(back.doc.items.map((i) => i.id)).toEqual(["w_own", b.id]);
+    expect(back.consumed).toEqual([0]);
+    expect(queueTileRemoval({ ids: ["w_own"] }).error).toContain("ids");
+    // Added and taken back while the Dashboard was closed: nothing shows, and nothing is said to have been added.
+    const both = applyInbox(own, [a, queueTileRemoval({ ids: [a.id] }).entry, b]);
+    expect(both.doc.items.map((i) => i.id)).toEqual(["w_own", b.id]);
+    expect(both.added).toEqual(["two"]);
+    expect(both.consumed).toEqual([0, 1, 2]);
+  });
+
+  it("arrive in the order they were asked for, leave together, and the Dashboard's own Undo has them back", async () => {
+    const base = memoryKv({ [DOC_KEY]: doc([]) });
+    const kv = { ...base, async list(p: string) { return [...base.data.keys()].filter((k) => k.startsWith(p)).sort(); }, async delete(k: string) { base.data.delete(k); } };
+    const s = make(host({}, [decl()]), kv);
+    await s.load();
+    const ids = ["zz", "aa", "mm"].map((widget, n) => {
+      const e = queueTile([], { kind: "widget", app: "dev.mini.notes", widget }).entry as { id: string };
+      kv.data.set(INBOX_PREFIX + e.id, { ...e, at: n + 1 });
+      return e.id;
+    });
+    await s.pullInbox();
+    expect(s.doc.value?.items.map((i) => i.id)).toEqual(ids);
+    const out = queueTileRemoval({ ids }).entry as { id: string };
+    kv.data.set(INBOX_PREFIX + out.id, out);
+    await s.pullInbox();
+    expect(s.doc.value?.items).toEqual([]);
+    expect([...kv.data.keys()].filter((k) => k.startsWith(INBOX_PREFIX))).toEqual([]);
+    s.undo();
+    expect(s.doc.value?.items.map((i) => i.id)).toEqual(ids);
+    s.dispose();
   });
 
   it("are picked up by the open Dashboard", async () => {

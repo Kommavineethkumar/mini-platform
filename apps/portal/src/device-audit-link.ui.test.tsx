@@ -45,6 +45,12 @@ it("opens the audit log with the linked filters and range", async () => {
   expect(query.get("target")).toBe("dev_linux");
   expect(query.has("since")).toBe(false);
   await vi.waitFor(() => expect(root.textContent).toContain("Approved a device"));
+  // The sentence says why the list is short, with no record id, and Clear shows the whole log.
+  expect(root.querySelector("fieldset")?.textContent).toContain("about one device");
+  expect(root.textContent).not.toContain("dev_linux");
+  world.paths.length = 0;
+  await act(() => [...root.querySelectorAll<HTMLButtonElement>("fieldset button")].find((b) => b.textContent === "Clear")?.click());
+  await vi.waitFor(() => expect(world.paths.some((p) => p.startsWith("/orgs/org/audit?") && !p.includes("dev_linux"))).toBe(true));
 });
 
 it("keeps the usual empty filters when the log is opened on its own", async () => {

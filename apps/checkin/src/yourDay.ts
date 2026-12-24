@@ -4,7 +4,8 @@
 //
 // A check-in in a project is read by other people, so only what a line needs is kept: an event's title and time, never who was
 // there, its notes or its link. An event Schedule gives out as busy only is left out and not counted anywhere, and in a team
-// workspace so is every event only the person can see, whatever they let Schedule tell. Every answer is checked before it is used.
+// workspace so is every event only the person can see, whatever they let Schedule tell. In the person's own workspace, where a
+// check-in stays on this device, those are named. Every answer is checked before it is used.
 import type { Candidate } from "./core";
 import { dateWords, dayString, dayWords, localDay } from "./days";
 

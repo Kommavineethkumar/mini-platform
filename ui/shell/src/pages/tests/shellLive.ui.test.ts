@@ -261,7 +261,7 @@ describe("workspace identity", () => {
     vi.spyOn(client, "bootstrap").mockResolvedValue({ hostUrl: "http://localhost", token: "shell" });
     vi.spyOn(api, "status").mockResolvedValue({ version: "1", role: "desktop", profile: "default", uptimeMs: 0, portals: [] });
     const contextRead = vi.spyOn(api, "contexts").mockResolvedValue(workspaceTree(personal));
-    const eventClient = vi.spyOn(events, "createEventClient").mockReturnValue({ close() {} });
+    const eventClient = vi.spyOn(events, "createEventClient").mockReturnValue({ close() {}, retryNow() {} });
     const nextApp = installed("dev.test.project");
     const pane = { ...home, id: "previous-pane", appId: app.id, viewId: "main" };
     const nextPane = { ...pane, id: "next-pane", appId: nextApp.id };

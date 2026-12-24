@@ -117,10 +117,12 @@ export function addBoardBot(list: readonly BoardBot[], bot: MyBot, purpose: stri
 /**
  * The board's bots tagged in a comment: `@` and the bot's label, at the start or after a space, and not run into a word.
  * Longer labels win, so `@Reviewer (copy)` is that entry and not plain `@Reviewer`; each entry counts once.
+ * `people` are the names teammates are asked under (asks.ts): "@Ben Okafor" is that person, never a bot called Ben.
  */
-export function taggedBots(text: string, bots: readonly BoardBot[]): BoardBot[] {
+export function taggedBots(text: string, bots: readonly BoardBot[], people: readonly string[] = []): BoardBot[] {
   const lower = text.toLowerCase();
   const taken: [number, number][] = [];
+  const names = people.map((p) => p.toLowerCase());
   const out: BoardBot[] = [];
   for (const b of [...bots].sort((x, y) => botLabel(y).length - botLabel(x).length)) {
     const needle = `@${botLabel(b).toLowerCase()}`;
@@ -130,6 +132,7 @@ export function taggedBots(text: string, bots: readonly BoardBot[]): BoardBot[] 
       const after = end >= lower.length ? " " : lower.charAt(end);
       if (!/\s/.test(before) || /[\p{L}\p{N}_]/u.test(after)) continue;
       if (taken.some(([s, e]) => at < e && end > s)) continue;
+      if (names.some((n) => n.length + 1 > needle.length && lower.startsWith(n, at + 1))) continue;
       taken.push([at, end]);
       if (!out.includes(b)) out.push(b);
       break;
@@ -370,6 +373,8 @@ export interface BoardBotsDeps {
  */
 export class BoardBotsEngine {
   bots: BoardBot[] = [];
+  /** The names teammates are asked under here (asks.ts), which are never a bot's tag. */
+  people: readonly string[] = [];
   /** Per thread, one line per tagged bot, in the order they were tagged. */
   readonly status = new Map<ThreadId, TagStatus[]>();
   private fired = new Set<string>();
@@ -412,7 +417,7 @@ export class BoardBotsEngine {
       const v = e.value;
       if (e.pending === true || v.author?.id !== this.me.id || v.created < this.since) continue;
       const thread = (v.kind === "thread" ? e.id : v.thread) as ThreadId;
-      for (const bot of taggedBots(v.text, this.bots)) if (!this.fired.has(idempotencyKey(e.id, bot))) out.push({ entry: e, thread, bot });
+      for (const bot of taggedBots(v.text, this.bots, this.people)) if (!this.fired.has(idempotencyKey(e.id, bot))) out.push({ entry: e, thread, bot });
     }
     return out;
   }

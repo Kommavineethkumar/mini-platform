@@ -6,7 +6,7 @@
 // with its state line where its detail line goes. Folded, nothing is asked for, as for a sidebar that is not shown.
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
+import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -19,11 +19,14 @@ import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsMode
 import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton } from "../../state/widgetButton";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
 import { RedactedView, WidgetView } from "../WidgetView";
 import { SectionHead, useOpen } from "./rows";
 import { WidgetStack, type OneCard } from "./WidgetStack";
+import { WidgetSetRows } from "./WidgetSetRows";
+import { setsApply, watchSetTimes } from "../../state/mySetsStore";
 
 const HOLDER = "sidebar";
 
@@ -43,14 +46,19 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; /** The menu shows the person's sets in place of its rows. */ sets?: boolean } | null>(null);
   const [detail, setDetail] = useState(false);
   const [opened, setExpanded] = useState(false);
   const expanded = opened || !!one;
-  const hold = !!menu || detail;
+  // Every row of a list, until the card is folded. A line typed into the card's own box shows them too: what it added may be the last.
+  const [all, setAll] = useState(false);
+  const ask = choiceAsk.value;
+  const hold = !!menu || detail || (ask?.kind === "placed" && ask.id === w.id);
   useEffect(() => { one?.onHold(hold); return () => one?.onHold(false); }, [hold]);
-  const title = def?.title ?? w.widget;
-  const f = st?.data ? audienceFilter(st.data, def?.privacy, "sidebar") : null;
+  const title = titleWithChoice(w, def?.title ?? w.widget);
+  // The time left is brought up to now before the filter, so what the filter leaves of it are the app's own words.
+  const live = useCountdown(st?.data);
+  const f = live ? audienceFilter(live, def?.privacy, "sidebar") : null;
   // The filter needs an object to decide policy; this placeholder is never rendered.
   const interactive = f?.interactive ?? audienceFilter({}, def?.privacy, "sidebar").interactive;
   const state = widgetLine(w, st);
@@ -98,7 +106,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       <header class="sw-h">
         <div class="sw-main">
           {one ? <div class="sw-title sw-title-one">{heading}</div> : (
-            <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); }} aria-expanded={expanded}>
+            <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); setAll(false); }} aria-expanded={expanded}>
               {heading}
               <Icon name={expanded ? "up" : "down"} size={12} />
             </button>
@@ -120,7 +128,8 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
         ) : f?.level === "redacted" && f.data ? (
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
-          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} />
+          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} unfold={{ open: all, toggle: () => setAll(!all) }}
+            onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
@@ -132,13 +141,16 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
           {line.action && <button type="button" onClick={fix}>{line.actionLabel}</button>}
         </div>
       )}
-      {menu && (
+      {menu?.sets && <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="My sets"><WidgetSetRows onDone={() => setMenu(null)} /></Popover>}
+      {menu && !menu.sets && (
         <Popover x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
+          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem><MenuSep /></>}
           {index > 0 && <MenuItem icon="up" onClick={() => { setMenu(null); moveInSidebar(w.id, -1); }}>Move up</MenuItem>}
           {index < count - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); moveInSidebar(w.id, 1); }}>Move down</MenuItem>}
           <MenuItem icon="list" check={size === "s"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "s"); }}>Compact</MenuItem>
           <MenuItem icon="layers" check={size === "m"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "m"); }}>Taller</MenuItem>
           {(count > 1 || one) && <MenuItem icon="lay1" check={!!one} onClick={() => { setMenu(null); setSidebarStack(!one); }}>Show one at a time</MenuItem>}
+          {setsApply() && <MenuItem icon="grid" onClick={() => setMenu({ ...menu, sets: true })}>My sets…</MenuItem>}
           <MenuSep />
           {(["auto", "light", "dark"] as WidgetStyleMode[]).map((m) => (
             <MenuItem key={m} icon={m === "auto" ? "sunmoon" : m === "light" ? "sun" : "moon"} check={style.mode === m} onClick={() => { setMenu(null); styleInSidebar(w.id, { mode: m }); }}>{m === "auto" ? "Theme: Auto" : m === "light" ? "Theme: Light" : "Theme: Dark"}</MenuItem>
@@ -176,6 +188,8 @@ export function SidebarWidgets() {
     void watchWidgets(HOLDER, shown.map((w) => ({ app: w.app, widget: w.widget, input: w.input })));
     return () => { void unwatchWidgets(HOLDER); };
   }, [sig]);
+  // A set the person gave a time comes by itself while the sidebar is there (state/mySetsStore.ts).
+  useEffect(watchSetTimes, []);
   const full = sidebarFull.value;
   const judge = (): "ok" | "no" | "full" => { const g = draggingWidget.current; if (!g || !g.placements.includes("sidebar")) return "no"; return full ? "full" : "ok"; };
   const over = (e: DragEvent) => { if (!e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return; e.preventDefault(); const j = judge(); e.dataTransfer.dropEffect = j === "ok" ? "copy" : "none"; setDrop(j); };

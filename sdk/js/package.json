@@ -32,6 +32,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./sendTo": {
+      "types": "./src/sendTo.ts",
+      "default": "./src/sendTo.ts"
+    },
     "./sha256": {
       "types": "./src/sha256.ts",
       "default": "./src/sha256.ts"
@@ -73,6 +77,10 @@
       "types": "./src/openItems.ts",
       "default": "./src/openItems.ts"
     },
+    "./broughtFile": {
+      "types": "./src/broughtFile.ts",
+      "default": "./src/broughtFile.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
@@ -80,6 +88,14 @@
     "./fileUses": {
       "types": "./src/fileUses.ts",
       "default": "./src/fileUses.ts"
+    },
+    "./cite": {
+      "types": "./src/cite.ts",
+      "default": "./src/cite.ts"
+    },
+    "./dates": {
+      "types": "./src/dates.ts",
+      "default": "./src/dates.ts"
     },
     "./seam": {
       "types": "./src/seam.ts",
@@ -105,6 +121,10 @@
       "types": "./src/shortcut.ts",
       "default": "./src/shortcut.ts"
     },
+    "./write-down": {
+      "types": "./src/writeDown.ts",
+      "default": "./src/writeDown.ts"
+    },
     "./voice-session": {
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
@@ -112,6 +132,14 @@
     "./last-run": {
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"
+    },
+    "./editor-front": {
+      "types": "./src/editorFront.ts",
+      "default": "./src/editorFront.ts"
+    },
+    "./coding-checks": {
+      "types": "./src/codingChecks.ts",
+      "default": "./src/codingChecks.ts"
     },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
@@ -151,9 +179,21 @@
       "types": "./src/accessTaken.ts",
       "default": "./src/accessTaken.ts"
     },
+    "./recipe-offer": {
+      "types": "./src/recipeOffer.ts",
+      "default": "./src/recipeOffer.ts"
+    },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
+    },
+    "./source": {
+      "types": "./src/source.ts",
+      "default": "./src/source.ts"
+    },
+    "./taskLink": {
+      "types": "./src/taskLink.ts",
+      "default": "./src/taskLink.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.28.0",
+  "version": "1.42.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -165,7 +165,11 @@
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 500
+            "maximum": 2000
+          },
+          "total": {
+            "type": "boolean",
+            "description": "Also say how many notes there are in all"
           }
         }
       },
@@ -186,7 +190,8 @@
                 "updatedAt": {"type": "number", "description": "ms time"}
               }
             }
-          }
+          },
+          "total": {"type": "integer", "description": "How many notes there are in all, when asked for"}
         },
         "required": [
           "notes"
@@ -371,6 +376,78 @@
       "handler": "worker"
     },
     {
+      "id": "notes.todo.reword.v1",
+      "title": "Change the words of a to-do in a note",
+      "description": "Changes what one open checkbox line of a note says, such as its date. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The line the to-do was on, 0 for the first"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The words after the box, exactly as written"
+          },
+          "words": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The new words after the box, on one line"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "line",
+          "text",
+          "words"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the to-do “{text}” in note {id} to “{words}”"
+      }
+    },
+    {
       "id": "notes.todo.set.v1",
       "title": "Tick a to-do in a note",
       "description": "Ticks one checkbox line of a note, or opens it again with done false. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
@@ -550,7 +627,7 @@
     {
       "id": "notes.meeting.find.v1",
       "title": "Find a meeting's notes",
-      "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
+      "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -579,7 +656,8 @@
             "description": "This meeting's own note. Left out when there is none",
             "properties": {
               "noteId": {"type": "string"},
-              "openTodos": {"type": "number"}
+              "openTodos": {"type": "number"},
+              "decisions": {"type": "number"}
             }
           },
           "last": {
@@ -591,6 +669,10 @@
               "openTodos": {"type": "number"},
               "stays": {"type": "boolean", "description": "true when its to-dos can't be moved, because the person marked the note read only"}
             }
+          },
+          "bring": {
+            "type": "number",
+            "description": "How many things are to be brought up, in the note or waiting for it. Left out when there are none"
           }
         }
       },
@@ -672,6 +754,10 @@
           "moved": {
             "type": "number",
             "description": "How many open to-dos came along from last time"
+          },
+          "brought": {
+            "type": "number",
+            "description": "How many things that waited to be brought up are in the note now. Left out when there were none"
           }
         },
         "required": [
@@ -686,6 +772,160 @@
         "kind": "text",
         "template": "Makes a note for “{title}”, or finds the one it has"
       }
+    },
+    {
+      "id": "notes.meeting.add.v1",
+      "title": "Add something to bring up in a meeting",
+      "description": "Puts one line on an event's To bring up list. It goes under that heading in the event's own note, or waits until Take notes makes the note: no note is made early. The same line for the same event is added once. The list is this person's own, on this device, and lines still waiting are dropped a month after the event.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "series": {
+            "type": "string",
+            "description": "The repeating event's id. Leave it out for an event that happens once"
+          },
+          "title": {
+            "type": "string",
+            "description": "The event's title"
+          },
+          "start": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "end": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "text": {
+            "type": "string",
+            "description": "What to bring up, on one line"
+          },
+          "from": {
+            "type": "object",
+            "description": "Optional. Where it comes from",
+            "properties": {
+              "app": {"type": "string", "description": "The app's id"},
+              "params": {"type": "object", "description": "What opens it again in that app, like { task }"},
+              "label": {"type": "string", "description": "The app's name, written after the line"}
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "start",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "For undo"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "false when it was on the list already"
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "true while the event has no note"
+          },
+          "noteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "waiting"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.meeting.undo.v1",
+      "title": "Take something off a meeting's list",
+      "description": "Takes back one line that was added to an event's To bring up list, while it still reads as it was added. Only for the app that added it, or the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id the line was added with"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why it stays, when it does"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.board.source.v1",
+      "title": "Find the note a decision is from",
+      "description": "Says which of the person's own notes on this device a decision on Board was added from: the note's id and title, never its words. Answers only for a decision added with Add to Board, and only Board or the person. Empty when there is none, or its note is in Trash.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The id of the task on Board"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the read if the active workspace has changed"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object",
+            "description": "The note. Left out when there is none",
+            "properties": {
+              "noteId": {"type": "string"},
+              "title": {"type": "string"}
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "notes.todos.open.v1",
@@ -765,6 +1005,56 @@
           "count",
           "notes",
           "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.todos.about.v1",
+      "title": "List to-dos for the people you meet",
+      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 80},
+            "minItems": 1,
+            "maxItems": 12,
+            "description": "The people's names"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Most to-dos to list. 20 unless said"
+          }
+        },
+        "required": [
+          "people"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "todos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "noteId": {"type": "string"},
+                "note": {"type": "string", "description": "The note's title"},
+                "text": {"type": "string"},
+                "open": {"type": "string", "description": "The view param todo that opens the note at this line"},
+                "person": {"type": "string", "description": "Which of the names it is for"},
+                "date": {"type": "string", "description": "YYYY-MM-DD: the day of the meeting the note is for, else the day it was made"}
+              }
+            }
+          }
+        },
+        "required": [
+          "todos"
         ]
       },
       "sideEffect": "none",
@@ -1469,6 +1759,28 @@
       "handler": "worker"
     },
     {
+      "id": "notes.widget.todoNotes.v1",
+      "title": "Notes a widget can show",
+      "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.new.v1",
       "title": "Start a new note",
       "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
@@ -1715,6 +2027,292 @@
       }
     },
     {
+      "id": "notes.import.check.v1",
+      "title": "Check notes before importing",
+      "description": "Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "marks": {
+            "type": "array",
+            "maxItems": 40000,
+            "description": "The marks of the texts to look for",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "here": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The marks a note here already has"
+          },
+          "last": {
+            "type": "object",
+            "description": "The last import, when it can still be taken back: its id, where it came from, when, and how many notes it added"
+          }
+        },
+        "required": [
+          "here"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "notes.import.add.v1",
+      "title": "Add imported notes",
+      "description": "Adds up to 200 notes read from another tool's export, each with its text and, when known, when it was made and last edited. Notes only: no note is changed or replaced, and one whose text is already here is left out unless duplicates is keep. Give the import id the first call answered to add more to the same import. The whole import can be taken back with notes.import.undo.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "The note in Markdown, at most 200,000 characters. Its first line is its title"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "When it was made, ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "When it was last edited, ms time"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "agentAccess": {
+                  "type": "string",
+                  "enum": [
+                    "read"
+                  ],
+                  "description": "read when agents may only read it"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "obsidian",
+              "notion",
+              "evernote",
+              "keep",
+              "mini",
+              "files"
+            ],
+            "description": "The tool the notes come from; files for any other"
+          },
+          "import": {
+            "type": "string",
+            "description": "The import these notes belong to, from the first call's answer"
+          },
+          "duplicates": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "keep"
+            ],
+            "description": "skip (the default) leaves out a note whose text is already here; keep adds it as another note"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "notes",
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "here": {
+            "type": "integer",
+            "description": "Notes left out because they are already here"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "import",
+          "added",
+          "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds these notes to your notes. No note is changed or replaced"
+      }
+    },
+    {
+      "id": "notes.import.undo.v1",
+      "title": "Take back the last import",
+      "description": "Moves the notes the last import added to Trash, where they can be restored. Notes changed since the import stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from notes.import.add.v1 or notes.import.check.v1"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "stayed": {
+            "type": "integer",
+            "description": "Notes left alone because they were changed since"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "stayed",
+          "message"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "timeoutMs": 120000,
+      "preview": {
+        "kind": "text",
+        "template": "Moves the notes that import added to Trash, except the ones changed since"
+      }
+    },
+    {
+      "id": "notes.export.all.v1",
+      "title": "Export all notes",
+      "description": "Gives every note as a Markdown file that Notes can import again exactly as it is, with its dates, pin and kind, up to 200 notes or about 1 MB in one answer. When there are more, the answer holds a cursor: ask again with it until it holds none. Notes in Trash are left out. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sinceMs": {
+            "type": "number",
+            "description": "Only notes changed at or after this time, ms time"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "How many notes in one answer, 200 unless you say"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The cursor of the answer before, to go on from there"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The note's title. Two notes with one title have the same name"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "The whole file"
+                }
+              }
+            }
+          },
+          "count": {
+            "type": "number",
+            "description": "How many files are in this answer"
+          },
+          "text": {
+            "type": "string",
+            "description": "What this answer holds, in a line"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Only when there are more notes"
+          }
+        },
+        "required": [
+          "files",
+          "count",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.file.used.v1",
       "title": "Which notes point at a file",
       "description": "Lists the notes that show a file of the workspace as a picture, link to it, name it as a source or write its path. A folder stands for everything in it. Only the Files app is answered, when the person asks there; anyone else gets an empty list. Changes nothing; notes in Trash and shared notes are left out.",
@@ -1865,6 +2463,7 @@
         "title": "Pinned notes",
         "value": 2,
         "subtitle": "pinned",
+        "glance": { "text": "2 pinned", "icon": "pin" },
         "items": [
           {
             "title": "Plan for the week",
@@ -1912,6 +2511,7 @@
         "title": "Recent notes",
         "value": 24,
         "subtitle": "notes",
+        "glance": { "text": "24 notes", "icon": "note" },
         "items": [
           {
             "title": "Meeting notes",
@@ -1967,6 +2567,20 @@
         "dashboard"
       ],
       "privacy": "private",
+      "options": [
+        {
+          "id": "note",
+          "label": "Note",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every note"
+            }
+          ],
+          "from": "notes.widget.todoNotes.v1"
+        }
+      ],
       "preview": {
         "kind": "list",
         "title": "To-dos in notes",
@@ -1981,13 +2595,13 @@
           {
             "id": "n_a:4",
             "title": "Send the agenda",
-            "subtitle": "Today · Meeting notes",
+            "subtitle": "Due today · Meeting notes",
             "icon": "note",
             "private": true,
             "tint": "warn",
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_a",
@@ -1995,7 +2609,7 @@
                 "text": "Send the agenda",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2010,13 +2624,13 @@
           {
             "id": "n_b:2",
             "title": "Reply to the landlord",
-            "subtitle": "Overdue since 18 Dec · Moving house",
+            "subtitle": "Overdue 6 days · Moving house",
             "icon": "note",
             "private": true,
             "tint": "danger",
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_b",
@@ -2024,7 +2638,7 @@
                 "text": "Reply to the landlord",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2034,17 +2648,45 @@
                   "done": false
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "notes.todo.reword.v1",
+                "label": "Move to tomorrow",
+                "hint": "Fri 25 Dec",
+                "icon": "cal",
+                "input": {
+                  "id": "n_b",
+                  "line": 2,
+                  "text": "Reply to the landlord 18 Dec",
+                  "words": "Reply to the landlord 25 Dec"
+                },
+                "done": "Moved to tomorrow"
+              },
+              {
+                "id": "notes.todo.reword.v1",
+                "label": "Move to next week",
+                "hint": "Mon 28 Dec",
+                "icon": "cal",
+                "input": {
+                  "id": "n_b",
+                  "line": 2,
+                  "text": "Reply to the landlord 18 Dec",
+                  "words": "Reply to the landlord 28 Dec"
+                },
+                "done": "Moved to next week"
+              }
+            ]
           },
           {
             "id": "n_c:3",
             "title": "Book the train",
-            "subtitle": "29 Dec · Trip ideas",
+            "subtitle": "Due 29 Dec · Trip ideas",
             "icon": "note",
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_c",
@@ -2052,7 +2694,7 @@
                 "text": "Book the train",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2072,7 +2714,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_a",
@@ -2080,7 +2722,7 @@
                 "text": "Share the notes with the team",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2100,7 +2742,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_d",
@@ -2108,7 +2750,7 @@
                 "text": "Return the library books",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2128,7 +2770,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_d",
@@ -2136,7 +2778,7 @@
                 "text": "Fix the bike light",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2204,7 +2846,8 @@
             "title": "Note",
             "required": true
           }
-        ]
+        ],
+        "fallback": true
       },
       {
         "id": "ask",
@@ -2258,7 +2901,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, open the page or PDF a quote came from when you press it, and open Recipes with a note to run one on it or start its checklist again each week. Add to a task sends Board the note's title and a link back to it, and a session about a note opens Creative with its points"
     },
     {
       "id": "model",
@@ -2279,12 +2922,17 @@
       "privacy": "private"
     },
     {
+      "id": "collab.messages",
+      "reason": "Tell a teammate you name in a comment on a team note's text, or ask to read a team note: one short message to them in your team's messages, with the start of your comment or the note's title, and a link. Only when you post a comment that names them, or press Ask. Notes reads none of your messages"
+    },
+    {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
         "*.kept.item.v1",
+        "reader.cite.details.v1",
         "recipes.note.run.v1",
         "recipes.note.stop.v1",
         "recipes.note.runs.v1",
@@ -2310,6 +2958,13 @@
       "type": "boolean",
       "title": "Labs: A note for today",
       "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTeamToday",
+      "type": "boolean",
+      "title": "Labs: A team note for today",
+      "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -2379,6 +3034,20 @@
       "default": false
     },
     {
+      "key": "labsTableAsk",
+      "type": "boolean",
+      "title": "Labs: Ask a table in a note",
+      "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPrint",
+      "type": "boolean",
+      "title": "Labs: Print a note",
+      "description": "Adds “Print or save as PDF” to an open note's More menu, and Ctrl or Cmd+P. The note is laid out for paper: black on white in dark mode too, its first line as the heading, checkboxes you can tick by hand, tables that repeat their heading on each page, and page numbers where the print window can draw them. Your computer's own print window opens, where a PDF is one of the choices. Where it can't open, the note is saved as a web page to print from a browser. Nothing leaves this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAsk",
       "type": "boolean",
       "title": "Labs: Ask your notes",
@@ -2426,6 +3095,27 @@
       "title": "Labs: Format the words you choose",
       "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsNoteComments",
+      "type": "boolean",
+      "title": "Labs: Comments on the text",
+      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteReads",
+      "type": "boolean",
+      "title": "Labs: Ask people to read this",
+      "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveWindow",
+      "type": "boolean",
+      "title": "Labs: Live windows",
+      "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -2436,6 +3126,11 @@
   "consumes": [
     {
       "id": "kept.items",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "work.glance.creative",
       "range": "^1.0.0",
       "optional": true
     }

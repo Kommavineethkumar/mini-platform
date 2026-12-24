@@ -14,3 +14,6 @@ export function namesById(people: readonly Person[], meId: string): Map<string, 
 
 /** Alphabetical, the way a person would sort names (case and accents aside, numbers in order). */
 export const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+
+/** A person's name in a list to pick from: "(you)" on the reader's own, unless the name is "You" already (a personal board). */
+export const pickName = (p: { id: string; name: string }, meId: string | undefined): string => (p.id === meId && p.name.trim().toLowerCase() !== "you" ? `${p.name} (you)` : p.name);

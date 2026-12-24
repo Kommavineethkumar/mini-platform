@@ -121,7 +121,7 @@ export function TabsSettings(props: PageProps) {
         <MoreOptions summary="More options" name="tabs-more">
           <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many sleep. 0 means no limit."
             control={count("maxLiveTabs", "Tabs kept awake", "tabs")} />
-          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your loose tabs. It only offers; nothing moves until you press Group all."
+          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your ungrouped tabs. It only offers; nothing moves until you press Group all."
             control={<Select<string> width={220} ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
         </MoreOptions>
       </SettingGroup>

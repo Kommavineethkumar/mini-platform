@@ -136,7 +136,7 @@ export function noticeHeadline(n: AccessNotice): string {
   const how = n.via === "access_review" ? " in an access review" : "";
   const d = new Date(n.at);
   const when = Number.isFinite(n.at) && n.at > 946_684_800_000
-    ? ` on ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`
+    ? ` on ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
     : "";
   return `${who} removed you from ${n.scopeName}${how}${when}.`;
 }

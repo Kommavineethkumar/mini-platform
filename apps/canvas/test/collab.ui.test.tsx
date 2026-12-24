@@ -260,7 +260,7 @@ describe("Canvas in a team workspace", () => {
     await mount(teamScope("member"));
     const toggle = must(button("More"));
     await click(await reachButton("Layers"));
-    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")];
+    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button[data-layer-id]")];
     const [lost, kept] = rows();
     expect(lost.textContent).toBe("Ellipse");
     expect(kept.textContent).toBe("Rectangle");

@@ -3,12 +3,17 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
+import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
 import { comingWidget, findScreen } from "./glances";
+import { addPart, addPhoto, imports, PART_MAX, takeBackImport } from "./importRun";
 import { insuranceList, type InsuranceList } from "./insurance";
+import type { GivenThing } from "./listFile";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { morningOf, readReminded, reminder } from "./reminder";
+import { readCopies, readHere } from "./teamCopy";
+import { type SharedList, sharedList, type TeamCopy } from "./teamGlance";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -39,9 +44,14 @@ export type Actions = {
   "belongings.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
   "belongings.restore.v1": { input: { id: string }; output: { name: string } };
   "belongings.deleted.clear.v1": { input: Record<string, never>; output: { cleared: number } };
+  "belongings.import.v1": { input: { import?: string; name?: string; things: GivenThing[] }; output: { import?: string; /** The id each thing got, in the order given, or null for one that is there already. */ ids: (string | null)[]; undo?: Undo } };
+  "belongings.import.photo.v1": { input: { import: string; id: string; photo: string; thumb: string }; output: { added: boolean } };
+  "belongings.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; things: number } | null } };
+  "belongings.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
+  "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "belongings.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -69,6 +79,10 @@ async function prefix(ctx: WorkerCtx, at: string): Promise<{ key: string; value:
 const readAll = async (ctx: WorkerCtx): Promise<Thing[]> => (await prefix(ctx, THING)).flatMap((e) => readThing(e.value) ?? []);
 
 /** The things that have a date or are lent, and how many there are in all. Most have neither, so a refresh costs next to nothing. */
+/** What the team in front shares, as this device last read it. */
+const sharedHere = (ctx: WorkerCtx, day: string) => readHere<Value>(ctx, ROOM, entryProblem, day);
+/** Beside the person's own things. A copy that can not be read must not take those away. */
+const besides = async (ctx: WorkerCtx, day: string): Promise<TeamCopy | null> => { const c = await sharedHere(ctx, day).catch(() => null); return c === "none" ? null : c; };
 async function dated(ctx: WorkerCtx, day: string): Promise<{ rows: ThingRow[]; have: number }> {
   const all = await prefix(ctx, THING);
   return { rows: all.flatMap(({ value }) => { const v = value as Partial<Thing> | null; return v && (v.loan || v.returns || v.warranty) ? readThing(v) ?? [] : []; }).map((t) => rowOf(t, day)), have: all.length };
@@ -305,6 +319,27 @@ export default defineWorker<Actions>({
     return { cleared: await empty(ctx, () => true) };
   },
 
+  async "belongings.import.v1"(input, ctx) {
+    const things: unknown = input?.things;
+    if (!Array.isArray(things) || !things.length || things.length > PART_MAX) throw problem(`Import 1 to ${PART_MAX} things at a time.`);
+    const name = (typeof input.name === "string" ? input.name.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 120) : "") || "a file";
+    const [all, { code }] = await Promise.all([readAll(ctx), currencyIn(ctx)]);
+    const { id, ids } = await addPart(ctx, { import: input.import, name, things, all, day: today(), currency: code, newId });
+    return { ids, ...(id ? { import: id, undo: { action: "belongings.import.undo.v1", input: { import: id }, title: `Take back the things from ${name}`.slice(0, 80) } } : {}) };
+  },
+
+  async "belongings.import.photo.v1"(input, ctx) {
+    await addPhoto(ctx, input ?? {}, newId());
+    return { added: true };
+  },
+
+  async "belongings.import.last.v1"(_input, ctx) {
+    const [last] = await imports(ctx);
+    return { last: last ? { id: last.id, name: last.name, at: last.at, things: last.things.length } : null };
+  },
+
+  async "belongings.import.undo.v1"(input, ctx) { return takeBackImport(ctx, input?.import); },
+
   async "belongings.currency.set.v1"(input, ctx) {
     const code = typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";
     if (!isCurrency(code)) throw problem("Give the currency as its three letters, like INR, EUR or USD.");
@@ -322,7 +357,9 @@ export default defineWorker<Actions>({
   async "belongings.remind.v1"(_input, ctx) {
     if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP || ctx.task) throw problem("Only Belongings itself can send its morning reminder.", "forbidden");
     if (!morningOf(ctx.settings).on) return { sent: false };
-    const day = today(), was = await get(ctx, REMINDED), due = reminder((await dated(ctx, day)).rows, readReminded(was), day);
+    // What the team's list says must not keep the person from hearing about their own things.
+    const day = today(), [was, { rows }, teams] = await Promise.all([get(ctx, REMINDED), dated(ctx, day), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+    const due = reminder(rows, readReminded(was), day, teams.map((t) => teamMorning(t.entries, t.me, day)));
     if (!due) return { sent: false };
     await ctx.cap("storage.kv", "set", { key: REMINDED, value: due.told });
     // A notice that could not be shown was not said: the next run may.
@@ -330,13 +367,18 @@ export default defineWorker<Actions>({
     return { sent: true, text: due.text };
   },
 
+  async "belongings.shared.v1"(input, ctx) {
+    const day = today();
+    return sharedList(await sharedHere(ctx, day), typeof input?.query === "string" ? input.query : "", day);
+  },
+
   async "belongings.widget.coming.v1"(_input, ctx) {
-    const day = today(), { rows, have } = await dated(ctx, day);
-    return comingWidget(rows, have, day);
+    const day = today(), [{ rows, have }, team] = await Promise.all([dated(ctx, day), besides(ctx, day)]);
+    return comingWidget(rows, have, day, team);
   },
 
   async "belongings.launcher.find.v1"(input, ctx) {
-    const day = today(), [all, { code }] = await Promise.all([readAll(ctx), currencyIn(ctx)]);
-    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code);
+    const day = today(), [all, { code }, team] = await Promise.all([readAll(ctx), currencyIn(ctx), besides(ctx, day)]);
+    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code, team);
   },
 });

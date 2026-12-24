@@ -3,13 +3,14 @@
 // `actions.invoke` narrowed to named actions (crates/mini-contract/src/invoke_scope.rs). This module is the whole of
 // Builder's side that is not runtime:
 //   - the catalog: which actions on this Mini a generated app may read from (`readCatalog`), and the budgeted text the
-//     planner is shown so the model names only actions that exist (`catalogText`);
+//     planner is shown so the model names only actions that exist (`catalogText`), ordered by crossRank.ts;
 //   - what an app uses, from the string literals in its script, never from what the model says (`usedActions`);
 //   - the build-time refusal of anything that is not an installed read-only action (`useProblems`);
 //   - the manifest's `actions.invoke` entry with the exact ids (`invokeCapability`), which is what the host enforces and
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { frontDoors, rankFor } from "./crossRank";
 import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
 import type { RepairProblem } from "./prompt";
@@ -36,7 +37,7 @@ export interface CatalogAction {
   app: string;
   /** One line: what it gives. */
   about: string;
-  /** Input fields as `name type`, required ones marked `name* type`. */
+  /** Input fields as `name type`, required ones first and marked `name* type`. */
   fields: string[];
   /** The shape of the answer, as far as its schema says: `{notes: [], total}`. Empty when it says nothing. */
   returns: string;
@@ -45,9 +46,15 @@ export interface CatalogAction {
 /** The most action ids one app may name: the host's limit on an `actions.invoke` list (invoke_scope::MAX). */
 export const MAX_USES = 16;
 /** The most tokens of the planner's prompt the catalog may take (one token per three bytes, as `estimateTokens` counts). */
-export const CATALOG_TOKEN_BUDGET = 1200;
+export const CATALOG_TOKEN_BUDGET = 1500;
 /** The most actions the planner is shown, however short their lines. */
 export const CATALOG_MAX_ACTIONS = 24;
+/** The most a new app's planner is offered when the request's words name nothing kept in another app. */
+export const CATALOG_FRONT_DOORS = 4;
+/** The most characters an action's input fields and its answer's shape may take on its line, so one long schema (Schedule's)
+ *  leaves room for other apps. Required inputs are never cut. */
+const INPUT_MAX = 170;
+const RETURNS_MAX = 260;
 
 /** invoke_scope's exact-id shape: dotted segments of [A-Za-z0-9_-], at least three, the last a version (`v1`). */
 const ID_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\.v\d+$/;
@@ -57,18 +64,36 @@ export function actionIdOk(id: string): boolean {
   return id.length <= ID_MAX && ID_RE.test(id);
 }
 
+/** Ids of what Mini's own surfaces ask for: launcher screens, widgets, kept items, where a file is used, and the Agent's guide and its own store. */
+const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|\.file\.(?:used|moved)\.|^platform\.(?:guide|store)\./;
+/**
+ * What an action's own description says that makes it no use to a made app: it is behind a Labs switch or for diagnosis,
+ * it answers a surface of Mini's or one app in particular, or it refuses any other app (or answers it with nothing).
+ */
+const NOT_FOR_APPS: readonly RegExp[] = [
+  /^(?:labs|diagnostics?)\b/i,
+  /\bMini's own (?:window|screens|card)\b|\bin the top bar\b/i,
+  /^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
+  /\bonly for the person\b|\bitself and the person\b|\bthe person and \w+ itself\b/i,
+  /\bapps?\b[^.,:;]*\b(?:is|are) refused\b|\bnever (?:an agent or )?another app\b/i,
+];
+
 /**
  * The actions a generated app may read from, out of what the host lists: they change nothing (`sideEffect: "none"`),
  * answer without a view open (`handler: "worker"`), are a real app's (not a started MCP server's tool, not Builder's
- * own), and are not another surface's plumbing (widget data, the kept-items and file-uses interfaces).
+ * own), and are neither another surface's plumbing (`SURFACE_ID`) nor closed to other apps (`NOT_FOR_APPS`). An app made
+ * before that already reads one left out here keeps it (`useProblems`, `before`). `self` is the id of the app that is being changed.
  */
-export function readCatalog(listed: readonly ListedAction[] | undefined): CatalogAction[] {
+export function readCatalog(listed: readonly ListedAction[] | undefined, self?: string): CatalogAction[] {
   const out: CatalogAction[] = [];
   const seen = new Set<string>();
   for (const a of listed ?? []) {
     if (!a || typeof a.id !== "string" || !actionIdOk(a.id) || seen.has(a.id)) continue;
+    // The app itself, once it is added to Mini: it reads its own records with mini.table.
+    if (self && a.id.startsWith(`${self}.`)) continue;
     if (a.sideEffect !== "none" || a.handler !== "worker") continue;
-    if (/^(?:mcp|builder)\./.test(a.id) || /\.(?:widget|kept)\./.test(a.id) || /\.file\.used\.v\d+$/.test(a.id)) continue;
+    if (/^(?:mcp|builder)\./.test(a.id) || SURFACE_ID.test(a.id)) continue;
+    if (NOT_FOR_APPS.some((re) => re.test(a.description ?? ""))) continue;
     seen.add(a.id);
     out.push({
       id: a.id,
@@ -76,38 +101,33 @@ export function readCatalog(listed: readonly ListedAction[] | undefined): Catalo
       app: oneLine(a.appName || a.id.split(".")[0] || "", 30),
       about: oneLine(firstSentence(a.description ?? ""), 140),
       fields: inputFields(a.input),
-      returns: shape(a.output, 0),
+      returns: returnsOf(a.output),
     });
   }
   return out;
 }
 
 /**
- * The catalog as the planner reads it: how `mini.use` is called, then one line per action, the ones whose words match
- * the person's request first, cut to `CATALOG_TOKEN_BUDGET`. Empty when there is nothing to offer, so nothing is added.
- * With `matchingOnly` (a change to an app) only the actions the request's words name are listed, so most changes get none.
+ * The catalog as the planner reads it: how `mini.use` is called, then one line per action the person's request is about,
+ * best first (`rankFor`), cut to `CATALOG_TOKEN_BUDGET`. When its words name nothing, a new app's planner gets a few plain
+ * ways in (`frontDoors`), because the request may be in another language or in words the ranking does not know, and the
+ * planner reads both; with `matchingOnly` (a change to an app) it gets none, so most changes carry no list. Empty when
+ * there is nothing to offer, so nothing is added.
  */
-export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string, matchingOnly = false): string {
+export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string, matchingOnly = false, briefed = true): string {
   if (!catalog || catalog.length === 0) return "";
-  const words = new Set(ask.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
-  const score = (a: CatalogAction) => {
-    const text = `${a.id} ${a.title} ${a.app} ${a.about}`.toLowerCase();
-    let n = 0;
-    for (const w of words) if (text.includes(w.replace(/s$/, ""))) n += 1;
-    return n;
-  };
-  const ranked = catalog.map((a, i) => ({ a, i, s: score(a) })).sort((x, y) => y.s - x.s || x.i - y.i);
+  const about = rankFor(catalog, ask);
+  const ranked = about.length || matchingOnly ? about : frontDoors(catalog, CATALOG_FRONT_DOORS);
   const lines: string[] = [];
-  let used = bytes(CATALOG_INTRO) + bytes(CATALOG_OUTRO);
-  for (const { a, s } of ranked) {
-    if (matchingOnly && s === 0) break;
+  let used = bytes(CATALOG_INTRO) + bytes(CATALOG_OUTRO) + bytes(CATALOG_BRIEF) + 2;
+  for (const a of ranked) {
     if (lines.length >= CATALOG_MAX_ACTIONS) break;
     const line = catalogLine(a);
-    if (Math.ceil((used + bytes(line) + 1) / 3) > CATALOG_TOKEN_BUDGET) break;
+    if (Math.ceil((used + bytes(line) + 1) / 3) > CATALOG_TOKEN_BUDGET) continue;
     used += bytes(line) + 1;
     lines.push(line);
   }
-  return lines.length === 0 ? "" : `${CATALOG_INTRO}\n${lines.join("\n")}\n${CATALOG_OUTRO}`;
+  return lines.length === 0 ? "" : `${CATALOG_INTRO}\n${lines.join("\n")}\n${CATALOG_OUTRO}${briefed ? `\n${CATALOG_BRIEF}` : ""}`;
 }
 
 const CATALOG_INTRO =
@@ -115,8 +135,9 @@ const CATALOG_INTRO =
 const CATALOG_OUTRO = [
   'How it is called: const out = await mini.use("<id>", { ...input }); the id is written as plain text in quotes, never built from variables. It only reads; nothing here can change another app.',
   "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, or the other app is not installed), show the empty state with one line saying what would show there. Builder's preview answers with a sample answer the page brings for the id; the app itself never invents data.",
-  "In the brief's MINI line write each id used, the input sent and the fields read from the answer.",
 ].join("\n");
+/** Only a planner writes a brief. */
+const CATALOG_BRIEF = "In the brief's MINI line write each id used, the input sent and the fields read from the answer.";
 
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";
@@ -186,9 +207,11 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
   // What the app read from before this turn was vouched for and allowed then. It stays, so a change to such an app still
   // works while the list of actions is empty or could not be read; Mini itself refuses an action that is gone.
   if (before) for (const id of usedActions(before).ids) known.add(id);
-  const offered = (catalog ?? []).slice(0, 6).map((a) => a.id);
   for (const id of used.ids) {
     if (known.has(id)) continue;
+    // The ones nearest to the id that was made up, else the plain ways in, else whatever there is.
+    const near = rankFor(catalog ?? [], id.replace(/[._-]/g, " "));
+    const offered = [...new Set([...near, ...frontDoors(catalog ?? [], 6), ...(catalog ?? [])])].slice(0, 6).map((a) => a.id);
     problems.push({
       code: "use.unknown",
       message: `mini.use("${oneLine(id, 80)}") is not something this app may read: it is not installed on this Mini, or it changes something. ${
@@ -280,32 +303,90 @@ function typeName(schema: unknown): string {
   return typeof t === "string" ? t : "any";
 }
 
-/** At most eight input fields, as `name type`; a required one is `name* type`. */
+const described = (schema: unknown): string => (isObject(schema) && typeof schema.description === "string" ? schema.description : "");
+
+/** An input's type as the model must write it: a day or a moment named in its description says more than "string". */
+function inputType(schema: unknown): string {
+  const type = typeName(schema);
+  if (type === "string") return /YYYY-MM-DD(?:THH:mm)?/.exec(described(schema))?.[0] ?? type;
+  return (type === "number" || type === "integer") && /\bms time\b|\bmilliseconds\b/i.test(described(schema)) ? `${type} (ms time)` : type;
+}
+
+/** Input fields as `name type`, required ones first as `name* type`: at most eight, and no more than fit in `INPUT_MAX`. */
 function inputFields(schema: unknown): string[] {
   if (!isObject(schema) || !isObject(schema.properties)) return [];
   const required = Array.isArray(schema.required) ? schema.required : [];
-  return Object.entries(schema.properties)
-    .slice(0, 8)
-    .map(([name, s]) => `${oneLine(name, 30)}${required.includes(name) ? "*" : ""} ${oneLine(typeName(s), 60)}`);
+  const all = Object.entries(schema.properties).map(([name, s]) => ({
+    must: required.includes(name),
+    text: `${oneLine(name, 30)}${required.includes(name) ? "*" : ""} ${oneLine(inputType(s), 60)}`,
+  }));
+  const out: string[] = [];
+  let used = 0;
+  for (const { must, text } of [...all.filter((f) => f.must), ...all.filter((f) => !f.must)]) {
+    if (!must && (out.length >= 8 || used + text.length > INPUT_MAX)) break;
+    out.push(text);
+    used += text.length + 2;
+  }
+  return out;
 }
 
 /** A field's own words, when they are short enough to stand beside its name: `updatedAt (ms time)`. */
-const hint = (s: unknown): string => (isObject(s) && typeof s.description === "string" && s.description.length <= 40 ? ` (${oneLine(s.description, 40)})` : "");
+const hint = (s: unknown): string => {
+  const said = described(s);
+  return said && said.length <= 40 ? ` (${oneLine(said, 40)})` : "";
+};
 
-/** An output schema as a shape the model can read fields from: `{notes: [{id, title}], total}`. Two levels deep. */
-function shape(schema: unknown, depth: number): string {
+/** How much of a schema `shape` writes: fields of the answer, fields of what is inside, and whose words stand beside them. */
+interface Detail {
+  outer: number;
+  inner: number;
+  hints: "all" | "forms" | "none";
+}
+/** Tried in turn until the shape fits `RETURNS_MAX`: hints go before fields, and the fields inside a list before the lists. */
+const DETAILS: readonly Detail[] = [
+  { outer: 10, inner: 10, hints: "all" },
+  { outer: 10, inner: 10, hints: "forms" },
+  { outer: 6, inner: 10, hints: "forms" },
+  { outer: 5, inner: 8, hints: "forms" },
+  { outer: 4, inner: 6, hints: "forms" },
+  { outer: 3, inner: 5, hints: "none" },
+];
+
+/** What an action answers, as the model reads fields from: `{notes: [{id, title}], total}`. Two levels deep, bounded. */
+function returnsOf(schema: unknown): string {
+  let text = "";
+  for (const detail of DETAILS) {
+    text = shape(schema, 0, detail);
+    if (text.length <= RETURNS_MAX) return text === "{}" ? "" : text;
+  }
+  return "";
+}
+
+/** The fields an app shows or reckons with, kept when a schema has more than fit. */
+const USEFUL = /^(?:id|title|name|text|start|end|day|date|due|when|next|amount|total|count|done|status|column|kind|path|size|content|rows|note|people|birthday|days|problem)$/i;
+
+/** The `max` properties worth most, in the schema's own order: lists first at the top level, else the useful names. */
+function keyFields(properties: Record<string, unknown>, max: number, depth: number): [string, unknown][] {
+  const all = Object.entries(properties);
+  if (all.length <= max) return all;
+  const worth = ([name, s]: [string, unknown]) => (depth === 0 && isObject(s) && shape(s, 1, { outer: 1, inner: 1, hints: "none" }).length > 2 ? 2 : 0) + (USEFUL.test(name) ? 1 : 0);
+  const keep = new Set(all.map((e, i) => ({ i, w: worth(e) })).sort((x, y) => y.w - x.w || x.i - y.i).slice(0, max).map((e) => e.i));
+  return all.filter((_, i) => keep.has(i));
+}
+
+function shape(schema: unknown, depth: number, detail: Detail): string {
   if (!isObject(schema)) return "";
   const t = typeName(schema);
   if (t === "array") {
-    const inner = depth < 2 ? shape(schema.items, depth + 1) : "";
+    const inner = depth < 2 ? shape(schema.items, depth + 1, detail) : "";
     return `[${inner}]`;
   }
   if (!isObject(schema.properties)) return depth === 0 ? "" : t === "object" ? "{}" : "";
-  const keys = Object.entries(schema.properties)
-    .slice(0, 10)
-    .map(([name, s]) => {
-      const inner = depth < 2 ? shape(s, depth + 1) : "";
-      return inner ? `${oneLine(name, 30)}: ${inner}` : `${oneLine(name, 30)}${hint(s)}`;
-    });
+  const keys = keyFields(schema.properties, depth === 0 ? detail.outer : detail.inner, depth).map(([name, s]) => {
+    const inner = depth < 2 ? shape(s, depth + 1, detail) : "";
+    if (inner) return `${oneLine(name, 30)}: ${inner}`;
+    const says = detail.hints === "none" ? "" : hint(s);
+    return `${oneLine(name, 30)}${detail.hints === "all" || /YYYY|ms time/.test(says) ? says : ""}`;
+  });
   return `{${keys.join(", ")}}`;
 }

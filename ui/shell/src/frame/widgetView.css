@@ -14,7 +14,7 @@
 .sw-plus { flex: none; width: max(24px, var(--hit-sm)); height: max(24px, var(--hit-sm)); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); }
 .sw-plus:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sw-plus:focus-visible, .sw-fix:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.sw-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; padding-bottom: var(--sp-05); }
+.sw-list { display: flex; flex-direction: column; gap: var(--sp-1); overflow-y: auto; min-height: 0; padding-bottom: var(--sp-15); }
 .sw { border-radius: var(--r-2xl); background-color: var(--wg-fill); background-image: var(--wg-specular); box-shadow: var(--wg-rim), var(--card-shadow); color: var(--wg-ink); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: none; contain: layout style; }
 .sw[data-wtint] { background-image: var(--wg-specular), linear-gradient(150deg, color-mix(in srgb, var(--wg-tint) 24%, transparent), color-mix(in srgb, var(--wg-tint) 8%, transparent)); }
 .sw .wv { --wv-ink: var(--wg-ink); --wv-ink-2: var(--wg-ink-3); }
@@ -43,7 +43,7 @@
 .sw-title:hover { color: var(--wg-ink); }
 /* The options button takes no room at rest: it shows beside the arrow while the card has the pointer or the focus, and the text gives way.
    Where nothing hovers (touch) it always shows. */
-.sw-more { position: absolute; right: 18px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
+.sw-more { position: absolute; right: 18px; top: calc(50% - 12px); width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
 .sw-title-one ~ .sw-more { right: auto; inset-inline-end: 0; }
 .sw:hover .sw-more, .sw:focus-within .sw-more, .sw-more[aria-expanded="true"] { opacity: 1; }
 .sw:is(:hover, :focus-within) .sw-text { padding-right: var(--sp-6); }
@@ -116,5 +116,6 @@
 .wg-side-i { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
 .wg-side-pv { flex: none; }
 .wg-side-tx { flex: 1; min-width: 90px; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.wg-side-ch { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 .wg-side-tx b { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-side-i .mini-seg { flex: none; }

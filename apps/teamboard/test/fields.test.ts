@@ -256,7 +256,7 @@ describe("my tasks in the shell's sidebar", () => {
     expect(entries.map((e) => e.id)).toEqual(["a", "b", "e"]);
     expect(entries[0]).toMatchObject({ kind: "task", title: "Fix ring", subtitle: "Engineering · Doing · Due Dec 3", lastActiveAt: dueTime("2026-12-03") });
     expect(entries[1]!.state).toEqual({ badge: "!" });
-    expect(entries[1]!.subtitle).toContain("Overdue 6 d");
+    expect(entries[1]!.subtitle).toContain("Overdue 6 days");
     expect(entries[2]!.subtitle).toBe("Mini 1.4 · Doing");
     expect(entries[2]!.lastActiveAt).toBeUndefined();
   });

@@ -110,7 +110,7 @@ it("keeps the editor usable but never writes an existing template without a revi
   await act(() => button("Remove").click());
   expect(button("Save template").disabled).toBe(true);
   expect(button("Delete").disabled).toBe(true);
-  expect(root.textContent).toContain("does not expose a review revision");
+  expect(root.textContent).toContain("too old to say if someone else changed this template");
   expect(world.save).not.toHaveBeenCalled();
   expect(world.guardedSave).not.toHaveBeenCalled();
 });

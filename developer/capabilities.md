@@ -266,6 +266,18 @@ async "captour.model.v1"(input, ctx) {
 
 With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
 
+## web.pdf
+
+Save one PDF into the `PDFs` folder of the person's workspace, from a public web address or from their Downloads. For an app that reads documents: with it you need neither `net.fetch` for the whole web nor write access to files. Reading the file afterwards takes `host.fs` on the workspace.
+
+```json
+{ "id": "web.pdf", "reason": "Save a PDF you choose so you can read it here" }
+```
+
+`mini.capStream("web.pdf", "get", { url }, { signal })` gives `{type: "progress", received, total?}`, then `{type: "done", path, name, size, reused, url}` or `{type: "error", error}`. Abort the signal to stop; nothing is kept then. `mini.cap("web.pdf", "keep", { path })` copies a PDF that lies directly in Downloads.
+
+No sign-in or cookie is sent, private addresses are refused, a PDF is at most 200 MB, nothing is ever replaced, and an agent is refused. Every refusal carries `detail.reason` and a sentence you can show as written ([CONTRACT](../docs/CONTRACT.md) § 3.0.5).
+
 ## condense
 
 Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening or translating is all you need.
@@ -301,9 +313,9 @@ Call actions of other apps, or your own, through the dispatcher. The target's ru
 
 ```ts file=examples/cap-tour/src/worker.ts region=invoke
 // ctx.invoke: another action, through the same dispatcher (rules and approvals apply). At run time it resolves to the
-// action's output, and rejects with the error code when the call is denied. (The SDK types it as InvokeResponse; see the FAQ.)
+// action's output, and rejects with the error code when the call is denied.
 async "captour.invoke.v1"(_input, ctx) {
-  const out = (await ctx.invoke("captour.kv.v1", {})) as unknown as { count: number };
+  const out = await ctx.invoke<{ count: number }>("captour.kv.v1", {});
   return { count: out.count };
 },
 ```
@@ -437,6 +449,7 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 - **Not granted automatically.** The person allows it at install.
 - **`get`** answers `{settings, commands}`: the whole setting, and the launcher commands of every app that is on, each with its row id.
 - **`update {changes}`** takes 1 to 50 changes and makes all of them or none. **`open {row?, query?}`** shows the launcher and never runs anything.
+- **`show {title, note?, items}`** shows [a list to pick from](launcher.md#show-a-list-to-pick-from). Nothing in it runs until the person presses a row, and it is not saved.
 - **A command you add is yours until the person agrees.** Mini writes who made it, and the person's first press shows what it does and asks. Changing it asks again. You cannot set or remove this.
 - **Ask first in your own screen.** The launcher is the person's; change it when they press something that says so.
 
@@ -444,7 +457,7 @@ The changes and the shapes are in [Commands and screens in the launcher](launche
 
 ## portal.api and browser.data
 
-`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API).
+`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API). `portal.api/peopleHere` tells such an app's worker which teammates have Mini open in the workspace or project it works in.
 
 ## host.metrics and system.read
 

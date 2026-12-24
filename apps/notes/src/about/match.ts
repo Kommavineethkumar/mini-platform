@@ -253,7 +253,8 @@ export function aboutSnippet(text: string, max = 110): string {
   let first = true;
   let size = 0;
   for (const raw of text.split("\n")) {
-    const t = raw.trim();
+    // A quote's words, without the mark in front of them: a note that quotes the page is known by what it quotes.
+    const t = CITATION.test(raw) ? raw.trim() : raw.replace(/^\s*(?:>\s?)+/, "").trim();
     if (!t) continue;
     if (first) { first = false; continue; }
     if (CITATION.test(t) || parseAddress(t) || titleOf(t) === title) continue;

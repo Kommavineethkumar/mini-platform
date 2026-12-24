@@ -1,5 +1,5 @@
 // Writing a thing down, and changing it. A name is enough; the rest waits under "More details", open when some of it is filled in.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { currencyOf } from "./currencies";
@@ -43,6 +43,13 @@ function UntilField({ label, kinds, value, bought, onChange }: { label: string; 
     </div>
   );
 }
+
+/** Enter in a number, date or time box saves, as it does in a text box. */
+export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
+  if (e.key !== "Enter" || e.repeat || !(e.target instanceof HTMLInputElement) || !/^(number|date|time)$/.test(e.target.type)) return;
+  e.preventDefault();
+  save();
+};
 
 export function ThingForm({ row, name: named = "", places, today, currency, onSave, onClose }: {
   row?: ThingRow; name?: string; places: readonly string[]; today: string; currency: string; onSave: (fields: ThingFields, pictures: Picture[]) => Promise<void>; onClose: () => void;
@@ -101,12 +108,15 @@ export function ThingForm({ row, name: named = "", places, today, currency, onSa
     } catch (e) { setWrong({ message: explain(e) }); setBusy(false); }
   }
 
+  // A picture left out takes its button with it.
+  const picked = useRef<HTMLFieldSetElement>(null);
+  useKeepFocus(picked);
   const enter = () => void save();
   const known = places.filter((p) => p.toLowerCase() !== text.place.trim().toLowerCase()).slice(0, PLACES_SHOWN);
   return (
     <Dialog title={row ? "Edit thing" : "Add thing"} width={460} onClose={leave}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={enter}>{row ? "Save changes" : "Add thing"}</BusyButton></>}>
-      <form ref={form} class="bl-form" onSubmit={(e) => { e.preventDefault(); enter(); }}>
+      <form ref={form} class="bl-form" onSubmit={(e) => { e.preventDefault(); enter(); }} onKeyDown={enterSaves(enter)}>
         <Field label="What is it" value={text.name} onInput={(v) => { set("name")(v); if (wrong?.at === "name") setWrong(null); }} error={wrong?.at === "name" ? wrong.message : undefined} placeholder="Washing machine" onEnter={enter} autoFocus />
         <div class="bl-field">
           <Field label="Where it is kept" value={text.place} onInput={set("place")} placeholder="Kitchen" onEnter={enter} />
@@ -128,9 +138,11 @@ export function ThingForm({ row, name: named = "", places, today, currency, onSa
                 hint={read && "minor" in read && read.minor ? sayMoney(read.minor, currency) : undefined} onEnter={enter} />
             </div>
             <TextArea label="Notes" value={text.notes} onInput={set("notes")} rows={3} placeholder="Colour, size, where the manual is" />
-            {!row && <fieldset class="bl-field">
+            {!row && <fieldset ref={picked} class="bl-field">
               <legend class="lbl">Photos</legend>
-              {pictures.length > 0 && <ul class="bl-photos">{pictures.map((p, i) => <li key={p.thumb} class="bl-picked"><img src={p.thumb} alt="" /><IconButton icon="x" size={14} label={`Leave out photo ${i + 1}`} onClick={() => setPictures((all) => all.filter((x) => x !== p))} /></li>)}</ul>}
+              <span class="sr-only" role="status">{pictures.length ? `${pictures.length} ${pictures.length === 1 ? "photo" : "photos"} chosen` : ""}</span>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+              {pictures.length > 0 && <ul role="list" class="bl-photos">{pictures.map((p, i) => <li key={p.thumb} class="bl-picked"><img src={p.thumb} alt="" /><IconButton icon="x" size={14} label={`Leave out photo ${i + 1}`} onClick={() => setPictures((all) => all.filter((x) => x !== p))} /></li>)}</ul>}
               <PictureAdder have={pictures.length} busy={reading} onFiles={(f) => void addPictures(f)} />
               <p class="hint">Of the thing, its receipt or its label. Photos stay on this device.</p>
             </fieldset>}

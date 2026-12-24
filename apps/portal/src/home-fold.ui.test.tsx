@@ -18,6 +18,8 @@ const fx = vi.hoisted(() => ({
   go: vi.fn(),
   studio: [] as { id: string; name: string; role: string }[],
   projects: vi.fn(async () => [] as unknown[]),
+  devices: vi.fn(async () => [{ id: "d1", status: "pending" }, { id: "d2", status: "approved" }]),
+  needs: vi.fn((_: { approvals?: number }) => null),
 }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { kv: { get: async () => undefined, set: async () => undefined } } }));
 vi.mock("./session", () => ({ useSession: () => ({
@@ -32,10 +34,11 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./portal", () => ({
   effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: fx.skills, orgTasks: fx.tasks,
   snapshots: fx.snapshots, people: async () => [], catalog: fx.catalog, audit: async () => [],
-  agentRequests: async () => [], pendingListings: async () => [], projects: fx.projects,
+  agentRequests: async () => [{ id: "a1" }], pendingListings: async () => [{ id: "l1" }], projects: fx.projects, devices: fx.devices,
+  jointRuns: async () => { throw new Error("no such route"); }, projectAccessToDecide: async () => [{ id: "r1" }],
 }));
 vi.mock("./sections/CollaborationInbox", () => ({
-  CollaborationInbox: ({ layout: Layout }: { layout: (props: { needs: () => null }) => ReturnType<typeof h> }) => h(Layout, { needs: () => null }),
+  CollaborationInbox: ({ layout: Layout }: { layout: (props: { needs: () => null }) => ReturnType<typeof h> }) => h(Layout, { needs: fx.needs as unknown as () => null }),
 }));
 vi.mock("./sections/AccessNotices", () => ({ AccessNotices: () => null }));
 vi.mock("./sections/FederationSettings", () => ({ OutsideMail: () => h("section", { "data-testid": "outside-mail" }, "Mail from outside your organisations") }));
@@ -95,11 +98,11 @@ it("says who manages the organisation in the facts line, with no role pill per w
   expect(root.querySelector("h1")?.nextElementSibling?.textContent).toContain("Member of Halcyon Works");
 });
 
-it("shows Your work with its count in the subtitle and no stat cards", async () => {
+it("shows Your work with no stat cards, and no count while nothing is open", async () => {
   await paint();
   const work = titled("Your work");
   expect(work).toBeDefined();
-  expect(work?.textContent).toContain("0 open");
+  expect(work?.textContent).not.toContain("0 open");
   expect(root.querySelector(".portal-stats")).toBeNull();
   expect(root.textContent).not.toContain("Assigned to you");
 });
@@ -157,4 +160,15 @@ it("keeps every project in its place when what is archived cannot be read", asyn
   await vi.waitFor(() => expect(fx.projects).toHaveBeenCalled());
   expect(root.querySelector('[aria-label="Projects in Studio"]')?.textContent).toContain("Old website");
   expect(root.textContent).not.toContain("archived project");
+});
+
+it("counts what the Approvals page lists, without the kinds that cannot be read or decided", async () => {
+  await paint();
+  await vi.waitFor(() => expect(fx.needs.mock.lastCall?.[0].approvals).toBe(4));
+  await act(() => render(null, root));
+  // Only someone who manages members decides on devices.
+  fx.role = "approver"; fx.devices.mockClear();
+  await paint();
+  await vi.waitFor(() => expect(fx.needs.mock.lastCall?.[0].approvals).toBe(3));
+  expect(fx.devices).not.toHaveBeenCalled();
 });

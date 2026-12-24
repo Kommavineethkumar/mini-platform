@@ -32,6 +32,6 @@ export function BlockTitle(props: { title: string; disabled: boolean; /** Calls 
     }} />;
   const name = title || "Focus block";
   return <h2 class="intent"><button ref={button} type="button" class="intent-name" title="Change what this block is about" onClick={() => setDraft(title)}>
-    <span class="intent-t">{name}</span><Icon name="edit" size={12} />
+    <span class="intent-t">{name}<Icon name="edit" size={12} /></span>
   </button></h2>;
 }

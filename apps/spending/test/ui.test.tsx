@@ -31,7 +31,7 @@ const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 6; i++) aw
 const run = (action: keyof typeof worker, input: object): Promise<unknown> => host.run(worker, action, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const all = <T extends HTMLElement>(q: string): T[] => [...document.querySelectorAll<T>(q)];
-const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").trim();
+const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? (e.querySelector(".t") ?? e).textContent ?? "").trim();
 function control(name: string | RegExp, q = "button,input,textarea,select"): HTMLElement {
   const found = all(q).filter((e) => !e.closest("[hidden]") && (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
   const [first] = found;
@@ -153,7 +153,7 @@ describe("the month", () => {
     await open();
     expect(document.querySelector(".side")?.textContent).toContain("₹420 spent");
     expect(page()).toContain("₹80 less than by this day in November");
-    expect(all("h3").map((h) => h.textContent)).toEqual(["Today₹120", "Wednesday 2 December₹300"]);
+    expect(all("h3").map((h) => h.textContent)).toEqual(["Today₹120 in all", "Wednesday 2 December₹300 in all"]);
   });
   it("filters by a category's bar, and shows all again", async () => {
     await open();
@@ -406,5 +406,58 @@ describe("motion", () => {
     await settle(800);
     expect(all(".total b span span")).toHaveLength(0);
     expect(document.querySelector(".total")?.textContent).toBe("₹57 spent");
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const statuses = (): string[] => all('.sr-only[role="status"]').map((n) => n.textContent ?? "").filter(Boolean);
+  it("reads an entry as one sentence, and an amount below zero in words, in lists that keep their role", async () => {
+    await run("spending.add.v1", { amount: 300, what: "Market", category: "Food", date: "2026-12-20", note: "for the week" });
+    await run("spending.add.v1", { amount: 50, what: "Lamp", category: "Home", date: "2026-12-19", moneyBack: true });
+    await open();
+    expect(nameOf(control(/^Market/))).toBe("Market, ₹300, Food, for the week");
+    expect(nameOf(control(/^Lamp/))).toBe("Lamp, ₹50 money back, Home");
+    const spoken = (e?: Element): string => [...(e?.querySelectorAll("*") ?? [])].filter((n) => n.getAttribute("role") === "img" || (!n.children.length && !n.closest('[role="img"], [aria-hidden="true"]'))).map((n) => (n.getAttribute("aria-label") ?? n.textContent ?? "").trim()).join(" ");
+    expect(spoken(all("h3")[1])).toBe("Yesterday minus ₹50 in all");
+    expect(spoken(control(/^Home/))).toBe("Home minus ₹50");
+    expect(all("ul").every((l) => l.getAttribute("role") === "list")).toBe(true);
+    // The day is a heading already: a landmark for each would say it twice.
+    expect(all(".days section[aria-label]")).toHaveLength(0);
+  });
+  it("says what a category holds when the list is narrowed to it, and has a heading over what a search finds", async () => {
+    await run("spending.add.v1", { amount: 300, what: "Market", category: "Food", date: "2026-12-20" });
+    await run("spending.add.v1", { amount: 50, what: "Lamp", category: "Home", date: "2026-12-19" });
+    await open();
+    await press(/^Food/);
+    expect(statuses()).toEqual(["Food: 1 entry, ₹300"]);
+    await press("Search all months");
+    expect(all("h2").map((h) => h.textContent)).toEqual(["Search all months"]);
+  });
+  it("says that a limit was saved and what became of a category", async () => {
+    await run("spending.add.v1", { amount: 300, what: "Market", category: "Food" });
+    await open();
+    await press("More"); await press("Monthly limit", "[role=menuitem]");
+    await type("For everything (₹)", "9000"); await press("Save");
+    expect(statuses()).toEqual(["Limit saved."]);
+    await press("More"); await press("Categories", "[role=menuitem]");
+    await press("Hide Food");
+    expect(statuses()).toEqual(["Food is hidden."]);
+    await type("New category", "Pets"); await press("Add category");
+    expect(statuses()).toEqual(["Added Pets."]);
+  });
+  it("ties the help under the entry line to the line, and says once what a file would add", async () => {
+    await open();
+    const line = await type(LINE, "coffee");
+    expect(document.getElementById(line.getAttribute("aria-describedby") ?? "")?.textContent).toBeTruthy();
+    await type(LINE, "");
+    await press("Import it");
+    const region = document.querySelector('[role="dialog"] .sr-only[role="status"]');
+    expect(region?.textContent).toBe("");
+    const picker = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]');
+    if (!picker) throw new Error("No file picker");
+    Object.defineProperty(picker, "files", { configurable: true, value: [new File(["date,description,amount\n2026-12-01,Tea,20\nnot a day,Cake,30\n"], "bank.csv", { type: "text/csv" })] });
+    await act(async () => { picker.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(20);
+    expect(region?.textContent).toMatch(/1 .*1 row is left out\.$/);
+    expect(document.querySelector(".found [role=status], .found[role=status]")).toBeNull();
   });
 });

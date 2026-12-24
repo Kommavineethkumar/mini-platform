@@ -109,6 +109,12 @@ export function projectParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.project === "string" && PROJECT.test(p.project) ? p.project : null;
 }
 
+/** `{ nameProject }` in the view params: one of the person's apps whose name and icon they want to change (its row in Mini's sidebar). */
+export function nameProjectParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.nameProject === "string" && PROJECT.test(p.nameProject) ? p.nameProject : null;
+}
+
 /** `{ nameApp }` in the view params: an installed app, by its id in Mini, whose name and icon the person wants to change. */
 const INSTALLED = /^[a-z0-9][a-z0-9.-]{2,99}$/;
 export function nameAppParam(params: unknown): string | null {

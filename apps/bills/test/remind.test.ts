@@ -51,6 +51,28 @@ describe("the morning reminder", () => {
     for (const actor of [{ kind: "user" as const }, { kind: "app" as const, appId: "dev.mini.agent" }]) await expect(fire(undefined, { actor })).rejects.toThrow("Only the reminder itself does this");
     expect(mini.told).toEqual([]);
   });
+  describe("of the team's subscriptions", () => {
+    const AT = "collab/v1/t/w:acc/org/ws/subscriptions", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
+    const sub = (id: string, x: object) => host.kv.set(`${AT}/e/s:${id}`, { value: { kind: "sub", name: "Figma", amount: 9900, currency: "EUR", every: 1, unit: "year", start: "2025-12-28", cancelDays: 2, owner: ben, ...x }, seq: 1, by: "u1", at: 1 });
+    const said = async () => { await fire(); return mini.told.map((t) => t.text); };
+    beforeEach(() => { host.kv.set("me:w:acc/org/ws", { v: 1, id: "u2", on: "2026-12-20" }); host.kv.set(`${AT}/meta`, { head: 1 }); });
+    it("says how many I look after wait for a decision soon", async () => {
+      sub("1", {}); sub("2", { start: "2026-01-15" }); sub("3", { owner: asha }); sub("4", { plan: { say: "keep", for: "2026-12-28", name: "Ben" } }); sub("5", { over: "2026-12-01" });
+      sub("6", { plan: { say: "cancel", for: "2026-12-28", name: "Asha" } });
+      sub("7", { start: "2025-12-20", plan: { say: "cancel", for: "2026-12-20", name: "Asha" } });
+      expect(await said()).toEqual(["2 team subscriptions to keep or cancel soon"]);
+    });
+    it("says it after my own bills, and one that is both only once", async () => {
+      await add("Rent", "2026-12-24", { payMyself: true }); await add("Gym", "2026-12-31", { cancelDaysBefore: 7 });
+      const gym = (await host.run<{ bills: { id: string; name: string }[] }>(worker, "bills.list.v1", {})).bills.find((b) => b.name === "Gym")?.id ?? "";
+      sub(gym, {}); sub("1", {});
+      expect(await said()).toEqual(["1 bill to pay, 1 to keep or cancel soon and 1 team subscription to keep or cancel soon"]);
+    });
+    it("says nothing of a list I may no longer see", async () => {
+      sub("1", {}); host.kv.set(`${AT}/access-removed`, true);
+      expect(await said()).toEqual([]);
+    });
+  });
   it("writes what is due into Spending on the way, and still speaks when Spending does not answer", async () => {
     await add("Music", "2026-12-24", { intoSpending: true }); await add("Rent", "2026-12-20", { payMyself: true });
     spending.app.failAfter = 0;

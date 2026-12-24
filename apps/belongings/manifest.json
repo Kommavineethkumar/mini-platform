@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.4.1",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -165,7 +165,7 @@
                 },
                 "photos": {
                   "type": "integer",
-                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                  "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
                 }
               },
               "required": [
@@ -310,7 +310,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -602,7 +602,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -819,7 +819,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -994,7 +994,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1157,7 +1157,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1316,7 +1316,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1656,7 +1656,7 @@
                 },
                 "photos": {
                   "type": "integer",
-                  "description": "How many photos it has. They stay in the app: only the person can look at them"
+                  "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
                 }
               },
               "required": [
@@ -1814,7 +1814,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -1977,7 +1977,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -2135,7 +2135,7 @@
               },
               "photos": {
                 "type": "integer",
-                "description": "How many photos it has. They stay in the app: only the person can look at them"
+                "description": "How many photos it has. They stay in the app, apart from a small one the person chose to show the team"
               }
             },
             "required": [
@@ -2289,6 +2289,313 @@
         "kind": "text",
         "template": "Deletes for good all deleted things and photos. This cannot be undone"
       }
+    },
+    {
+      "id": "belongings.import.v1",
+      "title": "Import a list of belongings",
+      "description": "Adds up to 100 things from a file. A thing with the same name, maker, model and serial number as one in the list is not added again. Belongings uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single thing, use Add a belonging.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The file's name, to show the person."
+          },
+          "things": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "What it is, like “Washing machine”",
+                  "maxLength": 200
+                },
+                "place": {
+                  "type": "string",
+                  "description": "Where it is kept, like Kitchen or Garage",
+                  "maxLength": 200
+                },
+                "maker": {
+                  "type": "string",
+                  "description": "Like Bosch",
+                  "maxLength": 200
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Like WAN28281GB",
+                  "maxLength": 200
+                },
+                "serial": {
+                  "type": "string",
+                  "description": "Serial number",
+                  "maxLength": 200
+                },
+                "bought": {
+                  "type": "string",
+                  "description": "The day it was bought: YYYY-MM-DD, “today” or “yesterday”"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The shop it came from",
+                  "maxLength": 200
+                },
+                "price": {
+                  "type": "number",
+                  "description": "What it cost, in the app's currency, without a sign",
+                  "minimum": 0
+                },
+                "returnDays": {
+                  "type": "integer",
+                  "description": "How many days after buying it can be returned. Needs “bought”",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "returnUntil": {
+                  "type": "string",
+                  "description": "Or the last day itself, YYYY-MM-DD"
+                },
+                "warrantyMonths": {
+                  "type": "integer",
+                  "description": "How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”",
+                  "minimum": 0,
+                  "maximum": 600
+                },
+                "warrantyUntil": {
+                  "type": "string",
+                  "description": "Or the last day itself, YYYY-MM-DD"
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "Anything else worth knowing",
+                  "maxLength": 4000
+                },
+                "lent": {
+                  "type": "object",
+                  "description": "Who has it now.",
+                  "properties": {
+                    "to": {
+                      "type": "string"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "A date like 2026-11-02."
+                    },
+                    "back": {
+                      "type": "string",
+                      "description": "A date like 2026-11-02."
+                    }
+                  },
+                  "required": [
+                    "to",
+                    "since"
+                  ]
+                },
+                "gone": {
+                  "type": "string",
+                  "description": "The day it was sold or gone, like 2026-11-02."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "things"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The id each thing got, in the order given, or null for one that is there already."
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the things from {name}; Undo takes them back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.import.photo.v1",
+      "title": "Import a photo of a belonging",
+      "description": "Adds a photo from a file to a thing the same import added. Belongings uses it for its Import window.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import the thing came with."
+          },
+          "id": {
+            "type": "string",
+            "description": "The thing's id."
+          },
+          "photo": {
+            "type": "string",
+            "description": "A JPEG picture as a data address, under 350 KB",
+            "maxLength": 500000
+          },
+          "thumb": {
+            "type": "string",
+            "description": "The same as a small square, under 8 KB",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "import",
+          "id",
+          "photo",
+          "thumb"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "added"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds a photo to an imported thing"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.import.last.v1",
+      "title": "See the last import of belongings",
+      "description": "Tells which file was imported last and how many things it added, or that there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              },
+              "things": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "at",
+              "things"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.import.undo.v1",
+      "title": "Take back an import of belongings",
+      "description": "Removes the things one import added, with the photos that came along. Things the person changed since then stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from Import a list of belongings or See the last import."
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the things that import added, except the ones changed since"
+      },
+      "handler": "worker"
     },
     {
       "id": "belongings.currency.set.v1",
@@ -2462,7 +2769,7 @@
     {
       "id": "belongings.remind.v1",
       "title": "Morning reminder",
-      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends or something due back. Nobody else can call it.",
+      "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2488,6 +2795,144 @@
         "kind": "text",
         "template": "Tells you what is due today, if anything is"
       }
+    },
+    {
+      "id": "belongings.shared.v1",
+      "title": "See what the team shares",
+      "description": "Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, whether one does not work, where it is kept, who looks after it, who booked it for which days and who asked for it. Use this when the person asks who has something at work, whether it is free or broken, or what they borrowed. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: taking, booking, handing over and saying that one is broken are done in Belongings.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words from the name, place, note, who has it or who looks after it. Leave out for everything"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a sentence"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares them"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day the list was last read on this computer, YYYY-MM-DD"
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "now": {
+                  "type": "string",
+                  "description": "Like “Priya has it since 18 Dec, back by 5 Jan”"
+                },
+                "hasIt": {
+                  "type": "string",
+                  "description": "Who has it, “You” for the person"
+                },
+                "since": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "backBy": {
+                  "type": "string",
+                  "description": "The day they said it is back, YYYY-MM-DD"
+                },
+                "wrong": {
+                  "type": "string",
+                  "description": "Only when it does not work: who said so, when, and what is wrong"
+                },
+                "keptIn": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "lookedAfterBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "askFirst": {
+                  "type": "boolean",
+                  "description": "Whoever looks after it hands it out"
+                },
+                "booked": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "by": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The last day, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "from",
+                      "to"
+                    ]
+                  }
+                },
+                "askedForBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "now",
+                "lookedAfterBy",
+                "askFirst"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit, also when fewer are given"
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "things",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "belongings.widget.coming.v1",
@@ -2539,11 +2984,14 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "belongings.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
         "title": "Find a belonging",
-        "subtitle": "Where it is, its warranty and serial number",
+        "subtitle": "Where it is or who has it, its warranty and serial number",
         "icon": "search",
         "keywords": [
           "belongings",
@@ -2553,7 +3001,8 @@
           "where is",
           "lent",
           "borrowed",
-          "inventory"
+          "who has",
+          "shared"
         ],
         "mode": "screen",
         "action": "belongings.launcher.find.v1"
@@ -2593,7 +3042,7 @@
     {
       "id": "coming",
       "title": "Coming up",
-      "description": "Returns and warranties that end soon, and what is lent out",
+      "description": "Returns, warranties and shared things due soon, and what is lent out",
       "action": "belongings.widget.coming.v1",
       "sizes": [
         "s",
@@ -2613,7 +3062,7 @@
       "preview": {
         "kind": "list",
         "title": "Belongings",
-        "subtitle": "2 coming up, 1 lent out",
+        "value": 2, "subtitle": "coming up",
         "glance": {
           "icon": "box",
           "text": "2 coming up"
@@ -2683,7 +3132,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "One short notice on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. Only while Mini is open. After a change here, open Belongings once.",
+      "description": "One short notice on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Only while Mini is open. After a change here, open Belongings once.",
       "default": false
     },
     {
@@ -2692,6 +3141,13 @@
       "title": "Time of the reminder",
       "description": "Hours and minutes, like 09:00.",
       "default": "09:00"
+    },
+    {
+      "key": "tellAtOnce",
+      "type": "boolean",
+      "title": "Tell me at once what is for me",
+      "description": "A notice when a teammate asks for something you hand out, hands you something, answers your ask, or says that something you look after does not work. Only while Belongings is open behind another app.",
+      "default": true
     }
   ],
   "roles": [

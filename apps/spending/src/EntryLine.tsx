@@ -45,6 +45,9 @@ export function EntryLine({ desk, text, setText, inputRef, shown, showMonth, onA
     return () => clearTimeout(t);
   }, [sentence]);
 
+  // "More" goes once it is pressed: the keyboard goes on to the first category it brought.
+  useEffect(() => { if (all) form.current?.querySelectorAll<HTMLElement>(".entry-panel .mini-chip")[CHIPS]?.focus(); }, [all]);
+
   async function save(): Promise<void> {
     if (busy.current) return;
     if (!reading?.ok) { setError(reading ? reading.help : `Type an amount and what it was for, like ${starters(money.cash.code)[0]}.`); inputRef.current?.focus(); return; }
@@ -66,11 +69,11 @@ export function EntryLine({ desk, text, setText, inputRef, shown, showMonth, onA
   }
 
   return (
-    <form ref={form} class="entry" onSubmit={(e) => { e.preventDefault(); void save(); }} onFocusIn={() => setNear(true)}
+    <form ref={form} class="entry" aria-label="Write down spending" onSubmit={(e) => { e.preventDefault(); void save(); }} onFocusIn={() => setNear(true)}
       onFocusOut={(e) => { if (!form.current?.contains(e.relatedTarget as Node | null)) { setNear(false); if (!typed) setError(null); } }}>
       <div class="entry-line">
         <input ref={inputRef} class="inp entry-inp" type="text" autocomplete="off" enterkeyhint="done" aria-label="Amount and what it was for" placeholder={`For example, ${starters(money.cash.code)[0]}`} value={text}
-          aria-invalid={error ? true : undefined} aria-describedby={error ? "entry-help" : undefined} onInput={(e) => { setError(null); setText(e.currentTarget.value); }} />
+          aria-invalid={error ? true : undefined} aria-describedby={error || (near && reading?.ok === false) ? "entry-help" : undefined} onInput={(e) => { setError(null); setText(e.currentTarget.value); }} />
         <Button kind="primary" size="lg" type="submit">Add</Button>
       </div>
       {typed && (near || error) && (
@@ -81,7 +84,7 @@ export function EntryLine({ desk, text, setText, inputRef, shown, showMonth, onA
               {reading.back && <p><Chip pressed={back} onClick={() => { setSpent(back); inputRef.current?.focus(); }}>Money back</Chip></p>}
               <ChipGroup label="Category">
                 {shownChips.map((c) => <Chip key={c.id} pressed={c === category} onClick={() => { setChosen(c.name); inputRef.current?.focus(); }}>{c.name}</Chip>)}
-                {shownChips.length < categories.length && <Chip onClick={() => setAll(true)}>More</Chip>}
+                {shownChips.length < categories.length && <Chip label="More categories" onClick={() => setAll(true)}>More</Chip>}
               </ChipGroup>
             </>
           ) : <p id="entry-help" class="entry-help" role={error ? "alert" : undefined}><Icon name="info" size={14} /> {error ?? (reading?.ok === false ? reading.help : "")}</p>}

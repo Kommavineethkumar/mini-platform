@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Chip, Dialog, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, rovingNext, useKeepFocus, type StackToast } from "./index";
+import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
 
 const present = <T,>(v: T): NonNullable<T> => { if (v === null || v === undefined) throw new Error("expected a value"); return v as NonNullable<T>; };
 let root: HTMLElement;
@@ -29,6 +29,23 @@ const el = <T extends HTMLElement = HTMLElement>(sel: string) => present(documen
 const at = () => document.activeElement as HTMLElement | null;
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const close = () => el('[aria-label="Close"]');
+
+describe("where a sheet starts", () => {
+  const sheet = (start?: "footer", footer: ComponentChildren = <><button type="button" id="settings">Settings</button><button type="button" class="btn primary" id="open">Open</button></>) =>
+    draw(<Sheet title="App" start={start} onClose={() => {}} footer={footer}><button type="button" id="far">Far down</button></Sheet>);
+
+  it("goes to its body's first control, or to the footer's main button when the sheet is one to read", () => {
+    sheet();
+    expect(at()?.id).toBe("far");
+    act(() => { render(null, root); });
+    sheet("footer");
+    expect(at()?.id).toBe("open");
+  });
+  it("still starts in the body when a sheet to read has nothing in its footer", () => {
+    sheet("footer", <span>Installed</span>);
+    expect(at()?.id).toBe("far");
+  });
+});
 
 describe("Tab inside a dialog", () => {
   it("wraps on Linux's unnamed Shift+Tab", () => {
@@ -293,6 +310,94 @@ describe("toasts", () => {
     page([]); await settle();
     expect(at()).toBe(document.body);
   });
+
+  const undo = (id: number, run = () => {}): StackToast => ({ id, text: `t${id}`, actions: [{ label: `Undo ${id}`, run }] });
+  const stack = (items: StackToast[], o: Partial<Parameters<typeof ToastStack>[0]> = {}) =>
+    draw(<><button type="button" id="work">Work</button><ToastStack items={items} onDismiss={() => {}} {...o} /></>);
+  const go = (back?: () => void) => { let ok = false; act(() => { ok = focusToast(back); }); return ok; };
+
+  it("focusToast goes to the newest toast's first action, folded behind another one too, and says when there is none", () => {
+    stack([]);
+    expect(go()).toBe(false);
+    stack([undo(1), undo(2)]);
+    act(() => el("#work").focus());
+    expect(go()).toBe(true);
+    expect(at()?.textContent).toBe("Undo 2");
+    // A plain notice in front has nothing to press: the Undo folded behind it is what the person wants.
+    stack([undo(1), { id: 3, text: "Synced" }]);
+    act(() => el("#work").focus());
+    expect(go()).toBe(true);
+    expect(at()?.textContent).toBe("Undo 1");
+    expect(at()?.closest("[inert]")).toBeNull();
+    stack([{ id: 3, text: "Synced" }]);
+    expect(go()).toBe(true);
+    expect(at()?.getAttribute("aria-label")).toBe("Dismiss");
+  });
+
+  it("the key pressed in an app's frame goes to the app's own toast, which waits there, and the same key goes back", async () => {
+    const ask = () => { const e = new CustomEvent("mini:toast", { cancelable: true }); act(() => { window.dispatchEvent(e); }); return e.defaultPrevented; };
+    const gone = vi.fn();
+    stack([]);
+    expect(ask()).toBe(false); // the shell is asked instead
+    stack([{ ...undo(1), duration: 60 }, { ...undo(2), duration: 60 }], { onDismiss: gone });
+    act(() => el("#work").focus());
+    expect(ask()).toBe(true);
+    expect(at()?.textContent).toBe("Undo 2");
+    await settle(700);
+    expect(gone).not.toHaveBeenCalled();
+    expect(ask()).toBe(true);
+    expect(at()).toBe(el("#work"));
+    await settle(700);
+    expect(gone).toHaveBeenCalled();
+  });
+
+  it("focusToast never lands on a request's answer: on an Undo beside it, else on the request's card, and Escape leaves it", () => {
+    const ask: StackToast = { id: "req:1", kind: "needs", text: "Allow?", dismissible: false, actions: [{ label: "Allow once", run: () => {} }] };
+    stack([undo(1), ask]);
+    act(() => el("#work").focus());
+    go();
+    expect(at()?.textContent).toBe("Undo 1");
+    stack([ask]);
+    act(() => el("#work").focus());
+    go();
+    expect(at()).toBe(el(".mini-toast"));
+    press("Escape");
+    expect(at()?.id).toBe("work");
+    expect(document.querySelectorAll(".mini-toast")).toHaveLength(1);
+  });
+
+  it("a toast the shortcut went to waits, and Escape or its action gives the keyboard back once", async () => {
+    const gone = vi.fn();
+    const back = vi.fn(() => el("#work").focus());
+    const timed = { ...undo(1), duration: 40 };
+    const o = { pauseOnHover: true, onDismiss: (id: StackToast["id"]) => { gone(id); stack([], o); } };
+    stack([timed], o);
+    act(() => el("#work").focus());
+    go(back);
+    await settle(120);
+    expect(gone).not.toHaveBeenCalled();
+    press("Escape");
+    await settle(200);
+    expect(gone).toHaveBeenCalledWith(1);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(at()?.id).toBe("work");
+    stack([undo(2, () => stack([], o))], o);
+    go(back);
+    await act(async () => { at()?.click(); });
+    await settle();
+    expect(back).toHaveBeenCalledTimes(2);
+    expect(at()?.id).toBe("work");
+  });
+
+  it("the button the shortcut goes to says so, and only that one", () => {
+    stack([undo(1), undo(2)], { goShortcut: "Ctrl+Shift+," });
+    const said = [...document.querySelectorAll<HTMLElement>("[aria-keyshortcuts]")];
+    expect(said.map((b) => b.textContent)).toEqual(["Undo 2"]);
+    expect(said[0]?.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+,");
+    expect(said[0]?.title).toBe("Ctrl+Shift+, moves the keyboard here");
+    stack([{ id: 3, text: "Synced" }], { goShortcut: "Ctrl+Shift+," });
+    expect(el('[aria-label="Dismiss"]').getAttribute("aria-keyshortcuts")).toBe("Control+Shift+,");
+  });
 });
 
 describe("tabs and segments", () => {
@@ -311,5 +416,58 @@ describe("tabs and segments", () => {
     el('[role="tablist"]').style.direction = "rtl";
     press("ArrowLeft");
     expect(on).toHaveBeenLastCalledWith("c");
+  });
+});
+
+describe("a menu and what opened it", () => {
+  function Rows() {
+    const [moved, setMoved] = useState(false), [open, setOpen] = useState(false), [days, setDays] = useState(false);
+    const row = <li key="a"><button type="button" id="more" onClick={() => setOpen(true)}>More for a</button></li>;
+    return (
+      <>
+        <section>{!moved && <ul>{row}</ul>}</section>
+        <section><ul>{moved && row}<li key="b"><IconButton icon="more" label="More for b" haspopup="menu" onClick={() => setOpen(true)} /></li></ul></section>
+        <button type="button" id="open" onClick={() => setOpen(true)}>Open</button>
+        {open && <Popover x={0} y={0} onClose={() => setOpen(false)}>{days
+          ? <><MenuItem key="fri">Friday</MenuItem><MenuItem key="sat">Saturday</MenuItem></>
+          : <><MenuItem onClick={() => { setOpen(false); setMoved(true); }}>Later</MenuItem><MenuItem onClick={() => setDays(true)}>Another day…</MenuItem></>}</Popover>}
+      </>
+    );
+  }
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  it("keeps the keyboard when the row it was opened from goes to another group as the menu closes", async () => {
+    draw(<Rows />);
+    act(() => el("#more").focus());
+    act(() => el("#more").click());
+    await settle();
+    expect(at()?.textContent).toBe("Later");
+    act(() => items()[0]?.click());
+    await settle();
+    expect(at()?.textContent).toBe("More for a"); // the first button like it in the next group
+  });
+
+  it("keeps the keyboard when it shows other rows in place", async () => {
+    draw(<Rows />);
+    act(() => el("#open").focus());
+    act(() => el("#open").click());
+    await settle();
+    act(() => items()[1]?.focus());
+    act(() => items()[1]?.click());
+    await settle();
+    expect(at()?.textContent).toBe("Friday");
+  });
+
+  it("says on the opener whether it is open, for an app that does not", async () => {
+    draw(<Rows />);
+    const more = el('[aria-label="More for b"]');
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    act(() => { more.focus(); more.click(); });
+    await settle();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    act(() => { press("Escape"); });
+    await settle();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
   });
 });

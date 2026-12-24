@@ -7,6 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
+import { groupStart } from "../src/groupResize";
 import { setHover } from "../src/handleHover";
 import type { Doc, Rect, ShapeId } from "../src/model";
 import { CONSTRAIN_MS, HANDLE_HOVER_MS, HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, READOUT_FADE_MS, SELECT_BOX_MS, betweenRects, handleGrow, selectionBoxEase } from "../src/motion";
@@ -324,6 +325,22 @@ describe("the draw loop around handles", () => {
     const after = groupBox()!;
     expect(after[3]).toBeGreaterThan(mid[3]!);
     expect(frames.size).toBe(0);
+  });
+
+  it("the box round several shapes has a handle on each corner and side, and shows its size while one is dragged", () => {
+    host.selRef.current = [A, B];
+    paint();
+    expect(sides().filter((w) => w === 8)).toHaveLength(8);
+    const group = groupStart(host.store.current, [A, B]);
+    if (!group) throw new Error("no box round them");
+    const to = { ...group.box, w: 800, h: 200 };
+    set({ kind: "resizing", id: A, handle: "se", from: { x: 500, y: 200 }, start: group.box, rot: 0, rect: to, free: to, written: group.box, writtenAt: 0, at: { x: 900, y: 300 }, group });
+    expect(texts()).toEqual(["800 × 200"]);
+    // The shapes are drawn where they will be, before anything is written.
+    expect(last().some((c) => c.op === "strokeRect" && c.args[0] === 700.5 && c.args[2] === 200)).toBe(true);
+    host.roomRef.current = { readOnly: true, presence: () => [] } as unknown as CanvasRoom;
+    set({ kind: "idle" });
+    expect(sides().filter((w) => w === 8)).toHaveLength(0);
   });
 
   it("with reduced motion the box goes to its new place at once", () => {

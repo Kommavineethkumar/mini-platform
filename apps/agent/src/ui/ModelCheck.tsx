@@ -1,64 +1,16 @@
 // "Move to another model": one sheet, four numbered steps, in the same order every time (controllerModelCheck.ts). A step shows
 // only what it needs, and the person can switch without checking. The two answers are shown side by side, because which one reads
 // better is theirs to judge; the counted lines say only what the Noticed rules can count.
-import { Button, Checkbox, ErrorNote, Pill, Select, Sheet, Spinner, textPx } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Select, Sheet, Spinner, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { CHECK_LIMITS, type CheckSide, type CheckVerdict } from "../core/chat-test";
 import { modelKey } from "../core/tools";
+import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost } from "./CheckRows";
 import { displayModelName, modelLabel } from "./Composer";
-import { kTokens, preciseDur } from "./common";
 import type { Controller, UiState } from "./controller";
 import { NO_CHECK } from "./controllerModelCheck";
 import { EFFORT_INFO, EFFORT_LEVELS } from "./effort";
-import { Markdown } from "./markdown";
-import type { ModelCheckRow } from "./uiState";
 
-const VERDICT: Record<CheckVerdict, { words: string; kind: "ok" | "neutral" | "warn" }> = {
-  better: { words: "Fewer problems", kind: "ok" },
-  same: { words: "No difference in problems", kind: "neutral" },
-  worse: { words: "More problems", kind: "warn" },
-};
-
-const usd = (n: number) => (n <= 0 ? "$0" : n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
-
-export function sideFacts(x: CheckSide): string {
-  return [
-    `${x.steps} ${x.steps === 1 ? "step" : "steps"}`,
-    `${kTokens(x.tokens.inputTokens + x.tokens.outputTokens)} tokens`,
-    usd(x.usd),
-    preciseDur(x.durationMs),
-    x.simulated ? `${x.simulated} ${x.simulated === 1 ? "change" : "changes"} not made` : "",
-    x.problems.length ? `${x.problems.length} ${x.problems.length === 1 ? "problem" : "problems"}` : "",
-  ].filter(Boolean).join(" · ");
-}
-
-function Side({ name, x }: { name: string; x?: CheckSide }) {
-  return (
-    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-      <div style={{ fontWeight: 600, fontSize: textPx(12.5) }}>{name}</div>
-      {!x ? <div class="muted"><Spinner size={12} /></div> : <>
-        <div class="muted" style={{ fontSize: textPx(11.5) }}>{sideFacts(x)}</div>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
-        <section aria-label={`${name}'s answer`} tabIndex={0} style={{ maxHeight: 220, overflow: "auto", overflowWrap: "anywhere", borderTop: "1px solid var(--line)", paddingTop: "var(--sp-1)", fontSize: textPx(12.5) }}>
-          {x.error ? <span class="muted">It stopped: {x.error}</span> : x.text ? <Markdown text={x.text} /> : <span class="muted">No answer.</span>}
-        </section>
-      </>}
-    </div>
-  );
-}
-
-function Row({ r, now, next }: { r: ModelCheckRow; now: string; next: string }) {
-  return (
-    <li style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-2) 0", borderTop: "1px solid var(--line)" }}>
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.text}>“{r.text}”</span>
-        {r.verdict && <Pill kind={VERDICT[r.verdict].kind}>{VERDICT[r.verdict].words}</Pill>}
-      </div>
-      {r.skipped ? <div class="muted">{r.skipped}</div>
-        : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-3)" }}><Side name={now} x={r.now} /><Side name={next} x={r.next} /></div>}
-    </li>
-  );
-}
+export { sideFacts } from "./CheckRows";
 
 const Step = ({ n, title, children }: { n: number; title: string; children?: ComponentChildren }) => (
   <li style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
@@ -91,7 +43,7 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
         {changed && <Step n={2} title="Try it first">
           {blocked ? <div class="muted">{blocked}</div> : <>
             <div class="muted" style={{ fontSize: textPx(12.5) }}>
-              Runs your last {m.count === 1 ? "message" : `${m.count} messages`} on both{m.cost ? `, for about ${usd(m.cost.usd)}${m.cost.estimated ? " at estimated prices" : ""}` : ""}. Nothing is sent, saved or changed, and it can take up to {CHECK_LIMITS.sideMs / 60_000} minutes an answer.
+              Runs your last {m.count === 1 ? "message" : `${m.count} messages`} on both{m.cost ? `, ${checkCost(m.cost)}` : ""}. {CHECK_TERMS}
             </div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
               {m.phase === "checking"
@@ -101,8 +53,8 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
           </>}
         </Step>}
         {changed && m.rows.length > 0 && <Step n={3} title="Compare">
-          <div class="muted" style={{ fontSize: textPx(11.5) }}>One answer from each, so another try can differ. Changes were only simulated, and anything read is as it is today.{m.stopped ? " You stopped before all of them finished." : ""}</div>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>{m.rows.filter((r) => busy || r.now || r.skipped).map((r) => <Row key={r.itemId} r={r} now={label(m.now)} next={label(m.next)} />)}</ul>
+          <div class="muted" style={{ fontSize: textPx(11.5) }}>{CHECK_CAVEAT}{m.stopped ? " You stopped before all of them finished." : ""}</div>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>{m.rows.filter((r) => busy || r.now || r.skipped).map((r) => <CheckRow key={r.itemId} title={`“${r.text}”`} r={r} now={label(m.now)} next={label(m.next)} busy={busy} />)}</ul>
         </Step>}
         {changed && <Step n={blocked ? 3 : m.rows.length ? 4 : 3} title="Switch">
           {!!m.uses?.length && !sameModel && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>

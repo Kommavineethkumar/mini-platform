@@ -29,6 +29,20 @@ interface RunState { max: number; signal: { aborted: boolean }; lastValue: unkno
 /** What a running task needs: its run and its own call stack. An async function resumed after an `await` gets its own. */
 interface Ctx { run: RunState; stack: CallFrame[] }
 
+/**
+ * What no script may hold, however it came by it: the way to `Function`, and the prototypes the app's own objects share. `member()`
+ * refuses the names; this refuses the things, for when a function of the app's reads a name for a script.
+ */
+// Mini's own worker runtime has no `eval` at all, and a set does not take what is not there.
+const HELD: WeakSet<object> = new WeakSet([
+  globalThis, Object, Reflect, Proxy, Function, Reflect.get(globalThis, "eval"), ...[async () => {}, function* () {}, async function* () {}].map((f) => Object.getPrototypeOf(f).constructor),
+  ...[Object, Function, Array, Map, Set, Promise, RegExp, Date, String, Number, Boolean, Symbol, Error, TypeError, RangeError, ReferenceError, SyntaxError].map((c) => c.prototype),
+].filter((v): v is object => v !== undefined));
+function allowed<T>(v: T): T {
+  if (((typeof v === "object" && v !== null) || typeof v === "function") && HELD.has(v)) throw new TypeError("That is not available in scripts");
+  return v;
+}
+
 const memberKey = (k: unknown): string | number => (typeof k === "number" ? k : String(k));
 
 /** Property read with the sandbox rules applied. */
@@ -36,11 +50,19 @@ function member(obj: unknown, k: unknown): unknown {
   const key = memberKey(k);
   if (obj === null || obj === undefined) throw new TypeError(`Cannot read properties of ${obj} (reading '${String(key)}')`);
   if (typeof key === "string" && BLOCKED.has(key)) throw new TypeError(`"${key}" is not available in scripts`);
-  return (obj as Record<string | number, unknown>)[key];
+  return allowed((obj as Record<string | number, unknown>)[key]);
 }
+
+/**
+ * Functions that scripts made, which they may put properties on. Any other function is the app's or a built-in, shared with everything
+ * that runs here: a `call` of the script's own on `[].slice` would be handed what the app's own code passes to it.
+ */
+const own = new WeakSet<object>();
+const notOwn = (obj: unknown): void => { if (typeof obj === "function" && !own.has(obj)) throw new TypeError("A built-in function cannot be changed"); };
 
 function setMember(obj: unknown, k: unknown, v: unknown): void {
   const key = memberKey(k);
+  notOwn(obj);
   if (obj === null || obj === undefined) throw new TypeError(`Cannot set properties of ${obj} (setting '${String(key)}')`);
   if (typeof key === "string" && BLOCKED.has(key)) throw new TypeError(`"${key}" is not available in scripts`);
   (obj as Record<string | number, unknown>)[key] = v;
@@ -165,6 +187,7 @@ export class Interpreter {
       try { return self.enter(() => self.runSync(self.callClosure(c, this, args))); } catch (e) { throw self.unwrap(e); }
     };
     this.closures.set(f, c);
+    own.add(f);
     return f;
   }
 
@@ -178,7 +201,7 @@ export class Interpreter {
   private *callValue(fn: unknown, thisV: unknown, args: unknown[], what: string): Gen<unknown> {
     if (typeof fn !== "function") throw new TypeError(`${what} is not a function`);
     const c = this.closures.get(fn);
-    return c ? yield* this.callClosure(c, thisV, args) : Reflect.apply(fn, thisV, args);
+    return c ? yield* this.callClosure(c, thisV, args) : allowed(Reflect.apply(fn, thisV, args));
   }
 
   private *callClosure(c: Closure, thisV: unknown, args: unknown[]): Gen<unknown> {
@@ -245,7 +268,7 @@ export class Interpreter {
     const isErr = value instanceof Error;
     const top = frames[0];
     return {
-      name: isErr ? value.name : "Uncaught", message: isErr ? value.message : safeString(value),
+      name: isErr ? safeString(value.name) : "Uncaught", message: isErr ? safeString(value.message) : safeString(value),
       line: top?.line ?? 1, col: top?.col ?? 1, frames, value,
     };
   }
@@ -422,7 +445,7 @@ export class Interpreter {
       case "Lit": return e.value;
       case "Id": {
         const b = s.find(e.name);
-        if (b) return b.v;
+        if (b) return allowed(b.v);
         this.at(e.p, s);
         throw new ReferenceError(`${e.name} is not defined`);
       }
@@ -521,7 +544,9 @@ export class Interpreter {
       if (e.arg.type !== "Member") return true;
       const k = memberKey(e.arg.computed ? yield* this.ev(e.arg.prop as Expr, s) : e.arg.prop);
       if (typeof k === "string" && BLOCKED.has(k)) throw new TypeError(`"${k}" is not available in scripts`);
-      return Reflect.deleteProperty((yield* this.ev(e.arg.obj, s)) as object, k);
+      const from = yield* this.ev(e.arg.obj, s);
+      notOwn(from);
+      return Reflect.deleteProperty(from as object, k);
     }
     const v = yield* this.ev(e.arg, s);
     switch (e.op) {

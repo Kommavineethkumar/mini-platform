@@ -6,6 +6,7 @@ import { toBase64 } from "../add/addFiles";
 import { explain } from "../api";
 import { joinPath, parentPath, pathSafety, WORKSPACE } from "../policy";
 import { crc32, readZip, ZipProblem, type Source, type Zip } from "./format";
+import { KEPT_DIR } from "../keepfolder/keep";
 import type { HereSteps, Listed } from "./here";
 import { layOut, stemOf, type Item, type Layout } from "./paths";
 import type { PackSteps } from "./make";
@@ -58,6 +59,6 @@ export const hereSteps = (go: () => boolean): HereSteps => ({
 export function goalOf(path: string, layout: Layout, items: readonly Item[], whole: boolean): Goal {
   const beside = parentPath(path), stem = stemOf(path);
   if (items.length === 1 && !(whole && layout.empty.length)) return { kind: "file", beside };
-  const fits = (name: string | undefined): name is string => !!name && !pathSafety(joinPath(beside, name)).blocked && name.toLowerCase() !== ".mini-trash";
+  const fits = (name: string | undefined): name is string => !!name && !pathSafety(joinPath(beside, name)).blocked && ![".mini-trash", KEPT_DIR].includes(name.toLowerCase());
   return { kind: "folder", beside, name: [layout.top, stem, `${stem} unpacked`].find(fits) ?? "Unpacked" };
 }

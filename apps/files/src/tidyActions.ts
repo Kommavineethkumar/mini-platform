@@ -3,6 +3,7 @@
 // stops part way. The list is names only, for 30 days and the newest 10 tidies.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { contentHash, nextFreeName, TRASH_DIR } from "./core";
+import { isKeptDir } from "./keepfolder/keep";
 import { joinPath, parentPath, pathSafety } from "./policy";
 import { walk } from "./space/walk";
 import { appliedText, checkBy, checkNumber, codeRefusal, largeFiles, LISTED, tidyPlan, undoneText, type LargeFile, type Skipped, type TidyAsk, type TidyBy, type TidyMove, type TidyPlan } from "./tidy";
@@ -206,7 +207,7 @@ export function tidyActions(host: TidyHost) {
       const seen = await walk(path, {
         stopped: () => false,
         list: async (folder) => ({
-          entries: (await entriesOf(ctx, folder)).filter((entry) => entry.path !== TRASH_DIR).map((entry) => {
+          entries: (await entriesOf(ctx, folder)).filter((entry) => entry.path !== TRASH_DIR && !isKeptDir(entry.path)).map((entry) => {
             if (entry.kind === "file") changed.set(entry.path, entry.mtime ?? null);
             return { path: entry.path, name: entry.name, kind: entry.kind, size: entry.size, hidden: !!entry.hidden || (entry.kind === "dir" && host.skipped.has(entry.name)), blocked: !!entry.blocked };
           }),

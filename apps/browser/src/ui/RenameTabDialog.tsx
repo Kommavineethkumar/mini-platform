@@ -22,6 +22,8 @@ export function RenameTabDialog(props: {
   onReset: () => Promise<string | null>;
   onClose: () => void;
   onDismissWithFocus?: () => void;
+  /** Whether the tab it was asked from is still the same one, so the keyboard may go back to it. */
+  mayRestore?: () => boolean;
 }) {
   useOcclusion(true, "rename-tab");
   const [name, setName] = useState(props.current);
@@ -104,7 +106,7 @@ export function RenameTabDialog(props: {
     void send(props.onReset);
   };
   return (
-    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss}
+    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss} mayRestore={props.mayRestore}
       footer={<>
         {props.hasName && <Button kind="ghost" onClick={reset} disabled={busy}>Reset name</Button>}
         <span style={{ flex: 1 }} />

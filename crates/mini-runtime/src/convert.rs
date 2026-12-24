@@ -5,7 +5,8 @@
 //! arrays and for non-finite numbers). Everything else that is an object (a `Date`, a `Proxy`, a boxed primitive, a
 //! `Map`, a function, ...) and every `BigInt` goes through QuickJS's own `JSON.stringify` for that subtree, and
 //! anything unusual (a cycle, more than 127 levels, a lone surrogate) hands the whole value to it, so the errors
-//! are QuickJS's own too.
+//! are QuickJS's own too. One difference: half of a cut emoji (a lone surrogate) becomes U+FFFD, as in `TextEncoder`,
+//! where `serde_json` would refuse the whole result over one character.
 
 use rquickjs::function::This;
 use rquickjs::object::{Filter, Property};
@@ -24,7 +25,7 @@ const SAFE_INTEGER: f64 = 9_007_199_254_740_992.0;
 pub(crate) enum ConvertError {
     /// A JavaScript exception (a throwing `toJSON` or getter, a cycle, a `BigInt`): `ctx.catch()` has it.
     Js(rquickjs::Error),
-    /// `JSON.stringify` wrote text `serde_json` refuses (nesting deeper than 127, a lone surrogate).
+    /// `JSON.stringify` wrote text `serde_json` refuses (nesting deeper than 127).
     Invalid(String),
     /// The value is larger than the limit.
     TooLarge,
@@ -151,7 +152,31 @@ fn stringify_and_parse<'js>(ctx: &Ctx<'js>, v: JsValue<'js>, max_bytes: usize) -
     if text.len() > max_bytes {
         return Err(ConvertError::TooLarge);
     }
-    serde_json::from_str(&text).map(Some).map_err(|e| ConvertError::Invalid(e.to_string()))
+    serde_json::from_str(&without_lone_surrogates(text)).map(Some).map_err(|e| ConvertError::Invalid(e.to_string()))
+}
+
+/// `text`, which `JSON.stringify` wrote, with U+FFFD for each lone surrogate. It writes a whole pair as the character
+/// itself, so every escape from `\ud800` to `\udfff` in it is half of one: `text.slice(0, 79)` cut an emoji in two.
+fn without_lone_surrogates(text: String) -> String {
+    if !text.contains("\\ud") {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find('\\') {
+        out.push_str(&rest[..at]);
+        let escape = &rest.as_bytes()[at..];
+        if escape.len() >= 6 && escape.starts_with(b"\\ud") && escape[3] >= b'8' {
+            out.push('\u{FFFD}');
+            rest = &rest[at + 6..];
+        } else {
+            // A backslash and what it escapes, so an escaped backslash before "ud83d" is left as it is.
+            out.push_str(&rest[at..at + 2]);
+            rest = &rest[at + 2..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The class ids of `{}` and `[]`, the same in every runtime of this QuickJS build.
@@ -177,8 +202,8 @@ enum Stop {
 impl From<rquickjs::Error> for Stop {
     fn from(e: rquickjs::Error) -> Self {
         match e {
-            // A string that is not UTF-8 holds a lone surrogate: `JSON.stringify` escapes it, and what
-            // `serde_json` says about the escape is the answer.
+            // A string that is not UTF-8 holds a lone surrogate: `JSON.stringify` escapes it, and
+            // `without_lone_surrogates` replaces the escape.
             rquickjs::Error::Utf8(_) => Stop::Native,
             e => Stop::Js(e),
         }
@@ -403,7 +428,7 @@ mod tests {
             // Scalars.
             "null", "true", "false", "0", "-0", "1", "-1", "0.1", "1.5 * 2", "2 ** 31", "-(2 ** 31) - 1", "2 ** 53", "2 ** 53 + 2", "-(2 ** 63)",
             "2 ** 64", "1e20", "1e21", "1.7976931348623157e308", "1e-7", "5e-324", "123456789.123456789", "NaN", "Infinity", "-Infinity",
-            "''", "'plain'", "'é ✓ 😀'", "'quote \" slash \\\\ tab \\t nul \\u0000 ls \\u2028'", "'a\\ud800b'", "'\\udc00'",
+            "''", "'plain'", "'é ✓ 😀'", "'quote \" slash \\\\ tab \\t nul \\u0000 ls \\u2028'",
             // What JSON cannot say.
             "undefined", "() => 1", "Symbol('s')", "class A {}",
             // Arrays.
@@ -519,6 +544,19 @@ mod tests {
         while let Value::Array(mut items) = v {
             v = items.pop().unwrap_or(Value::Null);
         }
+    }
+
+    #[test]
+    fn half_an_emoji_does_not_cost_the_whole_result() {
+        with_ctx(|ctx| {
+            let v: JsValue = ctx
+                .eval(r#"({ title: 'party 🎉'.slice(0, -1) + '…', ['🎉'[1]]: 1, whole: '🎉', path: '\\ud83d \n', list: ['🎉🎉'.slice(1, 3)] })"#)
+                .unwrap();
+            assert_eq!(
+                js_to_json(&ctx, v, 4096).ok().flatten(),
+                Some(json!({ "title": "party \u{FFFD}…", "\u{FFFD}": 1, "whole": "🎉", "path": "\\ud83d \n", "list": ["\u{FFFD}\u{FFFD}"] }))
+            );
+        });
     }
 
     #[test]

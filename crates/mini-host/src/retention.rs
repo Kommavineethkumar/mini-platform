@@ -254,6 +254,9 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
     // Invoke receipts (receipts.rs) have their own fixed limits; a retry of a call this old runs as a new call.
     let r = crate::receipts::prune(state, now).map(|n| report["receipts"] = json!(n));
     note_failure(&mut failed, "receipts", r);
+    // The way back of a restore holds earlier values, so it ends on its own date whatever the periods above are.
+    let r = state.store.restore_undo_sweep(now).map(|_| ());
+    note_failure(&mut failed, "restores", r);
     let total: i64 = ["transcripts", "audit", "requests", "history", "receipts"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
     if total > 0 {
         let _ = state.store.checkpoint();

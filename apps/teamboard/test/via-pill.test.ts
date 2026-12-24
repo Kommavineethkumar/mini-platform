@@ -9,5 +9,8 @@ it("names one of Mini's own apps in words, and never as an agent", () => {
 it("still says when an agent wrote it", () => {
   expect(viaWords("dev.mini.agent")).toEqual({ text: "via Agent", agent: true });
   expect(viaWords("Cursor")).toEqual({ text: "via Cursor", agent: true });
-  expect(viaWords("dev.mini.constructor")).toEqual({ text: "via dev.mini.constructor", agent: true });
+});
+it("never shows an id, and never takes someone else's app for one of Mini's", () => {
+  expect(viaWords("dev.mini.constructor")).toEqual({ text: "from Constructor", agent: false });
+  expect(viaWords("com.acme.notes")).toEqual({ text: "from Notes (not from Mini)", agent: false });
 });

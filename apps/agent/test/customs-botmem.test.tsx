@@ -24,7 +24,7 @@ const inAtlas = { context: { room: ATLAS.id, roomName: ATLAS.name } };
 const inBirch = { context: { room: BIRCH.id, roomName: BIRCH.name } };
 const inHallway = { context: { room: HALLWAY } };
 const ATLAS_PRICE = "400 seats at 12% off, renews 1 June";
-const sent = (p: FakePlatform, from = 0) => JSON.stringify(p.requests.slice(from).map((r) => [r.system, r.messages]));
+const sent = (p: FakePlatform, from = 0) => JSON.stringify(p.requests.slice(from).map((r) => [r.system, r.messages, r.tail]));
 
 const doc = (keys: BotMemoryDoc["keys"], seen?: BotMemoryDoc["seen"]): BotMemoryDoc => ({ v: 2, keys, ...(seen ? { seen } : {}), updatedAt: 1 });
 
@@ -63,7 +63,7 @@ describe("walls on a bot's memory (pure)", () => {
     expect(note).toBe("Customs: 2 keys of this bot's memory were written in another room (Client Atlas) and stay there. If the task needs them, suggest the person ask in that room.");
     expect(note).not.toContain("atlas_");
     expect(botMemCustomsNote([], BIRCH.id)).toBe("");
-    expect(botMemCustomsNote([{ room: BIRCH.id, count: 1 }], HALLWAY)).toContain("1 key of this bot's memory was written in another room and stays there. The hallway reads only");
+    expect(botMemCustomsNote([{ room: BIRCH.id, count: 1 }], HALLWAY)).toContain("1 key of this bot's memory was written in another room and stays there. A run outside their rooms reads only");
   });
 
   it("is a stop of its own kind: one chip per Room, read back from storage, counted at the border", () => {
@@ -216,7 +216,7 @@ describe("the chip for a bot's memory", () => {
     document.body.appendChild(root);
     await act(async () => { render(<StepRow step={stop} c={c} />, root); });
     expect(root.textContent).toContain("1 key of the bot's memory written in Client Atlas stays there. The agent did not see it.");
-    expect(root.querySelector(`[aria-label="Customs: the bot's memory kept in another room"]`)).not.toBeNull();
+    expect(root.querySelector(`[aria-label="The bot's memory kept in another room"]`)).not.toBeNull();
     const labels = [...root.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).toContain("Ask in Client Atlas instead");
     expect(labels.some((l) => l?.startsWith("Bring"))).toBe(false);

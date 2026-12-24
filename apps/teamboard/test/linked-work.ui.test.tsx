@@ -10,7 +10,7 @@ import { viewParamsCommand } from "@mini/types/viewParams";
 import { device, mineScope, teamNet, teamScope } from "./team";
 
 const h = vi.hoisted(() => ({
-  request: vi.fn(), apps: vi.fn(), collab: undefined as unknown, params: undefined as unknown, kv: new Map<string, unknown>(), commands: new Set<(c: unknown) => void>(),
+  request: vi.fn(), apps: vi.fn(), collab: undefined as unknown, params: undefined as unknown, kv: new Map<string, unknown>(), commands: new Set<(c: unknown) => void>(), stored: new Set<(e: unknown) => void>(),
   toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
   get collab() { return h.collab; },
   kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); } },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView, setTitle() {} },
-  on: (name: string, cb: (c: unknown) => void) => { if (name !== "command") return () => {}; h.commands.add(cb); return () => { h.commands.delete(cb); }; },
+  on: (name: string, cb: (c: unknown) => void) => { const to = name === "command" ? h.commands : name === "storage.changed" ? h.stored : null; to?.add(cb); return () => { to?.delete(cb); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: h.apps,
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
@@ -347,4 +347,38 @@ it("works on a personal board, on this device alone", async () => {
   expect(mine.entries()).toHaveLength(1);
   await press(document.querySelector<HTMLButtonElement>(".tb-undo button") as HTMLElement); await settle();
   await until(() => expect(document.querySelector(".tb-cols")?.textContent).toContain("1 linked"));
+});
+
+it("shows the link of a task made from another app while the personal board is open, and reads nothing again for its own", async () => {
+  const ctx = { workspace: "local" } as Ctx, store = new Map<string, unknown>(), mine = device(net, mineScope(), store);
+  const opened = vi.fn(mine.room);
+  h.collab = { ...mine, room: opened };
+  await act(async () => render(<Board ctx={ctx} />, root)); await settle(20);
+  await arrive();
+  await press(button("Make a new task"));
+  await press(button("Make task and add"));
+  await until(() => expect(sheetWork()?.textContent).toContain("Launch notes"));
+  const PREFIX = "collab/v1/p/board.work/e/", first = [...store.keys()].find((k) => k.startsWith(PREFIX)) ?? "";
+  const tell = async (key: string, workspace = "local") => { await act(async () => { for (const cb of [...h.stored]) cb({ workspace, key }); }); await settle(); };
+  const before = opened.mock.calls.length;
+  await tell(first);
+  // What the worker keeps for a card that was made into this same task (worker.ts `linkStore`).
+  const card: Work = { from: "creative", title: "Book the room", back: { session: "s1", title: "Retro", kind: "review", card: "c1" } };
+  const link = linkOf((store.get(first) as { value: { task: string } }).value.task, card, Date.now());
+  if (!link) throw new Error("no link");
+  store.set(PREFIX + link.key, { value: stored(link), seq: 2, by: "me", at: Date.now() });
+  await tell(PREFIX + link.key, "another");
+  expect(opened.mock.calls.length).toBe(before);
+  await tell(PREFIX + link.key);
+  await until(() => expect(sheetWork()?.textContent).toContain("Book the room Creative"));
+  expect(sheetWork()?.textContent).toContain("Launch notes");
+  h.apps.mockResolvedValue([{ id: "dev.mini.creative", enabled: true }]);
+  await press(button("Open Book the room in Creative"));
+  expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.creative", view: "main", params: card.back });
+  // One that is taken off here is gone from the room too, and that is no news.
+  const now = opened.mock.calls.length;
+  await press(button("Remove Book the room from this task"));
+  await tell(PREFIX + link.key);
+  expect(opened.mock.calls.length).toBe(now);
+  expect(sheetWork()?.textContent).not.toContain("Book the room Creative");
 });

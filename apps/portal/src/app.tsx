@@ -6,9 +6,12 @@ import "./portal.css";
 import "./stage.css";
 import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
+import { messagesParam } from "./messagesParam";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
+import { messageOfKey } from "./fromMessage";
+import { boardOf, launcherPlace } from "./launcherOpen";
 import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
@@ -24,6 +27,7 @@ import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type
 import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
 import { Count } from "./moves";
+import { WaitingProvider, useWaiting } from "./waiting";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -34,10 +38,10 @@ export function App({ initialSection, initialParams }: { initialSection?: string
     setCtx(c);
   }), [initialParams]);
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
-  const place = placeOf(initialParams);
+  const place = useMemo(() => launcherPlace(initialParams) ?? placeOf(initialParams), [initialParams]);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={messagesParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -87,9 +91,9 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, initialSpot, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; initialSpot?: Record<string, string>; answer?: AnswerLaunch }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, initialSpot, initialMessages, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; initialSpot?: Record<string, string>; initialMessages?: Record<string, string>; answer?: AnswerLaunch }) {
   // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}), ...initialSpot } };
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}), ...initialSpot, ...initialMessages } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
@@ -111,18 +115,22 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     if (page) { setPendingParams({ tab: "snapshots", snapshot: page }); setPending("shared"); return; }
     // A row or the foot of the widget while the Portal is already open.
     const at = (args?.params ?? args) as { section?: unknown } | undefined;
-    // A mention in the inbox, or a link to a conversation or a project. `at` opens it again after the person went elsewhere.
-    const place = placeOf(at);
+    // A row of the launcher's search, a mention in the inbox, or a link to a conversation or a project. `at` opens it again after the person went elsewhere.
+    const place = launcherPlace(at) ?? placeOf(at);
     if (place) { setPendingParams({ ...place.params, at: String(Date.now()) }); setPending(place.section); return; }
     if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
+    const messages = messagesParam(args?.params ?? args);
+    if (messages) { setPendingParams(messages); setPending("messages"); return; }
     const entry = entryParam(args?.params ?? args);
     if (!entry) return;
     setPendingParams({ entry });
     setPending("knowledge");
   }), []);
 
-  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  // A project a teammate has open, wrote about or handed over, or the message a task was made from. `at` opens it again after the person closed it.
   useEffect(() => mini.shared?.onOpen((key) => {
+    const said = messageOfKey(key);
+    if (said) { setPendingParams({ ...said, at: String(Date.now()) }); setPending("messages"); return; }
     const project = projectOfKey(key);
     if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
     setPendingParams({ project, at: String(Date.now()) });
@@ -140,13 +148,23 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><WaitingProvider><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></WaitingProvider></SessionProvider>;
 }
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
   useSlashKey();
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
+
+  // "Open board" on a project in the launcher: on to Board, once, with the project left open here.
+  useEffect(() => {
+    const { board, ...rest } = s.nav.params;
+    if (s.nav.section !== "projects" || !board) return;
+    s.go("projects", rest);
+    const at = boardOf(rest.project ?? "", s.org.workspaces);
+    // The section is loading here anyway; its module comes with it.
+    if (at) loadSection("projects").promise.then(() => import("./sections/Projects")).then((m) => m.openBoard(s, at), () => toast("Board could not be opened. Try again.", "error"));
+  }, [s.nav]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
   useEffect(() => {
@@ -165,8 +183,10 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
+  const { unread, offers } = useWaiting();
   // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
-  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices
+    : id === "messages" ? unread : id === "requests" ? offers.waiting.length : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
@@ -180,7 +200,9 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   // Admin and operator items sit behind one Admin row, closed until opened (remembered) or until something there needs
   // the person: a count waits on one of them, or the open page is one of them.
   const inAdmin = !!item && isAdminItem(item);
-  const adminCount = nav.filter(isAdminItem).reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  // Approvals already counts the devices and catalog requests that Devices and Apps say again, so they are not added twice.
+  const elsewhere = nav.filter((n) => isAdminItem(n) && n.id !== "approvals").reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  const adminCount = Math.max(badge("approvals"), elsewhere);
   const [adminOpen, toggleAdmin] = useFold(ADMIN_FOLD, inAdmin || adminCount > 0, s.nav.section);
   const hasAdmin = nav.some(isAdminItem);
   const whereLabel = useCallback((g: NavItem["group"]) => groupLabel(g, s.org.name), [s.org.name]);
@@ -223,7 +245,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<><OrgHeader s={s} />{find}</>}
           tail={hasAdmin ? (
             <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
-              badge={itemBadge} onOpen={openItem} />
+              badge={itemBadge} total={adminCount} onOpen={openItem} />
           ) : undefined}
           footer={s.liveOn ? (
             <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>

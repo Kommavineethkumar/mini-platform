@@ -29,9 +29,9 @@ it("keeps no timer and no focus listener while the lab is off, and drops both wh
   expect(remove.mock.calls.filter((c) => c[0] === "focus")).toHaveLength(1);
 });
 
-it("the palette lists Show today's data receipt only with the lab on, and it opens Settings on the receipt", () => {
+it("the palette lists See what Mini keeps on this device only with the lab on, and it opens Settings on the receipt", () => {
   const cmd = RECEIPT_PALETTE_COMMANDS.find((c) => c.name === RECEIPT_SHOW)!;
-  expect(cmd.title).toBe("Show today's data receipt");
+  expect(cmd.title).toBe("See what Mini keeps on this device");
   expect(cmd.available()).toBe(false);
   RECEIPT_COMMANDS[RECEIPT_SHOW]!();
   expect(layout.value.items.some((i) => i.viewId === "settings")).toBe(false); // off: nothing happens

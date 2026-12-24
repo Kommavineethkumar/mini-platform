@@ -315,9 +315,10 @@ describe("Save as file", () => {
       await open([card("a", { text: "Ship it", label: "action" })]);
       await click(root.querySelector(".recap-toggle"));
       const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].map((b) => b.textContent?.trim());
-      expect(buttons).toEqual(["Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Save as file", "Copy summary"]);
-      expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("Copy summary");
-      await click([...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "Save as file"));
+      expect(buttons).toEqual(["Copy summary", "What next"]);
+      expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("What next");
+      await click(root.querySelector(".recap-foot .btn.primary"));
+      await click([...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Save as file"));
       expect(created).toHaveLength(1);
       expect(must(created[0], "blob").type).toContain("text/markdown");
       expect(await must(created[0], "blob").text()).toContain("- [ ] Ship it");

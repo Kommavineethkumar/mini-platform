@@ -4,16 +4,19 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Field, PageHead, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
 import type { WidgetPlacement } from "@mini/types";
+import { appById } from "../../state/store";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, SIDEBAR_WIDGETS_MAX, TRAY, type GalleryWidget } from "../../state/widgetsModel";
 import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
+import { canChoose, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { SaidWhenSettled } from "../common/said";
 import { PreviewCard } from "./Gallery";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
 import { WidgetSets } from "./Sets";
+import { KeepButton, MySetsList } from "./MySets";
 import { setsFound } from "../../state/widgetSets";
 
 type Where = "all" | WidgetPlacement;
@@ -85,18 +88,23 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
   useRowMotion(shelf, list.map((w) => w.id));
   return (
     <section class="wg-side" aria-label="In your sidebar">
-      <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span></div>
+      <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span><KeepButton /></div>
       {!list.length ? <EmptyPanel size="compact" icon={null} title="Nothing yet." body="Add a widget below, or drag a card onto the sidebar." /> : (
         <div class="wg-side-list" ref={shelf}>
           {list.map((w) => {
             const g = widgets.find((x) => x.appId === w.app && x.widget === w.widget);
             const style = normalizeWidgetStyle(w.style);
-            const title = g?.title ?? w.widget;
+            // Until the gallery has loaded, the app itself says what the widget and it are called; an id is never a label.
+            const app = appById.value.get(w.app)?.manifest;
+            const title = titleWithChoice(w, g?.title ?? app?.widgets?.find((x) => x.id === w.widget)?.title ?? w.widget);
             return (
               // The theme and Remove rest until the row is hovered or focused (frame/quiet.css); they stay in the tab order.
               <div class="wg-side-i" key={w.id} data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
-                <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? w.app}</span></div>
+                <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span>
+                  {/* Under the names, beside the picture, so the row is no higher for it. */}
+                  {canChoose(w) && <span data-rest="hover" class="wg-side-ch"><Button size="sm" kind="ghost" onClick={() => openChoices("sidebar", w.id)} label={`Choose what ${title} shows`}>Choose what it shows…</Button></span>}
+                </div>
                 <span data-rest="hover">
                   <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
                     items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
@@ -109,6 +117,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
           })}
         </div>
       )}
+      <MySetsList widgets={widgets} />
     </section>
   );
 }

@@ -85,6 +85,9 @@ function pruneRefs(doc: LiveBoardDoc): void {
 
 const lines = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.map((l) => clip(l)).filter(Boolean).slice(0, MAX_DETAIL_LINES) : undefined);
 
+/** A deep copy of what a run keeps, which is JSON. Not `structuredClone`: a worker of an older Mini has none, and a run that drew there failed. */
+const copyOf = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
 /**
  * `board_draw`: draw the picture or change it (`board`), add, change, reorder or remove steps, post ideas and "noticed" items, link to other tasks' frames, move the
  * cursor. Steps are matched by id: a known id is changed, a new one is added (it needs text). Returns what changed, or an error.
@@ -92,7 +95,7 @@ const lines = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.map((l
 export function applyDraw(state: LiveBoardState, input: unknown, newId: (prefix: string) => string, by: Drawer = { run: state.doc.task, now: Date.now() }, kit?: BoardKit): { changed: string[]; fixed?: string[]; scene?: string } | { error: string } {
   if (!isRecord(input)) return { error: "Provide an object." };
   let raw = input;
-  const doc: LiveBoardDoc = structuredClone(state.doc);
+  const doc: LiveBoardDoc = copyOf(state.doc);
   const origin = { ...state.origin };
   const changed: string[] = [];
   if (raw.title !== undefined) {
@@ -225,14 +228,14 @@ export function addNote(doc: LiveBoardDoc, note: { id: string; on: string; text:
 export function renderDoc(state: LiveBoardState): LiveBoardDoc {
   const waiting = new Set(state.edits.filter((e) => e.state === "owner" && e.step).map((e) => e.step as string));
   const held = new Set(state.held);
-  const doc: LiveBoardDoc = structuredClone(state.doc);
+  const doc: LiveBoardDoc = copyOf(state.doc);
   doc.steps = doc.steps.map((s) => (s.status === "done" || s.status === "skipped" ? s : waiting.has(s.id) ? { ...s, status: "waiting_owner" } : held.has(s.id) ? { ...s, status: "holding" } : s));
   const focus = currentStep(doc) ?? doc.steps.find((s) => s.status === "holding")?.id;
   if (focus) doc.focus = focus;
   else delete doc.focus;
   const film = filmFor(state);
   if (film.length) doc.film = film;
-  if (state.said?.length) doc.said = structuredClone(state.said);
+  if (state.said?.length) doc.said = copyOf(state.said);
   for (const key of ["ideas", "noticed", "notes", "links"] as const) if (!doc[key]?.length) delete doc[key];
   return doc;
 }

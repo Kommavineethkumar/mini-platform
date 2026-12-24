@@ -46,6 +46,21 @@ describe("routines and the files they run on", () => {
     expect(saved(f, "rt_b").inputs.file).toBe(`${WS}/docs/plans/a.md`);
   });
 
+  it("a routine that waits for files in a folder is one of them, and goes on waiting where the folder is now", async () => {
+    const f = library();
+    f.store.set(`${KEY.routine}rt_w`, routine("rt_w", { folder: "inbox" }, { schedule: { kind: "event" } as never, when: { on: "file", folder: "inbox", match: "*.pdf" } }));
+    f.store.set(`${KEY.routine}rt_all`, routine("rt_all", {}, { schedule: { kind: "event" } as never, when: { on: "file", folder: "" } }));
+    const raw = await worker["recipes.file.used.v1"]({ paths: ["inbox"] }, f.ctx);
+    expect(raw).toMatchObject({ total: 1, uses: [{ path: "inbox", id: "rt_w", line: "Starts when a file arrives in inbox" }] });
+    expect(raw.uses).toHaveLength(1);
+    expect(await worker["recipes.file.moved.v1"]({ moves: [{ from: "inbox", to: "work/In" }] }, f.ctx)).toMatchObject({ changed: 1 });
+    expect(saved(f, "rt_w")).toMatchObject({ when: { on: "file", folder: "work/In", match: "*.pdf" }, inputs: { folder: "work/In" }, enabled: true });
+    expect(saved(f, "rt_all").when).toEqual({ on: "file", folder: "" });
+    const told = f.caps.filter((c) => c.capability === "schedule");
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ op: "set", args: { id: "rt_w", when: { folder: `${WS}/work/In`, match: "*.pdf" } } });
+  });
+
   it("answers nobody but Files acting for the person", async () => {
     const f = library(), before = JSON.stringify([...f.store]);
     for (const who of [{ actor: { kind: "user" } }, { actor: { kind: "agent", appId: "dev.mini.agent" } }, { actor: { kind: "app", appId: "dev.mini.notes" } }, { actor: FILES, task: "run_1" }]) {

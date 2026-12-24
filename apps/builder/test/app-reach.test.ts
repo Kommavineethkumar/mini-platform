@@ -651,11 +651,11 @@ describe("the installable package", () => {
       return { ok: false, json: async () => ({ error: { code: "denied", message: "No." } }) };
     };
 
-    function boot(d: Draft) {
+    function boot(d: Draft, parent: unknown = shell) {
       const html = unzipStored(installPackage(d))["ui/index.html"] ?? "";
       win.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ""));
       const [bootSrc, appSrc] = scripts(html);
-      const env = { window: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch: fakeFetch };
+      const env = { window: win, document: win.document, parent, addEventListener: win.addEventListener.bind(win), fetch: fakeFetch };
       new Function(...Object.keys(env), bootSrc ?? "")(...Object.values(env));
       const mb = (win as unknown as { __mb: unknown }).__mb;
       new Function("window", "document", "__mb", appSrc ?? "")(win, win.document, mb);
@@ -693,7 +693,7 @@ describe("the installable package", () => {
     it("outside Mini, fails with words instead of hanging", async () => {
       vi.useFakeTimers();
       try {
-        boot(appDraft(page(WEATHER)));
+        boot(appDraft(page(WEATHER)), win);
         await vi.advanceTimersByTimeAsync(5200);
         expect(win.document.getElementById("out")?.textContent).toMatch(/^Sorry: /);
         expect(calls).toEqual([]);

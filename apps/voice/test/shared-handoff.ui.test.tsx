@@ -17,7 +17,7 @@ vi.mock("@mini/sdk", async (original) => {
   const over: Record<string, unknown> = {
     kv: { get: async (k: string) => frame.kv.get(k), set: async (k: string, v: unknown) => { frame.kv.set(k, v); }, delete: async (k: string) => { frame.kv.delete(k); } },
     on: () => () => {}, activities: { onOpen: () => () => {} }, cap: async () => [], invoke: async () => ({ status: "denied" }), activeInterval: () => () => {},
-    ui: { setTitle: () => {}, toast: () => {}, toastError: () => {}, openView: () => {} }, context: { workspace: "acct/ws_team" },
+    ui: { setTitle: () => {}, toast: () => {}, toastError: () => {}, openView: () => {} }, context: { workspace: "acct/ws_team" }, view: null,
     shared: {
       show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(frame.shown.at(-1) ?? null)) frame.shown.push(item); },
       onOpen: (f: (key: string) => unknown) => { frame.openers.add(f); if (frame.waiting) { const k = frame.waiting; frame.waiting = ""; f(k); } return () => { frame.openers.delete(f); }; },
@@ -57,7 +57,7 @@ afterEach(async () => { await act(() => render(null, root)); document.body.textC
 it("names a handoff only while it is open and everyone there has it", async () => {
   const kim = await teammate(); await kim.share("k1", CONTENT);
   const c = await show(scopeOf("Sam"));
-  await press("Team debrief"); expect(named()).toBeNull();
+  await press("Debrief"); expect(named()).toBeNull();
   await press("Friday notes"); expect(named()).toEqual({ key: KEY, title: "Friday notes" });
   await press("All handoffs"); expect(named()).toBeNull();
   // One that waits for a connection is still this person's alone.
@@ -66,8 +66,8 @@ it("names a handoff only while it is open and everyone there has it", async () =
   await press("Share with the workspace"); await press("Debrief "); expect(named()).toBeNull();
   await act(() => net.connect(true)); await settled();
   expect(named()?.key).toMatch(/^h~usr_sam~/);
-  await press("Talk to Mini"); expect(named()).toBeNull();
-  await press("Team debrief"); await press("Friday notes");
+  await press("Talk"); expect(named()).toBeNull();
+  await press("Debrief"); await press("Friday notes");
   await act(async () => { await kim.stop(KEY); }); await settled(); expect(named()).toBeNull();
   await act(async () => { await kim.share("k1", CONTENT); }); await settled(); expect(named()?.key).toBe(KEY);
   c.setScope(PERSONAL); expect(named()).toBeNull(); // at once, before anything is drawn again
@@ -87,7 +87,7 @@ it("opens the one Mini asks for, also when it asked before the room was open, an
 it("opens over a draft and gives it back as it was", async () => {
   const kim = await teammate(); await kim.share("k1", CONTENT);
   await show(scopeOf("Sam"));
-  await press("Team debrief"); await write("The train is late. Who has the keys?"); await press("Make a draft");
+  await press("Debrief"); await write("The train is late. Who has the keys?"); await press("Make a draft");
   const title = () => root.querySelector<HTMLInputElement>(".deb-draft .mini-field input, .deb-draft input");
   await act(() => { const t = title(); if (!t) throw new Error("no title"); t.value = "My half written title"; t.dispatchEvent(new Event("input", { bubbles: true })); });
   await askFor(KEY);
@@ -103,7 +103,7 @@ it("opens over a draft and gives it back as it was", async () => {
 it("waits while the person records, and never hides that", async () => {
   const kim = await teammate(); await kim.share("k1", CONTENT);
   await show(scopeOf("Sam"));
-  await press("Team debrief"); await press("Record a debrief"); await askFor(KEY);
+  await press("Debrief"); await press("Record a debrief"); await askFor(KEY);
   expect(said()).toContain("Only this view is recording"); expect(said()).toContain("The handoff you asked for opens when your own is ready."); expect(named()).toBeNull();
   await press("Stop and make a draft"); await act(() => debrief.stop()); await settled();
   expect(said()).toContain("Friday notes"); await press("Back to your draft");

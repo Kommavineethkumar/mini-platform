@@ -51,7 +51,7 @@ try {
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(`[console] ${m.text()}`); });
   await page.goto(`${host.url}/`);
   await page.getByRole("button", { name: "Quick start" }).first().click();
-  await page.getByRole("button", { name: "Open Dashboard" }).first().click();
+  await page.getByRole("button", { name: "Just look around" }).first().click();
   await page.waitForTimeout(1500);
 
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);

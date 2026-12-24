@@ -51,8 +51,9 @@ earlier version is kept and a note saved meanwhile is read again, never written 
 **Shared notes are left alone.** A team's notes live in the team's room, which no worker reads. They are neither listed nor changed,
 so a path of the person's workspace cannot reach a team this way. Notes in Trash are left as they are too.
 
-**Recipes** (`apps/recipes/src/fileUses.ts`): routines whose saved answers to a file or folder question name it. Words that only look like
-a path stay. The schedule is not touched.
+**Recipes** (`apps/recipes/src/fileUses.ts`): routines whose saved answers to a file or folder question name it, and the ones that wait for a file
+to arrive in it: Mini is told to watch the folder where it is now. Words that only look like a path stay. The time it runs at is not
+touched.
 
 **Canvas** is not among them. What it keeps of a file is spread over a board's own document, which only an open board can
 change, and two lists on the device that an open board also writes, and it has no way yet to open a board at a shape from outside.

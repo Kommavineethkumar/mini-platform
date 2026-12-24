@@ -82,6 +82,24 @@ The Browser also reads a tab once as the person leaves it, so a tab that falls a
 
 No permission was added for any of this.
 
+## Picked on the page
+
+The shortest way to a card starts on the page itself: **Make a live card from parts of this page…** in the Browser's More menu, or **Make a live card from this…** in a page's right-click menu, which takes the part under the pointer (or around the selected words) at once. The right-click row is there where Mini draws that menu itself, on pages of the Chromium engine; other pages show their engine's own menu. **Pick parts of the page** in the card dialog starts the same.
+
+1. **Click the parts.** Each is outlined and numbered. A click on one lets it go, ↑ or Wider takes the part around the last one, and a wider part stands in place of those inside it. Four at most. A field people type in is refused, with the reason.
+2. **Say what the card should show, if you like.** A bar above the page names the parts and has one box. It stands above the page, never over it.
+3. **Make card**, or **Ask the agent** once there are words. The dialog opens with the card filled in. Only Save keeps it.
+
+Without words nothing leaves the device: the parts are the card, in the page's own look, named after the page. If the page has a card already, the parts join it.
+
+With words, the agent chooses among the pieces of the picked parts (`core/cardAsk.ts`):
+
+- The press sends the site, the person's words and what up to 40 pieces of those parts say, 160 characters each, to `agent.ask.v1`, reading only and in one step. The bar says so, that it uses some of the person's usage, and that the chat stays in the Agent.
+- The answer is numbers of that list, short names for them, a name for the card and which look. Anything else counts as no answer, so a card can't come to show something outside the parts the person picked.
+- With no Agent, no model, or no answer in 40 seconds, the card is made of the parts as they were picked, and the dialog says that.
+
+Picking knows nothing about cards (`apps/browser/src/partsPicker.ts`, `core/partsPicker.ts`), so other features can use it. The outlines are one element that takes no clicks. They go when the pick ends, when the page moves on or another tab comes to the front, and by themselves after eight seconds without a word from the Browser. One pick runs at a time.
+
 ## Describe a card to the agent
 
 The dialog also takes words, like "order status and delivery day". Ask the agent puts them in the Agent as a draft the person sends. The agent reads the tab the way it reads any tab of the person's (asked once per task), then calls `browser.card.suggest.v1` with a label and the exact words the page shows for each part, or the first and last words of a larger part such as a panel. The Browser looks those words up on the page and opens the dialog filled in, marked as the agent's suggestion.

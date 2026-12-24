@@ -6,6 +6,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import costsManifest from "../../sharedcosts/manifest.json";
+import { tripAsked } from "../../sharedcosts/src/trip";
+import costsWorker from "../../sharedcosts/src/worker";
 import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
@@ -52,8 +55,8 @@ async function type(label: string, value: string) {
   return el;
 }
 const key = async (el: Element | null, k: string, more: KeyboardEventInit = {}) => { await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await settle(20); };
-const text = () => root.textContent?.replace(/\u00a0/g, " ") ?? "";
-const part = (title: string) => root.querySelector(`section[aria-label="${title}"]`)?.textContent?.replace(/\u00a0/g, " ") ?? "";
+const text = () => root.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ") ?? "";
+const part = (title: string) => root.querySelector(`section[aria-label="${title}"]`)?.textContent?.replace(/\u00a0/g, " ").replaceAll(" · , ", " · ") ?? "";
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const save = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(20); };
 const focused = () => nameOf(document.activeElement ?? root);
@@ -163,13 +166,13 @@ describe("the plan", () => {
   it("adds line after line under a day, by keyboard", async () => {
     await mount({ trip: await tuscany() });
     expect(text()).toContain("Press Add beside a day");
-    await press("Add to Sat 15 May");
-    await type("Add to Sat 15 May", "13:00 lunch"); await key(document.activeElement, "Enter");
+    await press("Add to Saturday 15 May");
+    await type("Add to Saturday 15 May", "13:00 lunch"); await key(document.activeElement, "Enter");
     expect(document.activeElement?.tagName).toBe("INPUT");
-    await type("Add to Sat 15 May", "9:30 train to Pisa"); await key(document.activeElement, "Enter");
-    expect(part("Sat 15 May")).toMatch(/09:30Train to Pisa.*13:00Lunch/);
+    await type("Add to Saturday 15 May", "9:30 train to Pisa"); await key(document.activeElement, "Enter");
+    expect(part("Saturday 15 May")).toMatch(/09:30Train to Pisa.*13:00Lunch/);
     await key(document.activeElement, "Escape");
-    expect(focused()).toBe("Add to Sat 15 May");
+    expect(focused()).toBe("Add to Saturday 15 May");
     expect(document.querySelector("input")).toBeNull();
   });
   it("moves an item by menu, by keyboard and to Ideas, with a way back", async () => {
@@ -177,18 +180,18 @@ describe("the plan", () => {
     await run("trips.plan.add.v1", { trip: id, text: "Uffizi", day: "2027-05-15" });
     await mount({ trip: id });
     await press("More for Uffizi"); await press("Move to Sun 16 May");
-    expect(part("Sun 16 May")).toContain("Uffizi");
+    expect(part("Sunday 16 May")).toContain("Uffizi");
     expect(focused()).toBe("Uffizi");
     await key(document.activeElement, "ArrowUp", { altKey: true });
-    expect(part("Sat 15 May")).toContain("Uffizi");
+    expect(part("Saturday 15 May")).toContain("Uffizi");
     await press("More for Uffizi"); await press("Move to another day…"); await press("Fri 21 May");
-    expect(part("Fri 21 May")).toContain("Uffizi");
+    expect(part("Friday 21 May")).toContain("Uffizi");
     await press("More for Uffizi");
     expect(has("Move to Sat 22 May")).toBe(false);
     await press("Move to Ideas");
     expect(part("Ideas")).toContain("Uffizi");
     await press("Undo"); // the newest message is on top
-    expect(part("Fri 21 May")).toContain("Uffizi");
+    expect(part("Friday 21 May")).toContain("Uffizi");
   });
   it("edits in a form, and gives the keyboard to the next row after a delete", async () => {
     const id = await tuscany();
@@ -197,19 +200,19 @@ describe("the plan", () => {
     await press("10:00Uffizi");
     await type("Note", "Door 1"); await type("Time", "11:00");
     await save();
-    expect(part("Sat 15 May")).toContain("11:00UffiziDoor 1");
+    expect(part("Saturday 15 May")).toContain("11:00UffiziDoor 1");
     await press("More for Uffizi"); await press("Delete");
-    expect(part("Sat 15 May")).not.toContain("Uffizi");
+    expect(part("Saturday 15 May")).not.toContain("Uffizi");
     expect(focused()).toBe("More for Lunch");
   });
   it("opens at today while the trip is on, with the days before it folded", async () => {
     const id = await tuscany("2027-05-03", "2027-05-08");
     await run("trips.plan.add.v1", { trip: id, text: "Arrive", day: "2027-05-03" });
     await mount({ trip: id });
-    expect(part("Wed 5 May")).toContain("Today");
+    expect(part("Wednesday 5 May")).toContain("Today");
     const fold = button("2 earlier days");
     expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(root.querySelector('section[aria-label="Mon 3 May"]')?.closest("[hidden]")).not.toBeNull();
+    expect(root.querySelector('section[aria-label="Monday 3 May"]')?.closest("[hidden]")).not.toBeNull();
   });
   it("keeps what falls outside new dates, and offers to move it", async () => {
     const id = await tuscany();
@@ -221,7 +224,7 @@ describe("the plan", () => {
     expect(part("Outside these dates")).toContain("Lucca20 May");
     expect(document.body.textContent).toContain("Outside the new dates: 1 thing");
     await press("Move Lucca to another day"); await press("Mon 17 May");
-    expect(part("Mon 17 May")).toContain("Lucca");
+    expect(part("Monday 17 May")).toContain("Lucca");
     expect(text()).not.toContain("Outside these dates");
   });
   it("takes the plan along when the whole trip moves, and says so first", async () => {
@@ -234,14 +237,14 @@ describe("the plan", () => {
     expect(field("Last day").value).toBe("2027-06-04"); // as long as it was
     expect(dialog()?.textContent).toContain("1 thing on the plan goes 14 days later. Bookings keep their dates.");
     await save();
-    expect(part("Sat 29 May")).toContain("10:15Train");
+    expect(part("Saturday 29 May")).toContain("10:15Train");
     await press("Undo");
-    expect(part("Sat 15 May")).toContain("10:15Train");
+    expect(part("Saturday 15 May")).toContain("10:15Train");
     // One day more in front is not another trip: the plan stays, unless the person says so.
     await press("More"); await press("Edit trip…"); await type("First day", "2027-05-13");
     expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
     await save();
-    expect(part("Sat 15 May")).toContain("10:15Train");
+    expect(part("Saturday 15 May")).toContain("10:15Train");
   });
   it("copies the plan as text, with codes only when ticked", async () => {
     const id = await tuscany();
@@ -263,7 +266,7 @@ describe("the plan", () => {
     expect(field("First day").value).toBe("2027-05-14");
     await save();
     expect(text()).toContain("In 9 days · 14 to 16 May");
-    expect(part("Sat 15 May")).toContain("Uffizi");
+    expect(part("Saturday 15 May")).toContain("Uffizi");
   });
 });
 
@@ -281,7 +284,7 @@ describe("bookings", () => {
     expect(copied).toEqual(["HX7K2P"]);
     expect(button("Copy the code of Hotel Giotto").textContent).toBe("Copied");
     await act(async () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')][0]?.click()); await settle(20);
-    expect(part("Fri 14 May")).toContain("Booking · Check in · Code HX7K2P");
+    expect(part("Friday 14 May")).toContain("Booking · Check in · Code HX7K2P");
     expect(has("More for Hotel Giotto")).toBe(false);
     await press("15:00Hotel Giotto");
     expect(focused()).toBe("Hotel Giotto");
@@ -338,7 +341,7 @@ describe("packing", () => {
     await press("Beach");
     await press("Add 3");
     expect(text()).toMatch(/0 of 3\d packed/);
-    expect(part("Clothes")).toContain("Underwear, × 8");
+    expect(part("Clothes")).toContain("Underwear, 8× 8");
     expect(part("Clothes")).toContain("Swimwear");
     await press("Undo");
     expect(text()).toContain("Nothing on the packing list yet");
@@ -365,7 +368,7 @@ describe("packing", () => {
     await mount({ trip: await tuscany(), tab: "packing" });
     await press("Write my own");
     await type("Add to Clothes", "3 socks"); await key(document.activeElement, "Enter");
-    expect(part("Clothes")).toContain("Socks, × 3");
+    expect(part("Clothes")).toContain("Socks, 3× 3");
     await type("Add to Clothes", "Socks"); await key(document.activeElement, "Enter");
     expect(part("Clothes")).toContain("“Socks” is on the list already.");
     expect(field("Add to Clothes").value).toBe("Socks");
@@ -432,6 +435,69 @@ describe("Schedule", () => {
   });
 });
 
+describe("Shared costs", () => {
+  // The other app as its own worker answers, so that what is sent and read here fits it.
+  let costs: ReturnType<typeof createTestHost>, id = "";
+  const theirs = <T = { group: { id: string } }>(action: string, input: unknown) => costs.run<T>(costsWorker, `sharedcosts.${action}.v1`, input);
+  const asked = () => { const { params, ...to } = shell.openView.mock.lastCall?.[0] ?? {}; expect(to).toEqual({ app: "dev.mini.sharedcosts", view: "main" }); return params; };
+  beforeEach(async () => {
+    costs = createTestHost({ manifest: costsManifest, now: new Date(2027, 4, 5, 10) });
+    const own = shell.call;
+    shell.call = (action, input) => (action.startsWith("sharedcosts.") ? costs.run(costsWorker, action, input) : own(action, input));
+    shell.apps = [{ id: "dev.mini.sharedcosts" }];
+    id = await tuscany();
+  });
+  it("is not spoken of when it is not here, and the plan stands in for the tab", async () => {
+    shell.apps = [{ id: "dev.mini.sharedcosts", enabled: false }];
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto" });
+    await mount({ trip: id, tab: "costs" });
+    expect(has("Costs")).toBe(false);
+    expect(text()).toContain("Fri 14 May");
+    await press("Bookings"); await press("More for Hotel Giotto");
+    expect(has("Add its cost")).toBe(false);
+  });
+  it("starts the trip's group there, and shows what it holds from then on", async () => {
+    await mount({ trip: id, tab: "costs" });
+    expect(text()).toContain("Split what this trip costs");
+    await press("Start the costs");
+    expect(tripAsked(asked())).toEqual({ id, name: "Tuscany", people: [] });
+    const { group } = await theirs("group.add", { name: "Tuscany", people: ["Asha"], currency: "EUR", trip: id });
+    await theirs("group.add", { name: "Flat", people: ["Ben"], currency: "EUR" });
+    await theirs("cost.add", { group: group.id, what: "Dinner", amount: "80", date: "2027-05-04" });
+    await theirs("cost.add", { group: "Flat", what: "Rent", amount: "900" });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(20);
+    expect(text()).toContain("€80");
+    expect(text()).toContain("1 cost");
+    expect(text()).toContain("You get back €40");
+    expect(text()).toContain("Only you see these costs");
+    expect(part("Latest")).toContain("Dinner");
+    expect(root.querySelector('section[aria-label="Latest"] h2')).not.toBeNull();
+    expect(text()).not.toMatch(/Rent|€900/);
+    await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
+    await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
+  });
+  it("sends what a booking was for and its day, and nothing else of it", async () => {
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", code: "HX7K2P", phone: "+39 055 1", place: "Via Roma 6", note: "Ask for Luca" });
+    await run("trips.booking.add.v1", { trip: id, type: "flight", title: "Flight to Pisa", from: "2027-05-01" });
+    await mount({ trip: id, tab: "bookings" });
+    // Its day is still to come: what was paid was paid before it.
+    await press("More for Hotel Giotto"); await press("Add its cost");
+    expect(asked()).toEqual({ forTrip: { id, name: "Tuscany", people: [], cost: { what: "Hotel Giotto" } } });
+    await press("More for Flight to Pisa"); await press("Add its cost");
+    expect(tripAsked(asked())?.cost).toEqual({ what: "Flight to Pisa", date: "2027-05-01" });
+  });
+  it("says when the costs could not be read, and reads them again", async () => {
+    const call = shell.call;
+    shell.call = (action, input) => (action.startsWith("sharedcosts.") ? Promise.reject(new Error("Shared costs did not answer.")) : call(action, input));
+    await mount({ trip: id, tab: "costs" });
+    expect(text()).toContain("The costs could not be read");
+    expect(text()).toContain("Shared costs did not answer.");
+    shell.call = call;
+    await press("Try again");
+    expect(text()).toContain("Split what this trip costs");
+  });
+});
+
 describe("text from another app", () => {
   const picked = (label: string) => (field(label) as unknown as HTMLSelectElement).selectedOptions[0]?.textContent;
   const MAIL = "Your booking at Hotel Giotto is confirmed.\nCheck-in: 14 May 2027, 15:00\nCheck-out: 17 May 2027, 11:00\nBooking reference: HX7K2P";
@@ -481,7 +547,7 @@ describe("what moves", () => {
     expect(new Set(before).size).toBe(3);
     const was = row();
     await press("More for Climb the tower"); await press("Move to Sat 15 May");
-    expect(part("Sat 15 May")).toContain("Climb the tower");
+    expect(part("Saturday 15 May")).toContain("Climb the tower");
     expect(row()).toBe(was);
   });
   it("leaves the trips on screen while one is read, and settles it into place", async () => {

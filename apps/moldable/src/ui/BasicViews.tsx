@@ -65,6 +65,12 @@ export function Cell({ table, column, cell }: { table: Pick<Spec<"table">, "bars
   );
 }
 
+/** Which columns hold numbers: they read down their right edge, the name above it. */
+export const numberColumns = ({ columns, rows }: Pick<Spec<"table">, "columns" | "rows">): boolean[] => columns.map((_, i) => {
+  const cells = rows.slice(0, 50).map((r) => r.cells[i] ?? "").filter(Boolean);
+  return cells.length > 0 && cells.every((c) => /^-?[\d.,]*\d$/.test(c));
+});
+
 /** A table this long gets a search field over it. */
 const FILTER_FROM = 8;
 
@@ -94,8 +100,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
   const roving = useRoving(Math.min(max ?? limit, rows.length), "tbody tr.mo-item");
   const cycle = (col: number) => setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null);
   const shown = sorted.slice(0, max ?? limit);
-  // A column of numbers reads down its right edge, its name above it.
-  const nums = useMemo(() => columns.map((_, i) => { const cells = every.slice(0, 50).map((r) => r.cells[i] ?? "").filter(Boolean); return cells.length > 0 && cells.every((c) => /^-?[\d.,]*\d$/.test(c)); }), [columns, every]);
+  const nums = useMemo(() => numberColumns({ columns, rows: every }), [columns, every]);
   const line = (row: Spec<"table">["rows"][number], i: number) => (
     <tr {...roving.item(i)} class={`mo-item${toneClass(row.tone)}`} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
       {row.cells.map((cell, k) => <td class={nums[k] ? "mo-num" : undefined}>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}

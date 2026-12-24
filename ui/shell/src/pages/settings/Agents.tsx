@@ -36,7 +36,7 @@ export function Agents(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one" />
+      <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one." />
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button onClick={() => props.navigate("requests")}>Open requests</Button>} />
         <div class="set-list">

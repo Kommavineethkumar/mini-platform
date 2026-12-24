@@ -9,12 +9,14 @@ it("marks the chosen mode as selected and switches on click", async () => {
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<ModeNav section="live" onSection={onSection} />, root));
   expect(root.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Voice mode");
-  const [talk, debrief] = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
-  expect([talk.textContent, debrief.textContent]).toEqual(["Talk to Mini", "Team debrief"]);
+  const [talk, read, debrief] = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+  expect([talk.textContent, read.textContent, debrief.textContent]).toEqual(["Talk", "Read aloud", "Debrief"]);
   expect([talk.getAttribute("aria-selected"), debrief.getAttribute("aria-selected")]).toEqual(["true", "false"]);
   act(() => debrief.click());
   expect(onSection).toHaveBeenCalledWith("debrief");
   await act(() => render(<ModeNav section="debrief" onSection={onSection} />, root));
   expect([talk.getAttribute("aria-selected"), debrief.getAttribute("aria-selected")]).toEqual(["false", "true"]);
+  await act(() => render(<ModeNav section="live" reading onSection={onSection} />, root));
+  expect(read.textContent?.trim()).toBe("Read aloud, reading now");
   await act(() => render(null, root)); root.remove();
 });

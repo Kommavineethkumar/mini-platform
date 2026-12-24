@@ -21,6 +21,7 @@ async function run(kv: Record<string, unknown>, o: { input?: unknown; actor?: Ac
   const cap = async (c: string, op: string, args: Record<string, unknown>) => {
     if (c !== "storage.kv") return {};
     reads++;
+    if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => Object.hasOwn(kv, k)).map((k) => [k, kv[k]])) };
     return op === "list" ? { keys: Object.keys(kv).filter((k) => k.startsWith(String(args.prefix))) } : { value: kv[String(args.key)] };
   };
   const ctx = { actor: o.actor ?? app("dev.mini.focus"), ...(o.task ? { task: o.task } : {}), context: o.context ?? team, settings: {}, cap, invoke: async () => undefined, log: () => {} } as never;
@@ -41,7 +42,8 @@ const kv = {
   [`${ONLY_ME}/e/oldriver`]: saved({ title: "An older block", notes: PLANNED_NOTE }),
   [`${ONLY_ME}/e/badtag`]: { value: { ...event({ title: "Bad tag" }), ...forTask("a b") }, seq: 1 },
   // Set aside for another app's task: that is between the person and that app.
-  [`${ONLY_ME}/e/another`]: saved({ title: "Another app's", about: { app: "dev.mini.notes", task: "n1", title: "A note" } }),
+  [`${ONLY_ME}/e/another`]: saved({ title: "Another app's", about: { app: "com.example.lists", task: "n1", title: "A note" } }),
+  [`${ONLY_ME}/e/canvas`]: saved({ title: "Another, a shape on Canvas", about: { app: "dev.mini.canvas", task: "go=ab12:3&ws=ws1", title: "A shape" } }),
   [`${ONLY_ME}/e/gone`]: { tomb: true, seq: 3 },
   // Someone else's event with a task on it, however it came there, is not the person's own time.
   [`${TEAM}/e/shared`]: saved({ title: "Shared with a tag", ...forTask("t2") }),
@@ -100,6 +102,14 @@ describe("the person's time blocks", () => {
     expect(out?.blocks).toHaveLength(1);
     expect(out).not.toHaveProperty("incomplete");
     expect((await run(many(2001))).out?.incomplete).toBe(true);
+  });
+
+  it("made for to-dos in Notes are told to Focus and the person alone, with each to-do's note and words", async () => {
+    const quick = { [`${ONLY_ME}/e/q`]: saved({ title: "2 quick things", start: at(5, 9), end: at(5, 9, 30), about: { app: "dev.mini.notes", task: "n1", title: "Call the florist", also: [{ task: "n2", title: "Pay the deposit" }, { task: 7, title: "Broken" }] as never } }) };
+    const block = { id: "q", title: "2 quick things", start: at(5, 9), end: at(5, 9, 30), day: "2024-02-05", todos: [{ noteId: "n1", text: "Call the florist" }, { noteId: "n2", text: "Pay the deposit" }] };
+    for (const actor of [app("dev.mini.focus"), { kind: "user" } as Actor]) expect((await run(quick, { actor })).out?.blocks).toEqual([block]);
+    for (const actor of [app("dev.mini.teamboard"), app("dev.mini.checkin")]) expect((await run(quick, { actor })).out?.blocks).toEqual([]);
+    expect((await run(quick, { actor: { kind: "agent", agentId: "a1" } as unknown as Actor })).error?.code).toBe("forbidden");
   });
 
   it("a block that repeats for a task is there each day, with its task", async () => {

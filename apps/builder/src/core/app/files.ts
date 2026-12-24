@@ -6,7 +6,8 @@
 // behind, and it goes the next day the app opens once no record names it any more, so Undo still finds it.
 //
 // `fileKeeper` is serialised into the page with `toString()`: it may not reference anything outside its own body.
-import type { AppRecord, TableSpec, Trouble } from "./records";
+import type { AppRecord, TableSpec } from "./records";
+import type { SaveQueue } from "./saving";
 
 /** kv prefix of a file's content, a data address in pieces: `fl:<id>:<0, 1, 2>`. */
 export const FILE_PREFIX = "fl:";
@@ -38,11 +39,9 @@ export const hasFiles = (tables: readonly TableSpec[]): boolean => tables.some((
 type FileHost = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null;
 
 /** What keeps the files of the page's records. */
-export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_LIMITS, newId: () => string, trouble: Trouble) {
+export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_LIMITS, newId: () => string, queue: SaveQueue) {
   /** Read from the person's disk, and not yet named by a saved record. */
   const waiting = new Map<string, string>();
-  /** On their way to storage: still answered from here. */
-  const going = new Map<string, string>();
   const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
 
   const read = (file: Blob) =>
@@ -75,22 +74,13 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
     });
   const bytesOf = (address: string) => Math.floor(((address.length - address.indexOf(",") - 1) * 3) / 4);
 
-  const save = (id: string, tries: number) => {
-    const address = going.get(id);
-    if (address === undefined) return;
-    const pieces: Record<string, string> = {};
-    for (let i = 0; i * limits.piece < address.length; i++) pieces[`${prefix}${id}:${i}`] = address.slice(i * limits.piece, (i + 1) * limits.piece);
-    void call("setMany", { entries: pieces }).then(
-      () => {
-        going.delete(id);
-        trouble(`file:${id}`, null);
-      },
-      (err: unknown) => {
-        trouble(`file:${id}`, "save", err);
-        setTimeout(() => save(id, tries + 1), Math.min(30_000, 1000 * 2 ** tries));
-      },
-    );
-  };
+  /** On its way to storage, or waiting to be tried again: still answered from here. */
+  const going = (id: string): string =>
+    queue
+      .held(`${prefix}${id}:`)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([, piece]) => String(piece))
+      .join("");
 
   return {
     /** `mini.keepFile`: the note of a file the person picked or dropped, for a record's `file` field. */
@@ -119,22 +109,23 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
     url: async (kept: unknown): Promise<string> => {
       const id = kept && typeof kept === "object" ? (kept as { id?: unknown }).id : kept;
       if (typeof id !== "string" || !id) throw new Error("There is no file here.");
-      const here = waiting.get(id) ?? going.get(id);
+      const here = waiting.get(id) || going(id);
       if (here) return here;
       const pieces = ((await call("getPrefix", { prefix: `${prefix}${id}:`, limit: 10 })) as { entries?: Array<{ key: string; value: unknown }> } | null)?.entries ?? [];
       const saved = pieces.sort((a, b) => (a.key < b.key ? -1 : 1)).map((p) => String(p.value)).join("");
       if (!saved.startsWith("data:")) throw new Error("This file is not on this computer. It stays with the person who added it.");
       return saved;
     },
-    /** A record was saved: its files go to storage. */
+    /** A file that came with a copy of the records: it is written when a record that names it is saved. */
+    put: (id: string, address: string) => void waiting.set(id, address),
+    /** A record is saved: its files go to storage, before it does. */
     saved: (t: TableSpec, r: AppRecord) => {
       for (const f of t.fields) {
         const id = f.type === "file" ? (r[f.name] as { id?: unknown } | null)?.id : undefined;
         const address = typeof id === "string" ? waiting.get(id) : undefined;
         if (typeof id !== "string" || address === undefined) continue;
         waiting.delete(id);
-        going.set(id, address);
-        save(id, 0);
+        for (let i = 0; i * limits.piece < address.length; i++) queue.put(`${prefix}${id}:${i}`, address.slice(i * limits.piece, (i + 1) * limits.piece));
       }
     },
     /** Takes away the files no record names. Never while the workspace shares the records, or ever did: some are not here to ask. */

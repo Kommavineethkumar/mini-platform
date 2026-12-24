@@ -8,14 +8,14 @@ const RANK = { nameStart: 0, nameWord: 1, name: 2, nickname: 3, other: 5, about:
 /** What is searched, folded once per person and search. */
 interface Row { name: string; nameWords: string[]; nickname: string; others: string[]; digits: string[]; phones: string[]; about: string }
 
-const rowOf = (c: Contact): Row => ({
+const rowOf = (c: Contact, named = ""): Row => ({
   name: fold(c.name).trim(),
   nameWords: nameWords(c.name),
   nickname: fold(c.nickname ?? ""),
   others: [c.company ?? "", c.role ?? "", ...c.tags, ...c.emails.map((d) => d.value), ...c.addresses.map((d) => d.value)].map(fold),
   digits: c.phones.map((d) => plainDigits(d.value).replace(/\D/g, "")),
   phones: c.phones.map((d) => d.value),
-  about: fold(c.about ?? ""),
+  about: fold(named ? `${c.about ?? ""}\n${named}` : c.about ?? ""),
 });
 
 /** Where a word is found, or -1. A starting match beats one inside by one. */
@@ -48,8 +48,9 @@ function rankNumber(row: Row, parts: string[]): number {
 /**
  * People who match every word typed, best first: names that start with it, then names with a word that does, then names that hold
  * it, then the rest of the card, and what is written about them last. Equals are in name order. Nothing typed is everyone.
+ * `named`: for people connected to someone who has no card, those names. They are found like what is written about them.
  */
-export function findPeople(people: readonly Contact[], query: string): Contact[] {
+export function findPeople(people: readonly Contact[], query: string, named?: ReadonlyMap<string, string>): Contact[] {
   const all = byName(people);
   const typed = plainDigits(fold(query.slice(0, 200))).trim();
   const words = typed.split(/\s+/).map((w) => w.replace(/^[,;"'“”#]+|[,;"'“”]+$/g, "")).filter(Boolean);
@@ -64,7 +65,7 @@ export function findPeople(people: readonly Contact[], query: string): Contact[]
   }
   const found: { person: Contact; score: number }[] = [];
   for (const person of all) {
-    const row = rowOf(person);
+    const row = rowOf(person, named?.get(person.id));
     let score = row.name.startsWith(words.join(" ")) ? -1 : 0;
     for (const unit of units) {
       const at = Array.isArray(unit) ? rankNumber(row, unit) : rankOf(row, unit);

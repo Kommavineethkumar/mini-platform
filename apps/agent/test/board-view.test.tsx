@@ -120,6 +120,8 @@ function stub(settings: Record<string, unknown>) {
   const calls: { action: string; input: unknown }[] = [];
   const notes: string[] = [];
   let gate: Promise<void> | undefined;
+  /** What the model does, turn by turn; when it is used up, it says "On it." */
+  const script: unknown[][] = [];
   const canvas = { answer: (action: string, _input: unknown): unknown => (action === APPLY_ACTION ? { applied: true, frame: "f1", link: LINK } : { frames: [] }), status: "ok" };
   // The run reaches Canvas through whichever route the platform picks (the SDK's invoke, the capability when the run
   // carries a mode, or the host's HTTP route when the chat is scoped): all three end in this one fake.
@@ -153,7 +155,7 @@ function stub(settings: Record<string, unknown>) {
       if (cap === "actions.invoke" && op === "invoke") return act(arg.action, arg.input);
       return { actions: [] };
     },
-    capStream: async function* () { if (gate) await gate; yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    capStream: async function* () { if (gate) await gate; const turn = script.shift(); if (turn) { yield* turn; return; } yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] },
     activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast(t: string) { notes.push(t); }, toastError(t: string) { notes.push(t); }, openView(v: unknown) { views.push(v); } },
@@ -161,7 +163,7 @@ function stub(settings: Record<string, unknown>) {
   };
   /** Hold the model's reply, so the run stays going until `release()`. */
   const hold = () => { let release!: () => void; gate = new Promise<void>((r) => { release = r; }); return () => { gate = undefined; release(); }; };
-  return { mini, data, views, calls, canvas, hold, notes };
+  return { mini, data, views, calls, canvas, hold, notes, script };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -253,6 +255,25 @@ describe("Live board: the Agent's view", () => {
     await c.session.idle();
     expect(c.state.conv?.canvas).toBe(false);
     expect(side(await show(c))).toBe("Chat");
+  });
+
+  it("asking for a drawing in words does what the switch does, and the board opens by itself", async () => {
+    const { c, views, script } = await boot({ labsLiveBoard: true });
+    await act(async () => { pick(await show(c), "Canvas").click(); });
+    await c.send("Hello");
+    await c.session.idle();
+    await act(async () => { pick(await show(c), "Chat").click(); });
+    await until(() => c.state.conv?.canvas === false);
+
+    script.push([{ type: "tool_use", id: "t1", name: "board_open", input: {} }, { type: "done", stopReason: "tool_use" }]);
+    script.push([{ type: "tool_use", id: "t2", name: "board_draw", input: { board: { title: "An index", goal: "Learn how an index finds a row", picture: { title: "One query", parts: [{ id: "q", kind: "part", title: "A query" }], links: [] } } } }, { type: "done", stopReason: "tool_use" }]);
+    await c.send("Draw how a database index works, I want to learn it");
+    await until(() => !!stripRun(c.state)?.liveBoard?.frame);
+    await c.session.idle();
+    expect(stripRun(c.state)?.liveBoard).toMatchObject({ on: true, startedBy: "person" });
+    expect(c.state.conv?.canvas).toBe(true);
+    expect(side(await show(c))).toBe("Canvas");
+    expect(c.openBoard(lastRun(c).id, true) || views.length > 0).toBe(true);
   });
 
   it("Chat keeps a task off the board even when the setting draws every task", async () => {
