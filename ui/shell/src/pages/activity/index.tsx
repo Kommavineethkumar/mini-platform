@@ -27,7 +27,7 @@ import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventSummaryShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, isNewer, kindLabel, mergeEvents, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isNewer, kindLabel, mergeEvents, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 
@@ -155,6 +155,7 @@ export function ActivityPage(props: PageProps) {
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
+  const gridTitles = useMemo(() => heatTitles(stats.data?.days ?? []), [stats.data?.days]);
   const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
   const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) : undefined), [all, sel]);
   // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
@@ -203,7 +204,7 @@ export function ActivityPage(props: PageProps) {
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
-            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
+            <div style={{ marginTop: "var(--sp-3)" }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Grants decided</div>
@@ -243,10 +244,10 @@ export function ActivityPage(props: PageProps) {
                 }} /> },
                 { key: "what", title: "What", render: (e) => <Kept e={e} deps={whatDeps} draw={(e) => {
                   const call = callsShown ? callOf(e) : null;
-                  if (!call) return <span title={eventSummaryShown(e)}>{eventSummaryShown(e)}</span>;
+                  if (!call) return <span title={eventWhatShown(e)}>{eventWhatShown(e)}</span>;
                   return (
                     <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                      <span title={eventSummaryShown(e)}>{eventSummaryShown(e)}</span>
+                      <span title={eventWhatShown(e)}>{eventWhatShown(e)}</span>
                       <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{callLineShown(call.line)}</code>
                     </span>
                   );
@@ -261,7 +262,7 @@ export function ActivityPage(props: PageProps) {
       </Body>
 
       {selected && (
-        <Sheet title={eventSummaryShown(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
+        <Sheet title={eventWhatShown(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
           footer={<>
             <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule…</Button>
             {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}

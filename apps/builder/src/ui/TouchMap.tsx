@@ -8,7 +8,8 @@ import { codeLines, draftAreas, plainLines, summaryLine, tileWords } from "../co
 import type { Draft } from "../core/types";
 
 export function TouchMap({ draft }: { draft: Draft }) {
-  const used = usedCapabilities(draft.files.worker, draft.files.view);
+  // An app made in the chat is read from its own page (`appCapabilities`), so what it asks is what it uses; its draft's files are the blueprint's.
+  const used = draft.app ? draft.capabilities.map((c) => c.id) : usedCapabilities(draft.files.worker, draft.files.view);
   const areas = draftAreas(draft.capabilities, used);
   const name = draft.name.trim() || "The app";
   const lines = plainLines(name, areas);

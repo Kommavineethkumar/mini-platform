@@ -456,7 +456,7 @@ export function App() {
     : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Open Requests in Mini and choose Allow." }
     : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
     : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
-  const status = <div class="status" title={stateLabel}><span class={`dot ${vault.status}`} aria-hidden="true" /><span class="sr-only">{stateLabel}</span></div>;
+  const status = <div class="status"><span class={`dot ${vault.status}`} aria-hidden="true" />{stateLabel}</div>;
   // One banner at a time: something that just went wrong, else why the vault cannot be read, else a pending approval.
   const banner = message ? <Banner key="message" role="status" onDismiss={() => setMessage("")}>{message}</Banner>
     : vault.status !== "unlocked" ? <Banner key="state" role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}

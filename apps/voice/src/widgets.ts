@@ -37,7 +37,7 @@ export function voiceWidget(input: VoiceWidgetInput, now = Date.now()) {
       { id: "shortcut", title: "Talk shortcut", subtitle: shortcut, icon: "keyboard", open },
       { id: "target", title: "Talk to", subtitle: bot ? "A bot you chose" : "Your main agent", icon: "agent", open },
       { id: "language", title: "Language", subtitle: lang ? (LANGUAGES.find((l) => l.value === lang)?.label ?? lang) : "Automatic", icon: "globe", open },
-      { id: "send", title: auto ? "Sends when you stop talking" : "Waits for you to press Done", subtitle: speak ? "Answers are read aloud" : "Answers are silent", icon: "mic", open },
+      { id: "send", title: auto ? "Sends when you stop talking" : "Waits for you to press Send", subtitle: speak ? "Answers are read aloud" : "Answers are silent", icon: "mic", open },
     ],
     footer: { text: "Open Voice", open },
     glance: { text: shortcut.slice(0, 24), icon: "mic" },

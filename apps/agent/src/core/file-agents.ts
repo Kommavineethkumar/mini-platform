@@ -123,7 +123,7 @@ export async function loadFileAgents(p: AgentPlatform, context: { mode: Mode; ru
         }
       }
     } catch (e) {
-      if (!/not found|does not exist|no such file|no longer exists|not an accessible folder/i.test(String(e))) warnings.push(`Project agents: ${String(e)}`);
+      if (!/not found|does not exist|no such file|no longer exists|not an accessible folder|no folder is available for this app/i.test(String(e))) warnings.push(`Project agents: ${String(e)}`);
     }
   }
   return { roles: [...roles.values()], warnings };

@@ -227,7 +227,7 @@ describe("the sub-task card", () => {
     await act(async () => { refuse?.(); await first.value; });
     expect(one(".sub-state")?.textContent).toBe("Status unconfirmed");
     expect(one(".sub-lost")).toBeNull();
-    expect(text(".sub-card button")).toContain("Open trace");
+    expect(text(".sub-card button")).toContain("See steps");
     expect(text(".sub-card button")).not.toContain("Cancel sub-agent");
 
     const retry = all(".sub-card button").find((button) => button.textContent?.trim() === "Retry status");
@@ -250,7 +250,7 @@ describe("the sub-task card", () => {
     expect(one(".sub-card")?.textContent).toContain("Lost");
     expect(one(".sub-card .sub-lost")?.textContent).toBe("The run that started it ended before it reported back.");
     expect(text(".sub-card button")).not.toContain("Cancel sub-agent");
-    expect(text(".sub-card button")).toContain("Open trace");
+    expect(text(".sub-card button")).toContain("See steps");
   });
 });
 

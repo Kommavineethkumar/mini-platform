@@ -4,6 +4,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { chatBoard, chatPast } from "../src/chatBoard";
+import { goneKey } from "../src/chatGone";
 import { historyRoomName } from "../src/useBoardHistory";
 import worker from "../src/worker";
 import { MAX_ROWS, READ_CAP, boardPrefixes, boardsWidget, describeBoard, summarizeBoard } from "../src/widgets";
@@ -126,7 +127,8 @@ describe("forgetting a deleted chat's board", () => {
   const agent = { kind: "app", appId: "dev.mini.agent" };
   function device(initial: string[], actor: unknown = agent) {
     const keys = new Set(initial);
-    const ctx = { ...fakeKv({}).ctx, actor, async cap(_c: string, op: string, args: { prefix?: string; keys?: string[] }) {
+    const ctx = { ...fakeKv({}).ctx, actor, async cap(_c: string, op: string, args: { prefix?: string; keys?: string[]; key?: string }) {
+      if (op === "set") { keys.add(args.key!); return {}; }
       if (op === "list") return { keys: [...keys].filter((k) => k.startsWith(args.prefix ?? "")) };
       if (op !== "deleteMany" || args.keys!.length > 500) throw new Error(`unexpected ${op}`);
       for (const k of args.keys!) keys.delete(k);
@@ -141,7 +143,7 @@ describe("forgetting a deleted chat's board", () => {
     const others = ["collab/v1/p/canvas/e/s:1", "collab/v1/p/canvas-liveboard/e/run", "collab/v1/p/canvas.session.abc-1234/e/s:1", "collab/v1/p/canvas.session.bot.abc-123/e/s:1", "collab/v1/p/canvas.past.abc-123/e/m1", "collab/v1/t/w:a/o/ws/canvas/e/x"];
     const { keys, ctx } = device([...mine, ...others]);
     expect(await forget(ctx, "conv_abc-123")).toEqual({ forgotten: true });
-    expect([...keys]).toEqual(others);
+    expect([...keys]).toEqual([...others, goneKey("canvas.session.abc-123")]);
     expect(await forget(ctx, "conv_abc-123")).toEqual({ forgotten: false });
   });
   it("is refused to everyone but the Agent app, an agent's run included", async () => {
