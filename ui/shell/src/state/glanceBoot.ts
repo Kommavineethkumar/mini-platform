@@ -19,7 +19,7 @@ import { ASK_ACTION, createAsker } from "./glanceAsk";
 import { GLANCE_ASK_TO, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
 import { atWork, buildGlance, glanceButton, GLANCE_TEXT_MAX, widgetKey, type GlanceAudience, type GlanceKeep, type GlanceTarget } from "./glanceModel";
 import { BOTS_LIST, readBots } from "./glanceBots";
-import { recentFrom, workFrom } from "./glanceRows";
+import { LEFT_CHATS_MAX, leftChatEntry, type LeftChat, recentFrom, workFrom } from "./glanceRows";
 import { canUnfold, pressedAction, unfoldOf, type UnfoldInput } from "./glanceUnfold";
 import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
@@ -36,7 +36,7 @@ import { VOICE_ID } from "./island";
 import { createMicElsewhere, type MicRequest } from "./micElsewhere";
 import { keyOf } from "./sidebarModel";
 import { appWords } from "./askWords";
-import { appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
+import { activeWorkspaceId, appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
@@ -67,6 +67,7 @@ export const glanceMade = signal<GlanceMade | null>(null);
 export const glanceBots = signal<readonly GlanceBot[]>([]);
 /** What the menu bar window was last closed with. */
 export const glanceKeep = signal<GlanceKeep | null>(null);
+const leftChats = signal<readonly LeftChat[]>([]);
 export const asker = createAsker({
   invoke: (r) => api.invoke(r),
   now: () => Date.now(),
@@ -74,6 +75,7 @@ export const asker = createAsker({
   every: (ms, fn) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
   appOfAction: (action) => [...appById.peek().values()].find((a) => a.manifest.actions?.some((x) => x.id === action))?.manifest.name,
   explain, chat: glanceChat, made: glanceMade,
+  putAway: (c) => { leftChats.value = [{ ...c, title: c.title.slice(0, GLANCE_TEXT_MAX), workspace: activeWorkspaceId.peek() }, ...leftChats.peek().filter((x) => x.id !== c.id)].slice(0, LEFT_CHATS_MAX); },
 });
 /** The person talks to Mini in the menu bar window, what it is asked to record, and what was left unsent when it closed. In memory only. */
 export const glanceTalk = signal<GlanceTalk | null>(null);
@@ -101,6 +103,12 @@ const askTo = computed(() => GLANCE_ASK_TO.filter((to) => {
 }));
 /** The sidebar's rows of apps that are on (already redacted for whoever is looking). */
 const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appId)?.enabled));
+
+/** Those, and the chats put away in this window that have no row yet. */
+const withLeft = computed(() => {
+  const left = leftChats.value.filter((c) => c.workspace === activeWorkspaceId.value);
+  return left.length ? [...rows.value, ...left.map(leftChatEntry)] : rows.value;
+});
 
 /** The pins of the sidebar, all of them, in its order. */
 const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
@@ -222,7 +230,7 @@ export const glanceNow = computed(() => {
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
     widgets: glanceWidgets.value, unfolds: unfolds.value, unfolded: open && unfoldedNow(open.appId, open.widget) ? under(open.appId, open.widget) : null, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
-    work: work.value, recent: recentFrom(rows.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
+    work: work.value, recent: recentFrom(withLeft.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
     chat: glanceChat.value, made: glanceMade.value, talk: glanceTalk.value, mic: talkMic.value, said: talkSaid.value,
     busy: busy.value,
     keep: glanceKeep.value ?? undefined,
@@ -330,7 +338,7 @@ export const glanceEnv: GlanceEnv = {
   },
   mic: (id, said) => micThere.receive(id, said),
   async resume(key) {
-    const row = rowOf(key);
+    const row = withLeft.peek().find((e) => keyOf(e) === key);
     if (!row) throw new Error("No longer available");
     await asker.resume(row.id);
   },
@@ -375,11 +383,17 @@ export function wireGlance(): void {
     if (shownHere.peek().some((w) => w.app === FOCUS_WIDGET.app && w.widget === FOCUS_WIDGET.widget)) untracked(() => { void readWidget(FOCUS_WIDGET, true); });
   });
   // What was asked here is not kept while Mini is locked: the menu bar opens on nothing after an unlock.
-  effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); glanceKeep.value = null; offerUndo(null); } });
+  effect(() => { if (lockedNow.value) { talker.forget(); asker.forget(); leftChats.value = []; glanceKeep.value = null; offerUndo(null); } });
   // What was unfolded goes with the window, a lock or a shared screen.
   effect(() => { if (!glancePopoverOpen.value || lockedNow.value || audienceContext.value.presenting) glanceUnfold.value = null; });
   const steady = createSteady((on) => { busy.value = on; });
   effect(() => { steady(atWork({ activities: activitiesNow.value, work: work.value, chat: glanceChat.value })); });
+  // The Agent lists it now, with the name it gave it: from here on its row decides, also when the chat is deleted.
+  effect(() => {
+    const there = new Set(rows.value.flatMap((e) => (e.kind === "chat" && e.appId === AGENT_APP ? [e.id] : [])));
+    const left = leftChats.value;
+    if (left.some((c) => there.has(c.id))) leftChats.value = left.filter((c) => !there.has(c.id));
+  });
   // A talk: Voice says how far it is, the window's chat says when the answer is in, and both the window closing and a shared screen end it.
   setMicElsewhere({ on: () => glanceTalk.peek() !== null && glancePopoverOpen.peek(), open: (device) => micThere.open(device) });
   const before = broker.onState;

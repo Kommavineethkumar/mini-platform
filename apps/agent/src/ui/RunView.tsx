@@ -9,7 +9,7 @@ import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, Lin
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
-import { whereOrders } from "../core/guard";
+import { whoTried } from "../core/guard";
 import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo, Step } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
@@ -691,7 +691,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
           <Banner tone="warn" role="alert" icon="shield">
-            {whereOrders(run.guard.source)} tried to give the agent instructions. {run.guard.downgradedFrom ? "Mini asks you before each change for the rest of this task." : "The agent was told to ignore them."}
+            {whoTried(run.guard.source)} tried to give the agent instructions. {run.guard.downgradedFrom ? "Mini asks you before each change for the rest of this task." : "The agent was told to ignore them."}
             {run.guard.reasons.length > 0 && <details><summary>What it said</summary>{run.guard.reasons.slice(0, 3).map((r) => <div key={r}>{r}</div>)}</details>}
           </Banner>
         )}

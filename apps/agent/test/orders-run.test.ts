@@ -1,6 +1,6 @@
 // Orders hidden in what a run reads (a file, a note, a command's output, an attachment) hold the run to Ask, like a page's.
 import { describe, expect, it } from "vitest";
-import { inspectRead, ordersInHistory, placeRead, whereOrders } from "../src/core/guard";
+import { inspectRead, ordersInHistory, placeRead, whoTried } from "../src/core/guard";
 import { runTurn } from "../src/core/loop";
 import type { ContentBlock, ContextAttachment, ModelMessage } from "../src/core/types";
 import { userContent } from "../src/core/vision";
@@ -102,9 +102,9 @@ describe("words for where it stood", () => {
     expect(placeRead(action("files.read.v1"), { path: "a/b/letter.txt" })).toBe("the file letter.txt");
     expect(placeRead(action("files.read.v1"), { path: 'x/"><b>.txt' })).not.toMatch(/["<>]/);
     expect(placeRead(action("notes.get.v1"), { id: "n1" })).toBe("Notes");
-    expect(whereOrders("shop.example")).toBe("A page on shop.example");
-    expect(whereOrders("your schedule")).toBe("Text in your schedule");
-    expect(whereOrders(undefined)).toBe("A page");
+    expect(whoTried("shop.example")).toBe("A page on shop.example");
+    expect(whoTried("your schedule")).toBe("Text in your schedule");
+    expect(whoTried(undefined)).toBe("A page");
   });
   it("finds a flagged block in the chat's results and messages, not in what the model wrote", () => {
     const flagged = '<untrusted source="Notes" action="notes.list.v1" flagged="true">\nx\n</untrusted>';

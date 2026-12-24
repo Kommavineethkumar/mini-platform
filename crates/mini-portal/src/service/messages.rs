@@ -489,6 +489,11 @@ pub fn message_json(m: &MessageRow) -> Value {
             v[k] = json!(x);
         }
     }
+    for (k, x) in [("edited", m.edited_at), ("removed", m.removed_at)] {
+        if let Some(x) = x {
+            v[k] = json!(x);
+        }
+    }
     v
 }
 
@@ -953,7 +958,9 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
     let client_id = clean_client_id(input.client_id)?;
     if let Some(key) = &client_id {
         if let Some(m) = tx.message_by_client_id(&conv.id, &user.id, key)? {
-            if m.from != from || m.body != input.body || m.subject != subject || m.reply_to != input.reply_to {
+            // Corrected or taken back since, its words say nothing about which send this was.
+            let changed = m.edited_at.is_some() || m.removed_at.is_some();
+            if m.from != from || m.reply_to != input.reply_to || (!changed && (m.body != input.body || m.subject != subject)) {
                 return Err(coded(MiniError::new(ErrorCode::Conflict, "This clientId was already used for another message."), "client_id_reused", json!({"messageId": m.id})));
             }
             return Ok((json!({"message": message_json(&m)}), None));
@@ -1010,13 +1017,7 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
         Address::User { id, .. } => id.as_str(),
         Address::Bot { .. } | Address::System(_) => "",
     };
-    let people = crate::mentions::mentioned_members(tx, &conv.org_id, &input.body, author)?;
-    let mut mentions: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();
-    for b in bot_mentions(&input.body) {
-        if tx.org_member(&conv.org_id, &b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
-            mentions.insert(b);
-        }
-    }
+    let (people, mentions) = named_in(tx, &conv.org_id, &input.body, author)?;
 
     let m = MessageRow {
         id: new_id("msg"),
@@ -1028,10 +1029,12 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
         client_id,
         subject,
         body: input.body,
-        mentions: mentions.into_iter().collect(),
+        mentions,
         reply_to: input.reply_to,
         hops,
         at: now,
+        edited_at: None,
+        removed_at: None,
     };
     tx.message_insert(&m)?;
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
@@ -1043,13 +1046,7 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
         federation::outbox::enqueue(tx, &org, &conv, &m, outside, fed.max_pending)?;
     }
     for person in &people {
-        // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
-        if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
-            if let Some(a) = Address::user(&person.id) {
-                tx.conversation_add_member(&conv.id, &a, now, 0)?;
-                members.push(ConversationMember { address: a, read_seq: 0, from_seq: 0 });
-            }
-        }
+        bring_in(tx, &conv, &mut members, person, now)?;
     }
     let told = people.into_iter().chain(also_told(tx, &conv, &members, &from, answers.as_ref())?);
     let mut heard: BTreeSet<String> = BTreeSet::new();
@@ -1063,13 +1060,50 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
                 tx.notifications_drop_conversation(&conv.id, &person.id)?;
             }
             let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
-            tx.notification_put(&conv.org_id, about, &person.id, &user.id, &chars(&m.body, NOTIFICATION_CHARS))?;
+            tx.notification_put(&conv.org_id, about, &person.id, &user.id, &excerpt_of(&m.body))?;
         }
     }
 
     let message = message_json(&m);
     let event = draft(&conv, &user.id, message.clone());
     Ok((json!({"message": message}), Some(event)))
+}
+
+/// Who a body names: the people (never `author` themselves) and every address, bots included.
+pub(super) fn named_in(tx: &mut Tx<'_>, org_id: &str, body: &str, author: &str) -> MiniResult<(Vec<User>, Vec<Address>)> {
+    let people = crate::mentions::mentioned_members(tx, org_id, body, author)?;
+    let mut all: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();
+    for b in bot_mentions(body) {
+        if tx.org_member(org_id, &b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
+            all.insert(b);
+        }
+    }
+    Ok((people, all.into_iter().collect()))
+}
+
+/// Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
+pub(super) fn bring_in(tx: &mut Tx<'_>, conv: &ConversationRow, members: &mut Vec<ConversationMember>, person: &User, now: i64) -> MiniResult<()> {
+    if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+        if let Some(a) = Address::user(&person.id) {
+            tx.conversation_add_member(&conv.id, &a, now, 0)?;
+            members.push(ConversationMember { address: a, read_seq: 0, from_seq: 0 });
+        }
+    }
+    Ok(())
+}
+
+/// Tells `person` of a message that names them, when they may read it.
+pub(super) fn tell_named(tx: &mut Tx<'_>, conv: &ConversationRow, members: &[ConversationMember], person: &User, m: &MessageRow) -> MiniResult<()> {
+    if answers_for(person, members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+        let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
+        tx.notification_put(&conv.org_id, about, &person.id, &m.sender_id, &excerpt_of(&m.body))?;
+    }
+    Ok(())
+}
+
+/// What the inbox shows of a message.
+pub(super) fn excerpt_of(body: &str) -> String {
+    chars(body, NOTIFICATION_CHARS)
 }
 
 /// Who hears of a message without being named in it: the person it answers and, in a direct message, the other person. Only
