@@ -32,6 +32,7 @@ import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces"
 import { jsonNode } from "./previews/jsonTree";
 import { itemCount, kindWord } from "./previewWords";
 import { useCompare } from "./compare/useCompare";
+import { useCopies } from "./copies/useCopies";
 import { NOTE_KEY, useFolderNote } from "./foldernote/useFolderNote";
 import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { PageView } from "./previews/PageView";
@@ -1159,7 +1160,7 @@ export function App() {
       void loadFolder(parent(target), true);
       void openFile(target, true, narrow ? "preview" : undefined);
     },
-    gone: (target) => followItem(target, null), refresh: refreshShownFolder,
+    gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder),
   });
   // Files shared with the workspace (Labs: shelf/)
   const shelf = useShelf({ hasFolder: !noFolder, folder: path, workspace: itemWorkspace, narrow, available: itemsAvailable, run: runItem, holdsDraft, refresh: refreshShownFolder });
@@ -1758,6 +1759,7 @@ export function App() {
       ];
     },
   });
+  const copies = useCopies({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard }); // Clear out copies (Labs: copies/)
   const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
   openTidy.current = tidy.openFor;
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
@@ -1972,7 +1974,7 @@ export function App() {
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
-  const trashRows: MoreRow[] = [...shelf.folderRows, ...space.rows, ...tidy.rows, ...names.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  const trashRows: MoreRow[] = [...shelf.folderRows, ...space.rows,...space.rows, ...copies.rows, ...tidy.rows, ...names.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
   const folderItemRows: MoreRow[] = path ? [
@@ -2166,6 +2168,7 @@ export function App() {
     {picking.layers}
     {rowMenu.layer}
     {space.layer}
+    {copies.layer}
     {comparing.layer}{shelf.layer}
     {tidy.layer}
     {names.layer}
