@@ -26,10 +26,8 @@ export function ImportChores({ onDone, onFail, onClose }: { onDone: (message: st
       label="File with chores" accept=".csv,.txt,.tsv,text/csv,text/plain" explain={explain} onClose={onClose} first={{} as Choices}
       read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readText(f.file, BYTES_MAX) : "" })}
       look={(file, choices) => chores.call("chores.import.preview.v1", { text: file.text, ...choices })}
-      choose={(found, choices, set) => <>
-        {found.dayExample && <DayOrder dayFirst={found.dayFirst} example={`${found.dayExample.text} is read as ${fullDate(found.dayExample.date)}.`} onChange={(dayFirst) => set({ ...choices, dayFirst })} />}
-        <ColumnChoices columns={found.columns} fields={FIELDS} value={found.used} onChange={(columns) => set({ ...choices, columns })} />
-      </>}
+      choose={(found, choices, set) => found.dayExample && <DayOrder dayFirst={found.dayFirst} example={`${found.dayExample.text} is read as ${fullDate(found.dayExample.date)}.`} onChange={(dayFirst) => set({ ...choices, dayFirst })} />}
+      adjust={(found, choices, set) => <ColumnChoices columns={found.columns} fields={FIELDS} value={found.used} onChange={(columns) => set({ ...choices, columns })} />}
       addLabel={(n) => `Add ${choresWord(n)}`}
       add={async (file, choices) => {
         const r = await chores.call("chores.import.v1", { text: file.text, name: file.name, ...choices });

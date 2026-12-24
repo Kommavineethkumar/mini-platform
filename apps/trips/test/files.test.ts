@@ -101,7 +101,7 @@ describe("a trip as text", () => {
 describe("calendar files from elsewhere", () => {
   it("puts an airline's file into the trip of those days, at the times on the ticket", async () => {
     const id = await add();
-    expect(await look(AIRLINE)).toMatchObject({ adds: 1, message: "1 booking to add.", target: id, sample: [["Flight TP 1234 Lisbon to Pisa", "Fri 14 May, 10:15", "Flight"]], leftOut: 0, targets: [{ value: "new", label: "New trip" }, { value: id, label: "Tuscany (14 to 21 May)" }] });
+    expect(await look(AIRLINE)).toMatchObject({ adds: 1, message: "1 booking to add.", target: id, sample: [["Flight TP 1234 Lisbon to Pisa", "14 May, 10:15", "Flight"]], leftOut: 0, targets: [{ value: "new", label: "New trip" }, { value: id, label: "Tuscany (14 to 21 May)" }] });
     const r = await bring(AIRLINE);
     expect(r.message).toBe("Added 1 booking to “Tuscany”.");
     expect(inside(id).bookings).toEqual([{ type: "flight", title: "Flight TP 1234 Lisbon to Pisa", from: "2027-05-14", fromTime: "10:15", toTime: "14:10", code: "HX7K2P", place: "Lisbon Airport, Terminal 1", note: "Booking reference: HX7K2P\nSeat 12A" }]);
@@ -121,7 +121,7 @@ describe("calendar files from elsewhere", () => {
       expect.objectContaining({ type: "flight", title: "TP1234 LIS to PSA", code: "HX7K2P" }),
     ]));
     expect(c.plan).toEqual([{ text: "Walk along the river", day: "2027-05-15", time: "09:30", note: "Until 11:30\n\nBring water" }]);
-    expect(await look(TRIPIT, "new:1")).toMatchObject({ adds: 1, sample: [["Fado", "Sat 2 Oct, 20:00", "Plan"]] });
+    expect(await look(TRIPIT, "new:1")).toMatchObject({ adds: 1, sample: [["Fado", "2 Oct, 20:00", "Plan"]] });
   });
   it("makes a trip from loose events, and says when they are too far apart", async () => {
     const text = cal(["UID:a", "DTSTART;VALUE=DATE:20270610", "SUMMARY:Museum day"], ["UID:b", "DTSTART;VALUE=DATE:20270612", "SUMMARY:Lunch", "STATUS:CANCELLED"], ["UID:c", "DTSTART:20270613T120000", "RRULE:FREQ=WEEKLY", "SUMMARY:Call"], ["UID:d", "DTSTART:20270613T120000"]);

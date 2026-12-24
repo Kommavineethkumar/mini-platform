@@ -27,10 +27,8 @@ export function ImportBills({ onDone, onFail, onClose }: { onDone: (message: str
       label="File with bills" accept=".csv,.txt,.tsv,text/csv,text/plain" explain={explain} onClose={onClose} first={{} as Choices}
       read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readText(f.file, BYTES_MAX) : "" })}
       look={(file, choices) => bills.call("bills.import.preview.v1", { text: file.text, ...choices })}
-      choose={(found, choices, set) => <>
-        {found.dayExample && <DayOrder dayFirst={found.dayFirst} example={`${found.dayExample.text} is read as ${dateText(found.dayExample.date, localDay(Date.now()))}.`} onChange={(dayFirst) => set({ ...choices, dayFirst })} />}
-        <ColumnChoices columns={found.columns} fields={FIELDS} value={found.used} onChange={(columns) => set({ ...choices, columns })} />
-      </>}
+      choose={(found, choices, set) => found.dayExample && <DayOrder dayFirst={found.dayFirst} example={`${found.dayExample.text} is read as ${dateText(found.dayExample.date, localDay(Date.now()))}.`} onChange={(dayFirst) => set({ ...choices, dayFirst })} />}
+      adjust={(found, choices, set) => <ColumnChoices columns={found.columns} fields={FIELDS} value={found.used} onChange={(columns) => set({ ...choices, columns })} />}
       addLabel={(n) => `Add ${billsWord(n)}`}
       add={async (file, choices) => {
         const r = await bills.call("bills.import.v1", { text: file.text, name: file.name, ...choices });

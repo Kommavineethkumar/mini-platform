@@ -90,7 +90,7 @@ export function fileActions(random: () => string) {
       ].filter(Boolean);
       return {
         adds: n, message: n ? `${entriesWord(entries)} to add${total ? `, ${say(total)} in all` : ""}.` : "Nothing to add.",
-        sample: entries.slice(0, 5).map((e) => [titleOf(e, people), dayInWords(e.date, today), isPayment(e) ? "payment" : paidWords(e.paid, people), isPayment(e) ? say(e.amount) : plainMoney(e.amount, e.other?.currency ?? file.currency)]),
+        sample: entries.slice(0, 5).map((e) => [titleOf(e, people), dayInWords(e.date, today), isPayment(e) ? "Payment" : paidWords(e.paid, people), isPayment(e) ? say(e.amount) : plainMoney(e.amount, e.other?.currency ?? file.currency)]),
         notes, ...leftParts(plan.left, REASONS), ...base,
       };
     },

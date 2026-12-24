@@ -10,6 +10,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :where(.page, .mini-dialog) :where(ul) { list-style: none; }
 .waiting { display: grid; gap: var(--sp-4); }
 .starters { justify-content: center; }
+.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the head */
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

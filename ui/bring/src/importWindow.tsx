@@ -25,8 +25,10 @@ export interface ImportWindowProps<F, C extends object, P extends Found> {
   /** What it would add, with the person's choices. Asked again after each choice. */
   look: (file: F, choices: C) => Promise<P>;
   first: C;
-  /** Questions only the person can answer, such as which column is which. */
+  /** Questions only the person can answer, such as which of two dates is meant. They stand above what was found. */
   choose?: (found: P, choices: C, set: (next: C) => void) => ComponentChildren;
+  /** What most people never change, such as which column is which. It stands under what was found. */
+  adjust?: (found: P, choices: C, set: (next: C) => void) => ComponentChildren;
   /** "Add 12 bills" */
   addLabel: (n: number, found: P) => string;
   /** Adds it and closes the window. */
@@ -82,18 +84,19 @@ export function ImportWindow<F, C extends object, P extends Found>(p: ImportWind
     try { await p.add(file.read, choices); } catch (e) { setError(words(e)); setBusy(false); }
   }
 
-  const adds = found?.adds ?? 0, asks = file && found && p.choose?.(found, choices, (next) => void look(file.read, next));
+  const adds = found?.adds ?? 0, set = (next: C): void => { if (file) void look(file.read, next); };
   return (
     <Dialog title={p.title} sub={p.sub} width={480} onClose={p.onClose} footer={<>
       <Button onClick={p.onClose}>{found && !adds ? "Close" : "Cancel"}</Button>
       {found && adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{p.addLabel(adds, found)}</BusyButton>}
     </>}>
       <div class="bring-body">
-        <BringFiles label={p.label} accept={p.accept} multiple={p.multiple} disabled={busy} fileNames={names} buttonLabel={names.length ? "Choose another file" : "Choose file"} hint={p.hint} onFiles={(f) => void choose(f)} />
+        <BringFiles label={p.label} accept={p.accept} multiple={p.multiple} disabled={busy} fileNames={names} buttonLabel={names.length ? "Choose another file" : "Choose file"} hint={names.length ? undefined : p.hint} onFiles={(f) => void choose(f)} />
         {p.before}
         <ErrorNote error={error} />
-        {asks}
+        {found && p.choose?.(found, choices, set)}
         {found && <FoundView found={found} />}
+        {found && p.adjust?.(found, choices, set)}
         {!names.length && p.last && p.onTakeBack && <p class="muted">{`Last import: ${p.last}. `}<LinkButton size="inline" onClick={p.onTakeBack}>Take them back</LinkButton></p>}
       </div>
     </Dialog>

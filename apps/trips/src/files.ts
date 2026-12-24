@@ -6,7 +6,7 @@
 import type { IcsEvent } from "@mini/bring/ics";
 import type { IcsFile, IcsFound, IcsMoment } from "@mini/bring/icsRead";
 import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, type Contents, DAYS_MAX, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
-import { dayTitle, daysBetween, isTime, MONTHS, rangeText } from "./days";
+import { dayTitle, daysBetween, isTime, MONTHS, rangeText, shortDate } from "./days";
 import { readBooking, typeOf } from "./paste";
 import { byStart, layOut, TYPE_NAMES, whenText } from "./plan";
 
@@ -255,8 +255,8 @@ export function partsWord(pieces: readonly { kind: Piece["kind"] }[]): string {
 
 export function sampleOf(pieces: readonly Piece[]): string[][] {
   return pieces.slice(0, 6).map((p) => (p.kind === "item"
-    ? [p.item.text, `${dayTitle(p.from)}${p.item.time ? `, ${p.item.time}` : ""}`, "Plan"]
-    : [p.booking.title, `${dayTitle(p.from)}${p.booking.fromTime ? `, ${p.booking.fromTime}` : ""}${p.booking.to ? ` to ${dayTitle(p.booking.to)}` : ""}`, TYPE_NAMES[p.booking.type]]));
+    ? [p.item.text, `${shortDate(p.from)}${p.item.time ? `, ${p.item.time}` : ""}`, "Plan"]
+    : [p.booking.title, `${shortDate(p.from)}${p.booking.fromTime ? `, ${p.booking.fromTime}` : ""}${p.booking.to ? ` to ${shortDate(p.booking.to)}` : ""}`, TYPE_NAMES[p.booking.type]]));
 }
 
 /** The trip most of the file belongs to: the one whose days hold the most of it. */
