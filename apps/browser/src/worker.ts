@@ -21,6 +21,7 @@ import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, isWebUrl, normalizeWebUrl, pageTitle } from "./core/url";
 import { snoozeLink, unsnoozeLink } from "./core/snoozeLink";
+import { readRepeat } from "@mini/types/snoozeRepeat";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
@@ -482,33 +483,36 @@ export default {
   /**
    * Puts a page away until a time, from its address alone: nothing is loaded, and no Browser view has to be open. It comes back as
    * one of the person's own tabs, by the same schedule as any snoozed tab. Mini's launcher asks this for a pasted link.
+   * With `repeat` it comes back on that rule, `until` being the first time.
    */
-  async "browser.page.snooze.v1"(input: { url?: unknown; until?: unknown } | undefined, ctx: Ctx) {
+  async "browser.page.snooze.v1"(input: { url?: unknown; until?: unknown; repeat?: unknown } | undefined, ctx: Ctx) {
     const raw = typeof input?.url === "string" ? input.url.trim() : "";
     const url = raw.length <= SNOOZE_URL_MAX && isWebUrl(raw) ? normalizeWebUrl(raw) : null;
     if (!url) throw new InvalidInput("url must be a web address that starts with http or https.");
     if (carriesSignIn(raw) || carriesSignIn(url)) throw new InvalidInput("This link may hold a sign-in code, so Mini does not keep it. Open it instead.");
     const now = Date.now(), until = validSnoozeUntil(typeof input?.until === "string" ? Date.parse(input.until) : undefined, now);
     if (until === null) throw new InvalidInput("until must be a time ahead, within a year, such as 2026-12-25T09:00:00+01:00.");
+    const repeat = input?.repeat === undefined || input.repeat === null ? undefined : readRepeat(input.repeat);
+    if (repeat === null) throw new InvalidInput("repeat must be a time and the days it holds for, such as {\"at\": \"09:00\", \"days\": [1, 4]}, or {\"at\": \"09:00\", \"monthDay\": 1}.");
     const profile = await newTabProfile(ctx);
-    const { state, result } = await updateSharedTabs(ctx, (current) => snoozeLink(current, { id: id("t"), url, until, now, ...(profile ? { profile } : {}) }));
+    const { state, result } = await updateSharedTabs(ctx, (current) => snoozeLink(current, { id: id("t"), url, until, now, ...(repeat ? { repeat } : {}), ...(profile ? { profile } : {}) }));
     // Set first: should the sidebar fail, the page still comes back.
     await keepWakeSchedule(ctx);
     await showInSidebar(ctx, state, result.tabId, now);
     return {
       tabId: result.tabId, url, until: new Date(until).toISOString(), created: result.was === null,
-      undo: { action: "browser.page.snooze.undo.v1", title: result.was === null ? "Take the page out of Snoozed" : "Put the earlier time back", input: { tabId: result.tabId, until: new Date(until).toISOString(), ...(result.was === null ? {} : { was: new Date(result.was).toISOString() }) } },
+      undo: { action: "browser.page.snooze.undo.v1", title: result.was === null ? "Take the page out of Snoozed" : "Put the earlier time back", input: { tabId: result.tabId, until: new Date(until).toISOString(), ...(result.was === null ? {} : { was: new Date(result.was).toISOString() }), ...(result.wasRepeat ? { wasRepeat: result.wasRepeat } : {}) } },
     };
   },
 
   /** Takes back what `browser.page.snooze.v1` did, while the page is still away until the time it was given. Only for the person. */
-  async "browser.page.snooze.undo.v1"(input: { tabId?: unknown; until?: unknown; was?: unknown } | undefined, ctx: Ctx) {
+  async "browser.page.snooze.undo.v1"(input: { tabId?: unknown; until?: unknown; was?: unknown; wasRepeat?: unknown } | undefined, ctx: Ctx) {
     if (ctx.task || ctx.actor?.kind !== "user") throw new InvalidInput("Only the person can take a snoozed page back.");
     const tabId = typeof input?.tabId === "string" ? input.tabId : "", until = typeof input?.until === "string" ? Date.parse(input.until) : Number.NaN;
     const now = Date.now(), was = input?.was === undefined ? null : validSnoozeUntil(Date.parse(String(input.was)), now);
     // The earlier time has passed by now: the page was due, so it stays where it is rather than go missing.
     if (input?.was !== undefined && was === null) return { undone: false, message: "The earlier time has passed, so the page keeps its new one." };
-    const { state, result: undone } = await updateSharedTabs(ctx, (current) => unsnoozeLink(current, { tabId, until, was, now }));
+    const { state, result: undone } = await updateSharedTabs(ctx, (current) => unsnoozeLink(current, { tabId, until, was, wasRepeat: readRepeat(input?.wasRepeat), now }));
     if (!undone) return { undone, message: "That page has already come back or was changed." };
     if (was !== null) await showInSidebar(ctx, state, tabId, now);
     else await ctx.cap("shell.sidebar", "remove", { ids: [tabId] }).catch(() => {});
