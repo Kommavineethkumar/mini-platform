@@ -15,8 +15,8 @@
 // and the pack's accent in `accent` where the effective accent is the system's.
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import { getTextSize, onTextSize, textScaleOf, type TextSize } from "@mini/kit";
-import { iconPack } from "./iconPacks";
-import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type IconPack, type Transparency } from "./appearance";
+import { iconPack, type IconPack } from "./iconPacks";
+import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "./appearance";
 import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
 import { effectiveLook as glassLook } from "./glass";
 import { packAccent, packLook, packTokens, themePackPref, type ThemePack } from "./themePack";
