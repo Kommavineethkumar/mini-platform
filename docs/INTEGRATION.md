@@ -114,6 +114,8 @@ The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewher
 
 To let a person take something to another place, call `mini.places.take({view, params, carries, what})` when they press for it (CONTRACT § 5, "Taking something to another place"). They choose the place in Mini's own dialog and your `view` opens there with `params`: show what came, and add it only on their press. Say `carries: "words"` whenever anything a person wrote goes along; a team's words stay in its organisation. The app never learns which place was chosen. Only for the apps listed in `ui/shell/src/state/takeTo.ts` (Creative today).
 
+To let a person bring something from another place, call `mini.places.look(context, "<room>")` for the one place and thing they picked (CONTRACT § 5, "Looking into one room of another place"), show what may be brought, and add only what they tick. The shell refuses a team's room outside its organisation. Apply your own rules about what is hidden from this person before you show anything.
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
