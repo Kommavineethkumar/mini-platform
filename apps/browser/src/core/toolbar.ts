@@ -29,6 +29,7 @@ export const DETAILS_ROW = "menu:details";
 export const PAGE_LINKS_ITEM = "pageLinks";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
+export const TAKE_NOTES_ITEM = "menu:takeNotes";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
 export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Voice reads the article in front (src/readAloud.ts). */
@@ -246,6 +247,7 @@ export const REFRESH_LABEL = "Refresh when files are saved";
 export const REFRESH_SUB = "Files you save in the Editor";
 const MENU_ASK_PAGE: ToolbarMenuEntry = { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" };
 const MENU_NOTE_PAGE: ToolbarMenuEntry = { id: "page:notePage", label: "Save page to Notes", icon: "note" };
+const MENU_TAKE_NOTES: ToolbarMenuEntry = { id: TAKE_NOTES_ITEM, label: "Take notes beside this", icon: "beside" };
 const MENU_READ_ALOUD: ToolbarMenuEntry = { id: READ_ALOUD_ITEM, label: "Read this page aloud", icon: "speaker" };
 const MENU_RECIPE: ToolbarMenuEntry = { id: "page:recipe", label: "Run a recipe on this page…", icon: "wand" };
 const MENU_KEPT_ABOUT: ToolbarMenuEntry = { id: KEPT_ABOUT_ITEM, label: "Where you used this page", icon: "sidepanel" };
@@ -382,7 +384,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.detailsRow, { id: DETAILS_ROW, label: i.detailsRow, icon: "user" }),
       ...when(i.web && i.siteSearch, { id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" }),
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
-      ...when(i.web, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
+      ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...MENU_SELECTION),
     snooze: when(i.canSnooze, ...MENU_SNOOZE),

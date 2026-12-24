@@ -61,6 +61,13 @@ it("give Schedule the next day it is my turn, and never anybody else's", async (
   kept("o:plants:u1", { name: "Asha", round: "2026-12-15", day: "2026-12-24" });
   expect((await dates()).find((d) => d.id === "team:plants")?.day).toBe("2026-12-31");
 });
+it("leave a paused one out of what is due, the four weeks ahead and Schedule", async () => {
+  chore("plants", { name: "Water the plants", paused: true, pausedBy: { id: "u2", name: "Ben", day: "2026-12-20" } });
+  const out = await run<{ chores: { key: string }[] }>("chores.team.v1"), plants = out.chores.find((x) => x.key === "plants");
+  expect(plants).toMatchObject({ status: "paused", pausedBy: "You" }); for (const k of ["due", "turn", "next"]) expect(plants).not.toHaveProperty(k);
+  const { dates } = await run<{ dates: { id: string }[] }>("chores.dates.list.v1", { ...HERE, actor: { kind: "app", appId: "dev.mini.schedule" } }, { from: "2026-12-01", to: "2027-01-31" });
+  expect(dates.map((d) => d.id)).toEqual(["team:bins"]);
+});
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toMatchObject({
     summary: "1 due. 1 waits for the person, whose turn it is. This is the list as it was read here on 23 December 2026.", place: "Studio", readOn: "2026-12-23", count: 2, untrusted: { source: "teammates" },
