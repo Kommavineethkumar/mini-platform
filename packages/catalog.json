@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.93.0",
+    "version": "1.94.0",
     "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
     "size": 3144686,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.93.0",
+      "version": "1.94.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41534,14 +41534,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "sha256": "b9bff9ff1997f48c1ba2037f97d1a742f785b6ec39192faff8fa03b93ace91cd",
     "size": 1523294,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42844,6 +42844,13 @@
           "default": false
         },
         {
+          "key": "labsSeeValue",
+          "type": "boolean",
+          "title": "Labs: See a value when it runs",
+          "description": "Put the cursor on a variable, or select a value, and choose Show this value when it runs. The Editor adds one line of code that prints it. Run the program in Terminal and the value stands beside that line, with how often it ran and the last few values. Take the line out again with the same key, or take them all out of the project in one press. Works in JavaScript, TypeScript, Python, Go, Rust, Ruby, PHP and shell scripts. Values are not kept anywhere, and files that may hold secrets are left out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsYourPage",
           "type": "boolean",
           "title": "Labs: Your page, checked as you save",
@@ -42981,6 +42988,10 @@
         {
           "id": "editor.front",
           "version": "1.0.0"
+        },
+        {
+          "id": "editor.camein",
+          "version": "1.0.0"
         }
       ],
       "consumes": [
@@ -42991,6 +43002,11 @@
         },
         {
           "id": "coding.site",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "coding.values",
           "range": "^1.0.0",
           "optional": true
         },
@@ -104641,14 +104657,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.36.0",
+    "version": "1.37.0",
     "sha256": "99af08c03c56a86c3928d568312379d84b8e96864564c20c50789d348b8725be",
     "size": 899251,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.36.0",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -106145,7 +106161,14 @@
           "key": "labsAfterFail",
           "type": "boolean",
           "title": "Labs: What to do after a command fails",
-          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. After a run of tests it says how many failed, lists them, and can run only those again. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
+          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. After a run of tests it says how many failed, lists them, and can run only those again. When a test, a build or a check worked before, it says when, and which files of the project changed since: the Editor then shows each beside how it was, and can put it back. For that Terminal looks at the project's files when such a command passes, and only reads. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAfterPull",
+          "type": "boolean",
+          "title": "Labs: What came in after a pull",
+          "description": "When a git pull, a merge or a change of branch went well, one line at the foot of its terminal says how many files came in and opens them in the Editor to read. It also offers what is left to do before the project runs again: install packages, get another version of the language, update the database, or add settings that are new in .env.example. Each command waits at the prompt until you press Enter. To know which settings are missing, the names in your .env file are compared on this computer; their values are never shown, kept or sent. How many files and commits came in is known while the Editor is open. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -106264,7 +106287,7 @@
       "provides": [
         {
           "id": "coding.lastrun",
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "id": "coding.checks",
@@ -106272,6 +106295,10 @@
         },
         {
           "id": "coding.site",
+          "version": "1.0.0"
+        },
+        {
+          "id": "coding.values",
           "version": "1.0.0"
         }
       ],
@@ -106283,6 +106310,11 @@
         },
         {
           "id": "editor.front",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "editor.camein",
           "range": "^1.0.0",
           "optional": true
         }
