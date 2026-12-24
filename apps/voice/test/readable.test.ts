@@ -20,7 +20,7 @@ it("rims the white mic on the lit orb and edges the menu at 3:1", () => {
 });
 
 it("says a new answer with weight as well as a dot", () => {
-  expect(rule(css("ui/history.css"), ".voice .messages .q:has(> .msg-dot)")).toMatch(/font-weight: var\(--fw-semibold\)/);
+  expect(rule(css("ui/history.css"), ".voice .messages :is(.msg-who, .msg-state):has(> .msg-dot)")).toMatch(/font-weight: var\(--fw-semibold\)/);
 });
 
 it("keeps the closing countdown and the listening orb in forced colours", () => {
