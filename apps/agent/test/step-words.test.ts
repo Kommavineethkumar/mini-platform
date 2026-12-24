@@ -7,7 +7,7 @@ import { unresolvedNotice, unresolvedSteps } from "../src/core/unresolved";
 import type { Step } from "../src/core/types";
 import { virtualActionId } from "../src/core/gate";
 import { VIRTUAL_TOOLS } from "../src/core/virtual";
-import { toolNameWords } from "../src/core/virtual-names";
+import { stepTitleWords, toolNameWords } from "../src/core/virtual-names";
 
 describe("a step's line", () => {
   it("never counts a page's missing dialogs, and says no for none", () => {
@@ -38,6 +38,11 @@ describe("a tool's name", () => {
     expect(toolNameWords("notes__create__v1")).toBe("Notes create");
     expect(toolNameWords("constructor")).toBe("constructor");
   });
+  it("titles a step an older run recorded with the bare name, and leaves any other title", () => {
+    expect(stepTitleWords({ kind: "tool", title: "todo" })).toBe("Update the checklist");
+    expect(stepTitleWords({ kind: "tool", title: "Update the checklist" })).toBe("Update the checklist");
+    expect(stepTitleWords({ kind: "tool", action: "notes.search.v1", title: "todo" })).toBe("todo");
+  });
 });
 
 describe("what did not happen", () => {
@@ -50,6 +55,13 @@ describe("what did not happen", () => {
   it("says a known failure in plain words and keeps any other", () => {
     expect(plainFailure('This view does not handle "browser.navigate.v1".')).toBe("The app was not ready for this. It may still have been opening.");
     expect(plainFailure("terminal.run.v1 needs sessionId")).toBe("The agent asked for this without everything it needs.");
+    for (const raw of ["notes.search.open.v1 does not take query.", "notes.search.open.v1 expects an object as input.", "limit must be a number."]) {
+      expect(plainFailure(raw), raw).toBe("The agent asked for this in a way the app does not understand.");
+    }
+    expect(plainFailure("No installed app provides notes.serach.v1 here.")).toBe("No app here can do this.");
+    expect(plainFailure("terminal.run.v1 took longer than 30 s.")).toBe("This took too long.");
+    expect(plainFailure("Tool arguments were truncated or were not valid JSON. Retry with concise valid JSON, or split large writes into smaller calls.")).toBe("What the agent asked for did not come through whole.");
+    expect(plainFailure("This card does not take a typed answer.")).toBe("This card does not take a typed answer.");
     expect(plainFailure("The printer needs paper")).toBe("The printer needs paper");
     expect(plainFailure("The disk is full.")).toBe("The disk is full.");
   });

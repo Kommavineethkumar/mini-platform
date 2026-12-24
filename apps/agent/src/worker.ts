@@ -59,7 +59,7 @@ import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClai
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
-import { MemoryEngine, webHostsSeen, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
@@ -518,9 +518,13 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // and the chat's memory-off switch, and a note kept in one Room would read from another.
   const run = runId ? await store.getRun(runId) : undefined;
   const conv = run ? await store.getConversation(run.conversationId) : undefined;
-  const web = run ? webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : []))) : undefined;
-  // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
-  const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
+  const web = run ? sitesOf(run) : undefined;
+  // What the person typed in this chat, and what its earlier turns read (D162): a note is theirs only when they said it.
+  const runs = run && conv ? await store.getRuns(heardRunIds(conv.items)) : new Map<string, Run>();
+  if (run && runId) runs.set(runId, run);
+  const heard = run && runId ? heardInChat(conv?.items ?? [], runs, runId, OWN_TOOLS) : undefined;
+  // The other tools whose results the run had read when it saves, kept as provenance beside `web`.
+  const tools = run ? heard?.tools ?? toolsRead(run.steps, OWN_TOOLS) : undefined;
   const who: Who = {
     author: kind === "external" ? "external" : kind === "user" ? "person" : "agent",
     runId,
@@ -529,6 +533,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     ...(run && runWasPrivate(run) ? { private: true } : {}),
     ...(web?.length ? { web } : {}),
     ...(tools?.length ? { tools } : {}),
+    ...(heard ? { said: heard.said, ...(heard.earlier ? { earlier: heard.earlier } : {}) } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context) ?? await backgroundRoom(platform.store)) };
@@ -553,14 +558,6 @@ function keptDeps(ctx: WorkerCtx): KeptDeps {
     context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
     skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),
   };
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
 }
 
 /**
@@ -2982,6 +2979,11 @@ export default {
       // A chat's board that was closed when the run paused or asked (liveboard/now.ts). A question is the person's: their own window and Canvas only.
       ...(input?.now === true && (ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID)) ? { now: over ? nowAfter(run, (await store.getConversation(run.conversationId))?.tune) : nowOf(run) } : {}),
     };
+  },
+
+  /** Yes or no, so another app can offer what works now (the Dashboard's first card). Nothing about which model or whose key. */
+  async "agent.ready.v1"(_input: unknown, ctx: WorkerCtx) {
+    return { model: asModels(await ctx.cap("model", "models", {})).length > 0 };
   },
 
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

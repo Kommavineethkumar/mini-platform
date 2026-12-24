@@ -16,7 +16,9 @@ import type { OnTick } from "./Tick";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { goalNow, type Group, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
-import { AwayDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
+import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
+import { type Followed, followedText } from "./follow";
+import { useFollow } from "./useFollow";
 import { useTogether } from "./useTogether";
 import { explain, useHabits } from "./useHabits";
 
@@ -31,6 +33,8 @@ export function App() {
   const [keeping, setKeeping] = useState<{ habit?: HabitView; group?: Group } | null>(null), [asked, setAsked] = useState("");
   /** The habit kept together whose goal for the week is being set. */
   const [aiming, setAiming] = useState<string | null>(null), aim = aiming ? together?.groups.find((g) => g.id === aiming) : undefined;
+  /** The habit kept together whose last day is being set. */
+  const [ending, setEnding] = useState<string | null>(null), end = ending ? together?.groups.find((g) => g.id === ending) : undefined;
   /** The habit kept together whose day is being written about. */
   const [saying, setSaying] = useState<string | null>(null), about = saying ? together?.groups.find((g) => g.id === saying) : undefined;
   /** Asking when the person is back. */
@@ -105,6 +109,10 @@ export function App() {
     setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
   }
 
+  const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
+  const onFollowed = (ticked: Followed[]) => toast(followedText(ticked, dateText(today), (date) => longDate(parseDate(date) ?? today, today)), () => Promise.all(ticked.map((t) => run("habits.tick.v1", { id: t.id, date: t.date, amount: t.was }))));
+  useFollow(all.some((h) => h.ticksWith && h.status !== "stopped"), look, onFollowed);
+
   const onTick: OnTick = (h, input, amount) => {
     const now = pressed(h, amount), others = lists?.habits.map((x) => (x.id === h.id ? now : x)) ?? [];
     setSaid(`${h.name}: ${now.today.state === "done" ? "done" : h.amount > 1 ? `${now.today.amount} of ${h.amount}` : "not done"}. ${tally(others).text}.`);
@@ -154,8 +162,10 @@ export function App() {
     leave: async (h) => {
       const link = together?.of.get(h.id)?.link;
       if (!together || !link) return;
+      const { behind, mayKeep, place } = together;
       await together.leave(link);
-      toast(`${h.name} is only yours again.`, () => together.relink(link));
+      // What others have of it goes with a write, which waits for the workspace, and for someone who may only look never comes.
+      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
     },
   };
   /** After the dialog said what others will see. A shared habit is added first, unless the person has one of that name. */
@@ -186,6 +196,17 @@ export function App() {
     setAiming(null);
     setSaid(times === null ? "The goal is removed." : `Your goal is ${times} times a week, between you.`);
     return true;
+  }
+  async function setEnd(group: Group, until: number | null) {
+    if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? today, until }))) return false;
+    setEnding(null);
+    setSaid(until === null ? "The last day is removed." : `You keep ${group.habit.name} together until ${longDate(until, today)}.`);
+    return true;
+  }
+  async function goOn(group: Group) {
+    const was = group.end;
+    if (was && (await together?.setEnd(group, null))) toast(`You go on with ${group.habit.name} together.`, async () => { await together?.setEnd(group, was); });
+    else toast("It was not saved. Try again.");
   }
   async function say(group: Group, text: string) {
     if (!(await together?.say(group, text))) return false;
@@ -230,6 +251,8 @@ export function App() {
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      // What was done earlier today counts too.
+      if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }
@@ -241,7 +264,7 @@ export function App() {
         <div ref={root} class="column">
           <ErrorNote error={error} />
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} onGoal={(g) => setAiming(g.id)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} onGoal={(g) => setAiming(g.id)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>
@@ -265,8 +288,9 @@ export function App() {
       {counting && <AmountDialog habit={counting.habit} was={counting.was} day={parseDate(counting.date) ?? today} today={today} onSave={count} onClose={() => setCounting(null)} />}
       {deleted && <DeletedDialog onRestore={async (id) => { const { habit } = await send("habits.restore.v1", { id }); await load(); setSaid(`${habit.name} is back.`); }} onClose={() => setDeleted(false)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}
-      {keeping && together && <KeepDialog place={together.place} habit={keeping.habit} group={keeping.group} onKeep={keep} onClose={() => { clearError(); setKeeping(null); }} />}
+      {keeping && together && <KeepDialog today={today} place={together.place} habit={keeping.habit} group={keeping.group} onKeep={keep} onClose={() => { clearError(); setKeeping(null); }} />}
       {aim && <GoalDialog key={aim.id} group={aim} onSave={(times) => setGoal(aim, times)} onClose={() => setAiming(null)} />}
+      {end && <EndDialog key={end.id} group={end} today={today} onSave={(until) => setEnd(end, until)} onClose={() => setEnding(null)} />}
       {about && together && <SayDialog key={about.id} group={about} place={together.place} today={today} onSave={(text) => say(about, text)} onClose={() => setSaying(null)} />}
       {leaving && together && <AwayDialog place={together.place} was={together.away} kept={shared.filter((h) => h.status === "active" || h.pausedUntil).map((h) => h.name)} paused={restUntil(together.away).length > 0} today={today} onSave={leaveUntil} onClose={() => { clearError(); setLeaving(false); }} />}
       <ToastStack items={toasts} label="Habits" center pauseOnHover pauseWhenHidden onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />

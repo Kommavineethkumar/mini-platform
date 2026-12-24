@@ -14,6 +14,7 @@ import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type Chr
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
+import { parseLinkOpen, parseLinksOf } from "@mini/types/links";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, parseSeamPlace, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
@@ -21,7 +22,8 @@ import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/b
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
+import { PLACE_ROOM } from "@mini/types/places";
+import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -57,8 +59,9 @@ export type AppMessage =
   /** The sidebar row this view shows now, or null (state/viewRows.ts). */
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
-  | { type: "shared.show"; item: SharedItem | null }
-  | { type: "shared.did"; words?: string }
+  | { type: "shared.show"; item: ShownItem | null }
+  /** The person changed the item on show, or the one named here (a row of a list). */
+  | { type: "shared.did"; words?: string; item?: SharedItem }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -163,6 +166,9 @@ export type AppMessage =
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | ({ type: "commandResult"; re: string } & FrameCommandReply)
+  /** Where this app's own item went (`mini.links`, labs; CONTRACT § 3.8 "Went to"): by the item's ids, and one opened by its handle. */
+  | { type: "links.of"; id: string; ids: string[] }
+  | { type: "links.open"; handle: string }
   | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
@@ -189,6 +195,10 @@ export type AppMessage =
   // (`beside.note`, null when none); the shell keeps it in memory only.
   | { type: "beside.list"; id: string }
   | { type: "beside.note"; note: { id: string; title: string } | null }
+  // An app's own shared room in the person's other places (state/elsewhereStore.ts checks the app, the room, the frame and who may be
+  // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
+  | { type: "places.count"; id: string }
+  | { type: "places.read"; id: string; room: string }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -359,7 +369,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
 
   switch (d.type) {
     case "shared.show": {
-      const item = d.item === null ? null : parseSharedItem(d.item);
+      const item = d.item === null ? null : parseShownItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
     case "pages.into": {
@@ -380,8 +390,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
-      const words = parseDid(d.words);
-      return { type: "shared.did", ...(words ? { words } : {}) };
+      const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
+      return item === null ? null : { type: "shared.did", ...(words ? { words } : {}), ...(item ? { item } : {}) };
     }
     case "ui/engineAction": {
       const request = parseEngineAction(d);
@@ -640,6 +650,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const place = parseSeamPlace(d.place);
       return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}) };
     }
+    case "links.of": { // CONTRACT § 3.8 "Went to": needs an id (the answer is `links.result {re}`)
+      const ask = parseLinksOf(id, d);
+      return ask ? { type: "links.of", ...ask } : null;
+    }
+    case "links.open": {
+      const handle = parseLinkOpen(d);
+      return handle ? { type: "links.open", handle } : null;
+    }
     case "addons.menu": { // needs an id (the answer is `addons.menu.result {re}`)
       const point = str(d.point, 64);
       return id && point ? { type: "addons.menu", id, point } : null;
@@ -663,6 +681,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && text ? { type: "room.paste", id, text } : null;
     }
     case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
+    case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
+      return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
       if (!isObj(d.note)) return null;

@@ -1,7 +1,7 @@
 // The next thing in the palette (labs.nextthing; state/nextThingStore.ts): one row, the suggestion of the moment, and
 // "Not now" for it. commands.ts lists these and hands names starting `nextThing.` to `runNextThingCommand`. With the lab
-// off, nothing to suggest, or Mise en place offering a desk (its row stands alone, as its card does), there are no rows and
-// the names do nothing.
+// off, nothing to suggest, or a desk or a season offered first (as on the start page), there are no rows and the names do
+// nothing.
 import { labNextThing } from "../state/labs";
 import { words } from "../state/mise";
 import { opensWords } from "../state/nextThing";

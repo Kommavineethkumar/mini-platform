@@ -5,6 +5,7 @@ import { viaName } from "@mini/types/appNames";
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
 import { conversationWords } from "@mini/types/itemDiscussion";
 import { itemLink, parseItemLink, withoutItemLinks } from "@mini/types/itemLink";
+import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 
 export type Names = Partial<Record<Address, string>>;
 /** Someone to mention, message or mail: a person of the org (or a member of the conversation) by name. */
@@ -140,6 +141,15 @@ export function previewText(message: string, names: Names, max = 140): string {
   const flat = withoutItemLinks(body).replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
+
+/** A message as the one line a decision is noted by: names for mentions, an item's link in words, cut at a length. Empty when nothing in it can be seen. */
+export function noteLine(body: string, names: Names): string {
+  const all = [...previewText(body, names, 4 * SHARED_TITLE_MAX)];
+  const cut = all.length > SHARED_TITLE_MAX ? `${all.slice(0, SHARED_TITLE_MAX - 1).join("").trimEnd()}…` : all.join("");
+  return parseSharedItem({ key: "n", title: cut })?.title ?? "";
+}
+/** For a message with nothing in it that can be seen. */
+export const NO_WORDS = "A comment";
 
 /** The list's preview of the last message: who and what, or the portal's own line. */
 export function lastLine(m: ChatMessage | undefined, names: Names, me: Address): string {
