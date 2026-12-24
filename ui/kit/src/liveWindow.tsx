@@ -119,7 +119,7 @@ export function LiveWindow(p: LiveWindowProps): JSX.Element {
       </div>
 
       {p.lanes.length > 0 && (
-        <ul class="livewin-lanes" aria-label="Lanes">
+        <ul class="livewin-lanes" role="list" aria-label="Lanes">
           {p.lanes.map((l, i) => {
             const landed = p.latest.filter((c) => c.lane === i && arrived.has(c.id)).length;
             return (
@@ -145,7 +145,7 @@ export function LiveWindow(p: LiveWindowProps): JSX.Element {
           : <span class="livewin-tick livewin-quiet">Nothing written yet.</span>}
       </div>
       {recent.length > 1 && (
-        <ul class="livewin-recent" aria-label="Before that">
+        <ul class="livewin-recent" role="list" aria-label="Before that">
           {recent.slice(1).map((c) => <li key={c.id} class="livewin-recent-card">{c.text}</li>)}
         </ul>
       )}
