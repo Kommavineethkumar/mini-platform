@@ -71,9 +71,9 @@ it("cuts a bar of a month that stands far above the others, with a gap in it, so
   expect(dayCells({ ...bars, bars: [120, 10, 20, 0, 0, 0, 5] }).some((c) => c.cut)).toBe(false);
 });
 
-it("says on one line how many rows are held back and how many there are in all", () => {
+it("says on one line how many rows are held back, and once they are shown how many were not sent", () => {
   const items = Array.from({ length: 6 }, (_, i) => ({ title: `Row ${i + 1}` }));
   const line = (open: boolean) => { render(<WidgetBody data={{ kind: "list", value: 8, items }} rows={4} unfold={{ open, toggle: vi.fn() }} />, root); return [count(".wv-more-li"), ...[...root.querySelectorAll(".wv-more")].map((m) => m.textContent)]; };
-  expect(line(false)).toEqual([1, "Show 2 of 4 more"]);
+  expect(line(false)).toEqual([1, "Show 2 more"]);
   expect(line(true)).toEqual([1, "Show fewer", "+2 more"]);
 });

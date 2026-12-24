@@ -1,7 +1,7 @@
 // A table that is not a file yet: typed in from nothing, pasted, or read from a web page. It is held as text, read like any
 // other sheet, and written as a whole (write.ts) the first time it is saved.
 
-import { type FileSheet, type SheetChanges, TableError, type TableFile } from "../types";
+import { type FileSheet, type SheetChanges, TableError, type TableFile, type Work as Worked } from "../types";
 import { keyOf } from "./column";
 import { findHeading, LOOKED_AT, peekText } from "./heading";
 import { cannotSave, MAX_COLS, MAX_ROWS, tooBig } from "./limits";
@@ -11,7 +11,7 @@ import { Work } from "./work";
 import { csvBytes } from "./write";
 
 /** What a table is made from. A column without a name has "". */
-export interface Making { columns: readonly string[]; rows: readonly (readonly string[])[] }
+export interface Making { columns: readonly string[]; rows: readonly (readonly string[])[]; /** The columns that work themselves out, by their place: `rows` hold the results they had. */ works?: readonly (readonly [col: number, work: Worked])[] }
 
 export async function newTable(from: Making, opts: { dayFirst?: boolean } = {}): Promise<TableFile> {
   const { columns, rows } = from;
@@ -21,7 +21,7 @@ export async function newTable(from: Making, opts: { dayFirst?: boolean } = {}):
     tally: (r, c, t, way) => t.text(rows[r]?.[c] ?? "", way), key: (r, c, how) => keyOf(rows[r]?.[c] ?? "", how),
     formula: () => null, hasFormula: () => false, made: (_r, _c, text) => plainMade(text),
   };
-  const sheet = await openSheet(source, "", new Work(), opts.dayFirst ?? localDayFirst(), [], true);
+  const plain = await openSheet(source, "", new Work(), opts.dayFirst ?? localDayFirst(), [], true), sheet = from.works?.length ? plain.with(new Map(from.works)) : plain;
   const only = (index: number): void => { if (index !== 0) throw new TableError("not-a-table", "This file has no such sheet."); };
   return {
     kind: "csv", sheets: [{ name: "" }],

@@ -9,6 +9,7 @@ import { pictureDoc } from "../core/pictures";
 import { buildAppDoc } from "../core/preview";
 import { readShot, type ScreenLink } from "../core/screens";
 import type { Kept } from "../core/appDetails";
+import { drawFrame } from "./repaint";
 
 /** The page a picture is taken of, in CSS pixels: a common window for an app. */
 export const SHOT_WIDTH = 900;
@@ -83,12 +84,15 @@ export function useScreenPictures(html: string | undefined, theme: "light" | "da
   return shown;
 }
 
+/** A frame whose page is not drawn yet is white, also in dark. It shows once its page is there; until then the card's own ground does. */
+const showPicture = (frame: HTMLIFrameElement) => requestAnimationFrame(() => requestAnimationFrame(() => { frame.dataset.shown = ""; }));
+
 /** One screen, small. A look only: the button around it has the name, and nothing in the picture can be pressed or read out. */
 export function ScreenPictureFrame({ doc, width }: { doc?: string; width: number }) {
   return (
     <span class="bd-shot" aria-hidden="true" style={{ width: `${width}px`, height: `${Math.round((width * SHOT_HEIGHT) / SHOT_WIDTH)}px` }}>
       {doc && (
-        <iframe title="Picture of a screen" tabIndex={-1} sandbox="" srcDoc={doc} referrerpolicy="no-referrer"
+        <iframe title="Picture of a screen" tabIndex={-1} sandbox="" srcDoc={doc} referrerpolicy="no-referrer" onLoad={(e) => { drawFrame(e.currentTarget); showPicture(e.currentTarget); }}
           style={{ width: `${SHOT_WIDTH}px`, height: `${SHOT_HEIGHT}px`, transform: `scale(${width / SHOT_WIDTH})` }} />
       )}
     </span>
