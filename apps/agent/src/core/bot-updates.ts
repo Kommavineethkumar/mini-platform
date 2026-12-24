@@ -161,7 +161,7 @@ export function bringUpdateSpec(level: "tell" | "prepare") {
         title: text(UPDATE_LIMITS.title, "What it means for them, in one short plain sentence. Not what you did."),
         why: text(UPDATE_LIMITS.why, "What you read that shows it: the facts and dates, in one or two short sentences."),
         ...(level === "prepare" ? { ready: { type: "object", description: "The next step, got ready: a message they could send, a list, a comparison.", properties: { title: text(UPDATE_LIMITS.readyTitle, "What it is, such as Message to Asha."), text: text(UPDATE_LIMITS.readyText, "The whole of it, ready to use, in the person's own voice where it goes out as theirs.") }, required: ["title", "text"] } } : {}),
-        answers: { type: "array", maxItems: UPDATE_LIMITS.answers, items: text(UPDATE_LIMITS.answer, "One thing they may want you to do next, as they would say it, such as: Send it to Asha."), description: "Up to two. Each becomes a button that says it to you." },
+        answers: { type: "array", maxItems: UPDATE_LIMITS.answers, items: text(UPDATE_LIMITS.answer, "One thing they may want you to do next, as they would say it, such as: Put it in my tasks. Only what the data lists under `laterYouCan`, or a change to what you got ready."), description: "Up to two, or none. Each becomes a button that says it to you." },
         from: { type: "array", maxItems: UPDATE_LIMITS.from, items: { type: "object", properties: { app: text(40, "notes, tasks or schedule"), title: text(80, "Its title"), id: text(200, "Its id, when you have it") }, required: ["app", "title"] }, description: "Where you read it." },
       },
       required: ["key", "title", "why"],

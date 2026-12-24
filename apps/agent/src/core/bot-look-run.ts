@@ -14,7 +14,7 @@ import { updateKvAtomic } from "./store";
 import type { CompleteRequest, Conversation, KvStore, ModelChunk, ModelInfo } from "./types";
 
 /** The most each call may use. The short question is small on purpose: it is asked for every change. */
-export const LOOK_TOKENS = { askIn: 4_000, askOut: 200, runIn: 60_000, runOut: 4_000, runSteps: 14 } as const;
+export const LOOK_TOKENS = { askIn: 4_000, askOut: 200, runIn: 36_000, runOut: 3_000, runSteps: 10 } as const;
 const ASK_MS = 45_000;
 /** `Run.triggerSource` of the closer look, by which the views tell it from a turn somebody asked for. */
 export const LOOK_SOURCE = "look";
@@ -63,6 +63,8 @@ export interface LookDeps {
   complete: (req: CompleteRequest, signal?: AbortSignal) => AsyncIterable<ModelChunk>;
   /** The closer look: a run of the bot that only reads the apps it was given, and stops at `usd` (absent: a free model) and `tokens`. */
   run: (o: { prompt: string; payload: Record<string, unknown>; model: BackgroundModel; looks: BotLooks; usd?: number; tokens: number; bring: (input: unknown, runId: string) => Promise<Added> }) => Promise<LookRun>;
+  /** What the bot may do in an ordinary turn, by name, so it offers no answer it could not carry out. */
+  laterYouCan?: () => Promise<string[]>;
   /** Whether they may be told something now (Do Not Disturb is off). What waits is told by the first look after it. */
   mayTell: () => Promise<boolean>;
   /** Updates that came due: they come to the person now, together. */
@@ -195,7 +197,7 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
     const r = await held(usd, async () => {
       const out = await d.run({
         prompt: lookPrompt(l, l.perDay !== undefined ? { left: l.perDay } : {}),
-        payload: { ...(about ? { lookInto: about } : {}), changed: changes.slice(0, 24), comingUp: comingUp(got.items, day) },
+        payload: { ...(about ? { lookInto: about } : {}), changed: changes.slice(0, 24), comingUp: comingUp(got.items, day), laterYouCan: (await d.laterYouCan?.().catch(() => [])) ?? [] },
         model, looks: l, ...(model.free ? {} : { usd }), tokens: LOOK_TOKENS.runIn + LOOK_TOKENS.runOut,
         bring: async (input, runId) => {
           const p = parseUpdate(input, { prepare: l.level === "prepare" });

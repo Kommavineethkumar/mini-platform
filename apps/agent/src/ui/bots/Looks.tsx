@@ -1,7 +1,7 @@
 // A bot that looks around by itself, on screen: the terms it offers in its chat with Start, the sheet that changes or quiets it,
 // what it brought as cards in its chat, and everything the bots brought on the Bots page. Nothing here decides anything: each
 // press is the person's, and an answer goes to the bot as their own message.
-import { Button, Chip, Disclosure, Icon, IconButton, IconSwapButton, LinkButton, Radio, RadioGroup, Select, Sheet, useFieldId } from "@mini/kit";
+import { Button, Chip, Disclosure, Icon, IconButton, LinkButton, Radio, RadioGroup, Select, Sheet, useFieldId } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { type BotLooks, isQuiet, localClock, LOOK_APPS, LOOK_LIMITS, looksDraft, looksOf } from "../../core/bot-looks";
 import type { BotUpdate } from "../../core/bot-updates";
@@ -106,7 +106,7 @@ export function UpdateCard({ c, conv, u, locked }: { c: Controller; conv: Conver
       <div class="look-card">
         {u.ready && (
           <div class="look-ready">
-            <div class="look-ready-head"><span>{u.ready.title}<span class="muted"> · not sent</span></span><IconSwapButton icon="copy" activeIcon="check" label="Copy" activeLabel="Copied" size={13} onClick={() => copyText(u.ready?.text ?? "")} /></div>
+            <div class="look-ready-head"><span>{u.ready.title}<span class="muted"> · not sent</span></span><Button size="sm" icon="copy" onClick={() => void copyText(u.ready?.text ?? "").then((ok) => toast(c, ok ? "Copied" : "It could not be copied"))}>Copy</Button></div>
             <div class="look-ready-text">{u.ready.text}</div>
           </div>
         )}
@@ -142,7 +142,8 @@ export function LookThread({ c, s, conv, locked }: { c: Controller; s: UiState; 
   const looking = !!s.botLooks?.looking.includes(conv.id);
   const waiting = waitingOf(v, now);
   const earlier = (v?.updates ?? []).filter((u) => !waiting.includes(u) && u.showAt <= now).slice(0, 12);
-  const first = !!l && !looking && !waiting.length && !!v?.state && now - v.state.lastAt < 10 * 60_000 && now - l.startedAt < 10 * 60_000;
+  const words = v?.state ? lookedWords(v.state.last, l) : "";
+  const first = !!l && !looking && !waiting.length && !!words && !!v?.state && now - v.state.lastAt < 10 * 60_000 && now - l.startedAt < 10 * 60_000;
   if (!looking && !waiting.length && !earlier.length && !first) return null;
   return (
     <div class="look-thread">
@@ -155,7 +156,7 @@ export function LookThread({ c, s, conv, locked }: { c: Controller; s: UiState; 
         <div class="look-said" key={u.id}><BotFace s={s} bot={conv} size="sm" still /><UpdateCard c={c} conv={conv} u={u} locked={locked} /></div>
       ))}
       {looking && <div class="look-said" role="status"><BotFace s={s} bot={conv} size="sm" /><div class="muted">Looking around in {l ? appsWords(l) : "your apps"}…</div></div>}
-      {first && <div class="look-said" role="status"><BotFace s={s} bot={conv} size="sm" still /><div>{lookedWords(v?.state?.last, l)}{l && (v?.state?.last === "looked" || v?.state?.last === "not_worth" || v?.state?.last === "nothing_new") ? " I'll keep an eye on it, and come to you when something changes that." : ""}</div></div>}
+      {first && <div class="look-said" role="status"><BotFace s={s} bot={conv} size="sm" still /><div>{words}{l && (v?.state?.last === "looked" || v?.state?.last === "not_worth" || v?.state?.last === "nothing_new") ? " I'll keep an eye on it, and come to you when something changes that." : ""}</div></div>}
     </div>
   );
 }

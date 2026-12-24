@@ -167,8 +167,15 @@ export const LOOK_READS: Readonly<Record<LookApp, readonly LookRead[]>> = {
     { action: "schedule.events.list.v1", input: (day) => ({ from: day, to: addDays(day, 13), limit: 100, unattended: true }), items: (o) => rows(o, "events").flatMap((e) => (typeof e.id === "string" && e.busy !== true ? [{ app: "schedule" as const, id: `${e.id}:${String(e.start)}`, title: words(e.title, LOOK_LIMITS.title), text: words(e.notes, LOOK_LIMITS.text), ...(typeof e.start === "string" ? { when: e.start.slice(0, 16) } : {}) }] : [])) },
   ],
 };
-/** The app that owns each read, for the run a look may start: it is held to these apps' read-only actions. */
-export const LOOK_APP_IDS: Readonly<Record<LookApp, string>> = { notes: "dev.mini.notes", tasks: "dev.mini.teamboard", schedule: "dev.mini.schedule" };
+/**
+ * What the closer look may call in each app: enough to be sure of a finding, and no more. Every tool offered is paid for at
+ * each step, and an app's dozen other reads (its widgets, exports, launcher) say nothing these do not.
+ */
+export const LOOK_RUN_ACTIONS: Readonly<Record<LookApp, readonly string[]>> = {
+  notes: ["notes.list.v1", "notes.get.v1", "notes.search.v1", "notes.todos.open.v1"],
+  tasks: ["teamboard.tasks.list.v1", "teamboard.task.get.v1", "teamboard.projects.list.v1"],
+  schedule: ["schedule.events.list.v1", "schedule.event.get.v1", "schedule.time.open.v1"],
+};
 
 export interface Gathered { items: LookItem[]; read: LookApp[]; failed: LookApp[] }
 

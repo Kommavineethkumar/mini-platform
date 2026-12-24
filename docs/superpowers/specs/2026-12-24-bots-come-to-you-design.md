@@ -16,8 +16,8 @@ It ran at the times someone had set, whether or not anything had happened, and n
   no AI. Nothing changed: it ends there. The first glance of each day goes on anyway, because dates came a day closer.
 - **One short question decides.** What changed and what is coming up (at most 24 and 16 lines, keys and passwords taken out) goes to the
   model they agreed to: is it worth a closer look, for this job, given what they said and were already told?
-- **One run that only reads.** Read mode, only the read-only actions of the chosen apps, no hand-off, no helper, no question, at most 14 steps,
-  60,000 tokens and a money limit held before it starts. It can bring up to two updates and nothing else. It leaves no turn in the chat.
+- **One run that only reads.** Read mode, only ten reads in the chosen apps, no hand-off, no helper, no question, at most 10 steps,
+  36,000 tokens and a money limit held before it starts. It can bring up to two updates and nothing else. It leaves no turn in the chat.
 - **An update is one matter:** what it means for them, why, what is ready, and up to two answers. An answer is sent as the person's own
   message under the bot's ordinary rules, so what must ask still asks. The same matter is not brought again for two weeks.
 - **It comes to them** as a small card that opens the bot, once. Outside the hours, while it is quiet or on Do Not Disturb it waits for the first look after.
