@@ -528,6 +528,10 @@ For each new event, the host:
 
 Room revisions restart at 1 after deletion. A revision alone cannot identify a document. Full and incremental reads of an existing room return an opaque `roomGeneration` alongside `head`. Successful writes and live room updates carry the same value. Compare it only within one account, scope, app and room. Existing rooms keep the marker `legacy` until deletion.
 
+A read may also carry `features`, a list of what the portal does for that room beyond storing it. The SDK shows it as `room.features`. `unsigned`: in a Creative session, a card saved without a name has no author in any answer or event, only its writer can sign it, and votes given while they are hidden are answered only to the person who gave them until they are shown. An older portal sends no list.
+
+In the core rooms of a team (what is shared, items, activity, goals, words, starters, rules, status and about), a name in an entry is the writer's own or one the entry already had. The portal stores the writer's in place of any other, and the receipt carries the stored value. An entry about one person is set by that person (`not_yours`); anyone who can write may still remove it.
+
 On deletion the Portal publishes one replayable `collab.ops` event with `{"deleted":true,"head":0}` to the room's audience after commit. Discard the old cursor and reload the full document. Do the same if a later incremental read reports a different generation, even when the revision matches.
 
 When the SDK receives the deletion, it discards acknowledged writes saved for restore and cancels pending recovery of those writes. User drafts remain separate. If a client misses the deletion entirely and the room still has no replacement, an empty backup alone cannot tell the client whether the room was intentionally deleted.

@@ -330,6 +330,7 @@ pub fn world(p: &TestPortal) -> World {
 pub struct Crew {
     pub w: World,
     pub priya: String, // workspace admin of Engineering (org member)
+    pub priya_id: String,
     pub rahul: String, // member of Engineering
     pub rahul_id: String,
     pub lena: String,     // guest in Engineering
@@ -350,6 +351,7 @@ pub fn crew(p: &TestPortal) -> Crew {
     Crew {
         w,
         priya,
+        priya_id,
         rahul,
         rahul_id,
         lena,

@@ -253,6 +253,70 @@ fn a_persons_own_switch_among_the_teams_rules_is_theirs_to_change() {
     assert_eq!(p.ok(ops(&p, &room(&c, "rules"), &c.w.op, json!([{"op": "del", "id": mine}])))["rejected"], json!([]));
 }
 
+#[test]
+fn a_team_row_names_its_writer_and_whoever_it_named_before() {
+    let p = start();
+    let c = crew(&p);
+    let core = |name: &str| room(&c, name).replace(APP, "core");
+    let (items, shelf) = (core("items"), core("shelf"));
+    let by = |id: &str, name: &str| json!({"by": id, "byName": name, "at": 1});
+    let set = |id: &str, value: Value| json!([{"op": "set", "id": id, "value": value}]);
+    let stored = |path: &str, id: &str| p.ok(p.get(path, &c.priya))["entries"][id]["value"].clone();
+
+    // a name nobody put there is stored as the writer's own, and the receipt says so
+    let r = p.ok(ops(&p, &items, &c.rahul, set("d", json!({"v": 1, "resolved": by(&c.priya_id, "priya"), "decided": [{"id": "m1", "text": "Go", "by": c.rahul_id, "byName": "Someone Else"}]}))));
+    let want = json!({"v": 1, "resolved": by(&c.rahul_id, "rahul"), "decided": [{"id": "m1", "text": "Go", "by": c.rahul_id, "byName": "rahul"}]});
+    assert_eq!((stored(&items, "d"), r["applied"][0]["value"].clone()), (want.clone(), want));
+
+    // what a teammate wrote keeps their name through somebody else's change, removal and Undo
+    let handed = json!({"v": 1, "with": {"to": c.rahul_id, "toName": "rahul", "by": c.priya_id, "byName": "priya", "at": 1}});
+    p.ok(ops(&p, &items, &c.priya, set("h", handed.clone())));
+    let done = json!({"v": 1, "done": {"by": c.rahul_id, "byName": "rahul", "from": c.priya_id, "fromName": "priya", "at": 2}});
+    p.ok(ops(&p, &items, &c.rahul, set("h", done.clone())));
+    assert_eq!(stored(&items, "h"), done);
+    p.ok(ops(&p, &items, &c.rahul, set("h", handed.clone())));
+    assert_eq!(stored(&items, "h"), handed);
+    let shared = json!({"v": 1, "title": "Plan", "by": c.priya_id, "byName": "priya"});
+    p.ok(ops(&p, &shelf, &c.priya, set("s", shared.clone())));
+    p.ok(ops(&p, &shelf, &c.rahul, json!([{"op": "del", "id": "s"}])));
+    let gone = p.ok(p.get(&shelf, &c.priya))["entries"]["s"].clone();
+    assert!(gone.get("value").is_none() && !gone.to_string().contains("priya"), "{gone}");
+    p.ok(ops(&p, &shelf, &c.rahul, set("s", shared.clone())));
+    assert_eq!(stored(&shelf, "s"), shared);
+
+    // a name alone, and people as an id with a name
+    p.ok(ops(&p, &core("words"), &c.rahul, set("word:1", json!({"v": 1, "word": "ARR", "byName": "priya", "asked": {"id": c.priya_id, "name": "priya"}}))));
+    assert_eq!(stored(&core("words"), "word:1"), json!({"v": 1, "word": "ARR", "byName": "rahul", "asked": {"id": c.rahul_id, "name": "rahul"}}));
+    p.ok(ops(&p, &core("goals"), &c.rahul, set("week", json!({"v": 1, "by": "priya", "words": "Good"}))));
+    assert_eq!(stored(&core("goals"), "week")["by"], "rahul");
+    let who = json!({"v": 1, "topics": [{"topic": "Pay", "who": {"id": c.priya_id, "name": "priya"}}], "byName": "rahul"});
+    p.ok(ops(&p, &core("starters"), &c.rahul, set("who-to-ask", who.clone())));
+    assert_eq!(stored(&core("starters"), "who-to-ask"), who);
+}
+
+#[test]
+fn an_entry_about_one_person_is_set_by_them() {
+    let p = start();
+    let c = crew(&p);
+    let core = |name: &str| room(&c, name).replace(APP, "core");
+    let (me, them) = (&c.rahul_id, &c.priya_id);
+    for (name, mine, theirs) in [
+        ("status", (format!("status:{me}"), json!({"v": 1})), (format!("status:{them}"), json!({"v": 1}))),
+        ("status", (format!("zone:{me}"), json!({"v": 1})), (format!("zone:{them}"), json!({"v": 1}))),
+        ("about", (format!("about-{me}"), json!({"v": 1})), (format!("about-{them}"), json!({"v": 1}))),
+        ("starters", (format!("hello-{them}~{me}"), json!({"v": 1})), (format!("hello-{me}~{them}"), json!({"v": 1}))),
+        ("activity", ("k1".into(), json!({"v": 1, "by": me, "byName": "rahul"})), ("k2".into(), json!({"v": 1, "by": them, "byName": "priya"}))),
+        ("ruleruns", ("run-1".into(), json!({"v": 1, "who": {"id": me, "name": "rahul"}})), ("run-2".into(), json!({"v": 1, "who": {"id": them, "name": "priya"}}))),
+    ] {
+        let r = core(name);
+        let set = |(id, value): &(String, Value)| json!([{"op": "set", "id": id, "value": value}]);
+        assert_eq!(p.ok(ops(&p, &r, &c.rahul, set(&mine)))["rejected"], json!([]), "{name}");
+        assert_eq!(p.ok(ops(&p, &r, &c.rahul, set(&theirs)))["rejected"], json!([{"i": 0, "code": "not_yours"}]), "{name}");
+        // a teammate's Mini may still tidy it away
+        assert_eq!(p.ok(ops(&p, &r, &c.priya, json!([{"op": "del", "id": mine.0}])))["rejected"], json!([]), "{name}");
+    }
+}
+
 fn creative(c: &Crew) -> String {
     room(c, "session-1").replace(APP, "dev.mini.creative")
 }

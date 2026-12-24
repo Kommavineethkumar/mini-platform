@@ -14,6 +14,8 @@ mod collab_picks;
 mod collab_merge;
 #[path = "collab_workshop.rs"]
 mod collab_workshop;
+#[path = "collab_actors.rs"]
+mod collab_actors;
 #[path = "collab_unsigned.rs"]
 mod collab_unsigned;
 pub use collab_unsigned::{is_room as is_creative_room, FEATURE as UNSIGNED_FEATURE};
@@ -489,6 +491,7 @@ fn send_with_limit(
     let asked = collab_asked::is_asked_room(p);
     let asked_room = if asked && collab_asked::needs_room(&ops, &user.id) { tx.collab_entries_since(&room.key, 0)? } else { Vec::new() };
     let picks = collab_picks::is_picks_room(p);
+    let actors = collab_actors::is_actor_room(p);
     let mut picks_full = None;
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     // Creative: whether votes are hidden, and whether what this request did may say who did it (collab_unsigned).
@@ -544,6 +547,10 @@ fn send_with_limit(
                 continue;
             }
         }
+        if actors && ns == "e" && !tomb && !collab_actors::may_set(p, &key, &value, &user.id) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
         if picks && ns == "e" && !tomb && collab_picks::ends_before_now(&key, live, &value, now) {
             rejected.push(json!({"i": i, "code": "invalid"}));
             continue;
@@ -576,6 +583,11 @@ fn send_with_limit(
                 continue;
             }
         }
+        let named = if actors && ns == "e" {
+            Some(collab_actors::settle(tx, &room.key, p, &mut value, &key, previous.as_ref(), user)?)
+        } else {
+            None
+        };
         if !closing_workshop && collab_workshop::is_workshop_room(p) && ns == "e" &&
             !collab_workshop::allows_unsealed_write(user, &key, live, &value, tomb)
         {
@@ -612,6 +624,9 @@ fn send_with_limit(
             quiet |= votes_hidden && collab_unsigned::is_ballot(&row);
         }
         tx.collab_put_entry_raw(&room.key, &row, &val_json, &fv_json)?;
+        if let Some(named) = named {
+            collab_actors::remember(tx, &room.key, &row.key, &named)?;
+        }
         // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
         // to tell a write of its own the backup lost from a newer one by someone else.
         let mut receipt = json!({"i": i, "seq": seq, "at": now});
