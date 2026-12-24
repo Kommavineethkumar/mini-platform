@@ -40,7 +40,7 @@ describe("setting a watch up", () => {
     expect(watchAsk.value).toBeNull();
     expect(watched.value).toMatchObject([{ url: URL_, title: "Tickets", ask: "", every: 60, once: false, }]);
     expect(Math.round(((watched.value[0]?.until ?? 0) - Date.now()) / 86_400_000)).toBe(90);
-    expect(toasts.at(-1)?.text).toBe("Watching “Tickets”. Mini checks it every hour and tells you in the summary at 09:00.");
+    expect(toasts.at(-1)?.text).toBe("Watching “Tickets”. Mini checks it every hour and tells you in the summary at 9:00 AM.");
     // The first check, from which changes are counted, ran behind the form.
     await loadWatched();
     expect(watched.value[0]?.lastOkAt).toBeDefined();
@@ -114,6 +114,15 @@ describe("setting a watch up", () => {
 });
 
 describe("new posts", () => {
+  it("asks nothing again of someone who pressed Follow this site", async () => {
+    host.now.state.site = { body: pageHtml("<main><h1>News</h1><article><h2><a href='/p/3'>Third letter</a></h2></article><article><h2><a href='/p/2'>Second letter</a></h2></article><article><h2><a href='/p/1'>First letter</a></h2></article></main>") };
+    await open({ url: "https://hall.example/news", title: "News", tabId: undefined, ask: "When there are new posts" });
+    expect(document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? text()).toContain("Follow this site");
+    expect(words()).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Follow");
+    await press("Follow");
+    expect(host.now.did("create")).toMatchObject([{ ask: "When there are new posts" }]);
+  });
   const blog = (inner: string) => ({ body: `<html><head><title>Harbour Notes</title></head><body><main><h1>Blog</h1>${inner}</main></body></html>` });
   const letters = [3, 2, 1].map((n) => `<article><h2><a href="/blog/letter-${n}-from-the-harbour">Letter ${n} from the harbour</a></h2><p>A few first lines about the boats that came in and the weather over the bay.</p></article>`).join("");
   it("are offered on a page that lists posts, with the newest one it goes by", async () => {
@@ -204,10 +213,10 @@ describe("when the person hears", () => {
   const foot = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("More options"))?.textContent ?? document.querySelector(".wd-form")?.textContent ?? "";
   it("is right away for certain words, and in the summary for anything new, and says so before it starts", async () => {
     await open();
-    expect(foot()).toContain("Tells you in the summary at 09:00, every time.");
+    expect(foot()).toContain("Tells you in the summary at 9:00 AM, every time.");
     await type("when it says “Book now”");
     expect(foot()).toContain("Tells you right away, once.");
-    expect(text()).toContain("Between 22:00 and 08:00 Mini waits until 08:00.");
+    expect(text()).toContain("Between 10:00 PM and 8:00 AM Mini waits.");
     await press("Watch page");
     expect(watched.value).toMatchObject([{ tell: "notice" }]);
   });

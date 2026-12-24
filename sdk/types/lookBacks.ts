@@ -81,6 +81,10 @@ export function parseLook(e: CoreEntry): LookBack | null {
 
 /** Every look back in the room with what belongs to it: open ones first, then the last one closed. */
 export function looksOf(entries: Iterable<CoreEntry>, now: number): { open: Looked[]; over: Looked[] } {
+  const { open, over } = everyLook(entries, now);
+  return { open, over: over.slice(0, LOOKS_KEPT) };
+}
+function everyLook(entries: Iterable<CoreEntry>, now: number): { open: Looked[]; over: Looked[] } {
   const looks = new Map<string, Looked>(), rest: CoreEntry[] = [];
   for (const e of entries) {
     const l = parseLook(e);
@@ -118,7 +122,7 @@ export function looksOf(entries: Iterable<CoreEntry>, now: number): { open: Look
   const all = [...looks.values()];
   return {
     open: all.filter((l) => l.open).sort((a, b) => b.look.asked - a.look.asked || (a.look.key < b.look.key ? -1 : 1)),
-    over: all.filter((l) => !l.open).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, LOOKS_KEPT),
+    over: all.filter((l) => !l.open).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)),
   };
 }
 /** The notes a person said "Me too" to, as they stand in their entry. */
@@ -134,10 +138,12 @@ export const lastTime = (all: { open: readonly Looked[]; over: readonly Looked[]
 const del = (e: { id: string; seq: number }): CoreOp => ({ op: "del", id: e.id, ifSeq: e.seq });
 /**
  * What goes when somebody starts the next one: those nobody can read any more, with what belongs to them. What belongs to none waits
- * until it can be of no open one: whoever took that one out may be about to undo it.
+ * until it can be of no open one: whoever took that one out may be about to undo it. One that a full list left out goes at once when
+ * `me` started it, and else once it is old: the Portal keeps to the same.
  */
-export function tidyLooks(entries: Iterable<CoreEntry>, now: number): CoreOp[] {
-  const all = [...entries].filter((e) => isLookEntry(e.id)), { open, over } = looksOf(all, now), kept = [...open, ...over], keys = new Set(kept.map((l) => l.look.key)), ids = new Set(kept.map((l) => l.look.id));
+export function tidyLooks(entries: Iterable<CoreEntry>, now: number, me: string): CoreOp[] {
+  const all = [...entries].filter((e) => isLookEntry(e.id)), { open, over } = everyLook(all, now);
+  const kept = [...open, ...over.filter((l, i) => i < LOOKS_KEPT || (l.look.by !== me && now - (l.ended ?? 0) < LOOK_OPEN_MS))], keys = new Set(kept.map((l) => l.look.key)), ids = new Set(kept.map((l) => l.look.id));
   const there = new Set(all.flatMap((e) => (e.id.startsWith("look:") ? [e.id.split(":")[1]] : [])));
   const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || now - e.at >= LOOK_OPEN_MS);
   return all.filter((e) => (e.id.startsWith("look:") ? !keys.has(e.id) : goes(e, e.id.split(":")[1]))).map(del);

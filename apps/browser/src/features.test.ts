@@ -149,7 +149,7 @@ describe("Reopen closed tab", () => {
     await S.dispatch({ type: "createGroup", id: "g1", name: "Research", color: "#336699" } as any);
     await open("a", "https://a.example/doc", { title: "Doc", group: "g1" });
     await open("b", "https://b.example/", { title: "B" });
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
     wv.eval.mockImplementation(async (_id: string, s: string) => (s.includes("scrollY") ? [0, 640] : {}));
     await T.closeTab("a");
     await vi.waitFor(() => expect(T.closedCount.value).toBe(1));

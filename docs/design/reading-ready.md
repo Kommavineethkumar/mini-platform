@@ -22,7 +22,7 @@ New are only the choosing, its reasons, and the short list.
   or five pages, and whether to be told. It is in the command bar too.
 - **Ready to read**, on top of Read later: each page with its time to read, its site, one or two lines from the page itself, and why it is
   there. A press opens its words at once, with the network off too.
-- **Swap** puts another page in its place, **Not today** takes one off. Both have Undo, and neither removes anything from Read later.
+- **Swap** puts another page in its place. **Not today**, in the row's menu, takes one off. Both have Undo, and neither removes anything from Read later.
 - One notice, "Your reading is ready: 3 pages, about 14 min", and one row under New for you until the list was seen.
 
 ## Which pages, and why

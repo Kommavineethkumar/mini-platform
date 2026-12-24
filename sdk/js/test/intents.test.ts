@@ -48,8 +48,8 @@ describe("mini.intents", () => {
     expect(r.ok).toBe(false);
     expect(r.handler).toBeNull();
     expect(r.error?.code).toBe("not_found");
-    await expect(mini.intents.send({ intent: "Bad Name", data: {} } as any)).rejects.toMatchObject({ code: "invalid_input" });
-    await expect(mini.intents.send({ intent: "share.text", data: "x" } as any)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(mini.intents.send({ intent: "Bad Name", data: {} } as never)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(mini.intents.send({ intent: "share.text", data: "x" } as never)).rejects.toMatchObject({ code: "invalid_input" });
   });
 
   it("delivers the open intent once and later hand-offs to mini.on('intent')", async () => {
