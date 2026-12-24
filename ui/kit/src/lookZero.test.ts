@@ -195,6 +195,10 @@ const ADDED_RULES: readonly string[] = [
   ".mk-effort-model .s, .mk-effort-group-h{color: var(--muted);}",
   // The agent's offer keeps a readable width in a narrow pane (failureCard.css).
   ".mini-fail-offer > .mini-fail-offer-text{flex-basis: calc(var(--sp-10) * 4);}",
+  // Small buttons that had a hover answer a press too (tokens.css, controls.css, trailStory.css).
+  ".live-react:active{background: var(--press);}",
+  ".mini-num-steps button:active:not(:disabled){background: var(--press);}",
+  ".mini-trail-story-toggle:active{background: var(--press);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

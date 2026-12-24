@@ -1167,6 +1167,7 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .btn.live-hand[aria-pressed="true"]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--warn-wash), var(--ink) 8%); }
 .live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: default; }
 .live-react:hover { background: var(--hover); }
+.live-react:active { background: var(--press); }
 .live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .live-bursts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .live-burst { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--peer, var(--hair)); border-radius: 999px; background: var(--ground); font-size: var(--fs-meta); white-space: nowrap; animation: mini-rise var(--dur-enter) var(--ease) both; }
