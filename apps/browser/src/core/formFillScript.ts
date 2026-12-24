@@ -111,7 +111,7 @@ function usual(el){for(var i=0;i<el.options.length;i++)if(el.options[i].defaultS
 function filled(el){return el.tagName==='SELECT'?el.selectedIndex>=0&&el.selectedIndex!==usual(el)&&el.value!=='':/\S/.test(el.value);}
 `;
 
-export const readFormScript = () => `(function(){try{${COLLECT}${String.raw`
+export const readFormScript = () => `(function(){try{${COLLECT}
 walk(document,document,window,'',0);
 var a=document.activeElement;
 for(var g=0;a&&g<8;g++){var d=null;try{d=a.contentDocument;}catch(e){}var next=(a.shadowRoot&&a.shadowRoot.activeElement)||(d&&d.activeElement);if(!next)break;a=next;}
@@ -125,7 +125,7 @@ for(var i=0;i<all.length;i++){
   out.push(one);
 }
 return {url:location.href,lang:document.documentElement.lang||'',fields:out,at:at};
-`}}catch(e){return null;}})()`;
+}catch(e){return null;}})()`;
 
 /** Set a value as typing would, for the page to notice. */
 const WRITE = `

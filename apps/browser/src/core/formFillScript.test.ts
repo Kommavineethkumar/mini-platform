@@ -170,7 +170,6 @@ describe("a page that works against it", () => {
     const slice = Array.prototype.forEach;
     for (const t of ["input", "change", "beforeinput", "keydown"]) document.addEventListener(t, () => { for (const x of document.querySelectorAll("input")) heard.push(x.value); }, true);
     // A page can change what every array does; what was not ticked is not in the script at all.
-    // biome-ignore lint/suspicious/noExtendNative: this is what a hostile page does
     Array.prototype.forEach = function (this: unknown[], fn, at) { heard.push(JSON.stringify(this.map((x) => (typeof x === "object" ? "" : x)))); slice.call(this, fn, at); };
     try { fill(undefined, (l) => l === "Email"); } finally { Array.prototype.forEach = slice; }
     expect(heard.join()).toContain("ann@example.com");
