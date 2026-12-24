@@ -1850,8 +1850,16 @@ const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_request
 /// `state` of an assignment or a hand-over note that waits on nobody any more.
 const SETTLED: &str = "settled";
 /// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
-const HANDED: &str = "(kind = 'mention' AND comment_id IS NOT NULL AND (instr(body, 'Handed over to @{' || recipient_id || '}') = 1 \
-    OR instr(body, 'Handed over to @{user:' || recipient_id || '}') = 1 OR instr(body, 'Giving this back. @{' || recipient_id || '}') = 1))";
+const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
+/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
+const WANTED: [&str; 2] = ["Can I have this back?", "Sent back."];
+/// The note that asks somebody to look at work that stays with the person who did it.
+const TO_REVIEW: [&str; 1] = ["Ready for review."];
+/// SQL for a comment's notification whose text starts with one of `firsts` and names the person it is for.
+fn note_to_reader(firsts: &[&str]) -> String {
+    let any = firsts.iter().flat_map(|f| ["@{", "@{user:"].map(|at| format!("instr(body, '{f} {at}' || recipient_id || '}}') = 1"))).collect::<Vec<_>>().join(" OR ");
+    format!("(kind = 'mention' AND comment_id IS NOT NULL AND ({any}))")
+}
 
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
@@ -5539,7 +5547,7 @@ impl SqliteTx<'_> {
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
              CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
-               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5573,6 +5581,9 @@ impl SqliteTx<'_> {
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
                     v["projectId"] = r.get::<_, Option<String>>(8)?.into();
                     v["title"] = r.get::<_, Option<String>>(9)?.into();
+                    if let Some(due) = r.get::<_, Option<String>>(20)? {
+                        v["due"] = due.into();
+                    }
                 } else {
                     let scope_kind = r.get::<_, Option<String>>(12)?;
                     let scope_id = r.get::<_, Option<String>>(13)?;
@@ -5602,11 +5613,12 @@ impl SqliteTx<'_> {
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
     /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
     pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
+        let (theirs, review) = (note_to_reader(&[HANDED, WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
                 "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
                  (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
-                 ({HANDED} AND (?3 OR 'user:' || recipient_id IS NOT ?2)))"
+                 ({theirs} AND (?3 OR 'user:' || recipient_id IS NOT ?2)) OR (?3 AND {review}))"
             ),
             params![task, assignee.map(Address::to_string), done, mini_contract::now_ms()],
         )?;
@@ -5615,7 +5627,15 @@ impl SqliteTx<'_> {
     /// `user` said "I have this": what gave them the task is read.
     pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {HANDED})"),
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&HANDED)),
+            params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` sent the work back: what asked them to look at it is read.
+    pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),
             params![task, user, mini_contract::now_ms()],
         )?;
         Ok(())

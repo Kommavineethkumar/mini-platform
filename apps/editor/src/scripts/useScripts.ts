@@ -12,6 +12,7 @@ import { openTerminalIn, type Neighbours } from "../handOff";
 import { useLabSwitch } from "../labSwitch";
 import { basename, dirname, join } from "../paths";
 import type { Runnable } from "../run/model";
+import { testResults } from "../testresults/results";
 import type { MarkOptions, RunLine } from "./scriptMarks";
 import { mayHoldTests } from "./testFiles";
 
@@ -69,7 +70,7 @@ export function useScripts(view: RefObject<EditorView>, active: RefObject<string
     marks.current = undefined;
     if (!front || !(holdsScripts(front) || mayHoldTests(front))) return;
     look();
-    let gone = false;
+    let gone = false, off = () => {};
     void (async () => {
       const [module, read] = await Promise.all([import("./scriptMarks"), readerOf(front, reads)]);
       const v = view.current;
@@ -77,8 +78,14 @@ export function useScripts(view: RefObject<EditorView>, active: RefObject<string
       const options: MarkOptions | null = terminal && read ? { read, runs: here, onRun: start } : null;
       module.markScripts(v, options);
       marks.current = options ? { path: front, options, module } : undefined;
+      if (!read || !mayHoldTests(front)) return;
+      // The last result of each test, once Terminal tells of one.
+      const place = () => { if (testResults.newest || shown) void import("../testresults/resultField").then((m) => { shown = true; const v = view.current; if (!gone && v && active.current === front) m.showTestResults(v, front, read, testResults); }, () => {}); };
+      let shown = false;
+      off = testResults.subscribe(place);
+      place();
     })().catch(() => { /* the file is edited as before; opening it again tries again */ });
-    return () => { gone = true; };
+    return () => { gone = true; off(); };
   }, [front, terminal, reads, look, here, start]);
   const atCaret = useCallback(() => {
     const v = view.current, m = marks.current;

@@ -50,8 +50,11 @@ export interface Want {
   chunks?: (deck: Deck) => number[];
 }
 
+/** Other values that change together with the decks, by key. Set one to write it, to undefined to delete it. */
+export type Beside = Record<string, unknown>;
+
 /** Change one or more decks in one go. `change` works on the books in the order of `wants` and may run again. */
-export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], change: (books: Book[]) => T): Promise<T> {
+export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], change: (books: Book[], beside: Beside) => T, besideKeys: string[] = []): Promise<T> {
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const checks: Record<string, Check> = {};
     const books: Book[] = [];
@@ -68,9 +71,13 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
       was.push(JSON.stringify(deck));
       books.push(await bookOf(ctx, deck, w.chunks?.(deck) ?? everyChunk(deck)));
     }
-    const result = change(books);
-    if (books.every((b, i) => !b.touched.size && JSON.stringify(b.deck) === was[i])) return result;
+    const kept = besideKeys.length ? (await ctx.cap<{ values: Beside }>("storage.kv", "getMany", { keys: besideKeys })).values : {}, beside = { ...kept };
+    const result = change(books, beside);
+    const other = besideKeys.filter((k) => JSON.stringify(beside[k]) !== JSON.stringify(kept[k]));
+    if (!other.length && books.every((b, i) => !b.touched.size && JSON.stringify(b.deck) === was[i])) return result;
     const entries: Record<string, unknown> = {}, deleteKeys: string[] = [];
+    for (const k of besideKeys) checks[k] = Object.hasOwn(kept, k) ? { present: true, value: kept[k] } : { present: false };
+    for (const k of other) if (beside[k] === undefined) deleteKeys.push(k); else entries[k] = beside[k];
     for (const { deck, chunks, touched } of books) {
       entries[DECK + deck.id] = { ...deck, changedAt: Date.now() };
       for (const n of touched) {
@@ -85,9 +92,11 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
   throw new Refusal("This deck is being changed somewhere else. Try again in a moment.", "conflict");
 }
 
-export async function deleteDeck(ctx: WorkerCtx, id: string): Promise<Deck> {
+/** `emptyOnly`: leaves it when somebody put a card in it, or shared it, a moment ago. */
+export async function deleteDeck(ctx: WorkerCtx, id: string, emptyOnly = false): Promise<Deck> {
   await forgetOldDecks(ctx);
   const { raw, deck } = await readRecord(ctx, id);
+  if (emptyOnly && (deck.total > 0 || deck.team)) return deck;
   const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
     checks: { [DECK + id]: { present: true, value: raw } }, entries: { [GONE + id]: { ...deck, goneAt: Date.now() } }, deleteKeys: [DECK + id],
   });
