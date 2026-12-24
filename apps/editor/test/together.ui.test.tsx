@@ -409,6 +409,15 @@ describe("a teammate's file", () => {
     expect(dialog()).toBeNull();
     expect(bar()).toBeNull();
   });
+  it.each(["Leave", "Close cart.js"])("still sends the last words when it is closed right after them (%s)", async (how) => {
+    const { ben } = await joined(), room = mine.find((r) => r.name.startsWith("together."));
+    await type(0, "Ada ");
+    await press(button(how));
+    expect([dialog(), bar()]).toEqual([null, null]);
+    await until(() => expect(ben.text).toBe(`Ada ${PLAN}`));
+    await until(() => expect(room?.status).toBe("closed"));
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
   it("pauses typing while its owner is away, and goes on when they are back", async () => {
     const { ben, lobby } = await joined();
     await act(async () => { lobby.close(); ben.go(); });
