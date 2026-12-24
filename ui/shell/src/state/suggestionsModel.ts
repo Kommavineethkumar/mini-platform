@@ -204,6 +204,9 @@ export interface UsageApp { app: string; opens: number; actions: { action: strin
 
 const key = (app: string, widget: string) => `${app}/${widget}`;
 
+/** Everyone opens the Dashboard often, and what it offers as a widget stands on it already: the card would be shown above that very tile. */
+const HOME_APP = "dev.mini.dashboard";
+
 /**
  * Mini's own suggestions from the counters. Per app at most one: an action pressed often (build a widget for it), else an app opened
  * often (add its widget, or build one when it has none). `placed` is `app/widget` keys already on the sidebar or in the top bar.
@@ -213,7 +216,7 @@ export function usageCandidates(summary: UsageApp[], apps: Map<string, AppInfo>,
   const out: Candidate[] = [];
   for (const u of summary) {
     const app = apps.get(u.app);
-    if (!app || !app.enabled) continue;
+    if (!app?.enabled || u.app === HOME_APP) continue;
     const widgetActions = new Set(app.widgets.map((w) => w.action).filter(Boolean));
     const hot = u.actions
       .filter((a) => a.count >= L.usageActions)
