@@ -173,6 +173,7 @@ import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNe
 import { foundOf, openNowItems } from "./palette/openNow";
 import { foundWords as wordsToFind, useLead } from "./palette/leadUse";
 import { searchFound } from "../state/foundSlips";
+import { lettingGo } from "../state/letGo";
 import { personOf } from "./palette/people";
 import { PersonDetail } from "./palette/PersonDetail";
 import { usePeople, type PeopleDeps } from "./palette/usePeople";
@@ -760,8 +761,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       keepSelected();
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
-    return () => { live = false; clearTimeout(t); };
+    const asked = lettingGo(api.invoke);
+    const t = setTimeout(() => { void searchFound(lines.phrase ?? query, actions, asked.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, lines.phrase ? { meant: () => null } : wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
+    return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [q, scope, actions, locked, ws, source, stops, only, rowsRead]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
   // per keystroke) and forgotten when it closes or the workspace changes.
