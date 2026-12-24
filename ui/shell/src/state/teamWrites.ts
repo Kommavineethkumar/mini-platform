@@ -7,6 +7,7 @@ import { computed } from "@preact/signals";
 import { scopeFor } from "./collabScope";
 import { shellAppActions } from "./nativeAppMenu";
 import { contexts } from "./store";
+import { bareId, type Me } from "@mini/briefs/answer";
 
 /** The least an action has to say about itself. A launcher command names one by its id alone. */
 type Named = { id: string };
@@ -24,10 +25,10 @@ const TEAM = /^platform\.team\.(discussion\.(join|reply|decide|undecide|resolve)
 
 const front = computed(() => scopeFor(contexts.value, "team"));
 const workspace = computed(() => { const tree = contexts.value; return tree ? scopeFor({ ...tree, active: { ...tree.active, project: undefined } }, "team") : null; });
-const guest = computed(() => {
-  const tree = contexts.value, at = tree?.active;
-  return !!at?.account && tree?.accounts.find((a) => a.id === at.account)?.orgs.find((o) => o.id === at.org)?.role === "guest";
-});
+/** The person's roles in one organisation, as the host lists them. */
+export const rolesIn = (account: string | undefined, org: string | undefined): Me | undefined =>
+  (account && org ? contexts.value?.accounts.find((a) => a.id === account)?.orgs.find((o) => bareId(o.id) === bareId(org)) : undefined);
+const guest = computed(() => { const at = contexts.value?.active; return rolesIn(at?.account, at?.org)?.role === "guest"; });
 
 /** May the person run this here? True for everything that writes to no team, and while no place is known. Follows the place and the role. */
 export function mayRun({ id }: Named): boolean {
