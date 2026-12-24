@@ -1316,7 +1316,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   const rows = shown.map((r) => {
     const last = lastRan(r.history), failed = last && (last.status === "error" || last.status === "partial") ? last : undefined;
     const waits = waitingIn(r.history, now); // it stopped to ask, and goes on once the person answers
-    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
+    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1).find((t) => t < (r.endsAt ?? Infinity)) : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;

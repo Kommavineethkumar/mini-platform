@@ -17,7 +17,7 @@ import {
   BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, stepAllowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { isQuestion } from "./question";
-import { nextRunOf } from "./skip";
+import { ended, nextRunOf } from "./skip";
 import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
 import { fillFor, needsEvent } from "./events";
 import { eventOf } from "./when";
@@ -27,7 +27,7 @@ export interface DryAsk { action: string; input: Readonly<Record<string, string 
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "when" | "triggerOnEvent" | "eventInputs">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "endsAt" | "when" | "triggerOnEvent" | "eventInputs">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -234,7 +234,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
 }
 
 function nextOf(r: DryRoutine, ctx: RecipesDryContext): number | null {
-  return nextRuns(r.schedule, r.tzOffsetMinutes, ctx.now, 1)[0] ?? null;
+  return nextRuns(r.schedule, r.tzOffsetMinutes, ctx.now, 1).find((t) => ended(r, ctx.now) || t < (r.endsAt ?? Infinity)) ?? null;
 }
 
 function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryContext) {

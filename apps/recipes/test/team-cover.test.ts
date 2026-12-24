@@ -2,11 +2,14 @@
 // people in one room, and the routine that ends by itself at the moment the other one goes on.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
-import { KEY, type Recipe, type Routine, type RunRecord, type ScheduleForm, nextRuns } from "../src/core";
+import { KEY, type Recipe, type Routine, type RunRecord, type ScheduleForm, nextRoutinesWidget, nextRuns } from "../src/core";
 import { ended, nextRunOf } from "../src/skip";
 import { coverId, coverList, coverable, coveringWith, coversId, offerId, offerList, readCover, readCovers, readOffer, spentCover, timesWords } from "../src/teamCover";
-import { type TeamRecipes, openTeamRecipes, teamKey } from "../src/teamRecipes";
-import { myWhen } from "../src/teamRuns";
+import { spent, suggestionList } from "../src/suggestions";
+import { askList } from "../src/teamAsks";
+import { type TeamRecipes, openTeamRecipes, teamKey, teamList } from "../src/teamRecipes";
+import { resultList } from "../src/teamResults";
+import { myWhen, runnerList } from "../src/teamRuns";
 import { planWeek } from "../src/week";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -60,6 +63,13 @@ describe("what counts", () => {
     expect(spentCover([asked, yes, o], "usr_sam", new Set())).toEqual([asked.id]);
     expect(spentCover([yes], "usr_kim", shared)).toEqual([yes.id]);
     expect(spentCover([asked, yes], "usr_kim", shared, ask().until)).toEqual([yes.id]);
+  });
+  it("the lists an older Recipes has leave all three out, and these leave out theirs", () => {
+    const three = [entry(coverId(ITEM, "usr_sam"), "usr_sam", ask()), entry(coversId(ITEM, "usr_sam"), "usr_kim", { v: 1, kind: "covers", by: "Kim", to: "c_1" }), entry(offerId(ITEM, "usr_sam", "usr_kim"), "usr_kim", { v: 1, kind: "offer", by: "Kim" })];
+    for (const list of [teamList, runnerList, suggestionList, askList, resultList]) expect(list(three, "usr_kim")).toEqual([]);
+    expect(spent(three, "usr_kim", new Set())).toEqual([]);
+    const runs = [entry(`runs~${ITEM}~usr_sam`, "usr_sam", { v: 1, kind: "runs", by: "Sam", when: "Every day" })];
+    expect([coverList(runs, "usr_kim"), offerList(runs, "usr_kim"), spentCover(runs, "usr_sam", new Set())]).toEqual([[], [], []]);
   });
   it("only one routine at set times can be covered, and one that covers is nobody’s own", () => {
     const item = { key: ITEM, mine: true }, of = (rows: Routine[]) => coverable(item, [recipe()], {}, rows)?.times;
@@ -192,6 +202,10 @@ describe("the two routines", () => {
     const cover = { item: ITEM, person: "usr_sam", name: "Sam", ask: "c_1", day: end.day };
     expect(coveringWith([{ ...r, cover }], "c_1", end.until - 1)).toBeDefined();
     expect(coveringWith([{ ...r, cover }], "c_1", end.until)).toBeUndefined();
+    // The widget names no run that will not come.
+    const widget = (at: number) => nextRoutinesWidget([{ ...r, cover, history: [] }], () => undefined, {}, at).items?.[0];
+    expect(widget(NOW)).toHaveProperty("time");
+    expect(widget(end.until - 1)).not.toHaveProperty("time");
     const week = planWeek([{ ...r, id: "a", label: "A" }, { ...r, id: "b", label: "B", schedule: { kind: "hours", every: 1 }, host: { nextAt: NOW } }], { zone: "Asia/Kolkata", tz: 330 }, NOW);
     expect(week.days.map((d) => d.entries.length)).toEqual([0, 1, 1, 0, 0, 0, 0]);
     expect(week.days.map((d) => d.bands.length)).toEqual([1, 1, 1, 0, 0, 0, 0]);
