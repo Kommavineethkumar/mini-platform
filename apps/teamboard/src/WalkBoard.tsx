@@ -136,6 +136,8 @@ export function WalkBoard(p: WalkBoardProps) {
   const place = stop ? stops.indexOf(stop) + 1 : 0;
   const nextName = nextKey ? stops.find((s) => s.key === nextKey)?.name : undefined;
   const timing = stop ? guideState(here, guide) : null;
+  // One stop (your own board): there is nobody to go back to, count or share the time with.
+  const solo = stops.length === 1;
 
   return (
     <section ref={root} class="tb-lab wb" role="dialog" aria-modal="true" aria-label="Walk the board" tabIndex={-1}>
@@ -173,12 +175,12 @@ export function WalkBoard(p: WalkBoardProps) {
       </div>
 
       <footer class="wb-foot">
-        <Button icon="left" disabled={!prevKey} onClick={previous}>Previous</Button>
+        {(!solo || ended) && <Button icon="left" disabled={!prevKey} onClick={previous}>Previous</Button>}
         {stop && <span class="wb-guide">
-          <span class="muted num">{place} of {stops.length}</span>
-          {timing && <><span class="wb-bar" aria-hidden="true"><i style={{ transform: `scaleX(${timing.share})` }} /></span><span class="muted">{timing.words}</span></>}
-          <select class="inp sm" aria-label="Guide per person" value={String(guide)} onChange={(e) => chooseGuide(parseGuide({ guide: Number(e.currentTarget.value) }))}>
-            {GUIDES.map((g) => <option key={g} value={String(g)}>{g ? `${g} min each` : "No guide"}</option>)}
+          {solo ? <span class="muted">Time guide</span> : <span class="muted num">{place} of {stops.length}</span>}
+          {timing && <><span class="wb-bar" aria-hidden="true"><i style={{ transform: `scaleX(${timing.share})` }} /></span>{timing.share >= 1 && <span class="muted">{timing.words}</span>}</>}
+          <select class="inp sm" aria-label={solo ? "Time guide" : "Guide per person"} value={String(guide)} onChange={(e) => chooseGuide(parseGuide({ guide: Number(e.currentTarget.value) }))}>
+            {GUIDES.map((g) => <option key={g} value={String(g)}>{g ? `${g} min${solo ? "" : " each"}` : "No guide"}</option>)}
           </select>
         </span>}
         {ended
@@ -254,6 +256,7 @@ function Summary({ stops, seen, away, today, since, elapsed, where, heading, nam
         <div class="wb-who-t">
           <h3 ref={heading} tabIndex={-1}>Summary</h3>
           <p class="muted">{stops.length === 0 ? "There is nothing to go over on this board right now."
+            : stops.length === 1 ? `This walk took ${clockWords(elapsed) === "Just started" ? "under a minute" : clockWords(elapsed)}.`
             : `${clockWords(elapsed) === "Just started" ? "Under a minute" : clockWords(elapsed)}. Went through ${s.seen.length} of ${stops.length}${s.away.length ? `. Away: ${s.away.join(", ")}` : ""}.`}</p>
         </div>
         {stops.length > 0 && <Button kind="primary" icon="copy" onClick={copy}>Copy summary</Button>}

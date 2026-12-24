@@ -37,7 +37,8 @@ sentence the model can act on, so it goes to a repair turn like any other.
 empty number, date or link is `null`, an empty list is `[]`. A link holds the other record's id.
 
 Each record is one key of the app's own storage, `tb:<table>:<id>`, outside `ls:`. Two writers never rewrite one list, so
-the Agent adding a lead and the person adding another cannot lose either. The later change to the *same* record wins.
+the Agent adding a lead and the person adding another cannot lose either. The later change to the *same* record wins, except in a form that says what the record was when it opened
+(`update(id, values, opened)`): fields the person left alone stay as they are now.
 
 ## In the page
 

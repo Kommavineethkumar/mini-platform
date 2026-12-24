@@ -681,10 +681,12 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const asked = why ? {} : { asked: true };
       const box = kit.noteBox();
       const due = missed ?? (why ? kit.lastDue(when, now) : null) ?? now;
+      let held = false;
       try {
         const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(due) }, " It tries again at its next time.")));
         // Everyone's Mini runs this at its own time: each would add its own copy, and a worker cannot reach the workspace.
-        if (shared && tables?.changes().length) throw new Error(kit.sharedText(cfg.name));
+        held = Boolean(shared && tables?.changes().length);
+        if (held) throw new Error(kit.sharedText(cfg.name));
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
@@ -708,6 +710,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
         // Once for each time it stops working, not at every try until it works again.
         if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
+        // Waiting for a person is no fault: five of those in a row would have Mini pause the app's other jobs too.
+        if (held && why) return { ok: false, text };
         throw err instanceof Error ? err : new Error(text);
       }
     };
