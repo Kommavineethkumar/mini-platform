@@ -16,6 +16,7 @@ import {
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
   TRAY,
 } from "./widgetsModel";
+import { SIDEBAR_STACK_KEY } from "./widgetNow";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
@@ -25,6 +26,8 @@ export const DASHBOARD_APP = "dev.mini.dashboard";
 
 /** The person's sidebar widgets, in order. */
 export const sidebarWidgets = signal<SidebarWidget[]>([]);
+/** The sidebar shows its widgets one at a time, the one that matters now in front (state/widgetNow.ts). Off: every card in the list. */
+export const sidebarStack = signal(false);
 /** The person's top-bar widgets, in order (at most `TOPBAR_WIDGETS_MAX`). */
 export const topbarWidgets = signal<SidebarWidget[]>([]);
 /** The last state the shell has seen of each widget instance on screen, by `instanceKey`. */
@@ -205,6 +208,7 @@ export async function loadSidebarWidgets(): Promise<void> {
     const top = parseTopbarWidgets(readSetting<unknown>(s as Record<string, unknown>, TOPBAR_WIDGETS_KEY, null));
     if (JSON.stringify(side) !== JSON.stringify(sidebarWidgets.peek())) sidebarWidgets.value = side;
     if (JSON.stringify(top) !== JSON.stringify(topbarWidgets.peek())) topbarWidgets.value = top;
+    sidebarStack.value = readSetting<unknown>(settings, SIDEBAR_STACK_KEY, false) === true;
   } catch { /* offline: keep what is shown */ }
 }
 
@@ -229,6 +233,13 @@ function saveTopbar(next: SidebarWidget[]): void {
   const before = topbarWidgets.value;
   topbarWidgets.value = next;
   api.saveCoreSettings({ [TOPBAR_WIDGETS_KEY]: serializeSidebarWidgets(next) }).catch((e) => { topbarWidgets.value = before; failToast(e); });
+}
+/** Show the sidebar's widgets one at a time, or all of them. */
+export function setSidebarStack(on: boolean): void {
+  ++settingsGeneration; // a read on its way holds the earlier choice
+  const before = sidebarStack.peek();
+  sidebarStack.value = on;
+  api.saveCoreSettings({ [SIDEBAR_STACK_KEY]: on }).catch((e) => { sidebarStack.value = before; failToast(e); });
 }
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
@@ -356,7 +367,7 @@ export function wireWidgets(): void {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY)) void loadSidebarWidgets();
+      if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY) || keys.includes(SIDEBAR_STACK_KEY)) void loadSidebarWidgets();
     } else if (ev.type === "apps.changed") {
       for (const w of watchedWidgets().values()) void readWidget(w);
     }
