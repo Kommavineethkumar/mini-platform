@@ -51,7 +51,7 @@ function markOf(e: Entry): string {
 async function sharesOut(ctx: WorkerCtx, entries: readonly Entry[]): Promise<string[]> {
   const said = new Map<string, number>();
   for (const e of entries) {
-    const words = !isPayment(e) && e.spent ? await takeAway(ctx, e.id) : undefined;
+    const words = !isPayment(e) && e.spent ? (await takeAway(ctx, e.id)).said : undefined;
     if (words) said.set(words, (said.get(words) ?? 0) + 1);
   }
   return [...said].map(([words, n]) => (n === 1 ? words : words === WORDS.removed ? `${n} of your shares are taken out of Spending too.` : words === WORDS.left ? `${n} of your shares stay in Spending, because you changed them there.` : words));
