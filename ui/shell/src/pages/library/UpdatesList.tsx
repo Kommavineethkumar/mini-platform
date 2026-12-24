@@ -61,7 +61,7 @@ export function UpdatesList(props: {
               <div class="lib-upd-what">
                 <div class="lib-upd-adds">
                   {/* The first three new permissions; the rest are named in the title and listed in full in the review. */}
-                  {r.added.slice(0, 3).map((a) => <Pill kind="warn" key={a}>+ {a}</Pill>)}
+                  {r.added.slice(0, 3).map((a) => <Pill kind="warn" key={a}>{`+ ${a}`}</Pill>)}
                   {r.added.length > 3 && <span title={r.added.slice(3).join(", ")}><Pill kind="warn">+{r.added.length - 3} more</Pill></span>}
                   {r.same && <Pill kind="ok">No new access</Pill>}
                 </div>
