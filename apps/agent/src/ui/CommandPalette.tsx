@@ -183,6 +183,12 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     const key = modelKey(m);
     out.push({ id: `model.${key}`, label: `Use model: ${m.name ?? m.id}`, group: "Models", icon: "cpu", sub: key === s.model ? "Current" : m.provider, run: () => c.setModel(key) });
   }
+  // Setups (core/setups.ts): the choices for one kind of work, picked in one press. A bot keeps its own settings.
+  if (!conv?.bot && c.setups) {
+    if (!s.session.running) for (const x of s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
+    out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
+  }
+  if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
     if (seen.has(t.name)) continue;

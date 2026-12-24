@@ -220,6 +220,8 @@ Decided by the owner on 2026-12-11 (decision 7). Before changing a chat's model 
 - **Said on screen, every time:** one sample per side, so answers vary run to run; tools were simulated; the world has changed since the original turn. A chat whose replayed prompts changed files or ran a shell shows "Not comparable: this chat changes files" instead of a table, because later steps would read files the dry run never changed. Slash commands and `team:` prompts are left out.
 - **First version:** model and effort only (both are window-level state in `controller.ts:475-517`, so the check passes them as run options and changes nothing until the person applies). Later: memory, mode, judged signals on the two sides.
 
+Amended 2026-12-23 (stage 6b): built as "Move to another model…" (`2026-12-23-move-to-another-model-design.md`). Reports are not stored, and a check with a local agent is refused.
+
 ### 11. Diagnose
 
 User-triggered, shows a cost estimate, uses the background model. For a **bot**, the proposal is a find/replace patch on `instructions` (within `BOT_VERSION_FIELDS`), validated locally, tested by dry-run first, and applied through `recordBotVersion` / `restorePatch` (`controllerBots.ts` ~145, ~168) so Restore undoes it. For a **chat**, the result is advice plus a copyable prompt, with no undo claimed (`ReviewCard` `applyReviewFix`, `controller.ts:4054`, is not undoable). Never auto-applies. If the spend switch is off, show the digest preview and offer to turn it on in one click.

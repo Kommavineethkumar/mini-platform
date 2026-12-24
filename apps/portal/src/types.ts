@@ -137,12 +137,14 @@ export interface OrgTask extends Partial<TaskAssignee> {
   assignedBy?: string | null;
 }
 
-export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report";
+export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report" | "page";
 export interface SnapshotMeta {
   id: string; kind: SnapshotKind | string; title: string; authorId: string; authorName?: string;
   orgId?: string; workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;
   /** When it was pinned to its project's home; `null` when not pinned, absent from portals that predate pins. */
   pinnedAt?: number | null; pinnedBy?: string | null;
+  /** 1 unless it is an organisation page that was changed; absent from portals that predate pages. */
+  revision?: number; updatedAt?: number | null; updatedBy?: string | null;
 }
 export interface Snapshot extends SnapshotMeta { body: unknown; packetLineage?: import("./packetHistory").PacketLineage; packetCorrectionVersion?: number }
 

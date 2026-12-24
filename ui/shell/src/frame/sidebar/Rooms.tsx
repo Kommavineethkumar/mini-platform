@@ -41,6 +41,7 @@ import { foundPageAway, foundPageOf, foundPageSite, foundPageWords, openFoundPag
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
+import { canMakeTeamRoom, canShareRoom, shareRoom } from "./roomShare";
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
@@ -431,6 +432,8 @@ function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, 
           <MenuItem icon="edit" onClick={run(onRename)}>Rename</MenuItem>
           {labLanes.value && <MenuItem icon="kanban" onClick={run(() => { togglePeek(r.id); })}>{lanesPeek.value === r.id ? "Hide its lanes" : "Show its lanes"}</MenuItem>}
           {r.pinned && <MenuItem icon="pin" onClick={run(() => unplaceRoom(r.id))}>Back to recent order</MenuItem>}
+          {canShareRoom() && <MenuItem icon="send" onClick={run(() => shareRoom(r.id))}>Share…</MenuItem>}
+          {canMakeTeamRoom() && <MenuItem icon="users" onClick={run(() => shareRoom(r.id, "team"))}>Make this the team layout…</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={run(() => deleteRoomWithUndo(r.id))}>Delete room</MenuItem>
         </Popover>
