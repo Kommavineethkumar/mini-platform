@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Two people and one who may only look, with a real Portal and a real Mini each: what one puts on the shared list or the
-// shared week, and what the other pages then say. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
+// Two people and one who may only look, with a real Portal and a real Mini each: what one puts on the shared list, the
+// shared week or among the shared dishes, and what the other pages then say. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -97,6 +97,42 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await until("Ben's own word on it", () => ben.control("Show list"));
     await ben.press("Undo");
     await until("the list empty again", () => !asha.root.textContent?.includes("Lentils"));
+    for (const p of [asha, ben, vic]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    await t.of("Asha").action("cookbook.dish.add.v1", { name: "Dal", serves: 4, ingredients: ["200 g lentils"], steps: ["Cook the lentils."], notes: "Mum's way" });
+    await t.of("Asha").action("cookbook.dish.add.v1", { name: "Soup", serves: 2 });
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("Shared"); return { mini, ...page }; };
+    const inDialog = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>("[role=dialog] :is(button, input)")].find((e) => ((e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").startsWith(name) && !(e as HTMLButtonElement).disabled))).click(); };
+    const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
+    await vic.says("Nothing is in it yet.");
+
+    await asha.press("Share your dishes"); await inDialog("Dal"); await inDialog("Share 1 dish");
+    await ben.says("From Asha"); await vic.says("From Asha"); await asha.says("From you");
+    expect(ben.root.textContent).not.toContain("Soup");
+
+    // Both would like it, in the same moment, and everyone sees both.
+    await Promise.all([ben.press("I’d like Dal"), asha.press("I’d like Dal")]);
+    await until("both names", () => /(Asha and Ben|Ben and Asha) would like this/.test(vic.root.textContent ?? ""));
+    expect(vic.control("I’d like Dal")).toBeUndefined();
+
+    // Ben plans it from the shared dishes: the wishes are met everywhere, and it is on the shared week with its steps.
+    await ben.press("Dal"); await ben.says("Cook the lentils."); expect(ben.root.textContent).not.toContain("Mum");
+    await ben.press("Plan"); await inDialog("Add to plan");
+    for (const p of [asha, vic]) await p.says("Planned for today");
+    await asha.press("This week"); await asha.press("Dal"); await asha.says("Cook the lentils."); await asha.press("The shared week"); await asha.press("Dishes");
+
+    // Asha takes it off and thinks better of it. Meanwhile Ben's open page says that it is gone.
+    await asha.press("More for Dal");
+    (await until("the way off", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Take off the shared dishes")))).click();
+    await ben.says("This is not among the shared dishes any more");
+    await asha.says("Took Dal off the shared dishes.");
+    await asha.press("Undo");
+    await ben.says("Cook the lentils."); await vic.says("Planned for today");
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
