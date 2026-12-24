@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.58.0",
+  "version": "0.60.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1839,6 +1839,13 @@
       "type": "boolean",
       "title": "Labs: Meetings on Board tasks",
       "description": "Adds “Add to a task…” to an open event. It opens the Board, where you choose the task or make a new one; the task then lists the meeting under Linked work with when it is next, and says so when the meeting is after its due date. The event says which tasks it is on. A repeating event is added as a whole. Everyone on the Board sees the event's title there, so it is offered only for events they can see on this schedule, never for an Only me event in a team. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPointSets",
+      "type": "boolean",
+      "title": "Labs: Points to start from",
+      "description": "Adds “Start from…” under what to talk about in an event: a short agenda for a meeting, a brainstorm, a build session, a review or a talk of two people, and the sets of points you kept from other meetings. What you pick goes into the box, for you to change before you add it. “Keep these points for another meeting” makes a set of what is there. Your sets are kept on this device, and nobody else sees them. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

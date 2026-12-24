@@ -5,6 +5,7 @@
 //   - a run that has done work keeps trying for up to ten minutes a model that cannot be reached or is busy (`patientDelayMs`);
 //   - a context overflow is retried once after compacting the history (when there is history to compact);
 //   - transient upstream failures switch to the fallback model only when one is configured;
+//   - an account that is out of credit is not tried again, only the fallback model is;
 //   - invalid input, auth failures and anything unrecognised fail at once.
 // Attachment retry review only governs the manual failed-turn affordance, not the loop.
 // Pure, no I/O (the loop owns the sleeping and the model switch).
@@ -105,6 +106,19 @@ const PATIENT_BASE_MS = 1_000;
 const PATIENT_MAX_MS = 30_000;
 /** A limit that waiting does not lift: the account's quota or its money. */
 const SPENT = /quota|billing|credit|insufficient|payment/i;
+/** The words of a service whose account has nothing left to spend. Some send it as a rate limit (429). */
+const OUT_OF_CREDIT = /insufficient[_\s-]?(?:quota|credits?|funds|balance)|exceeded your current quota|credit balance is too low|out of credits?|billing (?:hard )?limit|payment required/i;
+
+/**
+ * Whether the account is out of credit, which no second try lifts: the person should hear it at once. A service that says
+ * when to come back ("retry in 32 s") means a limit by the minute, whatever else its message says.
+ */
+export function outOfCredit(err: unknown): boolean {
+  const { message, code, status } = factsOf(err);
+  if (retryAfterMs(err) !== undefined || /retry (?:in|after)\b/i.test(message)) return false;
+  return status === 402 || OUT_OF_CREDIT.test(`${code} ${message}`);
+}
+
 /** Total attempts with the same model for a rate limit or transient failure: the first try and two retries. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
 

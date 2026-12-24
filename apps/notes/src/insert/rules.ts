@@ -20,8 +20,8 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
 ];
 
-/** `at`: where the "/" or "[[" starts. The token runs from there to the caret. */
-export interface Asked { kind: "add" | "note"; at: number; query: string }
+/** `at`: where the "/", "[[" or "@" starts. The token runs from there to the caret. */
+export interface Asked { kind: "add" | "note" | "who"; at: number; query: string }
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 
@@ -48,6 +48,21 @@ export const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", po
 const lineTo = (text: string, pos: number) => { const i = text.indexOf("\n", pos); return i < 0 ? text.length : i; };
 /** Whether `before` (a line up to the caret) leaves a code span open. */
 export const inCodeSpan = (before: string) => (before.split("`").length - 1) % 2 === 1;
+
+/** An open to-do up to a name being typed after "@", for "Give a to-do to a teammate" (who/). */
+const WHO = /^\s*(?:[-*+]|\d{1,9}[.)])\s+\[ \]\s(?:.*[\s(])?@([^\s@{}](?:[^@{}]{0,39})|)$/;
+/** The name that the text before the caret asks for: only in an open to-do, and never in code. */
+export function askedWho(text: string, caret: number): Asked | null {
+  const before = text.slice(lineFrom(text, caret), caret), query = WHO.exec(before)?.[1];
+  if (query === undefined || inCodeSpan(before) || inFence(text, caret)) return null;
+  return { kind: "who", at: caret - query.length - 1, query };
+}
+/** The people a typed name leaves, best first: the name's own start, then a later part of it. Two of one name cannot be told apart by it, so neither is offered. */
+export function matchPeople<T extends { name: string }>(query: string, people: readonly T[], max = NOTE_ROWS): T[] {
+  const q = query.toLocaleLowerCase(), names = people.map((p) => p.name.toLocaleLowerCase());
+  const rank = (name: string) => (name.startsWith(q) ? 0 : name.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : 9);
+  return people.map((p, i) => ({ p, r: names.indexOf(names[i] ?? "") === names.lastIndexOf(names[i] ?? "") ? rank(names[i] ?? "") : 9 })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r).slice(0, max).map((x) => x.p);
+}
 
 /**
  * What the text just before the caret asks for: "/word" at the start of a line or after a space, or "[[words". Nothing in
