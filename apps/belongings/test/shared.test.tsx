@@ -231,6 +231,19 @@ describe("booking", () => {
   });
 });
 
+it("makes a second change while the first is still on its way", async () => {
+  team.put("u1", "i:1", drill);
+  await mount();
+  await press("Studio");
+  await press("Drill");
+  await act(async () => { button("Take it").click(); });
+  await act(async () => { button("It's back").click(); });
+  await settle();
+  expect(text()).not.toContain("Someone changed this first.");
+  expect(team.values()["i:1"].had).toHaveLength(1);
+  expect(team.values()["i:1"]).not.toHaveProperty("holder");
+});
+
 describe("when nothing can be changed", () => {
   it("lets a viewer look and nothing else", async () => {
     team.put("u1", "i:1", drill);

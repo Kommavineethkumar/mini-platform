@@ -13,7 +13,7 @@ function Inlines({ parts, onOpenTitle }: { parts: Inline[]; onOpenTitle: OpenTit
           case "bold": return <strong>{x.text}</strong>;
           case "italic": return <em>{x.text}</em>;
           case "code": return <code>{x.text}</code>;
-          case "link": return <a href={x.href} target="_blank" rel="noopener noreferrer">{x.label}</a>;
+          case "link": return <a href={x.href} title={x.href} target="_blank" rel="noopener noreferrer">{x.label}</a>;
           case "wiki": return <LinkButton size="inline" onClick={() => onOpenTitle(x.title)}>{x.title}</LinkButton>;
         }
       })}
