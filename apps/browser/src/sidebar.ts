@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -34,6 +34,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, closeTabOutcome, 
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
+import { goBackFrom, openLinksOn } from "./groupBack";
 import { isAcrossAction, type AcrossAnswer } from "./core/across";
 import { parsePagesAsk } from "./core/projectTabs";
 import { saveGroupForLater, saveTabForLater } from "./readLater";
@@ -219,6 +220,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     closeGroups: closableGroups(),
     shareGroups: shareGroupRows.value,
     compare: compareOn.value,
+    openLinks: openLinksOn.value,
     reopenGroup: reopenGroupOffer(now),
     changed: placedUpdates.value.tabs,
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
@@ -280,7 +282,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, placedUpdates.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -644,6 +646,8 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     schedulePublish(0);
     return { ok: true };
   }
+  // Open links together (Labs): "Back to Trip plan" in a group's menu opens what its links came from.
+  if (name === "sidebar.action" && a.action === GROUP_BACK_ACTION) { await goBackFrom(typeof a.id === "string" ? a.id : undefined); return { ok: true }; }
   // Pages across workspaces (Labs): the shell carries tabs to another of the person's workspaces. This view says what they are, closes
   // the ones that arrived there, and brings them back on Undo (across.ts).
   if (name === "sidebar.action" && isAcrossAction(a.action)) {

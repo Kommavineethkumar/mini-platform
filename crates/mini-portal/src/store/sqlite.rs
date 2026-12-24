@@ -5193,6 +5193,21 @@ impl SqliteTx<'_> {
             user_row,
         )
     }
+    /// Those of `people` whose email address `viewer` may not see: `viewer` is a guest somewhere, and shares no org with
+    /// them in which `viewer` is more than a guest. Somebody who is nowhere a guest is answered with nobody.
+    pub fn addresses_hidden_from(&mut self, viewer: &str, people: &[String]) -> MiniResult<Vec<User>> {
+        let j = serde_json::to_string(people).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+             FROM json_each(?1) j CROSS JOIN users u ON u.id = j.value \
+             WHERE u.id <> ?2 \
+               AND EXISTS (SELECT 1 FROM org_members g WHERE g.user_id = ?2 AND g.role = 'guest') \
+               AND NOT EXISTS (SELECT 1 FROM org_members v JOIN org_members p ON p.org_id = v.org_id AND p.user_id = u.id \
+                               WHERE v.user_id = ?2 AND v.role <> 'guest')",
+            params![j, viewer],
+            user_row,
+        )
+    }
     pub fn messages_tail_of(&mut self, conv_ids: &[&str]) -> MiniResult<Vec<(String, MessageRow)>> {
         if conv_ids.is_empty() {
             return Ok(Vec::new());

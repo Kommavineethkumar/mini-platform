@@ -36,6 +36,13 @@ const ADDED_RULES: readonly string[] = [
   ".mini-pageshot-spot{position: absolute;box-sizing: content-box;margin: calc(-1 * var(--sp-15));padding: var(--sp-1);border: 2px solid var(--accent);border-radius: var(--r-sm);}",
   ".mini-pageshot:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
   '@media (prefers-reduced-motion: no-preference){:root:not([data-motion="reduced"]) .mini-pageshot-was{transition: opacity var(--dur-slow) var(--ease);}}',
+  // Asking the model the person set up (askModel.css).
+  ".say-ask{display: flex;flex-direction: column;gap: var(--sp-2);padding: var(--sp-3);border-radius: var(--r-md);background: var(--fill2);color: var(--ink);}",
+  ".say-ask :is(p, h3){margin: 0;overflow-wrap: anywhere;text-wrap: pretty;}",
+  ".say-ask h3{font-size: var(--fs-sm);font-weight: var(--fw-semibold);}",
+  ".say-row{display: flex;flex-wrap: wrap;align-items: center;gap: var(--sp-15);}",
+  ".say-none{display: flex;flex-direction: column;align-items: flex-start;gap: var(--sp-15);color: var(--muted);}",
+  ".say-none p{margin: 0;overflow-wrap: anywhere;text-wrap: pretty;}",
   // A list with a box to type in, for a widget with many choices (choicePick.css).
   ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
   ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",
@@ -156,6 +163,13 @@ const ADDED_RULES: readonly string[] = [
   ".mini-banner.mini-offer .mini-banner-actions{max-width: none;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
+  // Projects (Labs): the project whose tabs the Editor or Terminal shows, and its colour as a tile (projectChip.tsx).
+  '.mini-project-tile{flex: none;display: inline-block;box-sizing: border-box;width: 11px;height: 11px;border-radius: var(--r-xs);}',
+  '.mini-project-tile[data-none]{border: 1.5px solid currentColor;opacity: .55;}',
+  '.mini-project-chip{flex: none;display: inline-flex;align-items: center;gap: var(--sp-15);max-width: 180px;min-height: 24px;padding: 0 var(--sp-15);border: 0;border-radius: var(--r-sm);background: none;color: var(--muted);font: inherit;font-size: var(--fs-sm);cursor: default;}',
+  '.mini-project-chip:hover, .mini-project-chip[aria-expanded="true"]{background: var(--hover);color: var(--ink);}',
+  '.mini-project-chip[data-here]{color: var(--ink);font-weight: 600;}',
+  '.mini-project-chip-n{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}',
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
   ".mini-hovercard[data-wide]{width: 320px;}",
   ".mini-pagecopy{flex: none;overflow: hidden;contain: strict;pointer-events: none;user-select: none;border-radius: var(--r-xs);}",
@@ -543,6 +557,9 @@ const ADDED_RULES: readonly string[] = [
   // No key caps under a finger, and cut words in a one-line field end in an ellipsis.
   ':root[data-pointer="coarse"] :is(.btn .kbd, button > .kbd, [role="option"] .kbd, [aria-hidden="true"][title^="Press / "], [aria-hidden="true"][class$="-key"]){display:none}',
   ":where(input:not(:focus)){text-overflow:ellipsis}",
+  // The toasts mark themselves as behind a dialog or the command bar; asking the page is left for a kit that does not (toastsBehind.ts).
+  ':root .mini-toasts[data-behind="dialog"]{z-index: var(--z-dialog-scrim);}',
+  ':root .mini-toasts[data-behind="picker"]{z-index: var(--z-picker-scrim);}',
   // No icon slot in a menu where no row has an icon.
   ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
 ];

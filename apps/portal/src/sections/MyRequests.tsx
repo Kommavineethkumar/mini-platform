@@ -9,6 +9,8 @@ import { toPortalError } from "../host";
 import { bare, fmtDate, plural } from "../util";
 import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, followUpNames, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
 import { canOpenSection } from "../perms";
+import { mayStart } from "../answerHere";
+import { meOf } from "./answerParts";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
@@ -82,8 +84,8 @@ function ScopedMyRequests() {
               ...(subs.error ? ["app submissions"] : []),
             ];
             return <>
-              {unavailable.length > 0 && <Banner tone="warn">
-                Could not load {unavailable.join(", ")}. <Button size="sm" disabled={loading} onClick={() => void reloadAll()}>Retry request lists</Button>
+              {unavailable.length > 0 && <Banner tone="warn" action={<Button size="sm" disabled={loading} onClick={() => void reloadAll()}>Retry request lists</Button>}>
+                Could not load {unavailable.join(", ")}.
               </Banner>}
               {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} accessReady={!!accessFresh} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} status={status} setStatus={setStatus} onChanged={reloadAll} />
                 : loading ? <p role="status">Loading request lists…</p>
@@ -293,7 +295,7 @@ function RequestDetail({ r, account, org, accessReady, uncertain, setUncertain, 
   };
   return (
     <Section title={r.title} right={withdraw && !uncertain ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
-      {uncertain && <Banner tone="warn">{uncertain} {canCheck && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
+      {uncertain && <Banner tone="warn" action={canCheck && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}>{uncertain}</Banner>}
       <KV keyWidth={96} rows={facts} />
       {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
       {canOpen && <Button size="sm" kind="primary" onClick={() => {
@@ -308,7 +310,7 @@ function RequestDetail({ r, account, org, accessReady, uncertain, setUncertain, 
 function FollowUp({ r }: { r: MyRequest }) {
   const s = useSession();
   const names = followUpNames(r);
-  if (!names.length || !canOpenSection("messages", s.role, s.isOperator)) return null;
+  if (!names.length || !canOpenSection("messages", s.role, s.isOperator) || !mayStart(meOf(s))) return null;
   return (
     <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
       {names.map((n) => <Button key={n} size="sm" icon="mail" onClick={() => s.go("messages", { to: n })}>Message {n}</Button>)}

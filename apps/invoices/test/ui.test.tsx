@@ -323,6 +323,15 @@ describe("behind More", () => {
     await press("Save as CSV");
     expect(files).toEqual(["invoices-2026.csv"]);
   });
+  it("says one day and more days right in the details", async () => {
+    await sent("Tern", "2026-12-20", 100);
+    await open();
+    await press("More"); await press("Your details");
+    expect(page()).toContain("due in 14 days, euro");
+    await press(/^For new invoices/);
+    await type(/^Due after/, "1");
+    expect(page()).toContain("due in 1 day, euro");
+  });
   it("shows the clients, removes one and brings it back", async () => {
     await sent("Tern", "2026-12-20", 100);
     await open();

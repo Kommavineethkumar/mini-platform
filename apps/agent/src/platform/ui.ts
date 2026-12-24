@@ -9,6 +9,7 @@ import { allowSkill, forgetSkill } from "../core/skillChoices";
 import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 import { inThread } from "../core/script-thread";
+import { asCallOutcome } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -167,6 +168,13 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // through the capability.
       if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.private && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
+    },
+    async callOutcome(task, idempotencyKey) {
+      try {
+        return asCallOutcome(await mini.cap("actions.invoke", "outcome", { task, idempotencyKey }));
+      } catch {
+        return undefined; // an older host cannot say
+      }
     },
     changeTogether: (task, o, context) =>
       mini.cap("actions.invoke", "together", { task, ...o, ...(context?.workspace || context?.project ? { context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } } : {}) }),

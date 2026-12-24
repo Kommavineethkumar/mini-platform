@@ -85,6 +85,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
   if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
+  if (typeof raw.labsPageOffers === "boolean") s.labsPageOffers = raw.labsPageOffers;
   if (typeof raw.labsTyped === "boolean") s.labsTyped = raw.labsTyped;
   if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
   if (typeof raw.labsHideParts === "boolean") s.labsHideParts = raw.labsHideParts;

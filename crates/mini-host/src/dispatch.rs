@@ -2253,7 +2253,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let hash = asked.as_ref().map_or_else(|| input_hash(&req.input), |a| a.hash(&req.input));
             let site = site_for_action(def, &req.input);
             let routed_to = routed.as_ref().map_or_else(|| "user".into(), |(_, org)| format!("org:{org}"));
-            let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to };
+            let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to, side_effect: side_effect_str(def.side_effect) };
             let bind = bind_for_action(def, &req.input);
             // The call's place, also for a call routed to the org's admins: an admin's "Allow for this task, {place} only"
             // (TRUST-SPEC.md 5.11) covers only that place. Only a yes the org gave covers a routed call (`scope.routed_to`).
@@ -2492,7 +2492,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                         .unwrap_or(true),
                     _ => false,
                 };
-            if !own_quiet_read && !channel_quiet_read && !choices_quiet_read && !repeated_cross_read {
+            // An app's own round that found nothing to do (its schedule may run every minute for months) is logged once an hour.
+            let idle_again = matches!(&actor, Actor::App { app_id } if app_id == &app.id) && req.task.is_none() && idle_round_again(state, "action", &app.id, &def, &ctx, &output);
+            if !own_quiet_read && !channel_quiet_read && !choices_quiet_read && !repeated_cross_read && !idle_again {
                 let summary = format!("{}: {}", actor.label(), def.title);
                 log_invoke(state, InvokeLog { actor, app_id: app.id.clone(), action: def.id.clone(), summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }
@@ -2522,6 +2524,18 @@ fn run_swapped<'a>(
     Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, calling))
 }
 
+/// How long the rounds of one app's own action that found nothing to do make one activity row.
+const IDLE_ROUND_WINDOW_MS: i64 = 60 * 60_000;
+
+/// Whether a run is one more round that found nothing to do, within an hour of one that was logged: the app's own action
+/// answered `nothingToDo: true`. One that may reach outside this computer is always logged, whatever it answers. `row` tells the
+/// two rows of a scheduled run apart (`action.invoke`, `schedule.run`).
+pub(crate) fn idle_round_again(state: &HostState, row: &str, app: &str, def: &ActionDef, ctx: &Context, output: &Value) -> bool {
+    output["nothingToDo"] == true
+        && matches!(def.side_effect, SideEffect::None | SideEffect::Local)
+        && !state.idle_rounds.lock().map(|mut seen| first_in_window(&mut seen, row, app, &def.id, ctx, now_ms(), IDLE_ROUND_WINDOW_MS)).unwrap_or(true)
+}
+
 /// How long one app's repeated reads (`sideEffect: none`) of the same action of another app, in the same place, make one
 /// activity row (CR KI3).
 pub(crate) const CROSS_READ_WINDOW_MS: i64 = 5 * 60_000;
@@ -2531,12 +2545,16 @@ const CROSS_READ_KEPT: usize = 1024;
 /// Whether a read by `caller` of `app`'s `action` in `ctx` gets an activity row: the first in its window does, the ones
 /// after it in the same window do not. `seen` holds when each window started.
 pub(crate) fn cross_read_logged(seen: &mut std::collections::HashMap<String, i64>, caller: &str, app: &str, action: &str, ctx: &Context, now: i64) -> bool {
+    first_in_window(seen, caller, app, action, ctx, now, CROSS_READ_WINDOW_MS)
+}
+
+fn first_in_window(seen: &mut std::collections::HashMap<String, i64>, caller: &str, app: &str, action: &str, ctx: &Context, now: i64, window: i64) -> bool {
     let key = format!("{caller}\u{1f}{app}\u{1f}{action}\u{1f}{}\u{1f}{}\u{1f}{}", ctx.account.as_deref().unwrap_or(""), ctx.workspace, ctx.project.as_deref().unwrap_or(""));
-    if seen.get(&key).is_some_and(|start| now >= *start && now - start < CROSS_READ_WINDOW_MS) {
+    if seen.get(&key).is_some_and(|start| now >= *start && now - start < window) {
         return false;
     }
     if seen.len() >= CROSS_READ_KEPT {
-        seen.retain(|_, start| now >= *start && now - *start < CROSS_READ_WINDOW_MS);
+        seen.retain(|_, start| now >= *start && now - *start < window);
         if seen.len() >= CROSS_READ_KEPT {
             seen.clear();
         }

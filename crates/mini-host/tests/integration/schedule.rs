@@ -50,7 +50,8 @@ impl WorkerExecutor for StubWorker {
             };
             runs.push(json!({ "action": action, "input": input, "actor": actor }));
             env.cap(actor, app.id, context, "storage.kv".into(), "set".into(), json!({ "key": "runs", "value": runs })).await?;
-            Ok(json!({ "count": runs.len() }))
+            let idle = runs.last().is_some_and(|r| r["input"]["idle"] == true);
+            Ok(if idle { json!({ "count": runs.len(), "nothingToDo": true }) } else { json!({ "count": runs.len() }) })
         })
     }
 }
@@ -351,4 +352,31 @@ async fn a_schedule_taken_back_does_not_run_and_runs_again_once_allowed() {
     let runs = t.activity("schedule.run").await;
     assert_eq!(runs.iter().filter(|r| r["result"] == "ok").count(), 2, "it runs again: {runs:?}");
     let _ = t.host.stop().await;
+}
+
+/// A round every minute that finds nothing to do would write some 3,000 activity rows a day for as long as it is set.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rounds_that_found_nothing_to_do_are_logged_once() {
+    let t = start().await;
+    t.install(A).await;
+    let tok = t.app_token(A).await;
+    let set = |input: Value| json!({ "id": "r", "every": 1, "action": TICK, "input": input });
+    let (st, r) = t.sched(&tok, "set", set(json!({ "idle": true }))).await;
+    assert_eq!(st, 200, "{r}");
+    let next = r["schedule"]["nextAt"].as_i64().unwrap();
+    let invokes = |rows: Vec<Value>| rows.into_iter().filter(|r| r["action"] == TICK).count();
+    for n in 0..4 {
+        assert_eq!(t.host.run_schedules(next + n * 60_000).await, 1);
+    }
+    assert_eq!(t.activity("schedule.run").await.len(), 1, "one row for the hour");
+    assert_eq!(invokes(t.activity("action.invoke").await), 1, "one row for the hour");
+    let (_, l) = t.sched(&tok, "list", json!({})).await;
+    assert_eq!((&l["schedules"][0]["runs"], &l["schedules"][0]["lastStatus"]), (&json!(4), &json!("ok")), "every round still counts: {l}");
+
+    // A round that did something is written, right after the quiet ones.
+    let (st, r) = t.sched(&tok, "set", set(json!({}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(t.host.run_schedules(r["schedule"]["nextAt"].as_i64().unwrap()).await, 1);
+    assert_eq!(t.activity("schedule.run").await.len(), 2);
+    assert_eq!(invokes(t.activity("action.invoke").await), 2);
 }

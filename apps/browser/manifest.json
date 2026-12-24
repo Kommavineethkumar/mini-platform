@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.89.0",
+  "version": "1.96.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2849,6 +2849,9 @@
         "properties": {
           "woken": {
             "type": "number"
+          },
+          "nothingToDo": {
+            "type": "boolean"
           }
         }
       },
@@ -3048,7 +3051,7 @@
       "title": "Check the watched pages that are due",
       "description": "Checks the watched pages whose time has come. Mini runs it by itself while a page is watched.",
       "input": {"type": "object", "properties": {}},
-      "output": {"type": "object", "properties": {"checked": {"type": "number"}, "matched": {"type": "number"}, "waiting": {"type": "number"}}},
+      "output": {"type": "object", "properties": {"checked": {"type": "number"}, "matched": {"type": "number"}, "waiting": {"type": "number"}, "nothingToDo": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Checks the watched pages that are due"},
       "sideEffect": "local",
       "handler": "worker",
@@ -3642,6 +3645,52 @@
       "preview": {
         "kind": "text",
         "template": "Opens Compare pages"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.groupBack.v1",
+      "title": "Back to where this group came from",
+      "description": "Opens the note, event or other thing the tab group in front was opened from, in the app it is in (Labs, Open links together). It hands back nothing about it. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens what this tab group was opened from"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.use.v1",
+      "title": "Add from this page…",
+      "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens the list of what is on the page"
       },
       "sideEffect": "local",
       "handler": "ui"
@@ -4556,6 +4605,11 @@
         "http",
         "https"
       ]
+    },
+    {
+      "intent": "open.links",
+      "title": "Open links together",
+      "view": "main"
     }
   ],
   "capabilities": [
@@ -4569,7 +4623,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, open Recipes with a page to run one on it or to save your open tabs in a note every week, and go back to the note or event a tab group was opened from (Labs)."
     },
     {
       "id": "condense",
@@ -4781,8 +4835,8 @@
     {
       "key": "labsLookAgain",
       "type": "boolean",
-      "title": "Labs: What changed on a page",
-      "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Advanced › Labs.",
+      "title": "Show what changed since your last visit",
+      "description": "Keeps the text of pages you visit, on this device, for 30 days, to mark what is new when you come back. Turning it off deletes that text. Also at the end of Watched pages.",
       "default": false
     },
     {
@@ -4854,7 +4908,7 @@
       "key": "labsPageLook",
       "type": "boolean",
       "title": "Labs: Change how it looks",
-      "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colours, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Advanced › Labs.",
+      "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -4974,6 +5028,13 @@
       "type": "boolean",
       "title": "Labs: Fill in your details",
       "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageOffers",
+      "type": "boolean",
+      "title": "Labs: Add from a page: events, people, recipes",
+      "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

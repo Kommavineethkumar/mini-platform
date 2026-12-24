@@ -1,6 +1,6 @@
 // A data file the person opens in Play, as a value a script can use: a CSV becomes a list of records, JSON what it holds.
 
-export const DATA_ACCEPT = ".csv,.tsv,.json,.jsonl,.ndjson,.txt,text/csv,application/json";
+export const DATA_ACCEPT = ".csv,.tsv,.xlsx,.xlsm,.xls,.json,.jsonl,.ndjson,.txt,text/csv,application/json";
 export const DATA_MAX_BYTES = 20 * 1024 * 1024;
 
 /** The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes. */
@@ -82,11 +82,17 @@ export function pastedTable(text: string, before = ""): Record<string, unknown>[
   return records(named ? rows : [[], ...rows]);
 }
 
+const OTHER_SHEETS = new Set(["ods", "numbers"]);
+/** A ZIP (which many kinds of document are), a PDF, and what holds the byte that no text has. */
+const isText = (body: string): boolean => !body.startsWith("PK\u0003\u0004") && !body.startsWith("%PDF-") && !body.includes("\u0000");
+
 /** What the file holds. Throws in plain words when it can't be read as what its name says it is. */
 export function readData(name: string, text: string): unknown {
   const kind = /\.([a-z]+)$/i.exec(name)?.[1]?.toLowerCase();
   const body = text.replace(/^\uFEFF/, "");
   if (!body.trim()) throw new Error("The file is empty.");
+  if (OTHER_SHEETS.has(kind ?? "")) throw new Error("Play can’t read this kind of spreadsheet. Save it as .xlsx or CSV and open that, or copy its cells and paste them here.");
+  if (!isText(body)) throw new Error("It is not a text file. Play opens CSV, Excel, JSON and text files.");
   if (kind === "json") { try { return JSON.parse(body); } catch { throw new Error("The file is not valid JSON."); } }
   if (kind === "jsonl" || kind === "ndjson") {
     return body.split(/\r?\n/).flatMap((line, i) => {
@@ -97,6 +103,13 @@ export function readData(name: string, text: string): unknown {
   if (kind === "txt") return body;
   return parseCsv(body);
 }
+
+/** Whether the name is of a workbook, which @mini/bring/sheet turns into CSV text first. */
+export const isWorkbook = (name: string): boolean => /\.xls[xmb]?$/i.test(name);
+
+/** What Play says of an opened file: with several sheets, which one it is. */
+export const openedLine = (file: string, book?: { sheet: string; others: number }): string =>
+  `${book?.others ? `The sheet “${book.sheet}” of ${file} is open, not its ${book.others === 1 ? "other one" : `${book.others} others`}.` : `${file} is open.`} Scripts can use it as`;
 
 const RESERVED = new Set("break case catch class const continue default delete do else export extends false finally for function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while with yield async await".split(" "));
 

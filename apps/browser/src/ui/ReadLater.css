@@ -1,5 +1,7 @@
 /* Read later (ReadLater.tsx) and its few rows on the new tab page (StartLater.tsx). Tokens only. */
 .rl-page { container: read-later / inline-size; }
+/* The copy of a row that leaves is placed in the list. The line that says what was done then slides the list, which must not become a new measure for it. */
+.rl-page .hist-rows { position: relative; }
 .rl-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .rl-tools .lff { flex: 1 1 12rem; max-width: 320px; }
 .rl-order { width: 150px; margin-inline-start: auto; }

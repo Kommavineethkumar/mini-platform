@@ -2,7 +2,7 @@
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, Select, textPx, Checkbox } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, Select, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { clearBrowsingHistory } from "../../state/historyCleared";
 import { labRecall } from "../../state/labs";

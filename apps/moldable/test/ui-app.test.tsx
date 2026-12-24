@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
+import { zipFile } from "@mini/bring/zip";
 import { EXAMPLE_TITLE, EXAMPLE_VIEW, FIRST_SCRIPT } from "../src/core/samples";
 import { App } from "../src/ui/App";
 import { click, fakeServices, key, menuItem, mount, must, settle } from "./ui-helpers";
+
+// What the app fetches when it is first used is here already: how long a first read from disk takes is not what is tested.
+beforeAll(() => Promise.all([import("../src/ui/Notebook"), import("../src/ui/Examples"), import("../src/ui/Coder"), import("../src/ui/Tools"), import("../src/ui/Inspector"), import("../src/ui/Spotter"), import("@mini/bring/sheet")]), 60_000);
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
@@ -137,6 +141,8 @@ describe("errors", () => {
     await vi.waitFor(() => expect(must(current).qa(".mo-pane tbody tr").map((r) => r.textContent)).toEqual(["712.5", "83"]));
     await pick("bad.json", "{");
     expect(play()).toContain("Couldn't open bad.json. The file is not valid JSON.");
+    await pick("Orders.ods", "PK\u0003\u0004\u0000junk");
+    expect(play()).toContain("Couldn't open Orders.ods. Play can’t read this kind of spreadsheet. Save it as .xlsx or CSV"); expect(play()).not.toContain("is open");
   });
 
   it("opens cells pasted from a spreadsheet, and puts them in the script when asked", async () => {
@@ -161,6 +167,46 @@ describe("errors", () => {
     click([...play().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Paste as text instead"));
     await settle();
     expect(script().value).toBe("1 + 1A\tB\nx\ty");
+    await vi.waitFor(() => expect(document.activeElement).toBe(script()));
+  });
+
+  it("opens the table of an Excel file, and says why when it can't", async () => {
+    const sheet = (rows: string[][]) => `<worksheet><sheetData>${rows.map((r) => `<row>${r.map((c) => `<c t="str"><v>${c}</v></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`;
+    const book = zipFile([
+      ["xl/workbook.xml", '<workbook xmlns:r="r"><sheets><sheet name="May" r:id="a"/><sheet name="June" r:id="b"/></sheets></workbook>'],
+      ["xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/><Relationship Id="b" Target="worksheets/sheet2.xml"/></Relationships>'],
+      ["xl/worksheets/sheet1.xml", sheet([["City", "Total"], ["Oslo", "12.5"], ["Rome", "3"]])],
+      ["xl/worksheets/sheet2.xml", sheet([["City", "Total"], ["Bergen", "7"]])],
+    ]);
+    await open("1");
+    const pick = async (name: string, bytes: Uint8Array) => {
+      const input = must(must(current).q("[data-data-file]")) as HTMLInputElement;
+      Object.defineProperty(input, "files", { configurable: true, value: [new File([bytes as BlobPart], name)] });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    };
+    const play = () => must(must(current).q(".mo-play")).textContent;
+    await pick("Sales.xlsx", book);
+    await vi.waitFor(() => expect(play()).toContain("The sheet “May” of Sales.xlsx is open, not its other one. Scripts can use it as sales."));
+    await vi.waitFor(() => expect(must(current).qa(".mo-pane tbody tr").map((r) => r.textContent)).toEqual(["Oslo12.5", "Rome3"]));
+    await pick("Old.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0]));
+    await vi.waitFor(() => expect(play()).toContain("Couldn't open Old.xls. This is an older Excel file, or one with a password."));
+  });
+
+  it("keeps what was typed after a paste when its cells go into the script after all", async () => {
+    await open("1 + 1");
+    const script = () => must(must(current).q("textarea.mo-editor-input")) as HTMLTextAreaElement;
+    const type = async (value: string) => { await act(async () => { script().value = value; script().dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    const paste = async () => {
+      script().setSelectionRange(5, 5);
+      await act(async () => { script().dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "A\tB\nx\ty" } })); });
+      await settle();
+    };
+    const asText = async () => { click(must(current).qa(".mo-play button").find((b) => b.textContent === "Paste as text instead")); await settle(); };
+    await paste(); await type("1 + 1\npasted.length"); await asText();
+    expect(script().value).toBe("1 + 1A\tB\nx\ty\npasted.length");
+    // Another script altogether: they stand at its end.
+    await type("1 + 1"); await paste(); await type("table(pasted2)\n"); await asText();
+    expect(script().value).toBe("table(pasted2)\nA\tB\nx\ty");
   });
 
   it("opens pasted JSON records the same way, but not where the script waits for a value", async () => {

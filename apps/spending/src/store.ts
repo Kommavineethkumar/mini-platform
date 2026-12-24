@@ -45,7 +45,11 @@ export async function read(ctx: WorkerCtx, months: readonly string[] = []): Prom
   return { book, months: new Map(months.map((m) => [m, readMonth(values[MONTH + m], m, book.cash)])) };
 }
 
-export interface Imported { id: string; name: string; at: number; count: number; months: string[] }
+export interface Imported {
+  id: string; name: string; at: number; count: number; months: string[];
+  /** Categories it brought, to take back with it while nothing else uses them. */
+  made?: { id: string; name: string }[];
+}
 interface Trashed { at: number; scale: number; entry: Entry }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -64,7 +68,8 @@ function readTrash(v: unknown): Trashed[] {
   return listIn(v, "items").filter((t): t is Trashed => isObj(t) && typeof t.at === "number" && typeof t.scale === "number" && isObj(t.entry) && typeof t.entry.id === "string");
 }
 function readImports(v: unknown): Imported[] {
-  return listIn(v, "files").filter((f): f is Imported => isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.at === "number" && typeof f.count === "number" && Array.isArray(f.months) && f.months.every(isMonth));
+  return listIn(v, "files").filter((f): f is Imported => isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.at === "number" && typeof f.count === "number" && Array.isArray(f.months) && f.months.every(isMonth)
+    && (f.made === undefined || (Array.isArray(f.made) && f.made.every((c) => isObj(c) && typeof c.id === "string" && typeof c.name === "string"))));
 }
 
 /** What a change works on. Entries put into a month that was not asked for are refused, so nothing is written unread. */

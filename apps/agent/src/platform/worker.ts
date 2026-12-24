@@ -8,7 +8,7 @@ import { runHealthSettingOf } from "../core/run-health-store";
 import { tableInput } from "../core/tableAsks";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { skillPorts } from "./skills";
-import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
+import { asCallOutcome, answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -94,6 +94,13 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
       // The retry key goes along, so a call sent twice (a resumed run) runs once.
       const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}), ...(extra?.private ? { private: extra.private } : {}) };
       return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}), ...key }));
+    },
+    async callOutcome(task, idempotencyKey) {
+      try {
+        return asCallOutcome(await ctx.cap("actions.invoke", "outcome", { task, idempotencyKey }));
+      } catch {
+        return undefined; // an older host cannot say
+      }
     },
     changeTogether: (task, o) => bounded(ctx.cap("actions.invoke", "together", { task, ...o })),
     ask(task, q, onRequest, signal) {

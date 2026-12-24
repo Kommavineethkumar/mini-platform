@@ -1252,6 +1252,18 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Projects (labs, core setting `labs.projectdesk`): the person picked a project, or none, at the front of the Editor's or Terminal's tabs.
+  // Heard only from those two with the lab on, and it only turns the sidebar to a project of the active workspace. The projects themselves
+  // reach them as `command labs.projectDesk {workspace, here, projects}` (`@mini/kit` projectDesk.ts), each with that app's own ids only.
+  | { mini: 1; type: "project.go"; project: string | null }
+  // Projects (labs, `labs.projectdesk`): which project each running session of Terminal is of, session id to project id (at most 200), the
+  // whole of it each time it changes. Heard only from a Terminal frame of the workspace in front, kept in memory, and used only for the
+  // sidebar's rows. What the person does there comes back as `command labs.projectDesk.put {workspace, project, sessions, in}`.
+  | { mini: 1; type: "project.sessions"; sessions: Record<string, string> }
+  // Projects (labs, `labs.projectdesk`): Terminal asks the shell to set the project's variables in a session it just started and said is
+  // of that project. The shell types the line that sets them, as its own "New terminal" does, and answers `command labs.projectDesk.vars
+  // {session, set}`. Terminal is told that a project has variables (`vars: true` in `labs.projectDesk`), never which.
+  | { mini: 1; type: "project.vars"; session: string; project: string }
   // Projects (labs): the Agent asks whether the chat `chat`, in one project, may ask the project named `project`, and with `allow`, sent only
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
