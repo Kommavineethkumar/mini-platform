@@ -22,6 +22,7 @@ import { addedLines, confirmCopy, forWhom, needsConsent } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
+import { SettleIn } from "./SettleIn";
 import "../../frame/approvalCard.css";
 
 export interface InstallTarget {
@@ -42,7 +43,7 @@ export interface InstallTarget {
   /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
   asks?: CapabilityRequest[];
   /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
-   *  it ends on the "Installed locally · Not signed" note. */
+   *  it ends on a note that says it is on this computer only and not signed. */
   local?: boolean;
   /** A local build of an app that is here, sent only to change its name or icon. It decides the words, never what is asked. */
   naming?: boolean;
@@ -93,6 +94,8 @@ export function InstallFlow(props: {
   /** The press that started the host call installs (no review expected), so the Installing step shows while it runs. */
   const [installing, setInstalling] = useState(false);
   const act = useAction();
+  /** The apps as they were before this one went in: an app that was here is offered only what is new in it (SettleIn.tsx). */
+  const before = useRef(appById.peek()).current;
   // "Who is this for?" and Confirm share one dialog, which stays: the step inside it settles, forward and back.
   const step = useRef<HTMLDivElement>(null);
   const stepAt = useRef(confirming);
@@ -141,8 +144,8 @@ export function InstallFlow(props: {
   // Updates keep their scope, so go straight to the permission review.
   useEffect(() => { if (fixed && !pressFirst && !confirming) void start(); }, []);
 
-  if (local) return <LocalDoneDialog app={local} name={target.name} onDone={() => props.onDone(local)} />;
-  if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
+  if (local) return <LocalDoneDialog app={local} had={before.get(local?.id)?.manifest} name={target.name} onDone={() => props.onDone(local)} />;
+  if (ready) return <ReadyDialog app={ready.app} had={before.get(ready.app?.id)?.manifest} settle={fromFile || Boolean(target.shared)} reach={ready.reach} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
@@ -506,7 +509,7 @@ const autoReach = (app: InstalledApp): string[] => (app?.manifest?.capabilities 
  * The installed screen (LIB-03, LIB-05), with the "What it can touch" lab: the app is ready, for whom, and in one line what
  * it can reach. Open is offered once the app is in the shell's list with a view to open; nothing else happens on its own.
  */
-export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
+export function ReadyDialog(props: { app: InstalledApp; /** Someone gave the person this app: offer what it can do in their day, in place of the parts it added. */ settle?: boolean; had?: ShellApp["manifest"]; reach: readonly string[]; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
   const { app } = props;
   const name = app?.manifest?.name || props.name;
   const shell = app?.id ? appById.value.get(app.id) : undefined;
@@ -514,7 +517,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
   const scope = app?.scope ? forWhom(scopeLabel(app.scope, props.tree)) : undefined;
-  const added = props.plain ? [] : addedLines(shell?.manifest ?? app?.manifest);
+  const added = props.plain || props.settle ? [] : addedLines(shell?.manifest ?? app?.manifest);
   return (
     <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
       footer={<>
@@ -528,7 +531,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
           <span class="muted">{openable ? "Open it here or from the launcher. " : ""}You can take any of it back on its Library page.</span>
         </div>
       </div>
-      {app?.id && <TurnOnBackground appId={app.id} />}
+      {app?.id && (props.settle ? <SettleIn appId={app.id} had={props.had} /> : <TurnOnBackground appId={app.id} />)}
       {added.length > 0 && (
         <div data-testid="install-added">
           <div class="cap">What it added</div>
@@ -543,7 +546,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
  * BLD-10: a local build is in. It opens from here, which is what a person who just made an app wants next; it also names where
  * the app lives and that it is not signed, and points to Publish for sharing it.
  */
-export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone: () => void }) {
+export function LocalDoneDialog(props: { app: InstalledApp; had?: ShellApp["manifest"]; name: string; onDone: () => void }) {
   const name = props.app?.manifest?.name || props.name;
   const version = props.app?.version;
   const shell = props.app?.id ? appById.value.get(props.app.id) : undefined;
@@ -554,15 +557,11 @@ export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone
         <Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button>
         {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
       </>}>
-      <div data-testid="install-local" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)", fontSize: textPx(12.5) }}>
+      <div data-testid="install-local" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", fontSize: textPx(12.5) }}>
         <AppIcon appId={props.app?.id} name={name} category={props.app?.manifest?.category} size={44} />
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-          <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
-          <span>{LOCAL_BUILD.note}</span>
-          <span class="muted">{LOCAL_BUILD.next}</span>
-          {props.app?.id && <TurnOnBackground appId={props.app.id} />}
-        </div>
+        <div class="muted" style={{ flex: 1, minWidth: 0 }}>{LOCAL_BUILD.note} {LOCAL_BUILD.next}</div>
       </div>
+      {props.app?.id && <SettleIn appId={props.app.id} had={props.had} />}
     </Dialog>
   );
 }
