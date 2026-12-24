@@ -127,6 +127,7 @@
         ]
       },
       "device.microphone": {},
+      "notify": {},
       "shell.sidebar": {
         "create": "New session"
       },

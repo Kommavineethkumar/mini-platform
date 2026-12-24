@@ -16,6 +16,7 @@ import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
 import { useRemixLab } from "./RemixLine";
 import { Asks, useAsksLab } from "./OpenAsks";
+import { FollowBell } from "./LiveNotify";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -211,6 +212,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, r
           {unfinished && <span class="unfinished" title="What you were writing here is kept until you close Creative"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
         </span>
       </button>
+      {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
+      <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
     </li>
   );
