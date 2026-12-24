@@ -4,7 +4,7 @@
 .lay-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .lay-sum { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; text-align: start; }
 .lay-warn { color: var(--danger-ink); }
-.lay-part { display: flex; flex-direction: column; gap: var(--sp-2); }
+.lay-part { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
 .lay-part > h3, .lay-choose h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .lay-part > h3 + .lay-hint { margin-top: calc(var(--sp-1) * -1); }
 .lay-part > span { align-self: flex-start; }

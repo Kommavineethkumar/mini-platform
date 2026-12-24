@@ -103,6 +103,8 @@ const wordFor = (parent: string): string => {
   return "Name";
 };
 
+const whyOf = ({ other, pieces }: { other: string; pieces: readonly Piece[] }, i: number) => pieces.length > 1 ? `“${pieces[i]?.text}” in “${other}”` : `The folder beside it is “${other}”`;
+
 export interface Offer extends Partial<DateForm> { value: string; name: string; /** Taken without asking: folders beside it show that it changes. */ on: boolean; why: string }
 
 /**
@@ -118,7 +120,7 @@ export function offerBlanks(name: string, beside: readonly string[], parent: str
   for (const [i, piece] of mine.entries()) {
     if (piece.date) {
       const other = like.find(({ pieces }) => !same(pieces[i]?.text, piece.text));
-      out.push({ value: piece.text, name: call(dateName(piece.date)), ...piece.date, on: true, why: other ? `“${other.pieces[i]?.text}” in “${other.other}”` : "A date usually changes" });
+      out.push({ value: piece.text, name: call(dateName(piece.date)), ...piece.date, on: true, why: other ? whyOf(other, i) : "A date usually changes" });
       continue;
     }
     const others = like.map(({ pieces }) => pieces[i]?.text ?? "");
@@ -137,7 +139,7 @@ export function offerBlanks(name: string, beside: readonly string[], parent: str
     while (back < words.length - 1 && all.filter((o) => o.length > back + 1 && same(o.at(-1 - back), words.at(-1 - back))).length >= half) back++;
     const value = back ? words.slice(0, -back).join(" ") : words.join(" ");
     const other = like.find(({ pieces }) => !same(pieces[i]?.text, piece.text));
-    out.push({ value, name: call(out.some((o) => !o.form) ? "Name" : wordFor(parent)), on: true, why: `“${other?.pieces[i]?.text}” in “${other?.other}”` });
+    out.push({ value, name: call(out.some((o) => !o.form) ? "Name" : wordFor(parent)), on: true, why: other ? whyOf(other, i) : "" });
   }
   return out;
 }

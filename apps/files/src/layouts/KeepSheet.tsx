@@ -104,7 +104,7 @@ export function KeepSheet({ folder, workspace, change, onKept, onClose }: {
   const everyName = useMemo(() => root ? [root.name, ...allSeen(root).map((one) => one.name)] : [], [root]);
   const markWrong = (value: string, next: Pick<Word, "id" | "name">): string => !value ? "" : words.some((word) => fold(word.value) === fold(value)) ? "These words are in the list already."
     : value.length > LIMITS.value ? "These are too many words for a blank."
-    : !usedIn(everyName, [{ id: "x", value, name: "", on: true, why: "", ...(/^\d+$/.test(value) ? { form: "yyyy" } : {}) }]).get("x") && ![...texts.values()].some((text) => text && blanksIn(cut(text, [{ id: "x", value }], true)).length) ? "Files does not find these words in a name here."
+    : !usedIn(everyName, [{ id: "x", value, name: "", on: true, why: "", ...(/^\d+$/.test(value) ? { form: "yyyy" } : {}) }]).get("x") && ![...texts.values()].some((text) => text && blanksIn(cut(text, [{ id: "x", value }], true)).length) ? "These words are not in a name here, nor inside a ticked text."
     : next.name.trim() ? nameWrong(next, words) : "";
 
   const keep = async () => {

@@ -75,7 +75,6 @@ const type = async (label: string, text: string) => { const f = field(label); aw
 const rows = () => [...(sheet()?.querySelectorAll<HTMLElement>(".lay-row") ?? [])];
 const row = (name: string) => rows().find((r) => r.querySelector(".lay-name")?.textContent === name);
 const tick = async (box: Element | null | undefined) => { await act(() => { (box as HTMLInputElement | null)?.click(); }); await settle(4); };
-const enter = async (name: string) => { const at = [...root.querySelectorAll<HTMLElement>("[data-flip-key]")].find((el) => el.dataset.flipKey === name); await act(() => { at?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); }); await settle(); };
 const openNew = async () => { await press(root.querySelector<HTMLElement>('[aria-label="New"]')); await press(menuItem(NEW)); await vi.waitFor(() => expect(sheet()?.querySelector(".lay-card")).toBeTruthy()); await settle(); };
 const openKeep = async (folder: string) => { const at = [...root.querySelectorAll<HTMLElement>("[data-flip-key]")].find((el) => el.dataset.flipKey === folder); await act(() => { at?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await press(menuItem(KEEP)); await vi.waitFor(() => expect(sheet()?.querySelector(".lay-tree")).toBeTruthy()); await settle(); };
 const onDisk = () => [...disk.fake.files.keys()].filter((path) => !path.startsWith(".")).sort();
@@ -172,7 +171,7 @@ it("lets any words be a blank, and refuses ones that are nowhere", async () => {
   await press(button("Mark other words"));
   await type("Words that change", "Bergen");
   await type("What to call them", "Town");
-  expect(sheet()?.textContent).toContain("Files does not find these words in a name here.");
+  expect(sheet()?.textContent).toContain("These words are not in a name here, nor inside a ticked text.");
   await type("Words that change", "Oslo");
   await press(button("Add blank"));
   await settle();

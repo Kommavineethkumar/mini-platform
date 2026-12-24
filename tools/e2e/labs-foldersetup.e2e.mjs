@@ -104,6 +104,29 @@ try {
     assert.ok(!existsSync(join(t.host.workspace, `Clients/Vale garden ${year}`, "Messages")));
     await page.close();
   });
+  await check("straight into an empty folder, and any words can be a blank", async () => {
+    mkdirSync(join(t.host.workspace, "Spring trip"), { recursive: true });
+    const { page, frame } = await open({}, "Spring trip");
+    await frame.getByRole("button", { name: "New", exact: true }).click();
+    await frame.getByRole("menuitem", { name: NEW }).click();
+    await frame.getByRole("button", { name: /^Examples/ }).click();
+    await frame.getByRole("button", { name: /^.*Trip.*Asks for Place/ }).click();
+    await frame.getByRole("radio", { name: "This folder" }).click();
+    await frame.getByRole("textbox", { name: "Place" }).fill("Porto");
+    await frame.getByRole("button", { name: "Make 5 folders and 3 files" }).click();
+    await frame.getByText(/^Added 5 folders and 3 files to “Spring trip”/).first().waitFor();
+    assert.match(readFileSync(join(t.host.workspace, "Spring trip", "Day by day.md"), "utf8"), /^# Porto, /);
+    await (await more(frame, KEEP)).click();
+    await frame.getByRole("button", { name: "2 other files, not kept" }).click();
+    await frame.getByRole("dialog").locator("label", { hasText: "Day by day.md" }).click();
+    await frame.getByRole("button", { name: "Mark other words" }).click();
+    await frame.getByRole("textbox", { name: "Words that change" }).fill("Porto");
+    await frame.getByRole("textbox", { name: "What to call them" }).fill("Town");
+    await snap(page, "layouts-mark-light-wide");
+    await frame.getByRole("button", { name: "Add blank" }).click();
+    await frame.getByText(/Fill in Town inside it too/).waitFor();
+    await page.close();
+  });
   await check("renames, deletes with Undo, and changes from the folder again", async () => {
     const { page, frame } = await open();
     await frame.getByRole("button", { name: "New", exact: true }).click();
