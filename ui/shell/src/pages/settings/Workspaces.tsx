@@ -1,4 +1,4 @@
-// Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
+// Personal workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
 // They never leave this computer. Team workspaces are managed in Accounts; here each can have a folder on this computer (D104).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill } from "@mini/kit";
@@ -49,9 +49,9 @@ export function Workspaces(props: PageProps) {
       <SectionHead title="Workspaces" sub={subtitle} />
       <SettingGroup id="local-workspaces" title={`On ${host}`}>
         <Setting id="new-workspace" title="New workspace" sub="Keep a set of apps and layout together."
-          help="A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations."
+          help="A folder lets apps like the Editor and Terminal start there. Team workspaces are managed in Accounts and organisations."
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
-        {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." /></div> : (
+        {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No personal workspaces" sub="Create one to keep a set of apps and layout together." /></div> : (
           t.local.map((w) => (
             <div class="set-row set-row-inline" data-setting={`workspace-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
@@ -174,7 +174,7 @@ function RemoveWorkspaceDialog({ ws, only, onClose, onRemoved, toast }: { ws: Lo
   return (
     <ConfirmDialog title={`Remove “${ws.name}”?`} sub={only ? undefined : "Choose what happens to its data."} confirm={choice === "delete" ? "Remove and delete data" : "Remove workspace"} danger
       busy={act.busy} error={act.error} onClose={onClose} disabled={!ready} onConfirm={() => void remove()}>
-      {only ? <div style={{ fontSize: "var(--fs-body)" }}>It is your only local workspace, so it cannot be removed. Create another first.</div> : (
+      {only ? <div style={{ fontSize: "var(--fs-body)" }}>It is your only personal workspace, so it cannot be removed. Create another first.</div> : (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <ChoiceGroup label="What happens to its data" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {(["keep", "delete"] as const).map((c) => (
@@ -216,7 +216,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
           <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
           <div class="tx">
             <div class="ti">{e.name}</div>
-            <div class="su mono">{keptSub(e, now)}</div>
+            <div class="su">{keptSub(e, now)}</div>
           </div>
           <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back…" : "Add back"}</Button>
           <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />

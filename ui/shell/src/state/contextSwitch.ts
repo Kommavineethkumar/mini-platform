@@ -1,6 +1,7 @@
 // Cross-context `openView` (CONTRACT § 5): an app may ask to open a view in another workspace the person has, for
 // example a project board in an org workspace while they are in Personal. Pure: the store does the switching.
 import type { Context, ContextsTree } from "@mini/types";
+import { isPersonalWorkspaceId } from "@mini/types/workspace";
 
 const tail = (id: string) => { const i = id.lastIndexOf("/"); return i >= 0 ? id.slice(i + 1) : id; };
 const same = (a: string | undefined, b: string | undefined) => (a || undefined) === (b || undefined);
@@ -20,7 +21,7 @@ export function sameContext(a: Context | null | undefined, b: Context | null | u
 export function resolveContext(tree: ContextsTree | null | undefined, want: Context | null | undefined): Context | null {
   if (!tree || !want || typeof want.workspace !== "string" || !want.workspace.trim()) return null;
   const ws = want.workspace.trim();
-  if (ws.startsWith("local:")) {
+  if (isPersonalWorkspaceId(ws)) {
     if (want.account || want.org || want.project) return null;
     return tree.local.some((l) => l.id === ws) ? { workspace: ws } : null;
   }

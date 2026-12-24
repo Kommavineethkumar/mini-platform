@@ -47,7 +47,7 @@ it("a failed read says why and offers Try again", () => {
 
 it("an empty inbox says so with the kit's empty state", () => {
   team();
-  expect(open().querySelector(".mini-empty .et")?.textContent).toBe("Nothing yet");
+  expect(open().querySelector(".mini-empty .et")?.textContent).toBe("No notifications yet");
 });
 
 it("keeps the header outside the scrolling rows, and names what a cut line says", () => {

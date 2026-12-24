@@ -36,7 +36,7 @@ export function LassoSettings(_props: PageProps) {
         ) : p.actions.map((a, i) => {
           const scope = scopeSummary(a, appName);
           return (
-            <div class="set-row" data-setting={`lasso-${a.id}`} key={a.id}>
+            <div class="set-row set-glyph-row" data-setting={`lasso-${a.id}`} key={a.id}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name={a.icon as IconName} size={16} /></span>
               <div class="tx">
                 <div class="ti">{a.label}{a.builtin && <Pill>Built-in</Pill>}</div>

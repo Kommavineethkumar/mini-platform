@@ -8,58 +8,22 @@
 
 use crate::ops::{Bounds, Secret, Store};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
+use mini_host::engines::{autokeys, autoplan};
+pub use mini_host::engines::autokeys::{Action, Key};
+pub use mini_host::engines::autoplan::{
+    auth_scheme, capture_result, err, parse_point, parse_ref, ImageFormat, Point, Target, DEFAULT_LIMIT, DEFAULT_QUALITY, LEVELS, MAX_COORD, MAX_LIMIT, MAX_NODES, MAX_TEXT,
+    OVERLAY_HINT_MAX, OVERLAY_TRAIL_MAX, PAGE_AGENT_JS, WORLD_NAME,
+};
+use mini_host::engines::autoplan::{opt_bool, opt_str, request_id};
+pub use mini_host::engines::autostate::normalize_origin;
 use serde_json::{json, Map, Value};
 
-/// The shared isolated-world script (also used by the Chromium engine pack over CDP).
-pub const PAGE_AGENT_JS: &str = include_str!("../../../assets/automation/page-agent.js");
 /// Page-world hooks for the console and the network log, on engines without a native feed.
 pub const PAGE_HOOKS_JS: &str = include_str!("../../../assets/automation/page-hooks.js");
 
-/// Name of the isolated script world (WebKitGTK world name, `WKContentWorld` name, CDP world name).
-pub const WORLD_NAME: &str = "mini-automation";
-
-pub const DEFAULT_MAX_NODES: u32 = 2000;
-pub const MAX_NODES: u32 = 10_000;
-pub const DEFAULT_LIMIT: usize = 100;
-pub const MAX_LIMIT: usize = 500;
-/// Longest text one `type` or `fill` call may carry.
-pub const MAX_TEXT: usize = 100_000;
+pub const DEFAULT_MAX_NODES: u32 = autoplan::DEFAULT_NODES;
 pub const MAX_VALUES: usize = 200;
-pub const MAX_COORD: f64 = 1_000_000.0;
 pub const MAX_ID: usize = 128;
-
-// ---------------------------------------------------------------------------------------------------- errors
-
-/// The error codes of § 3.1.1 are `stale_ref`, `not_found`, `unsupported`, `timeout`, `forbidden` and
-/// `bad_args`. `mini-contract`'s `ErrorCode` has no `stale_ref`, `unsupported` or `bad_args`, so those travel on
-/// the nearest wire code with the contract's own name in `detail.code`:
-/// `stale_ref` = `conflict`, `unsupported` = `unsupported_role` (as § 3.6 does), `bad_args` = `invalid_input`.
-pub mod err {
-    use super::*;
-
-    pub fn stale_ref(message: impl Into<String>) -> MiniError {
-        MiniError::new(ErrorCode::Conflict, message).with_detail(json!({ "code": "stale_ref", "reason": "stale_ref" }))
-    }
-    pub fn unsupported(message: impl Into<String>) -> MiniError {
-        MiniError::new(ErrorCode::UnsupportedRole, message).with_detail(json!({ "code": "unsupported", "reason": "unsupported" }))
-    }
-    pub fn bad_args(message: impl Into<String>) -> MiniError {
-        MiniError::new(ErrorCode::InvalidInput, message).with_detail(json!({ "code": "bad_args" }))
-    }
-    pub fn not_found(message: impl Into<String>) -> MiniError {
-        MiniError::new(ErrorCode::NotFound, message).with_detail(json!({ "code": "not_found" }))
-    }
-    pub fn timeout(message: impl Into<String>) -> MiniError {
-        MiniError::new(ErrorCode::Timeout, message).with_detail(json!({ "code": "timeout" }))
-    }
-    /// The contract's name for an error (`detail.code`, else the wire code's own name).
-    pub fn contract_code(e: &MiniError) -> String {
-        if let Some(c) = e.detail.as_ref().and_then(|d| d.get("code")).and_then(|c| c.as_str()) {
-            return c.to_string();
-        }
-        serde_json::to_value(e.code).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
-    }
-}
 
 fn bad(msg: impl Into<String>) -> MiniError {
     err::bad_args(msg)
@@ -75,74 +39,12 @@ fn req_str<'a>(args: &'a Value, key: &str) -> MiniResult<&'a str> {
     }
 }
 
-fn opt_str<'a>(v: &'a Value, key: &str) -> MiniResult<Option<&'a str>> {
-    match v.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err(bad(format!("{key} must be a string."))),
-    }
-}
-
-fn opt_bool(v: &Value, key: &str) -> MiniResult<Option<bool>> {
-    match v.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(format!("{key} must be true or false."))),
-    }
-}
-
-fn opt_u64(v: &Value, key: &str) -> MiniResult<Option<u64>> {
-    match v.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(n) => n.as_u64().map(Some).ok_or_else(|| bad(format!("{key} must be a non-negative whole number."))),
-    }
-}
-
 pub fn id_of(args: &Value) -> MiniResult<String> {
     let id = req_str(args, "id")?;
     if id.is_empty() || id.len() > MAX_ID || id.chars().any(|c| c.is_control()) {
         return Err(bad("id is not valid."));
     }
     Ok(id.to_string())
-}
-
-fn request_id(args: &Value) -> MiniResult<String> {
-    let id = req_str(args, "requestId")?;
-    if id.is_empty() || id.len() > MAX_ID || id.chars().any(|c| c.is_control()) {
-        return Err(bad("requestId is not valid."));
-    }
-    Ok(id.to_string())
-}
-
-/// A ref from a snapshot: an opaque short string.
-pub fn parse_ref(v: &Value, what: &str) -> MiniResult<String> {
-    match v {
-        Value::String(s) if !s.is_empty() && s.len() <= 64 && !s.chars().any(|c| c.is_control()) => Ok(s.clone()),
-        Value::String(_) => Err(bad(format!("{what} is not a valid ref."))),
-        _ => Err(bad(format!("{what} must be a string."))),
-    }
-}
-
-fn finite(v: &Value, what: &str) -> MiniResult<f64> {
-    let n = v.as_f64().ok_or_else(|| bad(format!("{what} must be a number.")))?;
-    if !n.is_finite() || n.abs() > MAX_COORD {
-        return Err(bad(format!("{what} is out of range.")));
-    }
-    Ok(n)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
-pub fn parse_point(v: &Value, what: &str) -> MiniResult<Point> {
-    let o = v.as_object().ok_or_else(|| bad(format!("{what} must be an object {{x, y}}.")))?;
-    Ok(Point {
-        x: finite(o.get("x").ok_or_else(|| bad(format!("{what}.x is required.")))?, &format!("{what}.x"))?,
-        y: finite(o.get("y").ok_or_else(|| bad(format!("{what}.y is required.")))?, &format!("{what}.y"))?,
-    })
 }
 
 // ----------------------------------------------------------------------------------------------- snapshot
@@ -158,29 +60,8 @@ pub struct SnapshotArgs {
 
 impl SnapshotArgs {
     fn parse(args: &Value) -> MiniResult<Self> {
-        let max_nodes = match args.get("maxNodes") {
-            None | Some(Value::Null) => DEFAULT_MAX_NODES,
-            Some(n) => {
-                let n = n.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0).ok_or_else(|| bad("maxNodes must be a whole number."))?;
-                if n < 1.0 {
-                    return Err(bad("maxNodes must be at least 1."));
-                }
-                n.min(MAX_NODES as f64) as u32
-            }
-        };
-        let frame_id = opt_str(args, "frameId")?.map(String::from);
-        if let Some(f) = &frame_id {
-            if f.is_empty() || f.len() > MAX_ID || f.chars().any(|c| c.is_control()) {
-                return Err(bad("frameId is not valid."));
-            }
-        }
-        Ok(SnapshotArgs {
-            id: id_of(args)?,
-            frame_id,
-            max_nodes,
-            include_hidden: opt_bool(args, "includeHidden")?.unwrap_or(false),
-            bounds: opt_bool(args, "bounds")?.unwrap_or(false),
-        })
+        let a = autoplan::SnapshotArgs::parse(args)?;
+        Ok(SnapshotArgs { id: id_of(args)?, frame_id: a.frame_id, max_nodes: a.max_nodes, include_hidden: a.include_hidden, bounds: a.bounds })
     }
 
     /// The options object handed to `__miniAutomation.snapshot`.
@@ -197,61 +78,6 @@ impl SnapshotArgs {
 }
 
 // ---------------------------------------------------------------------------------------------------- input
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    Click,
-    DblClick,
-    RightClick,
-    Hover,
-    Focus,
-    Type,
-    Fill,
-    Press,
-    Select,
-    Check,
-    Uncheck,
-    Scroll,
-    Drag,
-}
-
-impl Action {
-    pub fn parse(s: &str) -> MiniResult<Action> {
-        Ok(match s {
-            "click" => Action::Click,
-            "dblclick" => Action::DblClick,
-            "rightclick" => Action::RightClick,
-            "hover" => Action::Hover,
-            "focus" => Action::Focus,
-            "type" => Action::Type,
-            "fill" => Action::Fill,
-            "press" => Action::Press,
-            "select" => Action::Select,
-            "check" => Action::Check,
-            "uncheck" => Action::Uncheck,
-            "scroll" => Action::Scroll,
-            "drag" => Action::Drag,
-            other => return Err(bad(format!("Unknown input action \"{}\".", other.chars().take(40).collect::<String>()))),
-        })
-    }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Action::Click => "click",
-            Action::DblClick => "dblclick",
-            Action::RightClick => "rightclick",
-            Action::Hover => "hover",
-            Action::Focus => "focus",
-            Action::Type => "type",
-            Action::Fill => "fill",
-            Action::Press => "press",
-            Action::Select => "select",
-            Action::Check => "check",
-            Action::Uncheck => "uncheck",
-            Action::Scroll => "scroll",
-            Action::Drag => "drag",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Modifier {
@@ -277,6 +103,14 @@ impl Modifier {
             Modifier::Control => "Control",
             Modifier::Alt => "Alt",
             Modifier::Meta => "Meta",
+        }
+    }
+    fn bit(self) -> u8 {
+        match self {
+            Modifier::Shift => autokeys::SHIFT,
+            Modifier::Control => autokeys::CTRL,
+            Modifier::Alt => autokeys::ALT,
+            Modifier::Meta => autokeys::META,
         }
     }
 }
@@ -310,25 +144,11 @@ impl Mods {
     pub fn command(self) -> bool {
         self.ctrl || self.alt || self.meta
     }
-}
-
-/// Where an input acts: a ref from a snapshot, or a point in viewport CSS pixels.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Target {
-    Ref(String),
-    Point(Point),
-}
-
-impl Target {
-    fn parse(v: &Value, what: &str) -> MiniResult<Option<Target>> {
-        let r = v.get("ref").filter(|r| !r.is_null());
-        let p = v.get("point").filter(|p| !p.is_null());
-        match (r, p) {
-            (Some(_), Some(_)) => Err(bad(format!("Give {what} a ref or a point, not both."))),
-            (Some(r), None) => Ok(Some(Target::Ref(parse_ref(r, &format!("{what}.ref"))?))),
-            (None, Some(p)) => Ok(Some(Target::Point(parse_point(p, &format!("{what}.point"))?))),
-            (None, None) => Ok(None),
-        }
+    fn bits(self) -> u8 {
+        (if self.shift { autokeys::SHIFT } else { 0 })
+            | (if self.ctrl { autokeys::CTRL } else { 0 })
+            | (if self.alt { autokeys::ALT } else { 0 })
+            | (if self.meta { autokeys::META } else { 0 })
     }
 }
 
@@ -351,168 +171,45 @@ pub struct InputArgs {
 
 impl InputArgs {
     fn parse(args: &Value) -> MiniResult<Self> {
-        let action = Action::parse(req_str(args, "action")?)?;
-        let target = Target::parse(args, "the target")?;
-        let text = match args.get("text") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) => {
-                if s.chars().count() > MAX_TEXT {
-                    return Err(bad("text is too long."));
-                }
-                Some(s.clone())
-            }
-            Some(_) => return Err(bad("text must be a string.")),
-        };
-        let key = match opt_str(args, "key")? {
-            None => None,
-            Some(k) if k.is_empty() || k.chars().count() > 64 || k.chars().any(|c| c.is_control()) => return Err(bad("key is not valid.")),
-            Some(k) => Some(k.to_string()),
-        };
-        let mut values = Vec::new();
-        match args.get("values") {
-            None | Some(Value::Null) => {}
-            Some(Value::Array(list)) => {
-                if list.len() > MAX_VALUES {
-                    return Err(bad("values has too many entries."));
-                }
-                for v in list {
-                    values.push(v.as_str().ok_or_else(|| bad("values must be a list of strings."))?.chars().take(500).collect());
-                }
-            }
-            Some(_) => return Err(bad("values must be a list of strings.")),
-        }
-        let delta = match args.get("delta") {
-            None | Some(Value::Null) => None,
-            Some(d) => Some(parse_point(d, "delta")?),
-        };
-        let to = match args.get("to") {
-            None | Some(Value::Null) => None,
-            Some(t) if t.is_object() => Some(Target::parse(t, "to")?.ok_or_else(|| bad("to needs a ref or a point."))?),
-            Some(_) => return Err(bad("to must be an object with a ref or a point.")),
-        };
-        let mut modifiers = Vec::new();
-        match args.get("modifiers") {
-            None | Some(Value::Null) => {}
-            Some(Value::Array(list)) => {
-                for m in list {
-                    let name = m.as_str().ok_or_else(|| bad("modifiers must be a list of strings."))?;
-                    let m = Modifier::parse(name).ok_or_else(|| bad("A modifier is Shift, Control, Alt or Meta."))?;
-                    if !modifiers.contains(&m) {
-                        modifiers.push(m);
-                    }
-                }
-            }
-            Some(_) => return Err(bad("modifiers must be a list of strings.")),
-        }
-        let a = InputArgs { id: id_of(args)?, action, target, text, key, values, delta, to, modifiers, clear: opt_bool(args, "clear")?, owner: None };
-        a.validate()?;
-        Ok(a)
-    }
-
-    /// Each action's required arguments.
-    fn validate(&self) -> MiniResult<()> {
-        let name = self.action.as_str();
-        let need_target = |what: &str| -> MiniResult<()> {
-            if self.target.is_none() {
-                return Err(bad(format!("{name} needs {what}.")));
-            }
-            Ok(())
-        };
-        match self.action {
-            Action::Click | Action::DblClick | Action::RightClick | Action::Hover => need_target("a ref or a point")?,
-            Action::Focus | Action::Check | Action::Uncheck => {
-                if !matches!(self.target, Some(Target::Ref(_))) {
-                    return Err(bad(format!("{name} needs a ref.")));
-                }
-            }
-            Action::Fill => {
-                if !matches!(self.target, Some(Target::Ref(_))) {
-                    return Err(bad("fill needs a ref."));
-                }
-                if self.text.is_none() {
-                    return Err(bad("fill needs text (it may be empty to clear the field)."));
-                }
-            }
-            Action::Select => {
-                if !matches!(self.target, Some(Target::Ref(_))) {
-                    return Err(bad("select needs a ref."));
-                }
-                if self.values.is_empty() {
-                    return Err(bad("select needs values."));
-                }
-            }
-            Action::Type => {
-                if self.text.is_none() {
-                    return Err(bad("type needs text."));
-                }
-            }
-            Action::Press => {
-                if self.key.is_none() {
-                    return Err(bad("press needs a key such as \"Enter\" or \"Control+a\"."));
-                }
-                parse_chord(self.key.as_deref().unwrap_or_default())?;
-            }
-            Action::Scroll => {
-                if self.delta.is_none() {
-                    return Err(bad("scroll needs delta {x, y}."));
-                }
-            }
-            Action::Drag => {
-                need_target("a ref or a point to drag from")?;
-                if self.to.is_none() {
-                    return Err(bad("drag needs `to`: {ref} or {point}."));
-                }
-            }
-        }
-        Ok(())
+        let a = autokeys::InputArgs::parse(args)?;
+        let modifiers = [(autokeys::SHIFT, Modifier::Shift), (autokeys::CTRL, Modifier::Control), (autokeys::ALT, Modifier::Alt), (autokeys::META, Modifier::Meta)]
+            .into_iter()
+            .filter(|(b, _)| a.modifiers & b != 0)
+            .map(|(_, m)| m)
+            .collect();
+        Ok(InputArgs {
+            id: id_of(args)?,
+            action: a.action,
+            target: a.target,
+            text: a.text,
+            key: a.key,
+            values: a.values,
+            delta: a.delta,
+            to: a.to,
+            modifiers,
+            clear: a.clear,
+            owner: None,
+        })
     }
 
     /// The `args` object of `__miniAutomation.scriptInput` (the untrusted fallback).
     pub fn to_script_args(&self) -> Value {
-        fn target(t: &Target, o: &mut Map<String, Value>) {
-            match t {
-                Target::Ref(r) => {
-                    o.insert("ref".into(), json!(r));
-                }
-                Target::Point(p) => {
-                    o.insert("point".into(), json!({ "x": p.x, "y": p.y }));
-                }
-            }
+        autokeys::InputArgs {
+            action: self.action,
+            target: self.target.clone(),
+            text: self.text.clone(),
+            key: self.key.clone(),
+            values: self.values.clone(),
+            delta: self.delta,
+            to: self.to.clone(),
+            modifiers: Mods::from_list(&self.modifiers).bits(),
+            clear: self.clear,
         }
-        let mut o = Map::new();
-        if let Some(t) = &self.target {
-            target(t, &mut o);
-        }
-        if let Some(t) = &self.text {
-            o.insert("text".into(), json!(t));
-        }
-        if let Some(k) = &self.key {
-            o.insert("key".into(), json!(k));
-        }
-        if !self.values.is_empty() {
-            o.insert("values".into(), json!(self.values));
-        }
-        if let Some(d) = &self.delta {
-            o.insert("delta".into(), json!({ "x": d.x, "y": d.y }));
-        }
-        if let Some(to) = &self.to {
-            let mut t = Map::new();
-            target(to, &mut t);
-            o.insert("to".into(), Value::Object(t));
-        }
-        if !self.modifiers.is_empty() {
-            o.insert("modifiers".into(), json!(self.modifiers.iter().map(|m| m.name()).collect::<Vec<_>>()));
-        }
-        if let Some(c) = self.clear {
-            o.insert("clear".into(), json!(c));
-        }
-        Value::Object(o)
+        .script_args()
     }
 }
 
 // ------------------------------------------------------------------------------------------ console/network
-
-pub const LEVELS: &[&str] = &["error", "warning", "info", "log", "debug"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogArgs {
@@ -524,49 +221,12 @@ pub struct LogArgs {
 
 impl LogArgs {
     fn parse(args: &Value, with_levels: bool) -> MiniResult<Self> {
-        let limit = match args.get("limit") {
-            None | Some(Value::Null) => DEFAULT_LIMIT,
-            Some(n) => {
-                let n = n.as_u64().ok_or_else(|| bad("limit must be a whole number."))?;
-                if n == 0 {
-                    return Err(bad("limit must be at least 1."));
-                }
-                (n as usize).min(MAX_LIMIT)
-            }
-        };
-        let mut levels = Vec::new();
-        if with_levels {
-            match args.get("levels") {
-                None | Some(Value::Null) => {}
-                Some(Value::Array(list)) => {
-                    for l in list {
-                        let l = l.as_str().filter(|l| LEVELS.contains(l)).ok_or_else(|| bad("levels are error, warning, info, log or debug."))?;
-                        levels.push(l.to_string());
-                    }
-                }
-                Some(_) => return Err(bad("levels must be a list.")),
-            }
-        }
-        Ok(LogArgs { id: id_of(args)?, since: opt_u64(args, "since")?, levels, limit })
+        let a = autoplan::LogArgs::parse(args, with_levels)?;
+        Ok(LogArgs { id: id_of(args)?, since: a.since, levels: a.levels, limit: a.limit })
     }
 }
 
 // ----------------------------------------------------------------------------------------------- capture
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImageFormat {
-    Png,
-    Jpeg,
-}
-
-impl ImageFormat {
-    pub fn mime(self) -> &'static str {
-        match self {
-            ImageFormat::Png => "image/png",
-            ImageFormat::Jpeg => "image/jpeg",
-        }
-    }
-}
 
 /// What a `capture` call asked to see.
 #[derive(Debug, Clone, PartialEq)]
@@ -581,41 +241,13 @@ pub enum CaptureArea {
     Ref(String),
 }
 
-pub const DEFAULT_QUALITY: u8 = 80;
-
 pub fn parse_capture(args: &Value) -> MiniResult<(CaptureArea, ImageFormat, u8)> {
-    let area = match args.get("area") {
-        None | Some(Value::Null) => CaptureArea::Viewport,
-        Some(Value::String(s)) => match s.as_str() {
-            "viewport" => CaptureArea::Viewport,
-            "fullPage" => CaptureArea::FullPage,
-            _ => return Err(bad("area is \"viewport\", \"fullPage\", {x, y, w, h} or {ref}.")),
-        },
-        Some(Value::Object(o)) => {
-            if let Some(r) = o.get("ref") {
-                CaptureArea::Ref(parse_ref(r, "area.ref")?)
-            } else {
-                let num = |k: &str| -> MiniResult<f64> { finite(o.get(k).ok_or_else(|| bad(format!("area.{k} is required.")))?, &format!("area.{k}")) };
-                let (x, y, w, h) = (num("x")?, num("y")?, num("w")?, num("h")?);
-                if w <= 0.0 || h <= 0.0 {
-                    return Err(bad("area needs a positive width and height."));
-                }
-                CaptureArea::Rect(Bounds { x, y, w, h })
-            }
-        }
-        Some(_) => return Err(bad("area is \"viewport\", \"fullPage\", {x, y, w, h} or {ref}.")),
-    };
-    let format = match opt_str(args, "format")? {
-        None | Some("png") => ImageFormat::Png,
-        Some("jpeg") => ImageFormat::Jpeg,
-        Some(_) => return Err(bad("format is png or jpeg.")),
-    };
-    let quality = match args.get("quality") {
-        None | Some(Value::Null) => DEFAULT_QUALITY,
-        Some(q) => {
-            let q = q.as_f64().filter(|q| q.is_finite()).ok_or_else(|| bad("quality must be a number from 1 to 100."))?;
-            q.round().clamp(1.0, 100.0) as u8
-        }
+    let (area, format, quality) = autoplan::parse_capture(args)?;
+    let area = match area {
+        autoplan::CaptureArea::Viewport => CaptureArea::Viewport,
+        autoplan::CaptureArea::FullPage => CaptureArea::FullPage,
+        autoplan::CaptureArea::Rect { x, y, w, h } => CaptureArea::Rect(Bounds { x, y, w, h }),
+        autoplan::CaptureArea::Ref(r) => CaptureArea::Ref(r),
     };
     #[cfg(target_os = "macos")]
     let area = if area == CaptureArea::Viewport && args.get("thumbnail").and_then(Value::as_bool) == Some(true) {
@@ -624,15 +256,6 @@ pub fn parse_capture(args: &Value) -> MiniResult<(CaptureArea, ImageFormat, u8)>
         area
     };
     Ok((area, format, quality))
-}
-
-/// `{mime, data, width, height, scale}`, plus `png` (the older shape) for PNG, from an engine's pixels.
-pub fn capture_result(mime: &str, data: String, width: u32, height: u32, scale: f64) -> Value {
-    let mut v = json!({ "mime": mime, "data": data, "width": width, "height": height, "scale": scale });
-    if mime == "image/png" {
-        v["png"] = v["data"].clone();
-    }
-    v
 }
 
 // ------------------------------------------------------------------------------------------------ prompts
@@ -699,44 +322,14 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn dialog(args: &Value) -> MiniResult<Answer> {
-        let accept = opt_bool(args, "accept")?.ok_or_else(|| bad("accept is required."))?;
-        let text = match opt_str(args, "text")? {
-            Some(t) if t.chars().count() > 10_000 => return Err(bad("text is too long.")),
-            t => t.map(String::from),
+    fn parse(op: &str, args: &Value) -> MiniResult<Answer> {
+        let answer = match autoplan::Answer::parse(op, args)? {
+            autoplan::Answer::Dialog { accept, text } => AnswerArgs::Dialog { accept, text },
+            autoplan::Answer::Permission { allow, remember } => AnswerArgs::Permission { allow, remember },
+            autoplan::Answer::Auth { creds } => AnswerArgs::Auth { creds: creds.map(|(u, autoplan::Secret(p))| (u, Secret(p))) },
+            autoplan::Answer::FileChooser { pick } => AnswerArgs::FileChooser { pick },
         };
-        Ok(Answer { id: id_of(args)?, request_id: request_id(args)?, answer: AnswerArgs::Dialog { accept, text } })
-    }
-    fn permission(args: &Value) -> MiniResult<Answer> {
-        let allow = opt_bool(args, "allow")?.ok_or_else(|| bad("allow is required."))?;
-        Ok(Answer { id: id_of(args)?, request_id: request_id(args)?, answer: AnswerArgs::Permission { allow, remember: opt_bool(args, "remember")?.unwrap_or(false) } })
-    }
-    fn auth(args: &Value) -> MiniResult<Answer> {
-        let cancel = opt_bool(args, "cancel")?.unwrap_or(false);
-        let creds = if cancel {
-            None
-        } else {
-            let user = opt_str(args, "username")?;
-            let pass = opt_str(args, "password")?;
-            match (user, pass) {
-                (Some(u), Some(p)) if !u.is_empty() => {
-                    if u.len() > 1024 || p.len() > 4096 {
-                        return Err(bad("The login is too long."));
-                    }
-                    Some((u.to_string(), Secret(p.to_string())))
-                }
-                _ => return Err(bad("Give a username and password, or cancel: true.")),
-            }
-        };
-        Ok(Answer { id: id_of(args)?, request_id: request_id(args)?, answer: AnswerArgs::Auth { creds } })
-    }
-    fn file_chooser(args: &Value) -> MiniResult<Answer> {
-        let pick = opt_bool(args, "pick")?.unwrap_or(false);
-        let cancel = opt_bool(args, "cancel")?.unwrap_or(false);
-        if pick == cancel {
-            return Err(bad("Give exactly one of pick: true or cancel: true."));
-        }
-        Ok(Answer { id: id_of(args)?, request_id: request_id(args)?, answer: AnswerArgs::FileChooser { pick } })
+        Ok(Answer { id: id_of(args)?, request_id: request_id(args)?, answer })
     }
 }
 
@@ -750,11 +343,7 @@ pub enum CookiePolicy {
 
 impl CookiePolicy {
     pub fn parse(s: &str) -> MiniResult<CookiePolicy> {
-        match s {
-            "allow" => Ok(CookiePolicy::Allow),
-            "block" => Ok(CookiePolicy::Block),
-            _ => Err(bad("thirdPartyCookies is \"allow\" or \"block\".")),
-        }
+        Ok(if autoplan::parse_policy(s)? { CookiePolicy::Block } else { CookiePolicy::Allow })
     }
     pub fn as_str(self) -> &'static str {
         match self {
@@ -771,117 +360,7 @@ pub fn parse_create_policy(args: &Value) -> MiniResult<Option<CookiePolicy>> {
 
 /// Overlay arguments, validated and normalised to what `__miniAutomation.overlay` takes.
 fn parse_overlay(args: &Value) -> MiniResult<(String, Value)> {
-    let id = id_of(args)?;
-    let mut o = Map::new();
-    if let Some(c) = args.get("cursor") {
-        match c {
-            Value::Null => {
-                o.insert("cursor".into(), Value::Null);
-            }
-            c => {
-                let p = parse_point(c, "cursor")?;
-                o.insert("cursor".into(), json!({ "x": p.x, "y": p.y }));
-            }
-        }
-    }
-    if let Some(h) = args.get("highlight") {
-        match h {
-            Value::Null => {
-                o.insert("highlight".into(), Value::Null);
-            }
-            h => {
-                o.insert("highlight".into(), json!(parse_ref(h, "highlight")?));
-            }
-        }
-    }
-    if let Some(l) = args.get("label") {
-        let l = l.as_str().ok_or_else(|| bad("label must be a string."))?;
-        o.insert("label".into(), json!(l.chars().take(120).collect::<String>()));
-    }
-    if let Some(f) = args.get("frame") {
-        match f {
-            Value::Null => {
-                o.insert("frame".into(), Value::Null);
-            }
-            Value::String(s) if s == "agent" || s == "person" => {
-                o.insert("frame".into(), json!(s));
-            }
-            _ => return Err(bad("frame is \"agent\", \"person\" or null.")),
-        }
-    }
-    if let Some(c) = opt_bool(args, "clear")? {
-        if c {
-            o.insert("clear".into(), json!(true));
-        }
-    }
-    parse_overlay_hands(args, &mut o)?;
-    if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint, xray, xrayHold or clear: true."));
-    }
-    Ok((id, Value::Object(o)))
-}
-
-/// Most trail marks an overlay draws (Visible hands: the cursor's last three targets).
-pub const OVERLAY_TRAIL_MAX: usize = 3;
-/// Longest overlay `hint` in characters.
-pub const OVERLAY_HINT_MAX: usize = 80;
-
-/// The Visible hands parts of `overlay` (CONTRACT § 3.1.1): `trail` (up to [`OVERLAY_TRAIL_MAX`] earlier targets,
-/// `null` clears), `grab` (whether the cursor takes a press) and `hint` (a short line by the cursor, `null` clears).
-fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> {
-    if let Some(t) = a.get("trail") {
-        match t {
-            Value::Null => {
-                o.insert("trail".into(), json!([]));
-            }
-            Value::Array(items) => {
-                let mut marks = Vec::new();
-                for (i, it) in items.iter().take(OVERLAY_TRAIL_MAX).enumerate() {
-                    let what = format!("trail[{i}]");
-                    let p = parse_point(it, &what)?;
-                    let mut m = json!({ "x": p.x, "y": p.y });
-                    match it.get("box") {
-                        None | Some(Value::Null) => {}
-                        Some(b) => {
-                            let bo = b.as_object().ok_or_else(|| bad(format!("{what}.box must be {{x, y, w, h}}.")))?;
-                            let n = |k: &str| finite(bo.get(k).ok_or_else(|| bad(format!("{what}.box.{k} is required.")))?, &format!("{what}.box.{k}"));
-                            let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
-                            if w > 0.0 && h > 0.0 {
-                                m["box"] = json!({ "x": x, "y": y, "w": w, "h": h });
-                            }
-                        }
-                    }
-                    marks.push(m);
-                }
-                o.insert("trail".into(), Value::Array(marks));
-            }
-            _ => return Err(bad("trail must be a list of {x, y, box?} or null.")),
-        }
-    }
-    if let Some(g) = opt_bool(a, "grab")? {
-        o.insert("grab".into(), json!(g));
-    }
-    if let Some(h) = a.get("hint") {
-        match h {
-            Value::Null => {
-                o.insert("hint".into(), Value::Null);
-            }
-            Value::String(s) => {
-                let s: String = s.chars().filter(|c| !c.is_control()).take(OVERLAY_HINT_MAX).collect();
-                o.insert("hint".into(), json!(s));
-            }
-            _ => return Err(bad("hint must be a string or null.")),
-        }
-    }
-    // X-ray (Labs): outline what the top document loads from other origins, until `xray: false` or `clear`.
-    if let Some(x) = opt_bool(a, "xray")? {
-        o.insert("xray".into(), json!(x));
-    }
-    // X-ray, hold to see: arm (or disarm) holding Option (Alt) on the page to show the outlines while held.
-    if let Some(x) = opt_bool(a, "xrayHold")? {
-        o.insert("xrayHold".into(), json!(x));
-    }
-    Ok(())
+    Ok((id_of(args)?, autoplan::parse_overlay(args)?))
 }
 
 // ---------------------------------------------------------------------------------------------------- ops
@@ -933,15 +412,12 @@ impl AutoOp {
             "origins" => id_of(args).map(|id| AutoOp::Origins { id }),
             "stored" => id_of(args).map(|id| AutoOp::Stored { id }),
             "docCache" => id_of(args).map(|id| AutoOp::DocCache { id }),
-            "anchor" => (|| Ok(AutoOp::Anchor { id: id_of(args)?, args: mini_host::engines::autoplan::parse_anchor(args)? }))(),
-            "marks" => (|| Ok(AutoOp::Marks { id: id_of(args)?, args: mini_host::engines::autoplan::parse_marks(args)? }))(),
+            "anchor" => (|| Ok(AutoOp::Anchor { id: id_of(args)?, args: autoplan::parse_anchor(args)? }))(),
+            "marks" => (|| Ok(AutoOp::Marks { id: id_of(args)?, args: autoplan::parse_marks(args)? }))(),
             "input" => InputArgs::parse(args).map(AutoOp::Input),
             "console" => LogArgs::parse(args, true).map(AutoOp::Console),
             "network" => LogArgs::parse(args, false).map(AutoOp::Network),
-            "answerDialog" => Answer::dialog(args).map(AutoOp::Answer),
-            "answerPermission" => Answer::permission(args).map(AutoOp::Answer),
-            "answerAuth" => Answer::auth(args).map(AutoOp::Answer),
-            "answerFileChooser" => Answer::file_chooser(args).map(AutoOp::Answer),
+            "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => Answer::parse(op, args).map(AutoOp::Answer),
             "holdPrompt" => (|| Ok(AutoOp::Hold { id: id_of(args)?, request_id: request_id(args)? }))(),
             "inspect" => (|| {
                 let mode = opt_str(args, "mode")?;
@@ -955,10 +431,7 @@ impl AutoOp {
                 Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false), mode: mode.map(String::from), point })
             })(),
             "overlay" => parse_overlay(args).map(|(id, args)| AutoOp::Overlay { id, args }),
-            "watch" => (|| {
-                let ms = args.get("ms").and_then(Value::as_u64).ok_or_else(|| bad("ms must be a whole number of milliseconds (0 stops watching)."))?;
-                Ok(AutoOp::Watch { id: id_of(args)?, ms: ms.min(crate::autostate::WATCH_MAX.as_millis() as u64) })
-            })(),
+            "watch" => (|| Ok(AutoOp::Watch { id: id_of(args)?, ms: autoplan::parse_watch(args)? }))(),
             "setStorePolicy" => (|| {
                 let store = match req_str(args, "store")? {
                     "personal" => Store::Personal,
@@ -1104,57 +577,28 @@ pub fn shape_agent(v: Value) -> MiniResult<Value> {
     })
 }
 
+fn decode_b64_head(b64: &str, max_chars: usize) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let head: String = b64.chars().take(max_chars).collect();
+    let head = &head[..head.len() - head.len() % 4];
+    base64::engine::general_purpose::STANDARD.decode(head).ok()
+}
+
 /// Width and height of a base64 PNG (from its header), if it is one.
 pub fn png_dimensions_b64(b64: &str) -> Option<(u32, u32)> {
-    use base64::Engine as _;
-    let head: String = b64.chars().take(48).collect();
-    // 32 base64 characters carry 24 bytes: signature, IHDR length and type, width and height
-    let head = &head[..head.len() - head.len() % 4];
-    let bytes = base64::engine::general_purpose::STANDARD.decode(head).ok()?;
-    if bytes.len() < 24 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
-        return None;
-    }
-    let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
-    let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
-    Some((w, h))
+    // 32 base64 characters carry 24 bytes: signature, IHDR length and type, width and height.
+    let bytes = decode_b64_head(b64, 48)?;
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n").then(|| autoplan::image_size(&bytes)).flatten()
 }
 
 /// Width and height of a base64 PNG or JPEG (read from its header), if it is one.
 pub fn image_dimensions_b64(mime: &str, b64: &str) -> Option<(u32, u32)> {
-    use base64::Engine as _;
     if mime == "image/png" {
         return png_dimensions_b64(b64);
     }
     // A JPEG's size sits in its first start-of-frame segment, after any metadata: read the first 64 KB.
-    let head: String = b64.chars().take(87_380).collect();
-    let head = &head[..head.len() - head.len() % 4];
-    let bytes = base64::engine::general_purpose::STANDARD.decode(head).ok()?;
-    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
-        return None;
-    }
-    let mut i = 2;
-    while i + 4 <= bytes.len() {
-        if bytes[i] != 0xFF {
-            i += 1;
-            continue;
-        }
-        let marker = bytes[i + 1];
-        if marker == 0xFF || marker == 0x00 || (0xD0..=0xD8).contains(&marker) || marker == 0x01 {
-            i += if marker == 0xFF { 1 } else { 2 };
-            continue;
-        }
-        let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
-        if (0xC0..=0xCF).contains(&marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
-            if i + 9 > bytes.len() {
-                return None;
-            }
-            let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
-            let w = u16::from_be_bytes([bytes[i + 7], bytes[i + 8]]) as u32;
-            return Some((w, h));
-        }
-        i += 2 + len.max(2);
-    }
-    None
+    let bytes = decode_b64_head(b64, 87_380)?;
+    bytes.starts_with(&[0xFF, 0xD8]).then(|| autoplan::image_size(&bytes)).flatten()
 }
 
 /// The DOM event the agent's `watch` observer dispatches and the page hooks forward as a `{k:"d"}` notice: the attach
@@ -1213,152 +657,18 @@ pub enum RawEvent {
     KeyUp { key: Key, mods: Mods },
 }
 
-/// A key as the DOM names it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Key {
-    /// `KeyboardEvent.key`: "a", "A", "Enter", "ArrowDown", "Control" …
-    pub key: String,
-    /// `KeyboardEvent.code`: "KeyA", "Enter", "ControlLeft" …
-    pub code: String,
-    /// The text the key types, if it types any (none while Ctrl, Alt or Meta is held).
-    pub text: Option<String>,
-    /// Windows virtual-key code (CDP `windowsVirtualKeyCode`), 0 when unknown.
-    pub vk: u32,
-}
-
-impl Key {
-    pub fn is_modifier(&self) -> bool {
-        matches!(self.key.as_str(), "Shift" | "Control" | "Alt" | "Meta")
-    }
-}
-
-struct Named {
-    key: &'static str,
-    code: &'static str,
-    vk: u32,
-    text: Option<&'static str>,
-}
-
-const NAMED: &[Named] = &[
-    Named { key: "Enter", code: "Enter", vk: 13, text: Some("\r") },
-    Named { key: "Tab", code: "Tab", vk: 9, text: None },
-    Named { key: "Escape", code: "Escape", vk: 27, text: None },
-    Named { key: "Backspace", code: "Backspace", vk: 8, text: None },
-    Named { key: "Delete", code: "Delete", vk: 46, text: None },
-    Named { key: "Insert", code: "Insert", vk: 45, text: None },
-    Named { key: "ArrowUp", code: "ArrowUp", vk: 38, text: None },
-    Named { key: "ArrowDown", code: "ArrowDown", vk: 40, text: None },
-    Named { key: "ArrowLeft", code: "ArrowLeft", vk: 37, text: None },
-    Named { key: "ArrowRight", code: "ArrowRight", vk: 39, text: None },
-    Named { key: "Home", code: "Home", vk: 36, text: None },
-    Named { key: "End", code: "End", vk: 35, text: None },
-    Named { key: "PageUp", code: "PageUp", vk: 33, text: None },
-    Named { key: "PageDown", code: "PageDown", vk: 34, text: None },
-    Named { key: " ", code: "Space", vk: 32, text: Some(" ") },
-    Named { key: "F1", code: "F1", vk: 112, text: None },
-    Named { key: "F2", code: "F2", vk: 113, text: None },
-    Named { key: "F3", code: "F3", vk: 114, text: None },
-    Named { key: "F4", code: "F4", vk: 115, text: None },
-    Named { key: "F5", code: "F5", vk: 116, text: None },
-    Named { key: "F6", code: "F6", vk: 117, text: None },
-    Named { key: "F7", code: "F7", vk: 118, text: None },
-    Named { key: "F8", code: "F8", vk: 119, text: None },
-    Named { key: "F9", code: "F9", vk: 120, text: None },
-    Named { key: "F10", code: "F10", vk: 121, text: None },
-    Named { key: "F11", code: "F11", vk: 122, text: None },
-    Named { key: "F12", code: "F12", vk: 123, text: None },
-];
-
-/// Lower-case aliases of key names people and models write.
-fn canonical_key(name: &str) -> Option<&'static str> {
-    Some(match name.to_ascii_lowercase().as_str() {
-        "ctrl" | "control" => "Control",
-        "cmd" | "command" | "meta" | "super" | "win" => "Meta",
-        "option" | "alt" => "Alt",
-        "shift" => "Shift",
-        "esc" | "escape" => "Escape",
-        "return" | "enter" => "Enter",
-        "del" | "delete" => "Delete",
-        "backspace" => "Backspace",
-        "tab" => "Tab",
-        "space" | "spacebar" => " ",
-        "up" | "arrowup" => "ArrowUp",
-        "down" | "arrowdown" => "ArrowDown",
-        "left" | "arrowleft" => "ArrowLeft",
-        "right" | "arrowright" => "ArrowRight",
-        "home" => "Home",
-        "end" => "End",
-        "pageup" => "PageUp",
-        "pagedown" => "PageDown",
-        "insert" => "Insert",
-        _ => return None,
-    })
-}
-
 fn modifier_key(m: Modifier) -> Key {
-    let (key, code, vk) = match m {
-        Modifier::Shift => ("Shift", "ShiftLeft", 16),
-        Modifier::Control => ("Control", "ControlLeft", 17),
-        Modifier::Alt => ("Alt", "AltLeft", 18),
-        Modifier::Meta => ("Meta", "MetaLeft", 91),
-    };
-    Key { key: key.into(), code: code.into(), text: None, vk }
+    autokeys::modifier_key(m.bit())
 }
 
 /// The key a single character types.
 pub fn key_for_char(c: char, mods: Mods) -> Key {
-    if c == '\n' || c == '\r' {
-        return key_named("Enter", mods).expect("Enter is a named key");
-    }
-    if c == '\t' {
-        return key_named("Tab", mods).expect("Tab is a named key");
-    }
-    let (code, vk) = if c.is_ascii_alphabetic() {
-        (format!("Key{}", c.to_ascii_uppercase()), c.to_ascii_uppercase() as u32)
-    } else if c.is_ascii_digit() {
-        (format!("Digit{c}"), c as u32)
-    } else if c == ' ' {
-        ("Space".to_string(), 32)
-    } else {
-        (punct_code(c).to_string(), 0)
-    };
-    let text = if mods.command() { None } else { Some(c.to_string()) };
-    Key { key: c.to_string(), code, text, vk }
-}
-
-fn punct_code(c: char) -> &'static str {
-    match c {
-        '-' | '_' => "Minus",
-        '=' | '+' => "Equal",
-        '[' | '{' => "BracketLeft",
-        ']' | '}' => "BracketRight",
-        '\\' | '|' => "Backslash",
-        ';' | ':' => "Semicolon",
-        '\'' | '"' => "Quote",
-        ',' | '<' => "Comma",
-        '.' | '>' => "Period",
-        '/' | '?' => "Slash",
-        '`' | '~' => "Backquote",
-        '!' => "Digit1",
-        '@' => "Digit2",
-        '#' => "Digit3",
-        '$' => "Digit4",
-        '%' => "Digit5",
-        '^' => "Digit6",
-        '&' => "Digit7",
-        '*' => "Digit8",
-        '(' => "Digit9",
-        ')' => "Digit0",
-        _ => "",
-    }
+    autokeys::key_for_char(c, mods.bits())
 }
 
 /// The key with a DOM name ("Enter", "ArrowLeft", "F5" …), `None` for a name that is not one.
 pub fn key_named(name: &str, mods: Mods) -> Option<Key> {
-    let n = NAMED.iter().find(|n| n.key == name)?;
-    // Space types a space and Enter a newline even when Shift is held; Ctrl, Alt and Meta make them commands.
-    let text = if mods.command() { None } else { n.text.map(String::from) };
-    Some(Key { key: n.key.into(), code: n.code.into(), text, vk: n.vk })
+    autokeys::named(name, mods.bits())
 }
 
 /// `"Control+a"` → ([Control], key a). Names are case-insensitive aliases (`ctrl`, `cmd`, `esc`, `return`…).
@@ -1375,13 +685,13 @@ pub fn parse_chord(s: &str) -> MiniResult<(Vec<Modifier>, Key)> {
     }
     let mut mods: Vec<Modifier> = Vec::new();
     for p in parts {
-        let m = canonical_key(p).and_then(Modifier::parse).ok_or_else(|| bad(format!("Unknown modifier \"{}\" in \"{}\". Use Control, Shift, Alt or Meta.", p.chars().take(20).collect::<String>(), s.chars().take(40).collect::<String>())))?;
+        let m = autokeys::canonical(p).and_then(Modifier::parse).ok_or_else(|| bad(format!("Unknown modifier \"{}\" in \"{}\". Use Control, Shift, Alt or Meta.", p.chars().take(20).collect::<String>(), s.chars().take(40).collect::<String>())))?;
         if !mods.contains(&m) {
             mods.push(m);
         }
     }
     let mset = Mods::from_list(&mods);
-    if let Some(name) = canonical_key(last) {
+    if let Some(name) = autokeys::canonical(last) {
         if let Some(m) = Modifier::parse(name) {
             // a bare modifier ("Shift") is a key press of its own
             return Ok((mods, modifier_key(m)));
@@ -1441,7 +751,7 @@ pub fn type_events(text: &str, base: Mods) -> Vec<RawEvent> {
     for c in text.chars() {
         let mut mods = base;
         // typed capitals and shifted symbols carry Shift
-        if (c.is_uppercase() || "~!@#$%^&*()_+{}|:\"<>?".contains(c)) && !mods.shift {
+        if (c.is_uppercase() || autokeys::needs_shift(c)) && !mods.shift {
             mods.shift = true;
         }
         let key = key_for_char(c, mods);
@@ -1483,41 +793,13 @@ pub fn scroll_events(at: Point, delta: Point, mods: Mods) -> Vec<RawEvent> {
 
 /// Whether `action` can be sent as native events at all (the rest are value changes done in the page).
 pub fn is_native_action(a: Action) -> bool {
-    !matches!(a, Action::Fill | Action::Select | Action::Check | Action::Uncheck | Action::Focus)
+    a.is_native()
 }
 
 // ---------------------------------------------------------------------------------------- permissions
 
 /// The permission names of the `permission` event.
 pub const PERMISSIONS: &[&str] = &["camera", "microphone", "geolocation", "notifications", "clipboard-read", "midi", "screen"];
-
-/// `https://Host:443` → `https://host` (default ports dropped); the key of a remembered decision.
-pub fn normalize_origin(origin: &str) -> Option<String> {
-    let (scheme, rest) = origin.split_once("://")?;
-    let scheme = scheme.to_ascii_lowercase();
-    if scheme != "http" && scheme != "https" {
-        return None;
-    }
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority).to_ascii_lowercase();
-    if authority.is_empty() {
-        return None;
-    }
-    let default = if scheme == "https" { ":443" } else { ":80" };
-    let authority = authority.strip_suffix(default).unwrap_or(&authority).to_string();
-    Some(format!("{scheme}://{authority}"))
-}
-
-/// `Basic`, `Digest`, `NTLM`, `Negotiate` → the event's `scheme`.
-pub fn auth_scheme(s: &str) -> &'static str {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "basic" => "basic",
-        "digest" => "digest",
-        "ntlm" => "ntlm",
-        "negotiate" | "kerberos" => "negotiate",
-        _ => "other",
-    }
-}
 
 // ----------------------------------------------------------------------------------------------- tests
 

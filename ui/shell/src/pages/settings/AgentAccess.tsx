@@ -14,6 +14,7 @@ import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { TrustLedger } from "./TrustLedger";
+import "./settingsPages.css";
 import { ledgerAreasFrom } from "./trustLogic";
 
 const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
@@ -61,7 +62,7 @@ export function AgentAccess(props: PageProps) {
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        <div class="set-list">
           {rules.error && !rules.data ? <ErrorState error={rules.error} cause={rules.cause} onRetry={rules.reload} title="Mini cannot load the rules" safe="Your rules were not changed, and they still apply." />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
