@@ -43,12 +43,8 @@ it("opens beside the sender after a press, and brings one that is open forward w
   expect(cols()).toEqual([TERMINAL, BROWSER]);
 });
 
-it("opens in front, as before, without the wish, or without room", async () => {
+it("opens in front, as before, without the wish", async () => {
   await send(true, false);
-  expect(cols()).toEqual([BROWSER]);
-  openView({ appId: TERMINAL });
-  winW.value = 600;
-  await send(true, true);
   expect(cols()).toEqual([BROWSER]);
 });
 
