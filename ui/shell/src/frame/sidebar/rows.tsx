@@ -199,7 +199,8 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           onDblClick={(ev) => { if (canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); askToRename(e); } }}
           onClick={(ev) => {
             if ((ev.metaKey || ev.ctrlKey) && canStack(e)) { togglePicked(e); return; }
-            clearPicked();
+            // The key means "more of these": a tab that cannot be picked (pinned, in a group) opens, and the picks stay.
+            if (!ev.metaKey && !ev.ctrlKey) clearPicked();
             if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate");
           }}>
           <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} />

@@ -84,7 +84,7 @@ Functions the app offers the Agent (convert an amount, draft an invoice) are too
 ## Files
 
 A field of type `file` keeps a picture or a document with its record: a receipt, a photo of the item, a signed form. The record holds
-`{ id, name, type, size }`; the file is a data address in its own key, `fl:<id>`, so reading a table never reads its pictures
+`{ id, name, type, size }`; the file is a data address in its own key, `fl:<id>:<n>` (in pieces, since one value holds 1 MB), so reading a table never reads its pictures
 (`core/app/files.ts`).
 
 - `await mini.keepFile(file)` reads the file the person picked. A photo over 400 KB is drawn again as a JPEG of at most 1600 pixels.
