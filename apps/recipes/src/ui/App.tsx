@@ -47,7 +47,8 @@ import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { waitingIn } from "../question";
-import { nextRunOf, skipping } from "../skip";
+import { ended, nextRunOf, skipping } from "../skip";
+import { type Cover, dayWords } from "../teamCover";
 import { AnswerSheet } from "./RunQuestion";
 import { isOnce, onceLine, onceOver } from "../once";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
@@ -92,6 +93,8 @@ type Panel =
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
   | { kind: "start"; start: Start }
+  /** A teammate's ask for cover, looked over before the person says yes to it. */
+  | { kind: "cover"; recipeId: string; cover: Cover }
   /** "Set up my week": a few ready-made routines on one sheet (../setUpWeek.ts). */
   | { kind: "week" }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
@@ -120,7 +123,7 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(() => answerFor(params) ?? (params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : params.setUp === true ? { kind: "week" } : pickFor(params) ?? { kind: "none" }));
   // Another workspace, or access that ended: a shared recipe does not stay on screen.
   const teamGone = !team || team.phase === "failed";
-  useEffect(() => { setPanel((p) => (p.kind === "shared" || p.kind === "result" || p.kind === "ask" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
+  useEffect(() => { setPanel((p) => (p.kind === "shared" || p.kind === "result" || p.kind === "ask" || p.kind === "cover" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
   const panelNow = useRef(panel);
   panelNow.current = panel;
   // Offered from another app ("Do this every week?"): a routine that does it already opens in place of a second one.
@@ -442,7 +445,7 @@ export function App() {
               ) : cards(shown)}
             </>
           ) : (<>
-            {team?.phase === "open" && d.recipes && d.routines && !d.routineError && <RunsToTell team={team} recipes={d.recipes} routines={d.routines} />}
+            {team?.phase === "open" && d.recipes && d.routines && !d.routineError && <RunsToTell team={team} recipes={d.recipes} routines={d.routines} onChanged={d.refresh} />}
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (<>
               <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
@@ -488,6 +491,7 @@ export function App() {
       {panel.kind === "shared" && team && d.recipes && (
         <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} ready={ready} onShareRun={shareResult} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
           onHeld={onHeld} onChanged={d.refresh} onSay={(text, back) => { undo.current = back ? () => undoSaid(back) : null; mini.ui.toast(text, back && UNDO); void d.refresh(); }}
+          onCover={(copy, cover) => setPanel({ kind: "cover", recipeId: copy.id, cover })}
           onAdded={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }}
           onUpdated={(r, back) => {
             undo.current = back ? () => undoUpdate(r, back) : null;
@@ -524,6 +528,10 @@ export function App() {
       {panel.kind === "routine" && !looking && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs} team={team}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
+      )}
+      {panel.kind === "cover" && team && find(panel.recipeId) && (
+        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={find(panel.recipeId)!} cover={panel.cover} onKeep={async () => { await team.coverFor(panel.cover); return () => team.stopCovering(panel.cover); }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "start" && (
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
@@ -718,7 +726,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={12} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
-                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
+                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : r.cover ? "No run left" : "Not scheduled") : r.cover && ended(r, Date.now()) ? "Off, as the cover is over" : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
+                    {r.cover && <span><Icon name="users" size={12} />{ended(r, Date.now()) ? "Covered" : "Covers"} for <bdi>{r.cover.name}</bdi> until {dayWords(r.cover.day)}</span>}
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={12} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={12} />A recipe note in Notes</span>
                       : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}

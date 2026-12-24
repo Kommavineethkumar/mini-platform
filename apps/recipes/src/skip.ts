@@ -5,7 +5,7 @@
 // Pure: no DOM, no storage.
 import { type Routine, type ScheduleForm, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 
-export type SkipRoutine = Pick<Routine, "enabled" | "schedule" | "tzOffsetMinutes" | "skipUntil"> & { host?: { nextAt?: number | null } };
+export type SkipRoutine = Pick<Routine, "enabled" | "schedule" | "tzOffsetMinutes" | "skipUntil"> & Partial<Pick<Routine, "endsAt">> & { host?: { nextAt?: number | null } };
 
 /** This device's clock, for the days the person chooses by: its zone when it can tell, else its offset. */
 export interface Clock { zone?: string; tz: number }
@@ -13,6 +13,14 @@ export interface Clock { zone?: string; tz: number }
 /** Until when the routine's runs are being skipped, or undefined when they are not. */
 export function skipping(r: Pick<Routine, "enabled" | "skipUntil">, now: number): number | undefined {
   return r.enabled && typeof r.skipUntil === "number" && r.skipUntil > now ? r.skipUntil : undefined;
+}
+
+/** Is a routine that was to run until a moment past it? */
+export const ended = (r: Pick<Routine, "endsAt">, now: number): boolean => r.endsAt !== undefined && now >= r.endsAt;
+/** A routine that is turned on by hand after its end is one like any other. */
+export function withoutEnd<R extends Pick<Routine, "endsAt" | "cover">>(r: R): R {
+  const { endsAt: _e, cover: _c, ...rest } = r;
+  return rest as R;
 }
 
 const MINUTE = 60_000;
@@ -35,6 +43,10 @@ export function runAt(r: SkipRoutine, from: number, now: number): number | undef
 
 /** When the routine runs next, past what is being skipped; undefined when it is not known. */
 export function nextRunOf(r: SkipRoutine, now: number): number | undefined {
+  const next = plannedRun(r, now);
+  return next !== undefined && r.endsAt !== undefined && next >= r.endsAt ? undefined : next;
+}
+function plannedRun(r: SkipRoutine, now: number): number | undefined {
   // Its one date over, the host still wakes a one-time routine now and then, which is no run.
   if (r.schedule.kind === "once") return nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0];
   if (r.schedule.kind === "event") return undefined; // nobody knows when something will happen

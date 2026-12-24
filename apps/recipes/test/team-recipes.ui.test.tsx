@@ -8,6 +8,7 @@ import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { Recipe } from "../src/core";
 import { offerOf } from "../src/suggestions";
+import { dayWords } from "../src/teamCover";
 import { type TeamRecipes, openTeamRecipes, teamKey } from "../src/teamRecipes";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
@@ -956,6 +957,174 @@ it("everyone who opens the shared recipe sees who runs it and the results shared
   expect(sheet()?.querySelector(".rs-text")?.textContent).toBe(ANSWER);
 });
 
+// ---------------------------------------------------------------- who covers for them
+
+const COVER_ID = `cover~${teamKey("weekly", "usr_sam")}`;
+/** `n` days from today, as it begins on this computer. */
+const dayIn = (n: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return { until: d.getTime(), day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }; };
+const DAILY = { kind: "daily" as const, at: "09:00", timeZone: "Asia/Kolkata" };
+const samAsksCover = async (n = 7) => { await samRuns(); await act(async () => { await sam?.askCover(teamKey("weekly", "usr_sam"), { schedule: DAILY, tz: 330 }, dayIn(n)); }); await settle(); return dayWords(dayIn(n).day); };
+const whoRuns = () => words(sheet()?.querySelector("section[aria-label='Who runs this']"));
+
+it("a teammate says yes to cover here: with what runs, when, their own answers and rights on screen, and nothing on before that press", async () => {
+  const until = await samAsksCover();
+  await open();
+  await tab();
+  expect(words(root.querySelector(".rc-card"))).toContain("Cover asked for");
+  await card("Weekly summary");
+  expect(whoRuns()).toBe(`Who runs thisSam runs this ${MONDAY}. They ask for cover until ${until}. To say yes, first add it to your recipes.`);
+  await press("Add to my recipes");
+  await tab();
+  await card("Weekly summary");
+  const saved = vi.spyOn(api, "saveRoutine").mockImplementation(async (r) => { data.routines = [{ ...r, history: [] }]; return {} as never; });
+  const before = net.log.length;
+  await press("Say yes…", sheet());
+  const text = words(sheet());
+  expect(text).toContain("Cover for Sam");
+  expect(text).toContain("Every day at 9:00 AM (India Standard Time), as Sam runs it.");
+  expect(text).toMatch(/By your clock: .+ and \d+ more\. Nothing starts from .+ on, when .+ begins where Sam is\./);
+  expect(text).toContain("The answers of Sam are not shared: fill in yours, or ask for them.");
+  expect(text).toContain("What it does");
+  expect(text).toContain("Search notes");
+  expect(text).toContain("Ask mode");
+  expect(sheet()?.querySelector("details.rc-more")?.hasAttribute("open")).toBe(true);
+  expect(text).toContain("Recipe steps allowed to run");
+  expect(button("Run now", sheet())).toBeUndefined();
+  expect(primary(sheet())).toEqual(["Say yes and turn it on"]);
+  expect(saved).not.toHaveBeenCalled();
+  expect(net.log).toHaveLength(before);
+  await press("Say yes and turn it on", sheet());
+  const copy = (data.recipes as Recipe[]).at(-1)?.id;
+  expect(saved.mock.calls[0]?.[0]).toMatchObject({ recipeId: copy, enabled: true, schedule: DAILY, tzOffsetMinutes: 330, endsAt: dayIn(7).until, cover: { name: "Sam", person: "usr_sam", day: dayIn(7).day }, allow: [] });
+  expect(net.entries.get(`covers~${teamKey("weekly", "usr_sam")}~usr_sam`)).toMatchObject({ by: "usr_kim", value: { kind: "covers", by: "Kim" } });
+  expect(JSON.stringify(net.log.slice(before))).not.toMatch(/inputs|label|Plans/);
+  expect(toasts.at(-1)?.[0]).toBe(`You cover for Sam until ${until}`);
+  // The routine's row says whom it is for, and nothing is wrong with it.
+  expect(words(root.querySelector(".rc-row"))).toContain(`Covers for Sam until ${until}`);
+  expect(root.querySelector("section[aria-label='What the team sees']")).toBeNull();
+  // While Sam's own runs go on, both are told; after that one line says who runs it.
+  await tab();
+  await card("Weekly summary");
+  expect(whoRuns()).toBe(`Who runs thisSam runs this ${MONDAY}. You cover until ${until}. Both run it until Sam skips theirs.Stop covering…`);
+  await act(async () => { const c = sam?.covers()[0]; if (c) await sam?.skipsOwn(c); });
+  await settle();
+  expect(whoRuns()).toBe(`Who runs thisYou run this ${MONDAY} until ${until}, for Sam.Stop covering…`);
+  // Stopping says what it leaves behind, and turns the routine off.
+  await press("Stop covering…", sheet());
+  expect(words(dialog())).toContain(`Sam skips their own runs of “Weekly summary” until ${until}. Nobody runs it then`);
+  await press("Stop covering", dialog());
+  expect(saved.mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
+  await act(() => { data.paint(); });
+  await settle();
+  expect(whoRuns()).toContain(`Nobody runs this now. Sam ran it ${MONDAY}, and asks for cover until ${until}.`);
+});
+
+it("when somebody else was first, or saving fails, nothing is on here and no yes is left", async () => {
+  await samAsksCover();
+  const saved = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Disk is full."));
+  await kimHasCopy();
+  await tab();
+  await card("Weekly summary");
+  await press("Say yes…", sheet());
+  await press("Say yes and turn it on", sheet());
+  expect(words(sheet())).toContain("Disk is full.");
+  expect(live().filter((id) => id.startsWith("covers~"))).toEqual([]);
+  saved.mockClear();
+  const lee = await openTeamRecipes(collabOf(teamScope("usr_lee", "Lee"), net).collab);
+  await act(async () => { const c = lee?.covers()[0]; if (c) await lee?.coverFor(c); });
+  await settle();
+  await press("Say yes and turn it on", sheet());
+  expect(words(sheet())).toContain("Lee said yes first, so nothing was turned on here.");
+  expect(saved).not.toHaveBeenCalled();
+  lee?.close();
+});
+
+it("the one who runs it asks until a day, skips their own only by their press, and takes it up again early", async () => {
+  await samShares(WEEK());
+  const copy = await kimHasCopy();
+  await routinesAre([weekly(copy, { schedule: DAILY })]);
+  const daily = "every day at 9:00 AM (India Standard Time)";
+  await card("Weekly summary");
+  expect(button("Ask for cover…", sheet())).toBeUndefined(); // the team does not know that Kim runs it
+  await press("Tell the team I run this…", sheet());
+  await press("Tell the team", dialog());
+  await act(async () => { await sam?.offerCover(teamKey("weekly", "usr_sam"), "usr_kim"); });
+  await settle();
+  expect(whoRuns()).toContain("Sam offers to cover for you.");
+  const before = net.log.length, until = dayWords(dayIn(7).day);
+  await press("Ask for cover…", sheet());
+  expect(words(dialog()?.querySelector("section"))).toBe(`What teammates seeKim runs this ${daily}. They ask for cover until ${until}.`);
+  expect(net.log).toHaveLength(before);
+  await press("Ask for cover", dialog());
+  expect(dialog()).toBeNull();
+  expect(JSON.stringify(net.log.slice(before))).not.toMatch(/rivate|rt1/);
+  expect(whoRuns()).toContain(`You asked for cover until ${until}. Yours goes on until somebody says yes and you skip it.Stop asking`);
+
+  const skip = vi.spyOn(api, "skipRuns").mockImplementation(async (id, to) => { data.routines = (data.routines as { id: string }[]).map((r) => (r.id === id ? { ...r, skipUntil: to } : r)); });
+  await act(async () => { const c = sam?.covers()[0]; if (c) await sam?.coverFor(c); });
+  await settle();
+  expect(skip).not.toHaveBeenCalled();
+  expect(whoRuns()).toContain(`Sam covers for you until ${until}. Yours still runs too, so it runs twice until you skip it.Skip mine until ${until}`);
+  // Under Routines too, where it is seen without looking for it.
+  await press("Close", sheet());
+  await routinesTab();
+  const told = () => words(root.querySelector("section[aria-label='What the team sees']"));
+  expect(told()).toContain(`Sam covers for you with “Weekly summary” until ${until}.`);
+  // The team can't be told: Kim's own runs go on as they did.
+  net.refuse = true;
+  await press(`Skip mine until ${until}: Weekly summary`, root);
+  expect(skip.mock.calls).toEqual([["rt1", dayIn(7).until], ["rt1", undefined]]);
+  expect(told()).toContain("could not be changed");
+  net.refuse = false;
+  await press(`Skip mine until ${until}: Weekly summary`, root);
+  expect(skip).toHaveBeenLastCalledWith("rt1", dayIn(7).until);
+  expect(sam?.covers()[0]).toMatchObject({ skips: true, who: { by: "Sam" } });
+  expect(root.querySelector("section[aria-label='What the team sees']")).toBeNull();
+  await tab();
+  await card("Weekly summary");
+  expect(whoRuns()).toContain(`Sam covers for you until ${until}. Yours goes on by itself that day.Run mine again`);
+  await press("Run mine again", sheet());
+  expect(skip).toHaveBeenLastCalledWith("rt1", undefined);
+  expect(sam?.covers()).toEqual([]);
+});
+
+it("whoever still runs it for somebody who is back is told, and turns it off by a press; a viewer and one offline press nothing", async () => {
+  await samAsksCover();
+  const copy = await kimHasCopy();
+  const ask = net.entries.get(`${COVER_ID}~usr_sam`)?.value as { id: string };
+  await routinesAre([weekly(copy, { schedule: DAILY, endsAt: dayIn(7).until, cover: { item: teamKey("weekly", "usr_sam"), person: "usr_sam", name: "Sam", ask: ask.id, day: dayIn(7).day } })]);
+  await act(async () => { const c = sam?.covers()[0]; if (c) await sam?.stopCover(c); });
+  await settle();
+  await routinesTab();
+  expect(words(root)).toContain(`You no longer cover for Sam, but your routine still runs “Weekly summary” until ${dayWords(dayIn(7).day)}.`);
+  const saved = vi.spyOn(api, "saveRoutine").mockImplementation(async (r) => { data.routines = [{ ...r, history: [] }]; return {} as never; });
+  await press("Turn mine off: Weekly summary", root);
+  expect(saved.mock.calls[0]?.[0]).toMatchObject({ id: "rt1", enabled: false });
+  await tab();
+  await card("Weekly summary");
+  await act(() => { net.offline("usr_kim", true); });
+  await settle();
+  expect(button("Offer to cover…", sheet())?.disabled).toBe(true);
+  expect(whoRuns()).toContain("You are offline. Cover needs a connection, so that you both see the same.");
+  await act(async () => { render(null, root); });
+  await open(teamScope("usr_lee", "Lee", "viewer"));
+  await tab();
+  await card("Weekly summary");
+  expect(buttons(sheet()?.querySelector("section[aria-label='Who runs this']"))).toEqual([]);
+});
+
+it("another workspace while cover is looked over closes it, with no yes and nothing on", async () => {
+  await samAsksCover();
+  await kimHasCopy();
+  await tab();
+  await card("Weekly summary");
+  await press("Say yes…", sheet());
+  await act(() => { device.setScope(ownScope()); });
+  await settle();
+  expect(sheet()).toBeNull();
+  expect(live().filter((id) => id.startsWith("covers~"))).toEqual([]);
+});
+
 it("a new routine for a shared recipe says quietly who runs it already, and can be saved all the same", async () => {
   await samRuns();
   const copy = await kimHasCopy();
@@ -1179,7 +1348,7 @@ it("the newest result of a routine told to the team is offered where they look, 
   await routinesAre([weekly(copy, { history: [past(copy, "late", 0, { status: "error", error: "x" }), past(copy, "new", 1), past(copy, "old", 2)] })]);
   expect(words(readyOnes())).toMatch(/^“Weekly summary” has a result from .+ that is ready to share\.Not this oneShare result…$/);
   await card("Weekly summary");
-  expect(words(sheet()?.querySelector("section[aria-label='Who runs this']"))).toMatch(/and the team can see it\.Stop showing thisThe result from .+ is ready to share\.Not this oneShare result…$/);
+  expect(words(sheet()?.querySelector("section[aria-label='Who runs this']"))).toMatch(/and the team can see it\.Ask for cover…Stop showing thisThe result from .+ is ready to share\.Not this oneShare result…$/);
   await press("Share result…", sheet());
   expect(dialog()?.querySelector("textarea")?.value).toBe("Private-free words of new");
   await press("Cancel", dialog());

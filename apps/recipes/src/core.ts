@@ -192,6 +192,10 @@ export interface Routine {
   nextSlot?: number;
   /** Scheduled runs due before this (unix ms) are skipped, as the person asked (skip.ts); it runs again by itself from then on. */
   skipUntil?: number;
+  /** Nothing scheduled starts from here on (unix ms), and it goes off by itself (skip.ts `ended`): it covers for a teammate until then. */
+  endsAt?: number;
+  /** Whom it covers for, and which ask of theirs it answers (teamCover.ts). */
+  cover?: { item: string; person: string; name: string; ask: string; day: string };
   /** Failed scheduled runs in a row, kept here only for routines whose host entry is re-registered each time (time zones). */
   failures?: number;
   /** When a one-time routine ran (unix ms): it is off since then, because it is done (calendar.ts, kind `once`). */

@@ -115,7 +115,7 @@ import { hereScreen, recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
 import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
-import { SKIP_MAX_DAYS, nextRunOf, skipping } from "./skip";
+import { SKIP_MAX_DAYS, ended, nextRunOf, skipping, withoutEnd } from "./skip";
 import { todayWords } from "./away";
 import { CHAT_BUSY, RAN_ALREADY, WHEN_NEEDED, tellAsked, tellAtFirst, tells } from "./tellWhen";
 import { isOnce, onceDone, onceMissedWords, onceOver, overProblem } from "./once";
@@ -317,6 +317,16 @@ async function pauseWithReason(ctx: WorkerCtx, r: Routine, reason: string) {
   } catch {
     // the record still says paused; the host entry is dropped or fires into "paused"
   }
+}
+
+const COVER_OVER = "This routine covered for a teammate, and that is over.";
+const COVER_LATE = "Not run: this computer was asleep or Mini was closed when it was due, and you no longer cover for your teammate.";
+/** Off, because the day it was to run until is here. */
+async function endRoutine(ctx: WorkerCtx, r: Routine): Promise<Routine> {
+  const next: Routine = { ...r, enabled: false, updatedAt: Date.now() };
+  await saveRoutine(ctx, next);
+  await hostSet(ctx, next).catch((e: unknown) => ctx.log("a cover that is over is not switched off", errText(e)));
+  return next;
 }
 
 const errDetail = (e: unknown) => ((e as { detail?: Record<string, unknown> })?.detail ?? {}) as Record<string, unknown>;
@@ -742,6 +752,15 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
       if (pending) await clearDeferral(ctx, id); // the next regular slot is here: it replaces the deferral
       slot = window ?? slotFor(routine, started);
     }
+    if (ended(routine, started) || (routine.endsAt !== undefined && slot !== undefined && slot >= routine.endsAt)) {
+      // It covered for a teammate, whose own runs go on from that moment (teamCover.ts). One that was due before it, while this
+      // computer slept, does not come late on top of theirs: the history says so.
+      if (deferredRetry) await clearDeferral(ctx, id);
+      rec = { ...skip(COVER_OVER), note: COVER_OVER };
+      if (slot !== undefined && slot < (routine.endsAt ?? 0)) await remember(ctx, KEY.history + id, { ...rec, summary: COVER_LATE });
+      await endRoutine(ctx, routine);
+      return rec;
+    }
     if (routine.skipUntil !== undefined && slot < routine.skipUntil) {
       // The person asked for this one to be skipped (skip.ts): nothing runs and nothing is said. A routine that repeats every
       // few minutes would fill its history with these, so skips in a row keep one line there, the latest.
@@ -938,7 +957,11 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
   for (const r of routines) {
     const h = host.get(r.id);
     let cur = r;
-    if (h && !h.enabled && r.enabled && h.pausedReason) {
+    if (r.enabled && ended(r, Date.now())) {
+      const { history, ...plain } = r;
+      cur = { ...await endRoutine(ctx, plain), history };
+    }
+    if (h && !h.enabled && cur.enabled && h.pausedReason) {
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
       // The host stopped it for starting too often: the history says so too, once.
       if (r.when && h.pausedReason === FLOOD_REASON && !r.history[0]?.missed) {
@@ -2090,7 +2113,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     }
     unchangedSince(input?.expectedRoutine, r);
     if (!r.enabled && onceOver(r, Date.now())) throw Object.assign(new Error("Its one date is over. Choose a new one in Recipes to run it again."), { code: "conflict", detail: { routine: r.id } });
-    const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
+    const next: Routine = { ...(ended(r, Date.now()) ? withoutEnd(r) : r), enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
     delete next.ranOnce;
     await checkChain(ctx, next, "conflict");
