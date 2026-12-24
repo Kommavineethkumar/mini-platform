@@ -70,7 +70,7 @@ it("once over, plans the one that follows and then leads to it, and back", async
   await press("Plan a follow-up", dialog());
   expect(field("Title").value).toBe("Follow-up: Review");
   expect([field("Date").value, field("Starts").value, field("Ends").value]).toEqual(["2026-12-31", "11:00", "12:25"]);
-  expect(field("Notes").value).toBe("");
+  expect(field("Notes").value).toBe("Follows the meeting on Thu, Dec 24.");
   const said = () => dialog().querySelector<HTMLElement>(".origin-open");
   expect(said()?.textContent).toBe("Follow-up to Review, Thu, Dec 24");
   expect(said()?.tagName).toBe("SPAN");

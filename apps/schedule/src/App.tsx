@@ -60,8 +60,10 @@ import { YOU_LEAD } from "./turns";
 import { TurnsAbout } from "./TurnsView";
 import { LOST, useTurns } from "./useTurns";
 import { cut, type Meeting } from "./talk";
-import { takesTimeOf } from "./freeTime";
-import { addThing, bringTo, broughtTo, sameKey } from "./bring";
+import { dayLabel, takesTimeOf } from "./freeTime";
+import { addThing, bringTo, broughtTo, sameKey, type BringTo } from "./bring";
+import { followDraft, hasSomething } from "./followUp";
+import { AfterMeeting } from "./AfterMeeting";
 import { gather, hasReady, readyFor, whoSaid } from "./getReady";
 import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
@@ -69,7 +71,7 @@ import { BringList, bringHost } from "./BringList";
 import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
-import { isEmpty } from "./cameOfIt";
+import { NOTHING, isEmpty, summaryText } from "./cameOfIt";
 import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
 import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
@@ -81,7 +83,7 @@ import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form"
 import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
-import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpDraft, followUpOf, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
+import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { findMany, isMany, type Many } from "./sentMany";
@@ -110,7 +112,7 @@ import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } fr
 import { RecipeThis } from "./RecipeThis";
 import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
-import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
+import { meetingFacts, meetingId, notesOf, occurrenceOn } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
 import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
@@ -123,7 +125,7 @@ import { localeHour12, localeWeekStart } from "./locale";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The meeting it is a follow-up of (Labs): what was ready for that one is ready for this one too. */ follows?: BringTo; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
 /** What another app sent, until the New event form can show it: one form at a time, in the order they came. */
 interface Arrival { key: string; sent: Sent }
 /** More than this many at once are not looked at one by one. */
@@ -1422,6 +1424,13 @@ export function App() {
     draft: copyDraft(draft, { from: s.value, day: at.start, now, me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" }),
   });
 
+  /** What was ready for a meeting is ready for its follow-up. It is on the list of the old one as well. */
+  const bringAlong = async (from: BringTo, to: string) => {
+    try {
+      const items = broughtTo(await bring.read(from.event), from);
+      if (items.length > 0) await bring.change(to, (kept) => ({ said: undefined, kept: items.reduce((k, b) => { const r = addThing(k, { event: to }, b, Date.now(), crypto.randomUUID()); return r.ok ? r.kept : k; }, kept) }));
+    } catch { /* they are still with the meeting it follows */ }
+  };
   const saveNew = async (request: NewEvent, made: ScheduleEvent, visibility: Visibility) => {
     if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
@@ -1441,6 +1450,7 @@ export function App() {
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     if (saved?.pending) throw new Error(awaitingSync);
     setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
+    if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
     if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
   };
 
@@ -1979,8 +1989,8 @@ export function App() {
       stands: over && !single ? "" : standsSaid(at, t),
       next: !over || !single || !canCreate ? undefined
         : made ? { said: "It goes on:", press: shortDay(made.value.start), run: () => openOrigin({ app: SELF, title: made.value.title, back: eventBack(made.id, dayKey(made.value.start)) }) }
-          : { press: "Plan a follow-up", run: (draft) => setOpen({ mode: "new", id: crypto.randomUUID(), copied: true,
-            draft: followUpDraft(draft, { id: s.id, from: s.value, day: at.start, now: t, me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" }) }) },
+          // "After a meeting" (Labs) has it among its own buttons.
+          : labs.afterwards ? undefined : { press: "Plan a follow-up", run: () => planFollowUp(s, { event: s.id, day, start: at.start, end: at.end }) },
       // A block for a task or to-dos has its own button there ("Fit my tasks", Labs).
       focus: over || !apps?.some((a) => a.id === FOCUS_APP && a.enabled) ? undefined
         : { hint: blockHint(block, t), off: block.minutes === null, offered: ownTime && at.start <= t && !(labs.fitTasks && (task || todosOf(value).length > 0)), start },
@@ -2049,6 +2059,26 @@ export function App() {
       if (done === 0) throw new Error("This is as many points as one meeting holds, or somebody was first.");
     }}
     openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }} /> : null;
+
+  const leftOver = (s: Stored, over: Meeting) => ({ left: s.private ? NOTHING : talk.left(over), points: s.private ? [] : talk.points(over) });
+  /** The New event form for the one that goes on from this time of an event, with the way back to it (doing.ts). */
+  const planFollowUp = (s: Stored, over: Meeting) => {
+    const draft = followDraft({ ...leftOver(s, over), event: s.value, day: over.start, when: dayLabel(over.start), now: Date.now(), me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" });
+    setOpen({ mode: "new", id: crypto.randomUUID(), copied: true, follows: bringTo(s.id, s.private, !oneOff(s.value), over.day), draft: { ...draft, from: followsFrom(s.value.title, s.id, over.day) } });
+  };
+  // "After a meeting" (Labs, followUp.ts): only once this time of it is over.
+  const afterwards = () => {
+    const at = labs.afterwards && open?.mode === "edit" && editing ? occurrenceOn(editing.value, open.day) : null;
+    if (!at || !editing || at.end > now) return null;
+    const over: Meeting = { event: editing.id, day: open?.mode === "edit" ? open.day : "", start: at.start, end: at.end };
+    const o = leftOver(editing, over), when = dayLabel(at.start);
+    return <AfterMeeting
+      onFollowUp={!canCreate ? undefined : () => planFollowUp(editing, over)}
+      onSend={!hasSomething(o) ? undefined : () => {
+        mini.intents.send({ intent: "share.text", choose: true, data: { title: editing.value.title, text: summaryText({ title: editing.value.title, when, points: o.points, left: o.left, over: true }), back: eventBack(editing.id, over.day) } })
+          .catch((e: unknown) => toast(`Could not send it: ${explain(e)}`, true));
+      }} />;
+  };
 
   // Ask which time suits (WhichTimeView.tsx).
   const openQuestion = (id: string) => { setNotice(null); offerOnly(null); setOpen({ mode: "which", id }); };
@@ -2451,7 +2481,7 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
-          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}{threadOf}</> : undefined}
+          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}{threadOf}{afterwards()}</> : afterwards()}
           bring={bringFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}

@@ -1,7 +1,6 @@
 // What an event leads to: how long a focus block for it is, and the event that follows one that is over.
 import { describe, expect, it } from "vitest";
-import { blockFor, blockHint, followUpDraft, followUpOf, followsSaid, nextOn, notStarted, standsSaid, startedSaid } from "../src/doing";
-import { draftOf } from "../src/form";
+import { blockFor, blockHint, followUpOf, followsFrom, followsSaid, nextOn, notStarted, standsSaid, startedSaid } from "../src/doing";
 import type { ScheduleEvent, Stored } from "../src/model";
 
 const at = (h: number, m = 0, d = 24) => new Date(2026, 11, d, h, m).getTime();
@@ -56,22 +55,15 @@ describe("where it stands", () => {
 });
 
 describe("a follow-up", () => {
-  const review = event("Design review", at(10), at(11), { host: asha, attendees: [me], notes: "Bring the board", link: "https://meet.example.com/x" });
-  const draft = (now: number, title = "Design review") => followUpDraft({ ...draftOf(review), title }, { id: "e1", from: review, day: review.start, now, me, visibility: "everyone" });
+  const review = event("Design review", at(10), at(11), { host: asha, attendees: [me] }), from = followsFrom("Design review", "e1", "2026-12-24");
 
-  it("is a week on, with the same people, length and link, no notes, and the way back", () => {
-    expect(draft(at(11, 40))).toMatchObject({ title: "Follow-up: Design review", date: "2026-12-31", start: "10:00", end: "11:00", people: "Asha, Rico", link: review.link, notes: "", repeat: "none" });
-    const from = draft(at(11, 40)).from;
+  it("says which event it goes on from, and leads back there", () => {
     expect(from).toEqual({ app: "dev.mini.schedule", title: "Design review", back: { view: "main", params: { eventId: "e1", day: "2026-12-24" } } });
-    expect(from && followsSaid(from)).toBe("Follow-up to Design review, Thu, Dec 24");
+    expect(followsSaid(from)).toBe("Follow-up to Design review, Thu, Dec 24");
     expect(followsSaid({ app: "dev.mini.notes", title: "x" })).toBeNull();
   });
-  it("is still to come for one that ended weeks ago, and a follow-up of a follow-up is not named twice", () => {
-    expect(draft(at(9, 0, 24) + 30 * 86_400_000).date).toBe("2027-01-28");
-    expect(draft(at(12), "Follow-up: Design review").title).toBe("Follow-up: Design review");
-  });
   it("is found again from the first event", () => {
-    const next = stored("e2", event("Follow-up: Design review", at(10, 0, 31), at(11, 0, 31), { from: draft(at(12)).from as never }));
+    const next = stored("e2", event("Follow-up: Design review", at(10, 0, 31), at(11, 0, 31), { from: from as never }));
     const originOf = (s: Stored) => s.value.from;
     expect(followUpOf([stored("e1", review), next], "e1", originOf)?.id).toBe("e2");
     expect(followUpOf([stored("e1", review), next], "e2", originOf)).toBeUndefined();

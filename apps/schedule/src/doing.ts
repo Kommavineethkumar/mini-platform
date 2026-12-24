@@ -1,11 +1,9 @@
 // An event leads to doing: a focus block for it that ends before the next event, and what follows once it is over. Pure:
 // EventDialog.tsx draws one quiet line of it by the times, and "Focus on this" in the event's More menu.
-import { copyDraft } from "./copyEvent";
-import type { Draft } from "./form";
 import { takesTimeOf } from "./freeTime";
 import { shortLength, timeLeft } from "./lengths";
-import { LIMITS, MINUTE, clock, dayFromKey, dayKey, expandEvents, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
-import { cutTo, type Origin } from "./origin";
+import { MINUTE, clock, dayFromKey, expandEvents, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { ORIGIN_LIMITS, cutTo, type Origin } from "./origin";
 import { eventBack } from "./sendOut";
 
 export const SELF = "dev.mini.schedule", FOCUS_APP = "dev.mini.focus";
@@ -67,13 +65,8 @@ export function standsSaid(at: Span, now: number): string {
   return at.start <= now ? `On now, ${timeLeft(at.end - now)}.` : "";
 }
 
-/** The New event form for what follows: the same weekday of the next week still to come, the same length and people. */
-export function followUpDraft(draft: Draft, o: { id: string; from: ScheduleEvent; day: number; now: number; me: Person; visibility: Draft["visibility"] }): Draft {
-  const { from: _from, ...copy } = copyDraft(draft, o);
-  const title = draft.title.trim() || o.from.title;
-  const origin: Origin = { app: SELF, title: cutTo(title, 120), back: eventBack(o.id, dayKey(startOfDay(o.day))) };
-  return { ...copy, title: cutTo(/^follow[- ]?up\b/i.test(title) ? title : `Follow-up: ${title}`, LIMITS.title), notes: "", from: origin };
-}
+/** What an event that goes on from another one (followUp.ts) says about where it came from. */
+export const followsFrom = (title: string, eventId: string, day: string): Origin => ({ app: SELF, title: cutTo(title.trim(), ORIGIN_LIMITS.title), back: eventBack(eventId, day) });
 
 /** The event that was made to follow this one, if it is still there: the last of them. */
 export function followUpOf(stored: readonly Stored[], id: string, originOf: (s: Stored) => Origin | undefined): Stored | undefined {

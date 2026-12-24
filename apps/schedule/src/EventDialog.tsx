@@ -116,8 +116,8 @@ export interface EventDialogProps {
 export interface Doing {
   /** Where it stands: "Ended 40 min ago." Empty before it starts. */
   stands: string;
-  /** Beside that: the one thing that naturally comes next. It is given the form as it is, as Duplicate is. */
-  next?: { said?: string; press: string; run: (draft: Draft) => void } | undefined;
+  /** Beside that: the one thing that naturally comes next. */
+  next?: { said?: string; press: string; run: () => void } | undefined;
   /** A focus block for it. `offered`: on the line too, and not only in the menu. */
   focus?: { hint: string; off: boolean; offered: boolean; start: () => Promise<string> } | undefined;
 }
@@ -567,7 +567,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
           {mode === "edit" && (doing?.stands || focusSaid) && <p class="when-said ask-times" role="status">{focusSaid || <>
-            {doing?.stands}{doing?.next && <> {doing.next.said && `${doing.next.said} `}<button type="button" onClick={() => doing.next?.run(meant(currentDraft.current))}>{doing.next.press}</button></>}
+            {doing?.stands}{doing?.next && <> {doing.next.said && `${doing.next.said} `}<button type="button" onClick={doing.next.run}>{doing.next.press}</button></>}
             {doing?.focus?.offered && !doing.focus.off && <> <button type="button" onClick={() => void startFocus()}>Focus on this</button></>}
           </>}</p>}
           {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
