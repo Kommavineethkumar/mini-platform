@@ -493,6 +493,8 @@ pub struct HostState {
     pub wire: WireBus,
     /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
+    /// Helpers apps keep running (service.rs).
+    pub services: Arc<crate::service::Services>,
     /// Ids of requests that changed status (decided or expired).
     pub decided: broadcast::Sender<String>,
     pub caps: HashMap<String, Arc<dyn Capability>>,
@@ -540,6 +542,8 @@ pub struct HostState {
     pub widgets: crate::widgetrt::Hub,
     /// Services and background tasks: triggers, runs, budgets (bgwork.rs).
     pub bgwork: crate::bgwork::Hub,
+    /// The folders whose new files start a schedule (schedule/watching.rs).
+    pub watching: crate::schedule::Watching,
     /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
     pub proactive: crate::proactive::Hub,
     /// Remote control plane, shell mirror and mobile/relay pairing (`dev.mini.remote`, remote.rs).

@@ -57,7 +57,7 @@ export interface CopiesHost {
   /** Frames that already have a mark at that corner. */
   marked: ReadonlySet<string>;
   /** Shapes that have a mark at the other corner. */
-  tasked: ReadonlySet<ShapeId>;
+  tasked: Pick<ReadonlySet<ShapeId>, "has">;
   layer: RefObject<HTMLDivElement>;
   vp: Viewport;
   place(): void;

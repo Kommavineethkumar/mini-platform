@@ -888,6 +888,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "web.pdf",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -938,7 +939,8 @@ impl Manifest {
             return Err(MiniError::invalid("version must be semver"));
         }
         self.host_range()?;
-        if self.data_version > 0 && self.entry.worker.is_none() {
+        // An app with its own server moves its own data when that server starts (mini-host service_data.rs).
+        if self.data_version > 0 && self.entry.worker.is_none() && !self.capabilities.iter().any(|c| c.id == "host.service" && c.constraints.get("confined") == Some(&Value::Bool(true))) {
             return Err(MiniError::invalid("dataVersion needs entry.worker: the data migration (`migrateData`) runs in the worker"));
         }
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
@@ -1855,6 +1857,10 @@ pub trait HostEnv: Send + Sync {
     /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         false
+    }
+    /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        None
     }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);

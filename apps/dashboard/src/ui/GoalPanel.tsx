@@ -7,6 +7,7 @@ import { ONE_MORE, isAmount, parseAmount, typedAs } from "../core/amounts";
 import { NOTE_MAX, sharedKey, stepsShown, whoDid, type Goal } from "../core/goals";
 import { teamGoals, type TeamGoals } from "../goalsState";
 import { modal, useStore } from "./ctx";
+import { GoalTasks } from "./GoalTasks";
 import { GoalBar, GoalWords } from "./GoalWay";
 
 const close = () => { modal.value = null; };
@@ -23,6 +24,13 @@ export function GoalPanel({ id }: { /** The goal's key. */ id: string }) {
     if (!quiet.current) store.say("The workspace changed, so your number was not saved.", "warn");
   }, [key]);
   const g = team.rows.value && team.scope.value ? team.find(id) : undefined;
+  // Somebody made it count itself while a number was being typed here: the box goes, so it is said beside the sheet.
+  const itself = !!g?.tasks, byHand = useRef(false);
+  useEffect(() => {
+    if (itself && byHand.current && !quiet.current) { quiet.current = true; store.say("Someone just made this goal count itself from tasks, so your number was not saved.", "warn"); }
+    byHand.current = !!g && !itself;
+  }, [!!g, itself]);
+  if (g?.tasks) return <GoalTasks team={team} g={g} rule={g.tasks} />;
   if (g) return <Sheet team={team} g={g} quiet={quiet} />;
   const failed = team.failed.value || team.shut.value, reading = !failed && !team.rows.value && !!team.scope.value;
   return (

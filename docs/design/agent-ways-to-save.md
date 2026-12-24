@@ -50,6 +50,11 @@ How long a provider keeps a chat ready only words the reason; the re-read itself
 
 Both read on 2026-12-24.
 
+What a finding cost uses the price table in `core/pricing.ts`, which is kept in step with the gateway's
+(`crates/mini-portal/src/gateway_proxy/pricing.rs`): list prices per version, what a cache read costs that version, and the
+higher rate of a long prompt, from platform.claude.com/docs/en/about-claude/pricing and developers.openai.com/api/docs/pricing,
+read on the same day. A price a person sets under Settings › Model prices wins.
+
 ## Code
 
 `core/context-fill.ts` (the split, the largest results, shortening), `core/session-waste.ts` (the findings; every number is in

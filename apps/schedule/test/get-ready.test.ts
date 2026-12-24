@@ -1,7 +1,7 @@
 // "Get ready for what is next" (getReady.ts): which meeting, and what the card gathers.
 import { describe, expect, it } from "vitest";
-import { NOTHING, type Left, type NextStep } from "../src/cameOfIt";
-import { PART_MAX, gather, hasReady, leftLastTime, readyFor, whoSaid } from "../src/getReady";
+import type { NextStep } from "../src/cameOfIt";
+import { PART_MAX, gather, hasReady, readyFor, whoSaid } from "../src/getReady";
 import { expandEvents, type Occurrence, type Person, type ScheduleEvent, type Stored } from "../src/model";
 import { turnoutOf, type Said } from "../src/replies";
 import type { TalkPoint } from "../src/talk";
@@ -44,22 +44,10 @@ describe("who is coming", () => {
   });
 });
 
-describe("what last time left", () => {
-  const weekly = ev("w", at(1, 10), at(1, 11), { repeat: "daily" });
-  it("is the latest earlier date that left something, and nothing for an event that does not repeat", () => {
-    const left: Record<string, Left> = { "2024-02-02": { outcomes: [], steps: [step(1, asha)] }, "2024-02-01": { outcomes: [], steps: [step(2, asha)] } };
-    const of = (day: string) => left[day] ?? NOTHING;
-    expect(leftLastTime(weekly, at(5, 10), of)).toMatchObject({ day: "2024-02-02", start: at(2, 10) });
-    expect(leftLastTime(weekly, at(2, 10), of)).toMatchObject({ day: "2024-02-01" });
-    expect(leftLastTime(ev("a", at(5, 10), at(5, 11)), at(5, 10), of)).toBeNull();
-    expect(leftLastTime(weekly, at(5, 10), () => NOTHING)).toBeNull();
-  });
-});
-
 describe("the card", () => {
   const none = { who: "", points: [], open: null, left: null, things: [], me };
   it("has the open points, what last time left with the person's own steps first, and at most a few of each", () => {
-    const r = gather({ ...none, points: [point(1, true), point(2), point(3), point(4), point(5)], open: { start: at(2, 10), points: [point(9)] }, left: { start: at(2, 10), day: "2024-02-02", left: { outcomes: [], steps: [step(1, asha, { due: "2024-02-06" }), step(2, me), step(3, ben, { task: { state: "made", id: "t" } })] } } });
+    const r = gather({ ...none, points: [point(1, true), point(2), point(3), point(4), point(5)], open: { start: at(2, 10), points: [point(9)] }, left: { start: at(2, 10), steps: [step(1, asha, { due: "2024-02-06" }), step(2, me), step(3, ben, { task: { state: "made", id: "t" } })] } });
     expect(r.talk).toEqual({ lines: [2, 3, 4].map((n) => ({ id: `p${n}`, text: `Point ${n}` })), more: 1 });
     expect(r.last.start).toBe(at(2, 10));
     expect(r.last.lines.map((l) => [l.text, l.sub?.replace(/by .*6.*/, "by the 6th")])).toEqual([["Point 9", "Not talked about yet"], ["Step 2", "You"], ["Step 1", "Asha, by the 6th"]]);

@@ -10,6 +10,7 @@ import { isEatingOut, type Planned } from "./dinners";
 import { type DishRow, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
 import { weekNote } from "./note";
+import type { NotFor } from "./notEaten";
 import { PlanDialog } from "./PlanDialog";
 import { counted, leftOutText } from "./sentences";
 import { capital } from "./shopping";
@@ -18,7 +19,7 @@ import type { NeededMeal } from "./worker";
 /** Faces beside "Asha and Ben cook"; the words name everyone. */
 const FACES = 3;
 
-export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra }) {
+export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList, notFor }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra; notFor?: NotFor }) {
   const { week, mayWrite, takeOn, eat } = plan;
   const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [shopping, setShopping] = useState(false);
   const box = useRef<HTMLDivElement>(null), shown = weekName(week.from, desk.today), planned = week.to >= desk.today && week.days.some((d) => d.meals.some((m) => m.dish));
@@ -100,6 +101,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                         {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />Added to shopping</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
                         {m.eats?.text && <Words class="meal-eats">{m.eats.text}</Words>}
+                        {m.notFor && <span class="meal-not"><Icon name="info" size={13} /><Words>{m.notFor}</Words></span>}
                       </button>
                       {asksCook(m) && <Button size="sm" label={`I’ll cook ${m.name}`} onClick={() => void say(m, true)}>I’ll cook</Button>}
                       {asksEat(m) && <Button size="sm" pressed={m.eats?.mine === true} label={`I’m in for ${m.name}`} onClick={() => void eats(m, m.eats?.mine ? null : true)}>I’m in</Button>}
@@ -113,7 +115,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           </section>
         ))}
       </div>
-      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
+      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} notFor={notFor} onClose={() => setAdding(null)} />}
       {serving && <ServingsDialog meal={serving} onClose={() => setServing(null)} onSave={(n) => { const m = serving; setServing(null); void run(() => plan.change(m, { servings: n }), m.id); }} />}
       {shopping && <ShopDialog plan={plan} list={place === undefined ? "your list" : "the shared list"} title={shown === "This week" ? "Add this week to shopping" : `Add ${rangeWords(week.from, week.to, desk.today)} to shopping`} desk={desk} showList={showList} onClose={() => setShopping(false)} />}
     </>

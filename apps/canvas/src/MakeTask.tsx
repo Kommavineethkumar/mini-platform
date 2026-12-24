@@ -127,9 +127,9 @@ const CREATE_MS = MAKING_MS - 30_000;
 export interface BoardTasks {
   /** The row of the shape's menu: make its task, or open the one it has. Null when neither applies. */
   row: ContextRow | null;
+  /** The shapes that show a mark, for what else stands under them (PlanTime.tsx). */
+  marked: ReadonlySet<ShapeId>;
   marks: preact.ComponentChild;
-  /** The shapes that show a mark. */
-  on: ReadonlySet<ShapeId>;
   dialog: preact.ComponentChild;
 }
 
@@ -220,7 +220,8 @@ export function useBoardTasks(o: {
   const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
-    row, on: new Set((tasks ?? []).map((t) => t.shape)),
+    row,
+    marked: new Set((tasks ?? []).map((t) => t.shape)),
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
       where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}

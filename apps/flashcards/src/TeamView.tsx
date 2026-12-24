@@ -7,7 +7,7 @@ import { counted, dayOf } from "./days";
 import type { DeckRow } from "./decks";
 import { Ask } from "./dialogs";
 import { dayWords } from "./KnowBy";
-import { Words } from "./parts";
+import { Dots, Words } from "./parts";
 import type { Shared, TeamDecks } from "./useTeamDecks";
 
 /** Under a shared deck's name: what is everyone's here, and what is not. */
@@ -60,10 +60,11 @@ export function SharedDecks({ team, focus, onFocused, onAdd }: { team: TeamDecks
     <section class="shared-decks" aria-labelledby={id}>
       <h2 id={id}>In {team.place}</h2>
       <ErrorNote error={error} />
-      <ul class="rows decks" ref={list} aria-labelledby={id}>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="rows decks" ref={list} aria-labelledby={id}>
         {team.others.map((d) => (
           <li key={d.id} data-shared={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<>{counted(d.cards, "card")} · Shared by <bdi>{d.who}</bdi>{((by) => by && ` · Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))}</>}
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={[counted(d.cards, "card"), <>Shared by <bdi>{d.who}</bdi></>, ((by) => by && `Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))].filter(Boolean)} />}
               actions={<BusyButton size="sm" busy={adding === d.id} label={`Add ${d.name} to my decks`} onClick={() => void add(d)}>Add to my decks</BusyButton>} />
           </li>
         ))}

@@ -1,4 +1,4 @@
-// Resizing several selected shapes together by the corners of the box round them: every shape grows, shrinks and moves with
+// Resizing several selected shapes together by the corners and sides of the box round them: every shape grows, shrinks and moves with
 // the box, and the lines joined to them follow. Pure: what was selected is read once, when the press begins (`groupStart`),
 // so writes made part way through a long drag never add up their rounding, and Escape puts back exactly what was there.
 import { isLocked } from "./layerFlags";
@@ -7,8 +7,6 @@ import { handlePoints, handleShown, type Layout } from "./spatial";
 import type { Handle } from "./tools";
 import type { Pt } from "./transform";
 
-export type GroupCorner = "nw" | "ne" | "se" | "sw";
-export const isCorner = (h: Handle): h is GroupCorner => h.length === 2;
 /** How far outside the shapes the dashed box round a selection is drawn, in screen pixels: its handles sit there too. */
 export const GROUP_PAD = 4;
 /** No shape is made smaller than this across or down by resizing a selection, unless it already was. */
@@ -16,7 +14,7 @@ export const GROUP_LEAST = 8;
 
 interface GroupBox { id: ShapeId; at: Rect; was: Pick<BoxShape, "x" | "y" | "w" | "h"> }
 interface GroupLine { id: ShapeId; from: Pt | null; to: Pt | null; was: Pick<Connector, "from" | "to"> }
-/** A selection as it was when a corner of its box was pressed. */
+/** A selection as it was when a handle of its box was pressed. */
 export interface GroupStart {
   /** The box round it on the canvas, as the dashed outline shows it. */
   box: Rect;
@@ -69,36 +67,38 @@ export function groupNow(layout: Layout, ids: readonly ShapeId[]): GroupStart | 
   return start;
 }
 
-/** The dashed box the corners sit on, a little outside the shapes. */
+/** The dashed box the handles sit on, a little outside the shapes. */
 export const groupOutline = (box: Rect, zoom: number): Rect => {
   const pad = GROUP_PAD / zoom;
   return { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
 };
 
-/** The corner of that outline under a canvas point, within `slop` canvas units of it. */
-export function groupCornerAt(box: Rect, at: Pt, slop: number, zoom: number): GroupCorner | null {
+/** The corner or side of that outline under a canvas point, within `slop` canvas units of it. */
+export function groupHandleAt(box: Rect, at: Pt, slop: number, zoom: number): Handle | null {
   const r = groupOutline(box, zoom);
-  for (const [h, x, y] of handlePoints(r)) if (isCorner(h) && handleShown(r, h, zoom) && Math.abs(at.x - x) <= slop && Math.abs(at.y - y) <= slop) return h;
+  for (const [h, x, y] of handlePoints(r)) if (handleShown(r, h, zoom) && Math.abs(at.x - x) <= slop && Math.abs(at.y - y) <= slop) return h;
   return null;
 }
 
-/** The box with a size of `w` by `h`, held at the corner across from `h` or, with `middle`, about its middle. */
+/** The box with a size of `w` by `h`, held at the corner or side across from `h` or, with `middle`, about its middle. A side pulls one way, and any change the other way is about the middle. */
 function held(box: Rect, corner: Handle, w: number, h: number, middle: boolean): Rect {
   if (middle) return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
-  return { x: corner.includes("w") ? box.x + box.w - w : box.x, y: corner.includes("n") ? box.y + box.h - h : box.y, w, h };
+  const at = (from: number, was: number, now: number, near: boolean, far: boolean) => (near ? from + was - now : far ? from : from + (was - now) / 2);
+  return { x: at(box.x, box.w, w, corner.includes("w"), corner.includes("e")), y: at(box.y, box.h, h, corner.includes("n"), corner.includes("s")), w, h };
 }
 
-/** The box after a corner was dragged by (dx, dy). It never turns inside out: past the smallest size it stays there. */
+/** The box after a corner or side was dragged by (dx, dy). It never turns inside out: past the smallest size it stays there. */
 export function dragGroup(start: GroupStart, corner: Handle, dx: number, dy: number, middle = false): Rect {
   const { box, least } = start, by = middle ? 2 : 1;
   return held(box, corner,
-    Math.max(least.w, box.w + (corner.includes("w") ? -dx : dx) * by),
-    Math.max(least.h, box.h + (corner.includes("n") ? -dy : dy) * by), middle);
+    Math.max(least.w, box.w + (corner.includes("w") ? -dx : corner.includes("e") ? dx : 0) * by),
+    Math.max(least.h, box.h + (corner.includes("n") ? -dy : corner.includes("s") ? dy : 0) * by), middle);
 }
 
-/** `free`, as `dragGroup` gave it, with the proportions kept: it follows whichever way the pointer went further. */
+/** `free`, as `dragGroup` gave it, with the proportions kept: a corner follows whichever way the pointer went further, a side takes the other way along. */
 export function keepGroup(start: GroupStart, corner: Handle, free: Rect, middle = false): Rect {
-  const { box, least } = start, k = Math.max(free.w / box.w, free.h / box.h, least.w / box.w, least.h / box.h);
+  const { box, least } = start, kw = free.w / box.w, kh = free.h / box.h;
+  const k = Math.max(corner.length === 2 ? Math.max(kw, kh) : corner === "e" || corner === "w" ? kw : kh, least.w / box.w, least.h / box.h);
   return held(box, corner, box.w * k, box.h * k, middle);
 }
 

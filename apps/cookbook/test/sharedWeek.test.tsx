@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
+import { eaterKey } from "../src/notEaten";
 import { cookKey, dinnerKey, dishKey, eatKey, shoppedKey } from "../src/dinners";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
@@ -387,5 +388,64 @@ describe("the morning reminder", () => {
     await ask(); expect(dialog()?.textContent).not.toContain("shared"); await press("Cancel");
     await act(async () => { for (const fn of h.listeners.get("settings") ?? []) fn({ remind: false }); }); await settle();
     expect(mini.entries.size).toBe(0);
+  });
+});
+
+describe("what people do not eat", () => {
+  const says = async (person: string, name: string, ...words: string[]): Promise<void> => { await act(async () => { team.put("eaters", person, eaterKey(person), { name, words }); }); await settle(); };
+  const lines = (): string[] => [...document.querySelectorAll(".meal-not")].map((e) => e.textContent ?? "");
+  it("writes down your own words, with the often used ones a press away, and takes them back", async () => {
+    await open(); await press("More"); await press("What people do not eat");
+    expect(text()).toContain("Nobody else has written anything down yet."); expect(text()).toContain("Everyone in Flat 4 sees this.");
+    await write("You do not eat", "onions"); await press("Nuts");
+    expect((find("You do not eat") as HTMLInputElement).value).toBe("onions, nuts"); expect(has("Nuts")).toBe(false);
+    await press("Save");
+    expect(team.all("eaters")).toMatchObject([{ id: "n:me1", value: { name: "Ben", words: ["onions", "nuts"] } }]);
+    expect(text()).toContain("Everyone in Flat 4 sees that you do not eat onions and nuts.");
+    await press("Undo");
+    expect(team.all("eaters")).toEqual([]);
+  });
+  it("keeps the dialog with what to put right, and with what you typed when saving fails", async () => {
+    await open(); await press("More"); await press("What people do not eat");
+    await write("You do not eat", "vegan"); await press("Save");
+    expect(text()).toContain("Mini looks for foods. In place of “vegan”, write what you do not eat, like meat, fish.");
+    team.state.refuse = Object.assign(new Error("x"), { code: "collab_offline" });
+    await write("You do not eat", "meat"); await press("Save");
+    expect(text()).toContain("Mini cannot reach your team just now."); expect((find("You do not eat") as HTMLInputElement).value).toBe("meat");
+    expect(team.all("eaters")).toEqual([]);
+  });
+  it("says it on the dinner and on its page, from today on, and not for someone who is not in", async () => {
+    await says("asha", "Asha", "onions", "fish"); await says("me1", "Ben", "Lentils");
+    await dinner("a1", "Dal", { serves: 4 }, dal); await dinner("b1", "Fish and chips", { date: "2026-12-25" }); await dinner("c1", "Eating out", { date: "2026-12-26" });
+    await open();
+    expect(lines()).toEqual(["You do not eat lentils, Asha does not eat onions", "Asha does not eat fish"]);
+    await press("Dal");
+    expect([...document.querySelectorAll(".not-for li")].map((e) => e.textContent)).toEqual(["Asha does not eat onions", "You do not eat lentils"]);
+    await press("The shared week");
+    await put(eatKey("a1", "asha"), { name: "Asha", date: TODAY, in: false });
+    expect(lines()).toEqual(["You do not eat lentils", "Asha does not eat fish"]);
+  });
+  it("says it while a dinner is chosen for the shared week, and never for your own", async () => {
+    await run("cookbook.dish.add.v1", dal); await says("asha", "Asha", "onions");
+    await open(); await press("Plan something for tomorrow");
+    expect(document.querySelector("[role=option]")?.textContent).toContain("Asha does not eat onions");
+    await press("Dal");
+    expect(text()).toContain("Asha does not eat onions."); await press("Cancel");
+    await press("Yours"); await press("Plan something for tomorrow");
+    expect(text()).not.toContain("does not eat"); await press("Cancel");
+    await press("More"); expect(has("What people do not eat")).toBe(false);
+  });
+  it("says nothing for words written in someone else's name, and lets a viewer only read", async () => {
+    await act(async () => { team.put("eaters", "ben2", eaterKey("asha"), { name: "Asha", words: ["onions"] }); });
+    await says("cara", "Cara", "nuts"); await dinner("a1", "Dal", { serves: 4 }, dal);
+    team.say(team.scope({ role: "viewer" })); await open();
+    expect(lines()).toEqual([]);
+    await press("More"); await press("What people do not eat");
+    expect([...document.querySelectorAll(".eaters li")].map((e) => e.textContent)).toEqual(["Cara nuts"]);
+    expect(has("Save")).toBe(false); expect(document.querySelector("[role=dialog] input")).toBeNull();
+  });
+  it("tells teammates nothing of it under What changed", async () => {
+    await open(); await press("More"); await press("What people do not eat"); await write("You do not eat", "nuts"); await press("Save");
+    expect(h.did).not.toHaveBeenCalled();
   });
 });

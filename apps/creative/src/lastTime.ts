@@ -10,6 +10,7 @@
 //
 // The old session is read with presence off, so nobody is shown in it. One that cannot be read offers nothing.
 import { feedbackNoteId, LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { sourceOn } from "./cardSource";
 import type { MadeCardTask } from "./cardTaskItems";
 import { tasksOf } from "./cardTasks";
 import { copyBase } from "./duplicate";
@@ -86,6 +87,9 @@ export function lastTimeText(l: LastTime, title: string, now = Date.now()): stri
 export const broughtText = (m: Pick<LastMark, "at" | "cards">): string => `${actionCount(m.cards)} from ${lastDay(m.at)} brought in.`;
 export const addedText = (n: number): string => `${actionCount(n)} added`;
 
+/** Where the card came from goes along as far as this session's people may have it (cardSource.ts); last time is never a personal session. */
+const onCard = (c: Card): Pick<Card, "source"> => { const source = sourceOn(c, true); return source ? { source } : {}; };
+
 /** A card to write, and the task it stands for. */
 export interface BroughtCard { id: string; card: Card; task?: MadeCardTask }
 /** The cards to write, each at an id made from where it was, so the same action is the same card whoever presses. */
@@ -93,7 +97,7 @@ export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[]
   return l.cards.map(({ id, card: c, task }, i) => ({
     id: `l:${feedbackNoteId("creative-last", l.session, id)}`,
     // One that came along before keeps the day it was first agreed.
-    card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), last: { at: c.last?.at ?? l.at } },
+    card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), ...onCard(c), last: { at: c.last?.at ?? l.at } },
     ...(task ? { task } : {}),
   }));
 }

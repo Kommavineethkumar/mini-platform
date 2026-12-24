@@ -167,14 +167,15 @@ export class Zip {
     return text;
   }
 
-  /** The archive with these parts put in place of the old ones. All others keep their bytes, packing, order and dates. */
-  with(parts: ReadonlyMap<string, NewPart>): Uint8Array {
-    const byPlace = [...this.entries.values()].sort((a, b) => a.local - b.local), out: Uint8Array[] = [];
+  /** The archive with these parts put in place of the old ones, or left out (null). All others keep their bytes, packing, order and dates. */
+  with(parts: ReadonlyMap<string, NewPart | null>): Uint8Array {
+    const byPlace = [...this.entries.values()].sort((a, b) => a.local - b.local), out: Uint8Array[] = [], gone: Entry[] = [];
     const list = this.bytes.slice(this.central, this.end), lv = new DataView(list.buffer);
     let at = byPlace[0]?.local ?? this.central;
     out.push(this.bytes.subarray(0, at));
     for (const e of byPlace) {
       const part = parts.get(e.name), record = e.record - this.central;
+      if (part === null) { gone.push(e); continue; }
       lv.setUint32(record + 42, at, true);
       if (!part) { out.push(this.bytes.subarray(e.local, e.next)); at += e.next - e.local; continue; }
       const nameLength = this.view.getUint16(e.local + 26, true), head = new Uint8Array(30 + nameLength), hv = new DataView(head.buffer);
@@ -188,9 +189,34 @@ export class Zip {
       out.push(head, part.data);
       at += head.length + part.data.length;
     }
-    const tail = this.bytes.slice(this.end);
-    new DataView(tail.buffer).setUint32(16, at, true);
-    out.push(list, tail);
+    const tail = this.bytes.slice(this.end), tv = new DataView(tail.buffer);
+    let from = 0, size = 0;
+    for (const e of gone.sort((a, b) => a.record - b.record)) {
+      const record = e.record - this.central, next = record + 46 + lv.getUint16(record + 28, true) + lv.getUint16(record + 30, true) + lv.getUint16(record + 32, true);
+      out.push(list.subarray(from, record)); size += record - from; from = next;
+    }
+    out.push(list.subarray(from)); size += list.length - from;
+    const count = this.entries.size - gone.length;
+    tv.setUint16(8, count, true); tv.setUint16(10, count, true); tv.setUint32(12, size, true); tv.setUint32(16, at, true);
+    out.push(tail);
     return join(out);
   }
+}
+
+/** A new archive of these parts, in this order. */
+export async function archive(parts: readonly (readonly [name: string, text: string])[]): Promise<Uint8Array> {
+  const out: Uint8Array[] = [], list: Uint8Array[] = [], encoder = new TextEncoder();
+  let at = 0;
+  for (const [title, text] of parts) {
+    const part = await pack(text), name = encoder.encode(title), head = new Uint8Array(30 + name.length), entry = new Uint8Array(46 + name.length), hv = new DataView(head.buffer), ev = new DataView(entry.buffer);
+    // Both records say the same from the version on: packed, on the first day an archive can name, its sum and its sizes.
+    const same = (v: DataView, i: number): void => { v.setUint16(i, 20, true); v.setUint16(i + 4, 8, true); v.setUint16(i + 8, 0x21, true); v.setUint32(i + 10, part.crc, true); v.setUint32(i + 14, part.data.length, true); v.setUint32(i + 18, part.size, true); v.setUint16(i + 22, name.length, true); };
+    hv.setUint32(0, LOCAL, true); same(hv, 4); head.set(name, 30);
+    ev.setUint32(0, CENTRAL, true); ev.setUint16(4, 20, true); same(ev, 6); ev.setUint32(42, at, true); entry.set(name, 46);
+    out.push(head, part.data); list.push(entry);
+    at += head.length + part.data.length;
+  }
+  const all = join(list), end = new Uint8Array(22), v = new DataView(end.buffer);
+  v.setUint32(0, END, true); v.setUint16(8, parts.length, true); v.setUint16(10, parts.length, true); v.setUint32(12, all.length, true); v.setUint32(16, at, true);
+  return join([...out, all, end]);
 }
