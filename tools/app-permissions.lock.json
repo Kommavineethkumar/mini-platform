@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.89.0",
+    "version": "1.90.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -602,7 +602,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.20.1",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
