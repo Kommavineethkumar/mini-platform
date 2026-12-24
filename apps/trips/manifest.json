@@ -3980,6 +3980,10 @@
                   "type": "boolean",
                   "description": "The address has the booking code in it"
                 },
+                "anyHour": {
+                  "type": "boolean",
+                  "description": "The person is told at any hour in the last 4 hours before it leaves"
+                },
                 "news": {
                   "type": "object",
                   "properties": {
@@ -4061,6 +4065,10 @@
             "type": "string",
             "description": "The page's address, or an empty text to stop",
             "maxLength": 2000
+          },
+          "anyHour": {
+            "type": "boolean",
+            "description": "For a flight, train or bus: tell the person of a change at any hour in the last 4 hours before it leaves, also in their quiet hours and Do Not Disturb. Off unless they choose it"
           }
         },
         "required": [
@@ -4106,6 +4114,10 @@
               "hasCode": {
                 "type": "boolean",
                 "description": "The address has the booking code in it"
+              },
+              "anyHour": {
+                "type": "boolean",
+                "description": "The person is told at any hour in the last 4 hours before it leaves"
               },
               "news": {
                 "type": "object",

@@ -1,9 +1,9 @@
 // The public page of a booking: linking it, how it is doing, and what changed on it. What a page says is shown in quotes, as its own
 // words, and nothing in the trip changes by it: the person opens the booking's form, checks it there and saves.
-import { Button, BusyButton, Dialog, ErrorNote, Field, Icon } from "@mini/kit";
+import { Button, BusyButton, Checkbox, Dialog, ErrorNote, Field, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { everyText, holdsCode, sinceText } from "./pages";
+import { everyText, holdsCode, leavesAt, sinceText } from "./pages";
 import type { PageOut } from "./pageStore";
 import { dots, useSaving } from "./parts";
 import { attempt, trips, type Desk } from "./shared";
@@ -15,7 +15,8 @@ export interface Pages {
   /** Whether this Mini can watch a page. */
   can: boolean;
   of: (booking: string) => PageOut | undefined;
-  link: (booking: BookingOut, url: string) => Promise<void>;
+  /** `anyHour`: the tick for a notice at any hour. Left out, the page keeps what it had. */
+  link: (booking: BookingOut, url: string, anyHour?: boolean) => Promise<void>;
   stop: (booking: BookingOut) => void;
   seen: (booking: string) => Promise<void>;
 }
@@ -37,7 +38,7 @@ export function usePages(data: TripOut, desk: Desk): Pages {
   }, [read]);
   return {
     can: state.can, of: (id) => state.pages.find((p) => p.item === id),
-    link: async (b, url) => { const { undo } = await trips.call("trips.page.set.v1", { trip: trip.id, item: b.id, url }); await read(); desk.tell(`Watching the page of ${b.title}`, undo); },
+    link: async (b, url, anyHour) => { const { undo } = await trips.call("trips.page.set.v1", { trip: trip.id, item: b.id, url, ...(anyHour === undefined ? {} : { anyHour }) }); await read(); desk.tell(`Watching the page of ${b.title}`, undo); },
     stop: (b) => void attempt(desk, async () => { const { undo } = await trips.call("trips.page.set.v1", { trip: trip.id, item: b.id, url: "" }); await read(); desk.tell(`Stopped watching the page of ${b.title}`, undo); }),
     seen: async (item) => { await trips.call("trips.page.seen.v1", { trip: trip.id, item }); await read(); },
   };
@@ -75,17 +76,18 @@ export function PageLine({ b, page: p, shared, desk, pages, onEdit }: { b: Booki
   );
   if (p.state === "ended") return <p class="muted tr-small tr-shared"><Icon name="eye" size={13} /><span>{`${p.site} is not watched any more`}</span>{pages.can && !b.over && <Button size="sm" kind="ghost" onClick={() => void attempt(desk, () => pages.link(b, p.url))}>Watch it again</Button>}</p>;
   if (!p.every) return null;
-  return <p class="muted tr-small tr-shared"><Icon name={p.state === "signin" || p.state === "failed" ? "warn" : "eye"} size={13} /><span>{dots(stateText(p), p.state !== "signin" && everyText(p.every), !!p.checked && `checked ${sinceText(p.checked, now)}`)}</span></p>;
+  return <p class="muted tr-small tr-shared"><Icon name={p.state === "signin" || p.state === "failed" ? "warn" : "eye"} size={13} /><span>{dots(stateText(p), p.state !== "signin" && everyText(p.every), p.state !== "signin" && !!p.anyHour && "can sound at night", !!p.checked && `checked ${sinceText(p.checked, now)}`)}</span></p>;
 }
 
-export function LinkPage({ b, shared, pages, onClose }: { b: BookingOut; shared: boolean; pages: Pages; onClose: () => void }) {
-  const [url, setUrl] = useState("");
-  const { busy, error, errorId, wrong, save } = useSaving(async () => { await pages.link(b, url); onClose(); });
+export function LinkPage({ b, page, shared, pages, onClose }: { b: BookingOut; /** The one it has, to change. */ page?: PageOut; shared: boolean; pages: Pages; onClose: () => void }) {
+  const [url, setUrl] = useState(page?.url ?? ""), [anyHour, setAnyHour] = useState(!!page?.anyHour), leaves = leavesAt(b) !== null;
+  const { busy, error, errorId, wrong, save } = useSaving(async () => { await pages.link(b, url, leaves ? anyHour : undefined); onClose(); });
   return (
-    <Dialog title="Watch its page" sub={b.title} width={420} typed={[url]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={save}>Watch page</BusyButton></>}>
+    <Dialog title="Watch its page" sub={b.title} width={420} typed={[url, anyHour]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel={page ? "Saving…" : "Adding…"} onClick={save}>{page ? "Save" : "Watch page"}</BusyButton></>}>
       <div class="tr-form">
         <Field label="Address of the page" type="url" {...wrong(url)} value={url} onInput={setUrl} onEnter={save} placeholder="https://" autoFocus hint="A page everyone can open, like the flight’s status or the venue’s page. Mini shows you here what changes." />
         {holdsCode(url, b) && <p class="tr-page-code"><Icon name="warn" size={16} /><span>This address has your booking code in it. A page without the code is safer.</span></p>}
+        {leaves && <Checkbox checked={anyHour} onChange={setAnyHour} label="Tell me at any hour in the last 4 hours before it leaves" sub="It can sound at night, even with Do Not Disturb on. Without this, a change at night waits until your quiet hours end." />}
         {shared && <p class="hint">Nobody else on this trip sees the page or what it says.</p>}
         <ErrorNote id={errorId} error={error} />
       </div>

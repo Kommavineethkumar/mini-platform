@@ -16,6 +16,8 @@ export interface Watcher {
   drop(key: string): Promise<void>;
   /** What was found, by key: changes after the moment given with it. One that was ended or paused in the Browser, or whose last day there passed, is not in the answer. */
   read(since: ReadonlyMap<string, number>): Promise<ReadonlyMap<string, Look>>;
+  /** When the person's quiet hours end, or null outside them. They are set in the Browser, for everything that watches a page. */
+  quietUntil(): Promise<number | null>;
 }
 
 const CREATE = "browser.watch.create.v1", EDIT = "browser.watch.edit.v1", PAUSE = "browser.watch.pause.v1", REMOVE = "browser.watch.remove.v1", LIST = "browser.watch.list.v1", RESULTS = "browser.watch.results.v1";
@@ -57,5 +59,7 @@ export async function watcherOf(ctx: WorkerCtx): Promise<Watcher | null> {
       }
       return out;
     },
+    // A Browser that knows no quiet hours does not answer with them.
+    quietUntil: async () => (await ctx.invoke<{ quietUntil?: number | null }>(LIST, {})).quietUntil ?? null,
   };
 }

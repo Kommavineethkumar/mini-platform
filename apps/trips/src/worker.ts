@@ -79,7 +79,7 @@ export type Actions = FileActions & {
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
-  "trips.page.set.v1": { input: { trip: string; item: string; url: string }; output: { page?: PageOut; undo: Undo } };
+  "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean }; output: { page?: PageOut; undo: Undo } };
   "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
   "trips.pages.keep.v1": { input: { event?: unknown }; output: { pages: number } };
   "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
@@ -441,8 +441,8 @@ export default defineWorker<Actions>({
   },
   async "trips.page.set.v1"(input, ctx) {
     onlyPerson(ctx);
-    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was } = await linkPage(ctx, await watcherOf(ctx), b, input.url);
-    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was }, title: was ? "Watch the page again" : "Stop watching the page" } };
+    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was, hadAnyHour } = await linkPage(ctx, await watcherOf(ctx), b, input.url, typeof input.anyHour === "boolean" ? input.anyHour : undefined);
+    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was, ...(was ? { anyHour: hadAnyHour } : {}) }, title: was ? "Watch the page again" : "Stop watching the page" } };
   },
   async "trips.page.seen.v1"(input, ctx) {
     onlyPerson(ctx);

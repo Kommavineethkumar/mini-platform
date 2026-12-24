@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve([]), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
-      get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
       intents: { send: async (i: unknown) => { shell.sent.push(i); return { ok: true }; } },
       shared: { show: () => {}, did: (words: string) => { shell.did.push(words); }, onOpen: () => () => {} },
     },
@@ -116,6 +116,25 @@ describe("the page of a booking", () => {
     await press("Mark as seen: Flight to Pisa");
     expect(text()).not.toContain("Gate C2");
     expect(text()).toContain("Watching flights.example.com");
+  });
+  it("has a tick for the last hours before a flight, off until the person sets it, that can be changed later", async () => {
+    const TICK = "Tell me at any hour in the last 4 hours before it leaves";
+    await open("bookings"); await press("More for Flight to Pisa"); await press("Watch its page…");
+    expect(field(TICK).checked).toBe(false);
+    expect(text()).toContain("It can sound at night, even with Do Not Disturb on.");
+    await type("Address of the page", URL); await press("Watch page");
+    expect(text()).not.toContain("can sound at night");
+    await press("More for Flight to Pisa"); await press("How it is watched…");
+    expect(field("Address of the page").value).toBe(URL);
+    await act(async () => { field(TICK).click(); }); await press("Save");
+    expect(text()).toContain("twice a day · can sound at night");
+    await press("More for Flight to Pisa"); await press("How it is watched…");
+    expect(field(TICK).checked).toBe(true);
+  });
+  it("has no such tick for a museum, nor for a flight without a time", async () => {
+    await run("booking.add", { trip, title: "Museum", from: "2027-05-16", fromTime: "10:00" }); await run("booking.add", { trip, type: "flight", title: "Way home", from: "2027-05-21" });
+    await open("bookings");
+    for (const what of ["Museum", "Way home"]) { await press(`More for ${what}`); await press("Watch its page…"); expect(text()).not.toContain("at any hour"); await press("Cancel"); }
   });
   it("says when the page asks for a sign-in", async () => {
     await run("page.set", { trip, item, url: URL });

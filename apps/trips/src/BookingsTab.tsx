@@ -134,6 +134,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
       {page ? <>
         <MenuItem icon="globe" onClick={() => { setMenu(null); openPage(page.url); }}>Open its page</MenuItem>
+        {pages.can && page.state !== "ended" && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
         {page.state !== "ended" && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at); }}>Stop watching its page</MenuItem>}
       </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
@@ -141,7 +142,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
     {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
-    {linking && <LinkPage b={linking} shared={!!trip.shared} pages={pages} onClose={() => setLinking(null)} />}
+    {linking && <LinkPage b={linking} page={pages.of(linking.id)} shared={!!trip.shared} pages={pages} onClose={() => setLinking(null)} />}
     {open?.kind === "add" && <BookingForm trip={trip} people={data.people} mine={open.mine} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "edit" && <BookingForm trip={trip} people={data.people} booking={open.booking} claim={open.claim} news={open.news} onSave={save(open.booking, open.news)} onClose={() => setOpen(null)} />}

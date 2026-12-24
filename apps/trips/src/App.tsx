@@ -9,6 +9,7 @@ import { isAhead, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
+import { tripOfCard } from "./pages";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
@@ -87,6 +88,8 @@ export function App() {
   useEffect(() => mini.onViewParams((p) => {
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
+  // A press on the island's entry about a booking's page.
+  useEffect(() => mini.activities.onOpen(({ id }) => { const trip = tripOfCard(id); if (trip) setPlace({ trip, tab: "bookings" }); return { ok: true }; }), []);
   // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
   const linked = useRef<(id: string) => void>(() => {});
   linked.current = (to) => void (async () => {

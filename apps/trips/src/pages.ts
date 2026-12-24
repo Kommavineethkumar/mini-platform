@@ -22,6 +22,12 @@ export interface BookingPage {
   state: PageState; checked?: number; news?: News;
   /** The moment of the latest change that was taken in. */
   heard?: number;
+  /** The change that the person was last sent a notice of, by its moment. */
+  rung?: number;
+  /** For a flight, train or bus: a notice may come at any hour in the last hours before it leaves. Only when the person said so. */
+  anyHour?: true;
+  /** The entries of such notices that are still in the island. */
+  cards?: string[];
   /** What the Browser was last asked for. Left out while it watches nothing. */
   told?: string;
   /** The day its booking was found gone. It can still come back, and then the page is watched again. */
@@ -72,18 +78,26 @@ const EARLY = 14 * HOUR, LATE = 12 * HOUR;
 /** A late departure is still on its page this long. */
 const DELAY = 3 * HOUR;
 
+type When = Pick<Booking, "type" | "from" | "fromTime">;
+const isRide = ({ type }: Pick<Booking, "type">): boolean => type === "flight" || type === "train" || type === "bus";
+/** Whoever is about to leave is where it leaves from, so this computer's clock is the right one for the last hours. */
+const LAST = 4 * HOUR;
+/** When a flight, train or bus leaves. Null for anything else, and without a time. */
+export const leavesAt = (b: When): number | null => (isRide(b) && isDay(b.from) && b.fromTime ? here(b.from, b.fromTime) : null);
+/** The hours in which a notice may come at any time, where the person chose that. */
+export const inLastHours = (b: When, now: number): boolean => { const at = leavesAt(b); return at !== null && now >= at - LAST && now < at; };
+
 /** How often to look at a booking's page at `now`. Null once it is over, or without a day. */
 export function paceOf(b: Pick<Booking, "type" | "from" | "fromTime" | "to" | "toTime">, now: number): Pace | null {
   if (!isDay(b.from)) return null;
-  const ride = b.type === "flight" || b.type === "train" || b.type === "bus", late = LATE + (ride ? DELAY : 0);
+  const ride = isRide(b), leaves = leavesAt(b), late = LATE + (ride ? DELAY : 0);
   // By the clocks of two places an end can read earlier than the start: then the day itself is the end.
   const ends = b.toTime && (b.to || !b.fromTime || b.toTime > b.fromTime) ? b.toTime : "23:59";
   const stop = utc(b.to ?? b.from, ends) + late;
   if (now >= stop) return null;
   const first = utc(b.from, b.fromTime ?? "00:00") - EARLY, last = ride || !b.to ? stop : utc(b.from, b.fromTime ?? "23:59") + late;
   const spans: [number, number, number][] = [[0, stop, 24 * 60], [first - 14 * DAY, last, 12 * 60], [first - 3 * DAY, last, 3 * 60], [first - DAY, last, ride ? 60 : 3 * 60]];
-  // Whoever is about to leave is where it leaves from, so this computer's clock is the right one for the last hours.
-  if (ride && b.fromTime) spans.push([here(b.from, b.fromTime) - 4 * HOUR, here(b.from, b.fromTime) + DELAY, 15]);
+  if (leaves !== null) spans.push([leaves - LAST, leaves + DELAY, 15]);
   return {
     stop,
     every: Math.min(...spans.filter(([from, to]) => now >= from && now < to).map(([, , every]) => every)),
@@ -150,8 +164,17 @@ export function newTimes({ lines }: Pick<News, "lines">, b: Pick<Booking, "fromT
   return { ...(fromTime ? { fromTime } : {}), ...(toTime ? { toTime } : {}) };
 }
 
+// ------------------------------------------------------------------ its entry in the island
+
+/** An entry holds its trip, so a press on it opens that. Ids say nothing to whoever sees one. */
+const CARD_ID = /^page\.([\w-]*)\.\w{1,20}$/;
+/** Never the same twice: the host sends one notice for each. */
+export const cardId = (trip: string, booking: string, at: number): string => `page.${/^[\w-]{1,36}$/.test(trip) ? trip : ""}.${at.toString(36)}${booking.replace(/\W/g, "").slice(-4)}`;
+export const tripOfCard = (id: string): string => CARD_ID.exec(id)?.[1] ?? "";
+
 // ------------------------------------------------------------------ what is stored
 
+const CARDS_MAX = 8;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const moment = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
 /** A stored value as a page, or null when it is not one. */
@@ -159,12 +182,13 @@ export function readPage(v: unknown): BookingPage | null {
   if (!isObj(v) || typeof v.booking !== "string" || !v.booking) return null;
   let url: string;
   try { url = pageUrl(v.url); } catch { return null; }
-  const checked = moment(v.checked), heard = moment(v.heard), n = isObj(v.news) ? v.news : null, at = moment(n?.at);
+  const checked = moment(v.checked), heard = moment(v.heard), rung = moment(v.rung), n = isObj(v.news) ? v.news : null, at = moment(n?.at);
   const lines = joined([], (Array.isArray(n?.lines) ? n.lines : []).flatMap((l) => (isObj(l) ? [{ was: said(l.was), now: said(l.now) }] : [])));
+  const cards = (Array.isArray(v.cards) ? v.cards : []).filter((c): c is string => typeof c === "string" && CARD_ID.test(c)).slice(-CARDS_MAX);
   const states: readonly unknown[] = ["waiting", "ok", "signin", "failed", "ended"] satisfies PageState[];
   return {
     v: 1, booking: v.booking, url, since: moment(v.since) ?? 0, state: states.includes(v.state) ? (v.state as PageState) : "waiting",
-    ...(checked ? { checked } : {}), ...(heard ? { heard } : {}), ...(typeof v.told === "string" && v.told ? { told: v.told } : {}), ...(isDay(v.gone) ? { gone: v.gone } : {}),
+    ...(checked ? { checked } : {}), ...(heard ? { heard } : {}), ...(rung ? { rung } : {}), ...(v.anyHour === true ? { anyHour: true as const } : {}), ...(cards.length ? { cards } : {}), ...(typeof v.told === "string" && v.told ? { told: v.told } : {}), ...(isDay(v.gone) ? { gone: v.gone } : {}),
     ...(at && lines.length ? { news: { lines, at, times: typeof n?.times === "number" && n.times > 0 ? Math.floor(n.times) : 1 } } : {}),
   };
 }

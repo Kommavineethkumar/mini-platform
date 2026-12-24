@@ -149,3 +149,77 @@ describe("what stays with the person", () => {
     expect([...host.kv.keys()].filter((k) => k.startsWith("page:"))).toEqual([`page:${item}`]);
   });
 });
+
+describe("when Mini tells of a change", () => {
+  const told = () => plan.told as { op?: string; text?: string; id?: string; priority?: string }[];
+  const set = (day: number, hour: number, minute = 0) => host.clock.set(new Date(2027, 4, day, hour, minute));
+  /** The Browser found a change and has Trips look at it. */
+  const found = async (was: string, now: string) => { change(was, now); await keep(); };
+  const tick = (anyHour: boolean) => run("trips.page.set.v1", { trip, item, url: URL, anyHour });
+
+  it("waits for the end of quiet hours, and is then one notice for all of them", async () => {
+    await link();
+    const museum = (await run("trips.booking.add.v1", { trip, title: "Museum", from: "2027-05-16" })).booking.id;
+    await run("trips.page.set.v1", { trip, item: museum, url: "https://museum.example.org/hours" });
+    set(12, 2); web.quiet = new Date(2027, 4, 12, 8).getTime();
+    await found("Gate B12", "Gate C2");
+    web.looked(museum, { changes: [{ lines: [{ was: "18:30", now: "13:50" }], at: host.clock.now() }] }); await keep(); set(12, 5); await keep();
+    expect(told()).toEqual([]);
+    // Looking at the trip in the night is not the end of it: they may have been asleep beside it.
+    expect((await page())?.news).toBeDefined();
+    set(12, 8, 10); web.quiet = null; await keep(); await keep();
+    expect(told().map((t) => t.text)).toEqual(["The pages of 2 bookings changed"]);
+  });
+  it("is not told at all when they saw it before, or when it is as it was again", async () => {
+    await link(); set(12, 2); web.quiet = 1;
+    await found("Gate B12", "Gate C2"); await run("trips.page.seen.v1", { trip, item });
+    await found("Gate C2", "Gate C9"); await found("Gate C9", "Gate C2");
+    web.quiet = null; await keep();
+    expect(told()).toEqual([]);
+  });
+  it("waits for the end of Do Not Disturb too", async () => {
+    await link(); plan.dnd.on = true; await found("Gate B12", "Gate C2");
+    expect(told()).toEqual([]);
+    plan.dnd.on = false; await keep();
+    expect(told()).toHaveLength(1);
+  });
+  it("comes at any hour only when they ticked it, and only in the last 4 hours", async () => {
+    await run("trips.booking.update.v1", { trip, item, fromTime: "06:00", toTime: "07:30" });
+    expect((await link()).page?.anyHour).toBeUndefined();
+    plan.dnd.on = true; web.quiet = new Date(2027, 4, 14, 8).getTime();
+    set(14, 2, 30); await found("Gate B12", "Gate C2");
+    expect(told()).toEqual([]);
+    expect((await tick(true)).page?.anyHour).toBe(true);
+    set(14, 1, 50); await keep();
+    expect(told()).toEqual([]);
+    // What came earlier in the night is told as soon as those hours begin.
+    set(14, 2, 40); await keep(); await keep();
+    expect(told()).toMatchObject([{ op: "start", priority: "urgent", title: "The page of a booking changed" }]);
+    expect(JSON.stringify(told())).not.toMatch(/Gate|Pisa|Tuscany|flights|HX7K2P/);
+    set(14, 3); await found("Gate C2", "Gate C9");
+    // Two notices are two entries: the host sends one for each id.
+    expect(new Set(told().map((t) => t.id)).size).toBe(2);
+    await run("trips.page.seen.v1", { trip, item });
+    expect(told().slice(2).map((t) => [t.op, t.id])).toEqual(told().slice(0, 2).map((t) => ["end", t.id]));
+    // It has left by its booked time: from here on it waits like everything else.
+    set(14, 6, 1); await found("Gate C9", "Departed");
+    expect(told()).toHaveLength(4);
+  });
+  it("offers no such hours for what does not leave, and forgets the tick with the page", async () => {
+    const hotel = (await run("trips.booking.add.v1", { trip, type: "stay", title: "Hotel", from: "2027-05-14", fromTime: "15:00" })).booking.id;
+    expect((await run("trips.page.set.v1", { trip, item: hotel, url: URL, anyHour: true })).page?.anyHour).toBeUndefined();
+    await tick(true);
+    expect((await link()).page?.anyHour).toBe(true);
+    const other = await link("https://example.org/other");
+    expect(other.page?.anyHour).toBeUndefined();
+    await undo(other.undo);
+    expect((await page())?.anyHour).toBe(true);
+    const off = await tick(false);
+    expect(off.page?.anyHour).toBeUndefined();
+    await undo(off.undo);
+    expect((await page())?.anyHour).toBe(true);
+    const stopped = await run("trips.page.set.v1", { trip, item, url: "" });
+    await undo(stopped.undo);
+    expect((await page())?.anyHour).toBe(true);
+  });
+});

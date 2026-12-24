@@ -12,6 +12,8 @@ export function fakeWatcher() {
     here: true,
     /** What the Browser says when it takes no watch. */
     refuses: null as Error | null,
+    /** When the person's quiet hours end, or null outside them. */
+    quiet: null as number | null,
     /** The Browser looked at a page. */
     looked(key: string, look: Partial<Look>): void { const was = looks.get(key); looks.set(key, { state: "ok", ...was, ...look, changes: [...(was?.changes ?? []), ...(look.changes ?? [])] }); },
     /** The person ended a watch in the Browser. */
@@ -20,6 +22,7 @@ export function fakeWatcher() {
       set: async (w, now) => { if (fake.refuses) throw fake.refuses; sets++; if (now) fake.first.push(w.key); watches.set(w.key, w); if (!looks.has(w.key)) looks.set(w.key, { state: "waiting", changes: [] }); },
       drop: async (key) => { dropped.push(key); fake.end(key); },
       read: async (since) => new Map([...looks].flatMap(([k, l]) => { const after = since.get(k); return after === undefined ? [] : [[k, { ...l, changes: l.changes.filter((c) => c.at > after) }] as const]; })),
+      quietUntil: async () => fake.quiet,
     } satisfies Watcher as Watcher,
   };
   return fake;
