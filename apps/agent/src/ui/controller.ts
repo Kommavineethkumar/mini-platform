@@ -55,6 +55,7 @@ import { claimCrossing } from "../core/customs-arrival";
 import { PROJECT_GONE, chatFor, projectGone } from "../core/askElsewhere";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
+import { fileText } from "../core/fileText";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
@@ -1946,7 +1947,8 @@ export class Controller {
         return;
       }
       const out = res.output as Record<string, unknown> | string;
-      const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
+      const file = src.kind === "file" ? fileText(out, ATTACH_MAX_CHARS, path) : undefined;
+      const text = file?.text ?? (typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1)));
       const label = src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
         ? String(out.title ?? out.url).slice(0, 40)
         : src.kind === "file" && path
@@ -1958,7 +1960,9 @@ export class Controller {
         : src.kind === "file" && path ? parseSource({ kind: "file", path: typeof out === "object" && typeof out?.path === "string" ? out.path : path }) ?? undefined : undefined;
       if (!read.current()) return;
       if (from) a.from = from;
-      if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
+      const whole = file?.cutFrom ?? text.length;
+      if (whole > ATTACH_MAX_CHARS) this.cutAttachments.set(a, whole);
+      if (file?.none) this.set({ info: `${label} has no text to read here, so only its name goes along.` });
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
       if (tab) failure = { id: tab.id, title: tab.title, status: "failed", ...thrownCode(e) };
