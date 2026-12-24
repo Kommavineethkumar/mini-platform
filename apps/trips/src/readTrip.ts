@@ -37,6 +37,8 @@ const DAYS = [
   "(?<weekend>this|next) weekend\\b", "(?<near>today|tomorrow)\\b",
 ].map((days) => new RegExp(`${LEAD}(?<![\\p{L}\\d-]|\\d[/.])${days}`, "iu"));
 const STAY = /^,?\s*(?:for )?(?:a|(\d{1,3})) (night|day|week)s?\b/i;
+/** The same in front of the day: "for 4 nights from 3 May". Without "for" only before "from", else it can be a name. */
+const STAY_BEFORE = /(?:^|[\s,])(for )?(?:a|(\d{1,3})) (night|day|week)s?,?\s*$/i;
 /** Days in numbers, like 3/5: which one is the month depends on who reads it. */
 const NUMBERS = "(?<![\\p{L}\\d])\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})?(?!\\d)";
 const IN_NUMBERS = new RegExp(NUMBERS, "u"), HALF_IN_NUMBERS = new RegExp(`${NUMBERS}${TO}\\n|\\n${TO}${NUMBERS}`, "iu");
@@ -84,10 +86,12 @@ function span(text: string, today: string): (Range & { at: number; end: number }
   for (const days of DAYS) {
     const m = days.exec(text), p: Parts | undefined = m?.groups;
     if (!m || !p) continue;
-    const end = m.index + m[0].length, stay = p.d2 || p.weekend ? null : STAY.exec(text.slice(end)), unit = stay?.[2]?.toLowerCase(), count = Number(stay?.[1] ?? 1);
-    const nights = !stay ? 0 : unit === "week" ? count * 7 : unit === "day" ? Math.max(0, count - 1) : count;
+    const end = m.index + m[0].length, one = !p.d2 && !p.weekend, stay = one ? STAY.exec(text.slice(end)) : null;
+    const said = one && !stay ? STAY_BEFORE.exec(text.slice(0, m.index)) : null, before = said && (said[1] || /^\W*from\b/i.test(m[0])) ? said : null;
+    const unit = (stay?.[2] ?? before?.[3])?.toLowerCase(), count = Number(stay?.[1] ?? before?.[2] ?? 1);
+    const nights = !unit ? 0 : unit === "week" ? count * 7 : unit === "day" ? Math.max(0, count - 1) : count;
     const range = p.d1 ? dated(p, nights, today) : near(p, nights, today);
-    if (typeof range !== "string") return { ...range, at: m.index, end: end + (stay?.[0].length ?? 0) };
+    if (typeof range !== "string") return { ...range, at: before ? before.index : m.index, end: end + (stay?.[0].length ?? 0) };
     if (p.d2) return range;
     // "Route 31 June 3": the other way round may be a real day.
     wrong ??= range;

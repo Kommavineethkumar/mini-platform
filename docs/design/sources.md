@@ -46,6 +46,9 @@ A note keeps a source as readable Markdown and nothing else, so its text is all 
 * `> — Source: march.pdf · Bills/march.pdf, page 2 · via Files`, for any file of the workspace: a PDF opens in the Reader, another file
   in Files. The agent writes these when it sums up a folder ([folder-facts.md](folder-facts.md));
 * `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
+* `> — Source: Title, by Author · page 12, location 170-172 · via Kindle`, for a book (`sources/books.ts`). Nothing here opens it, so
+  it has no chip and is no `SourceRef`. Its quotes still show in Your sources under the book, opening the note, and the book is in "Sources
+  in this note", the source list and the references. An author after ", by", or a page or location in a part of its own, is what makes it one;
 * `## Title` with the page's address under it, for the highlights the Browser gathers from several pages. Highlights carry their
   colour mark, which is taken off the words that are looked for.
 
@@ -157,7 +160,8 @@ pure, and `parseCiteDetails` is its boundary.
   the file name, the text or a computer's user name), the DOI from the metadata or the one DOI the first page is about, the arXiv
   stamp, and a year that is printed. The year the file was made counts only when the page has it too; otherwise the form names it
   as a hint. *Properties* shows the citation, the style and "Edit details"; *Copy citation* there and in More uses the same. What a
-  person wrote stands for the whole until "Use what the PDF says".
+  person wrote stands for the whole until "Use what the PDF says". Between the two stands what a file of references the person brought in
+  says of the PDF (`given`, [bring-and-keep.md](bring-and-keep.md), "What a person read"), part by part over what was found.
 * **Kept** by workspace and path in the Reader's storage (`mini.reader.cite.v1:`): what was found, and the person's own beside it.
   A renamed PDF takes the person's own along, and its old path leads to the new one.
 * **The papers a PDF points to** (`apps/reader/src/refs/`): *More › References* lists the entries of the PDF's own reference

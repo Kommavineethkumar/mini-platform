@@ -68,6 +68,7 @@ vi.mock("../src/live", async (actual) => {
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
     term = { getSelection: () => fixture.selection, getSelectionPosition: () => undefined, cols: 80, rows: 24 };
     lastOutput() { return fixture.output; }
+    last = { entry: null, output: () => null };
     clear() {}
     fullText() { return ""; }
     insert(text: string) { fixture.insert(this.id, text); }
