@@ -9,6 +9,8 @@ import type { Mark } from "./shellint";
 
 /** Commands kept: more than a stretch of work, and less than a list nobody would read. */
 export const KEPT = 100;
+/** How long one reading of a finished command's output is shared. */
+const SHARED_MS = 500;
 
 export class LastCommand {
   readonly log = new CommandLog(KEPT);
@@ -53,11 +55,23 @@ export class LastCommand {
     return s && { text: readOutput(b, s), cut: s.cut };
   }
 
-  /** What it printed, line by line (its last rows); null when that is no longer in the terminal. */
-  lines(e: CmdEntry): { lines: string[]; cut: boolean } | null {
+  /** What was read of the command that ended last, for everyone who asks at its end (the line after a failure, the Editor's errors, a repeat, the Agent's check). */
+  private read: { e: CmdEntry; at: string; until: number; said: { lines: string[]; cut: boolean } } | null = null;
+
+  /** What it printed, line by line (its last rows); null when that is no longer in the terminal. Read only: the same rows go to whoever asks next. */
+  lines(e: CmdEntry): { lines: readonly string[]; cut: boolean } | null {
     const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
-    return s && { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
+    if (!s) return null;
+    // A finished command prints nothing more, so for a moment one reading does for all. Not for long: a screen can be cleared, and what is kept takes room.
+    const at = `${s.from} ${s.to} ${s.endCol} ${s.cut}`, was = this.read, now = Date.now();
+    if (was && was.e === e && was.at === at && now < was.until && !e.running) return was.said;
+    const said = { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
+    this.read = e.running ? null : { e, at, until: now + SHARED_MS, said };
+    clearTimeout(this.letGo);
+    if (this.read) this.letGo = setTimeout(() => { this.read = null; }, SHARED_MS);
+    return said;
   }
+  private letGo: ReturnType<typeof setTimeout> | undefined;
   /** The newest rows of the terminal, line by line, whatever printed them: a watch mode clears its screen, and with it the marks. */
   tail(rows: number): string[] {
     const b = this.term.buffer.normal, to = b.baseY + b.cursorY;

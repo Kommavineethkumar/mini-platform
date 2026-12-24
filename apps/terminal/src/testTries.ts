@@ -24,6 +24,15 @@ interface Batch { from: TestCommand | null; filter: string | null; cwd: string; 
 const windowsPlain: Quote = (word) => (/^[\w@+=:./\\-]+$/.test(word) && !/^[@=]/.test(word) ? word : null);
 const nameOf = (t: FailedTest) => JSON.stringify([t.pkg, t.titles]);
 
+/** What the same lines said of tests before: the line after a failure and the Editor ask about the same finished run. */
+const known = new WeakMap<readonly string[], { command: string | null; cwd: string; run: TestRunFound | null }>();
+/** Each gets tests of its own, because `ended` fills in where they are. */
+function testsIn(lines: readonly string[], e: TestEntry): TestRunFound | null {
+  let was = known.get(lines);
+  if (!was || was.command !== e.command || was.cwd !== e.cwd) known.set(lines, was = { command: e.command, cwd: e.cwd, run: findTests(lines, e) });
+  return was.run && { ...was.run, tests: was.run.tests.map((t) => ({ ...t })) };
+}
+
 export class TestTries {
   private batch: Batch | null = null;
   constructor(private readonly quote: Quote = platformKind() === "windows" ? windowsPlain : quoteWord) {}
@@ -44,7 +53,7 @@ export class TestTries {
       const go = n === null && /^go test\b/.test(e.command ?? "") && !lines.some((l) => /no tests to run|no test files/.test(l));
       return tests.length && tests.length === was.tests.length && (go || (n ?? 0) >= tests.length) ? { run: null, again: null, passed: tests, left: null } : null;
     }
-    const run = findTests(lines, e);
+    const run = testsIn(lines, e);
     if (!run) return null;
     // Run by package, Go still prints a bare name: the folder is the one it was found in before.
     if (asked && was) for (const t of run.tests) if (t.path === null) t.path = was.tests.find((x) => nameOf(x) === nameOf(t) && x.file === t.file)?.path ?? null;
