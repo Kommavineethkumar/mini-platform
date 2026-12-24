@@ -78,6 +78,7 @@
 .pj-env-more:hover { background: var(--hover); color: var(--accent-text); }
 
 /* ---- its things */
+.pj-pickup { margin: 0 var(--sp-2) var(--sp-05); }
 .pj-list { animation: pj-in var(--dur-med, 220ms) var(--ease); }
 .pj-list[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
 @keyframes pj-in { from { opacity: 0; transform: translateY(6px); } }
@@ -131,6 +132,8 @@
 .pj-pickl { max-height: 340px; overflow-y: auto; padding: var(--sp-1); }
 .pj-pick { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: max(30px, var(--hit, 28px)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; }
 .pj-pick .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Where a file is and what opens it: it gives way to the name, and is on the row's title in full. */
+.pj-where { flex: 0 1 auto; max-width: 45%; overflow: hidden; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; text-overflow: ellipsis; }
 .pj-pick:hover, .pj-pick:focus-visible { background: var(--hover); }
 .pj-pick > svg { flex: none; color: var(--accent); }
 
@@ -142,3 +145,11 @@
 
 :root[data-motion="reduced"] .pj-list { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pj-list { animation: none; } }
+
+/* ---- what can be made in the project: in the panel that adds things, and in a project with nothing in it, on the sidebar's own colours */
+.pj-make { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2) var(--sp-2); }
+.pj-make > button { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.pj-make > button:hover { background: var(--press); }
+.pj-empty .pj-make { padding: 0; }
+.pj-empty .pj-make > button { background: var(--sb-fill2); color: var(--sb-label); }
+.pj-empty .pj-make > button:hover { background: var(--accent-fill); color: var(--on-accent); }

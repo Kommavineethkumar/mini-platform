@@ -6,13 +6,14 @@ import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon, launcherApps } from "../../state/launcher";
 import { labProjects } from "../../state/labSignals";
-import { searchWorkspace } from "../../state/crossSearch";
-import { byId, canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor, type ProjectItem } from "../../state/projects";
-import { FIND_KINDS, itemOfHit } from "../../state/projectSearch";
+import { searchWorkspace, type CrossHit } from "../../state/crossSearch";
+import { byId, canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor } from "../../state/projects";
+import { FIND_KINDS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
 import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { MakeNew, makesFor } from "./ProjectMake";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
@@ -32,11 +33,11 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {!onAbout && <MenuItem icon="popout" onClick={run(() => enterProject(p.id))}>Open</MenuItem>}
       {!p.team && <MenuItem icon="edit" onClick={run(() => { if (currentProject.peek()?.id !== p.id) enterProject(p.id); renamingProject.value = p.id; })}>Rename…</MenuItem>}
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
-      {p.team && <MenuItem icon="flag" sub="Its board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
+      {p.team && <MenuItem icon="flag" sub="Board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
       {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}
-      {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
+      {pages && pages.closed > 0 && <MenuItem icon="history" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
       {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
       <MenuSep />
       <fieldset class="pj-colors" aria-label="Colour">
@@ -62,7 +63,7 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
   const close = () => { projectPick.value = null; };
   const list = projects.value;
   const can = rows.filter(canHold);
-  const what = rows.length === 1 ? rows[0]?.title : `${rows.length} tabs`;
+  const what = rows.length === 1 ? rows[0]?.title : `${rows.length} ${rows.every((e) => e.kind === "tab") ? "tabs" : "items"}`;
   return (
     <Popover x={x} y={y} width={244} onClose={close} label={`Projects for ${what}`}>
       <div class="sb-mh">{can.length ? "Add to project" : "This can't go in a project"}</div>
@@ -82,8 +83,8 @@ const ADD_ROWS = 30;
 const ADD_APPS = 6;
 
 /** Things of the workspace that are not open, by words: notes, chats, files, tasks, bookmarks and pages visited. */
-function useFound(q: string): { items: ProjectItem[]; busy: boolean } {
-  const [found, setFound] = useState<{ q: string; items: ProjectItem[] }>({ q: "", items: [] });
+function useFound(q: string): { hits: CrossHit[]; busy: boolean } {
+  const [found, setFound] = useState<{ q: string; hits: CrossHit[] }>({ q: "", hits: [] });
   const actions = useRef<Promise<ActionInfo[]> | null>(null);
   const query = q.trim();
   useEffect(() => {
@@ -92,12 +93,12 @@ function useFound(q: string): { items: ProjectItem[]; busy: boolean } {
     const t = setTimeout(() => {
       actions.current ??= api.actions().catch(() => []);
       void actions.current.then((list) => searchWorkspace(query, list, api.invoke, activeContext.peek(), FIND_KINDS)).then((r) => {
-        if (live) setFound({ q: query, items: r.hits.flatMap((h) => itemOfHit(h, Date.now()) ?? []) });
-      }).catch(() => { if (live) setFound({ q: query, items: [] }); });
+        if (live) setFound({ q: query, hits: r.hits });
+      }).catch(() => { if (live) setFound({ q: query, hits: [] }); });
     }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [query]);
-  return query.length < 2 ? { items: [], busy: false } : { items: found.items, busy: found.q !== query };
+  return query.length < 2 ? { hits: [], busy: false } : { hits: found.hits, busy: found.q !== query };
 }
 
 /** Add what is open, anything the workspace has, and apps, to a project. It stays open, so several can be added one after another. */
@@ -111,14 +112,17 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
   const hit = (s: string) => words.every((w) => s.toLowerCase().includes(w));
   const now = new Map(entries.value.map((e) => [keyOf(e), e] as const));
   const rows = order.flatMap((k) => now.get(k) ?? []).filter((e) => hit(`${e.title} ${e.url ?? ""} ${appName(e.appId)}`)).slice(0, ADD_ROWS);
-  const { items, busy } = useFound(q);
-  // One that is open is in the list above already.
-  const closed = items.filter((i) => !now.has(itemKey(i)) && !rows.some((e) => e.kind === "tab" && holds({ items: [i] }, e)));
+  const { hits, busy } = useFound(q);
+  // One that is open is in the list above already, a file under whichever app has it open.
+  const above = new Set(rows.map(pathOf).filter(Boolean));
+  const closed = itemsOfHits(hits, p, Date.now()).filter((i) => !now.has(itemKey(i)) && !above.has(pathOf(i)) && !rows.some((e) => holds({ items: [i] }, e)));
   const apps = launcherApps.value.filter((a) => hit(a.manifest.name)).slice(0, words.length ? ADD_ROWS : ADD_APPS);
+  const makes = makesFor(p).filter((m) => hit(`${m.label} ${m.app.manifest.name}`));
   return (
     <Popover x={at.x} y={at.y} width={288} onClose={onClose} label={`Add to ${p.name}`} role="dialog">
-      <div class="pj-find"><Icon name="search" size={13} /><input type="text" placeholder="Find a page, note, chat or app" aria-label={`Find something to add to ${p.name}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></div>
+      <div class="pj-find"><Icon name="search" size={13} /><input type="text" placeholder="Find a page, note, file or app" aria-label={`Find something to add to ${p.name}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></div>
       <div class="pj-pickl">
+        {makes.length > 0 && <><div class="sb-mh">Make new</div><MakeNew p={p} makes={makes} onMake={onClose} /></>}
         {rows.length > 0 && <div class="sb-mh">Open and recent</div>}
         {rows.map((e) => {
           const on = holds(p, e);
@@ -130,10 +134,10 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
         })}
         {closed.length > 0 && <div class="sb-mh">Not open</div>}
         {closed.map((i) => {
-          const on = hasItem(p, i);
+          const on = hasItem(p, i), where = fileWords(i, appName);
           return (
-            <button key={itemKey(i)} type="button" class="pj-pick" aria-pressed={on} title={[i.title, i.url].filter(Boolean).join("\n")} onClick={() => { if (on) removeFromProject(p.id, new Set(p.items.filter((x) => hasItem({ items: [x] }, i)).map(itemKey))); else addFound(p.id, [i]); }}>
-              <EntryIcon e={{ appId: i.appId, id: i.id, kind: i.kind, title: i.title }} /><span class="t">{i.title}</span>{on && <Icon name="check" size={13} />}
+            <button key={itemKey(i)} type="button" class="pj-pick" aria-pressed={on} title={[i.title, i.url ?? where].filter(Boolean).join("\n")} onClick={() => { if (on) removeFromProject(p.id, new Set(p.items.filter((x) => hasItem({ items: [x] }, i)).map(itemKey))); else addFound(p.id, [i]); }}>
+              <EntryIcon e={{ appId: i.appId, id: i.id, kind: i.kind, title: i.title }} /><span class="t">{i.title}</span>{where && <span class="pj-where">{where}</span>}{on && <Icon name="check" size={13} />}
             </button>
           );
         })}
@@ -146,7 +150,7 @@ export function AddThings({ at, onClose }: { at: PanelAt; onClose: () => void })
             </button>
           );
         })}
-        {!rows.length && !apps.length && !closed.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
+        {!rows.length && !apps.length && !closed.length && !makes.length && <p class="pj-cant" role="status">{busy ? "Looking…" : "Nothing here has those words."}</p>}
       </div>
     </Popover>
   );

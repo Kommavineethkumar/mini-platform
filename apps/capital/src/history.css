@@ -3,18 +3,19 @@
 .ch-hist-search { position: relative; max-width: 420px; }
 .ch-hist-search .inp { border-radius: var(--r-pill); padding-left: var(--sp-8); padding-right: var(--sp-8); }
 .ch-hist-search-icon { position: absolute; left: var(--sp-3); top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); pointer-events: none; }
-.ch-hist-key { position: absolute; right: var(--sp-3); top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); font-size: var(--fs-meta); pointer-events: none; }
-.ch-hist-day { display: flex; align-items: baseline; margin: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.ch-hist-day-count { margin-left: var(--sp-2); color: var(--faint); font-weight: normal; }
-.ch-hist-cat { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
-.ch-hist-summary { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
+.ch-hist-key { position: absolute; right: var(--sp-3); top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); font-size: var(--fs-meta); pointer-events: none; }
+.ch-hist-day { display: flex; align-items: baseline; margin: var(--sp-4) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.ch-hist-day-count { margin-left: var(--sp-2); color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.ch-hist-cat { display: inline-block; margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+.ch-hist-summary { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .ch-hist-summary strong { color: var(--ink); font-weight: var(--fw-semibold); }
-.ch-hist-found { display: flex; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ch-hist-found { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ch-hist-hit { background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit; border-radius: var(--r-2xs); }
 /* The days are parts of one list, not cards of their own. */
 section.ch-hist-group { margin: 0; padding: var(--sp-2) 0; border-radius: 0; border-top: 1px solid var(--hair); background: none; box-shadow: none; }
 .ch-hist-group > .ch-hist-day { margin: 0; align-items: center; min-height: var(--hit-sm); color: var(--ink); }
-.ch-hist-toggle { margin-left: auto; margin-right: calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; box-shadow: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: normal; cursor: pointer; }
+.ch-hist-toggle { margin-left: auto; margin-right: calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; box-shadow: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-regular); cursor: pointer; }
 .ch-hist-toggle:hover { color: var(--ink); }
 .ch-hist-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ch-hist-group article > p { margin-bottom: 0; }
+.ch-hist-group article > p + p { margin-top: var(--sp-05); }

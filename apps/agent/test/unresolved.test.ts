@@ -72,7 +72,7 @@ describe("what a run tried to change and did not", () => {
   });
 
   it("names the first few in the notice and counts the rest", () => {
-    expect(unresolvedNotice(["A (denied)", "B (failed)"])).toBe("Did not happen in this run: A (denied), B (failed). Check the reply against this.");
+    expect(unresolvedNotice(["A (denied)", "B (failed)"])).toBe("This was not done: A (not allowed), B (failed). If the answer says otherwise, go by this.");
     expect(unresolvedNotice(["a", "b", "c"], 2)).toContain("a, b and 1 more.");
   });
 
@@ -80,8 +80,8 @@ describe("what a run tried to change and did not", () => {
     const steps = [step("mail.send.v1", "denied"), step("browser.click.v1", "ok", { unsettled: true })];
     const labels = unresolvedLabels(unresolvedSteps(steps, readOnly));
     expect(labels).toEqual(["mail.send.v1 (denied)", "browser.click.v1 (outcome unknown)"]);
-    expect(unresolvedNotice(labels)).toBe("Did not happen in this run: mail.send.v1 (denied). Not confirmed, it may still take effect: browser.click.v1 (outcome unknown). Check the reply against this.");
-    expect(unresolvedNotice(["browser.click.v1 (outcome unknown)"])).toBe("Not confirmed, it may still take effect: browser.click.v1 (outcome unknown). Check the reply against this.");
+    expect(unresolvedNotice(labels)).toBe("This was not done: mail.send.v1 (not allowed). Not confirmed, it may still take effect: browser.click.v1 (outcome unknown). If the answer says otherwise, go by this.");
+    expect(unresolvedNotice(["browser.click.v1 (outcome unknown)"])).toBe("Not confirmed, it may still take effect: browser.click.v1 (outcome unknown). If the answer says otherwise, go by this.");
   });
 
   it("leaves out an unknown outcome that a later plain success of the same action followed", () => {
@@ -172,7 +172,7 @@ describe("a run that ends after a change did not happen", () => {
     const r = await runTurn(p, { text: "Delete /x", options: opts() });
     expect(r.run.status).toBe("done");
     expect(r.run.unresolved).toEqual(["files.remove.v1 (denied)"]);
-    expect(notices(r.run).join("\n")).toContain("Did not happen in this run: files.remove.v1 (denied).");
+    expect(notices(r.run).join("\n")).toContain("This was not done: files.remove.v1 (not allowed).");
     expect(r.text).toBe("Done, I deleted the file.");
   });
 
@@ -223,15 +223,17 @@ describe("a run that ends after a change did not happen", () => {
 });
 
 describe("a tool the model named before loading it", () => {
-  it("is told how to load it, not only that it is unknown", async () => {
+  it("has it loaded by naming it, and is told to call it again", async () => {
     const actions = Array.from({ length: 52 }, (_, i) => action(`app${i}.read.v1`));
     const p = new FakePlatform({ actions, script: [[tool("t1", "app7__read__v1", {}), done("tool_use")], [text("I will load it first."), done()]] });
     await runTurn(p, { text: "Read app 7", options: opts() });
     expect(p.invocations).toHaveLength(0);
     const result = toolResults(p.requests[1].messages.at(-1))[0];
     expect(result.isError).toBe(true);
-    expect(String(result.content)).toContain("activate_tools");
-    expect(String(result.content)).toContain("app7");
+    expect(String(result.content)).toMatch(/app7__read__v1.*nothing was done.*call it again/);
+    const names = p.requests[1].tools?.map((t) => t.name) ?? [];
+    expect(names).toContain("app7__read__v1");
+    expect(names).not.toContain("app8__read__v1");
   });
 
   it("is told only that it is unknown when no such tool exists", async () => {
@@ -239,7 +241,7 @@ describe("a tool the model named before loading it", () => {
     await runTurn(p, { text: "x", options: opts() });
     const content = String(toolResults(p.requests[1].messages.at(-1))[0].content);
     expect(content).toContain("Unknown tool");
-    expect(content).not.toContain("activate_tools");
+    expect(content).not.toMatch(/activate_tools|find_tools/);
   });
 });
 
@@ -253,4 +255,12 @@ describe("a run stopped by the step limit", () => {
     expect(r.text).toContain("not finished");
     expect(r.text).toContain("Still open: Write the summary.");
   });
+});
+
+it("tells a request nobody answered from one that was not allowed, in the person's words", () => {
+  const steps = [{ id: "a", kind: "tool", action: "mail.send.v1", title: "Send mail", status: "denied", error: "The request expired before anyone answered.", startedAt: 1 },
+    { id: "b", kind: "tool", action: "files.remove.v1", title: "Delete a file", status: "denied", error: "The person denied it", startedAt: 2 }] as unknown as Step[];
+  const labels = unresolvedLabels(steps);
+  expect(labels).toEqual(["Send mail (no answer in time)", "Delete a file (denied)"]);
+  expect(unresolvedNotice(labels)).toBe("This was not done: Send mail (no answer in time), Delete a file (not allowed). If the answer says otherwise, go by this.");
 });

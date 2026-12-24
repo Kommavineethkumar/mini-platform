@@ -10,6 +10,7 @@ import type { LifecycleInfo } from "@mini/sdk";
 import type { Prefs } from "../src/core";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
+import { setCanAddToProject } from "@mini/kit";
 import * as printEngine from "../src/view/print";
 
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
@@ -134,7 +135,7 @@ describe("Zoom keeps the fits up front", () => {
 });
 
 describe("More keeps the everyday rows and folds the rest behind More…", () => {
-  const ROWS = ["Print", "Present", "Save PDF to Notes", "Notes about this PDF", "Properties", "Keyboard shortcuts"];
+  const ROWS = ["Print", "Present", "Save PDF to Notes", "Where you used this PDF", "Add to a task…", "Properties", "Keyboard shortcuts"];
 
   it.each(ROWS)("%s: hidden at rest, two presses away", async (row) => {
     await press(must(host.querySelector<HTMLElement>('button[aria-label="More"]')));
@@ -206,5 +207,33 @@ describe("the start screen keeps the path field and the shortcuts behind More op
     await press(must(fold.querySelector<HTMLElement>("summary")));
     expect(shown(path())).toBe(true);
     expect(shown(shortcuts())).toBe(true);
+  });
+});
+
+describe("Add to project… (Labs: Projects)", () => {
+  const openMenu = () => press(must(host.querySelector<HTMLElement>('button[aria-label="More"]')));
+  const here = (yes: boolean) => vi.spyOn(must(h.sessions.at(-1)), "inThisWorkspace").mockReturnValue(yes);
+  afterEach(() => act(() => setCanAddToProject(false)));
+
+  it("is in More only while Mini offers it, and asks Mini by the PDF's own row", async () => {
+    here(true);
+    await openMenu();
+    expect(byText("Add to project…")).toBeNull();
+    const said = vi.fn(), real = Object.getOwnPropertyDescriptor(window, "parent");
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: said } });
+    try {
+      await act(() => setCanAddToProject(true));
+      await press(must(byText("Add to project…")));
+    } finally { if (real) Object.defineProperty(window, "parent", real); }
+    expect(said.mock.calls.map((c) => c[0]).filter((m) => m.type === "project.pick")).toMatchObject([{ items: [{ id: "open:papers/long.pdf", title: "Long" }] }]);
+    expect(byText("Add to project…")).toBeNull();
+  });
+
+  it("is not there for a PDF with no place in the workspace", async () => {
+    here(false); // picked from the computer, or left from another workspace
+    await act(() => setCanAddToProject(true));
+    await openMenu();
+    expect(byText("Copy citation")).not.toBeNull();
+    expect(byText("Add to project…")).toBeNull();
   });
 });

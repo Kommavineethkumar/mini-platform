@@ -29,6 +29,12 @@ export interface AgentSettings {
   tokenBudget: number;
   costBudgetUsd?: number;
   modelPrices?: unknown;
+  /** Summaries, the tidy of memory and look-ups run on a cheaper model (core/easy-steps.ts). Off only for an explicit false. */
+  easySteps: boolean;
+  /** A run whose checklist is getting done goes on past `maxSteps` by itself (off by default: it costs more). */
+  goOn: boolean;
+  /** The model for those, `provider::model` or an id; "": Mini picks one. */
+  easyModel: string;
   memory: boolean;
   rememberTasks: boolean;
   suggestSkills: boolean;
@@ -58,6 +64,8 @@ export interface AgentSettings {
   memoryConfig: MemoryConfig;
   /** What the composer starts in: act, plan first, or review. */
   interactionMode: InteractionMode;
+  /** Show a plan before a big job, in chats where the person did not choose (core/plan-first.ts). On by default. */
+  planFirst: boolean;
   /** The model a run switches to when its own keeps failing; empty: none. */
   fallbackModel: string;
   /** Labs: Stain (off by default). Text read from web pages keeps a mark, and a call that would send it says so. */
@@ -121,6 +129,9 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     tokenBudget: Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : DEFAULT_TOKEN_BUDGET,
     costBudgetUsd: Number.isFinite(num(s.costBudgetUsd)) && num(s.costBudgetUsd) >= 0 ? num(s.costBudgetUsd) : undefined,
     modelPrices: s.modelPrices,
+    easySteps: s.easySteps !== false,
+    goOn: s.goOn === true,
+    easyModel: typeof s.easyModel === "string" ? s.easyModel.trim() : "",
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     suggestSkills: s.suggestSkills !== false,
@@ -137,6 +148,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     followUpChoice: s.followUp === "steer" || s.followUp === "queue" ? s.followUp : "ask",
     memoryConfig: readMemoryConfig(s),
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
+    planFirst: s.planFirst !== false,
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
@@ -157,3 +169,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsCompare: compareOn(s),
   };
 }
+
+/** The easy-steps settings as a run takes them (`RunOptions.easySteps`). */
+export const easyOptions = (s: Pick<AgentSettings, "easySteps" | "easyModel">): { easySteps?: { model?: string } } =>
+  s.easySteps ? { easySteps: s.easyModel ? { model: s.easyModel } : {} } : {};

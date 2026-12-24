@@ -15,7 +15,8 @@ type Kind = "var" | "let" | "const" | "assign";
 
 interface Limits { maxSteps: number; maxDepth: number; yieldMs: number }
 
-const BLOCKED = new Set(["constructor", "__proto__", "prototype", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
+/** Names no script may read or set on anything. */
+export const BLOCKED: ReadonlySet<string> = new Set(["constructor", "__proto__", "prototype", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
 const SHORT = Symbol("optional-chain-short-circuit");
 const BREAK = Symbol("break");
 const CONTINUE = Symbol("continue");
@@ -29,6 +30,20 @@ interface RunState { max: number; signal: { aborted: boolean }; lastValue: unkno
 /** What a running task needs: its run and its own call stack. An async function resumed after an `await` gets its own. */
 interface Ctx { run: RunState; stack: CallFrame[] }
 
+/**
+ * What no script may hold, however it came by it: the way to `Function`, and the prototypes the app's own objects share. `member()`
+ * refuses the names; this refuses the things, for when a function of the app's reads a name for a script.
+ */
+// Mini's own worker runtime has no `eval` at all, and a set does not take what is not there.
+const HELD: WeakSet<object> = new WeakSet([
+  globalThis, Object, Reflect, Proxy, Function, Reflect.get(globalThis, "eval"), ...[async () => {}, function* () {}, async function* () {}].map((f) => Object.getPrototypeOf(f).constructor),
+  ...[Object, Function, Array, Map, Set, Promise, RegExp, Date, String, Number, Boolean, Symbol, Error, TypeError, RangeError, ReferenceError, SyntaxError].map((c) => c.prototype),
+].filter((v): v is object => v !== undefined));
+function allowed<T>(v: T): T {
+  if (((typeof v === "object" && v !== null) || typeof v === "function") && HELD.has(v)) throw new TypeError("That is not available in scripts");
+  return v;
+}
+
 const memberKey = (k: unknown): string | number => (typeof k === "number" ? k : String(k));
 
 /** Property read with the sandbox rules applied. */
@@ -36,7 +51,7 @@ function member(obj: unknown, k: unknown): unknown {
   const key = memberKey(k);
   if (obj === null || obj === undefined) throw new TypeError(`Cannot read properties of ${obj} (reading '${String(key)}')`);
   if (typeof key === "string" && BLOCKED.has(key)) throw new TypeError(`"${key}" is not available in scripts`);
-  return (obj as Record<string | number, unknown>)[key];
+  return allowed((obj as Record<string | number, unknown>)[key]);
 }
 
 /**
@@ -187,7 +202,7 @@ export class Interpreter {
   private *callValue(fn: unknown, thisV: unknown, args: unknown[], what: string): Gen<unknown> {
     if (typeof fn !== "function") throw new TypeError(`${what} is not a function`);
     const c = this.closures.get(fn);
-    return c ? yield* this.callClosure(c, thisV, args) : Reflect.apply(fn, thisV, args);
+    return c ? yield* this.callClosure(c, thisV, args) : allowed(Reflect.apply(fn, thisV, args));
   }
 
   private *callClosure(c: Closure, thisV: unknown, args: unknown[]): Gen<unknown> {
@@ -431,7 +446,7 @@ export class Interpreter {
       case "Lit": return e.value;
       case "Id": {
         const b = s.find(e.name);
-        if (b) return b.v;
+        if (b) return allowed(b.v);
         this.at(e.p, s);
         throw new ReferenceError(`${e.name} is not defined`);
       }

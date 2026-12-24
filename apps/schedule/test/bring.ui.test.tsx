@@ -3,11 +3,12 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, click, lab, me, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
+import { asha, ben, button, click, lab, me, openFolds, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
+import { bringKey } from "../src/bring";
 
 // Monday 5 February 2024.
 const on = (d: number, h: number) => new Date(2024, 1, d, h).getTime();
@@ -21,6 +22,7 @@ const openEvent = async (title: string, nth = 0) => {
   const cards = [...root.querySelectorAll<HTMLElement>("button[data-event]")].filter((b) => b.textContent?.includes(title));
   await click(cards[nth], title);
   await settle(5);
+  await openFolds();
 };
 const box = () => document.querySelector<HTMLElement>(".bring");
 const rows = () => [...document.querySelectorAll(".bring-list .bring-row")].map((r) => r.textContent);
@@ -35,9 +37,9 @@ beforeEach(() => {
   setUp(on(5, 7));
   lab.settings = { labsBring: true };
   lab.apps = [{ id: "dev.mini.notes" }, { id: "dev.mini.browser" }, { id: "dev.mini.reader" }];
-  lab.actions = ["notes.search.v1", "notes.list.v1", "browser.tabs.list.v1", "reader.library.list.v1"].map((id) => ({ id }));
+  lab.actions = ["notes.search.v1", "notes.list.v1", "browser.tabs.list.v1", "editor.files.recent.v1"].map((id) => ({ id }));
   lab.call.mockImplementation(async (action) => (action.startsWith("notes.") ? { notes: [{ id: "n1", title: "Launch plan" }, { id: "n2", title: "Old numbers" }] }
-    : action === "browser.tabs.list.v1" ? { tabs: [{ url: "https://a.example/spec", title: "Launch spec" }] } : { documents: [{ path: "papers/launch.pdf", title: "Launch paper" }] }));
+    : action === "browser.tabs.list.v1" ? { tabs: [{ url: "https://a.example/spec", title: "Launch spec" }] } : { files: [{ path: "papers/launch.pdf" }] }));
   lab.shared.rows = [row("a", { title: "Workshop", start: on(6, 9), end: on(6, 11), attendees: [asha, ben] }), row("w", { title: "Standup", start: on(5, 10), end: on(5, 11), repeat: "daily", host: asha, attendees: [me] })];
   lab.mine.rows = [row("a", { title: "Dentist", start: on(7, 9), end: on(7, 10) })];
 });
@@ -63,7 +65,7 @@ it("finds things in the other apps from the keyboard, keeps them for this event 
   await press("Add something to have ready");
   await settle();
   expect(document.activeElement).toBe(field());
-  expect(options().map((o) => o.textContent)).toEqual(["Launch planNotes", "Old numbersNotes", "Launch speca.example", "Launch paperpapers"]);
+  expect(options().map((o) => o.textContent)).toEqual(["Launch planNotes", "Old numbersNotes", "Launch speca.example", "launch.pdfpapers"]);
   await typeIn("launch");
   await key("ArrowDown");
   expect(field().getAttribute("aria-activedescendant")).toBe(options()[1]?.id);
@@ -142,6 +144,19 @@ it("keeps each date of a repeating event, brings a thing every time when asked, 
   await settle();
   expect(rows()).toEqual(["Launch planIn Notes · Every time"]);
   expect(stored("w")?.items).toHaveLength(1);
+});
+
+it("says which note was written in since the last time of a repeating event, and asks only about what is on the list", async () => {
+  lab.actions = [{ id: "notes.get.v1" }];
+  lab.call.mockImplementation(async (_action, input) => { const { id } = input as { id: string }; return { note: { id, updatedAt: id === "n1" ? on(5, 12) : on(5, 9) } }; });
+  lab.kv.set(bringKey(String((lab.shared.scope as { key?: string }).key), "w"), { v: 1, items: [{ id: "x", title: "Launch plan", what: note("n1"), at: 1 }, { id: "y", title: "Old numbers", what: note("n2"), at: 2 }] });
+  await start();
+  // Tuesday's; Monday's ended at eleven.
+  await act(async () => { vi.setSystemTime(on(6, 8)); });
+  await openEvent("Standup", 1);
+  await settle();
+  expect(rows()).toEqual(["Launch planIn Notes · Every time · Changed since last time", "Old numbersIn Notes · Every time"]);
+  expect(lab.call.mock.calls.map(([a, x]) => [a, (x as { id?: string }).id])).toEqual([["notes.get.v1", "n1"], ["notes.get.v1", "n2"]]);
 });
 
 it("keeps an Only me event's things apart from a shared event of the same id, and does not speak of others there", async () => {

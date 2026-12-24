@@ -6,26 +6,26 @@ import { addDays, dateText, dayName, dayTitle } from "./days";
 import { DatesPart } from "./DatesPart";
 import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
-import { AddedBy, AddSection, dots, TypeIcon, type Ticks } from "./parts";
-import { forText, itemEvent, type Day, type Entry, type TripEvent } from "./plan";
+import { AddedBy, AddSection, dots, TypeIcon, useTicks, type Ticks } from "./parts";
+import { forText, itemEvent, sitText, type Day, type Entry, type TripEvent } from "./plan";
 import { useRowStops } from "./rowStops";
 import { useSchedule } from "./schedule";
-import { attempt, moveRows, trips, under, type Desk } from "./shared";
-import type { Made } from "./teamRooms";
+import { attempt, moveRows, sitOut, trips, under, type Desk } from "./shared";
 import { useSteady, useWants, Wants } from "./Wants";
 import type { TripOut } from "./worker";
 
 const MENU = 230;
-type Menu = { x: number; y: number; entry: Entry; days: boolean };
+type Menu = { x: number; y: number; id: string; days: boolean };
 
 /** A stay stands on the plan twice, when it starts and when it ends; anything else keeps its name when it goes to another day. */
 const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?? ""}` : e.id);
 
-function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift }: { entry: Entry; /** For an idea of a shared trip. */ wanted?: { wants?: Ticks<Entry> }; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void }) {
+function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift, onJoin }: { entry: Entry; /** For an idea of a shared trip. */ wanted?: { wants?: Ticks<Entry> }; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void; /** Only for what the person sits out. */ onJoin?: () => void }) {
   const booked = entry.kind === "booking", by = entry.addedBy && <AddedBy name={entry.addedBy} />;
-  const facts = [date, ...(booked ? [entry.open ? "Not booked yet" : "Booking", entry.what, forText(entry), entry.code && `Code ${entry.code}`] : [wanted && entry.addedBy && `Added by ${entry.addedBy}`, entry.note])];
+  const join = onJoin && <span data-col="join"><Button size="sm" label={`Join again: ${entry.text}`} onClick={onJoin}>Join again</Button></span>;
+  const facts = [date, ...(booked ? [entry.open ? "Not booked yet" : "Booking", entry.what, forText(entry), entry.code && `Code ${entry.code}`] : [wanted && entry.addedBy && `Added by ${entry.addedBy}`, sitText(entry), entry.note])];
   return (
-    <li data-id={entry.id} data-flip-key={flipOf(entry)}>
+    <li data-id={entry.id} data-flip-key={flipOf(entry)} data-out={entry.iSitOut ? "" : undefined}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
         lead={timed && <span class="tr-time num">{entry.time ?? ""}</span>} sub={facts.some(Boolean) ? <span class="tr-lines">{dots(...facts)}</span> : undefined}
         aria-keyshortcuts={booked || !onShift ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
@@ -33,22 +33,25 @@ function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift }: { ent
         actions={booked ? <span class="tr-kind"><TypeIcon type={entry.type} /></span>
           : wanted && !onMenu ? <Wants entry={entry} />
           : !onMenu ? by
-          : date ? <span data-col="menu"><Button size="sm" haspopup="menu" label={`Move ${entry.text} to another day`} onClick={(e) => onMenu(e, true)}>Move to…</Button></span>
-          : <span class="tr-menu">{wanted ? <Wants entry={entry} {...wanted} /> : by}<span data-col="menu"><IconButton icon="more" label={`More for ${entry.text}`} haspopup="menu" onClick={(e) => onMenu(e, false)} /></span></span>} />
+          : date ? <span class="tr-menu">{join}<span data-col="menu"><Button size="sm" haspopup="menu" label={`Move ${entry.text} to another day`} onClick={(e) => onMenu(e, true)}>Move to…</Button></span></span>
+          : <span class="tr-menu">{wanted ? <Wants entry={entry} {...wanted} /> : by}{join}<span data-col="menu"><IconButton icon="more" label={`More for ${entry.text}`} haspopup="menu" onClick={(e) => onMenu(e, false)} /></span></span>} />
     </li>
   );
 }
 
 export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; desk: Desk; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, today } = data, { fixed } = desk, ideas = useSteady(data.ideas), wants = useWants(data, desk);
+  const sits = useTicks(data, desk, (e: Entry) => !!e.iSitOut, async (e, on) => {
+    await sitOut(trip.id, e.id, on);
+    if (on) desk.tell(`You sit this out: ${e.text}`, undefined, "Your reminders leave it out. The others still have it."); else desk.tell(`You join again: ${e.text}`);
+  });
   const [menu, setMenu] = useState<Menu | null>(null);
   const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
-  const [editing, setEditing] = useState<Entry | null>(null), made = useRef<Made | undefined>(undefined);
-  const edit = (e: Entry) => { made.current = trips.reading(trip.id, `p.${e.id}`); setEditing(e); };
+  const [editing, setEditing] = useState<Entry | null>(null), all = [...days.flatMap((d) => d.entries), ...outside, ...ideas];
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   useRowStops(box);
-  useListMotion(box, [...days.flatMap((d) => d.entries), ...outside, ...ideas].map(flipOf));
+  useListMotion(box, all.map(flipOf));
   /** Something moved to another day takes the keyboard with it. */
   const moved = useRef<string | null>(null);
   useEffect(() => {
@@ -75,13 +78,17 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
     const to = e.day ? addDays(e.day, by) : by === 1 ? days[0]?.day : undefined;
     return to && inTrip(to) ? to : undefined;
   };
+  /** With a press that is still on its way. */
+  const asPressed = (e: Entry): Entry => (e.kind === "booking" || sits.on(e) === !!e.iSitOut ? e : { ...e, iSitOut: e.iSitOut ? undefined : true });
+  /** For whoever goes, until the day is over. */
+  const maySit = (e: Entry) => e.kind === "item" && !fixed && !!trip.shared?.iGo && !!e.day && e.day >= today;
   const list = (entries: readonly Entry[], dated = false) => entries.length > 0 && (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul role="list" class="tr-card" onKeyDown={moveRows}>
-      {entries.map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined}
+      {entries.map(asPressed).map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined}
         wanted={entries === ideas && trip.shared ? (fixed ? {} : { wants }) : undefined}
-        onOpen={e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => edit(e)} onMenu={fixed ? undefined : (ev, picking) => setMenu({ ...under(ev, MENU), entry: e, days: picking })}
-        onShift={fixed ? undefined : (by) => { const to = beside(e, by); if (to) void move(e, to); }} />)}
+        onOpen={e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => setEditing(e)} onMenu={fixed ? undefined : (ev, picking) => setMenu({ ...under(ev, MENU), id: e.id, days: picking })}
+        onShift={fixed ? undefined : (by) => { const to = beside(e, by); if (to) void move(e, to); }} onJoin={e.iSitOut && maySit(e) ? () => sits.tick(e, false) : undefined} />)}
     </ul>
   );
   const part = (d: Day) => (
@@ -91,7 +98,8 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
 
   const on = trip.status === "now", before = on ? days.filter((d) => d.past) : [];
   const ask = (run: () => void) => () => { setMenu(null); run(); };
-  const at = menu?.entry, timed = plans && at && (at.day ?? "") >= today ? itemEvent(at) : null, next = at && beside(at, 1), back = at?.day ? beside(at, -1) : undefined;
+  // As it is now: a teammate may have changed it since the menu opened.
+  const at = menu ? all.find((e) => e.kind === "item" && e.id === menu.id) : undefined, timed = plans && at && !sits.on(at) && (at.day ?? "") >= today ? itemEvent(at) : null, next = at && beside(at, 1), back = at?.day ? beside(at, -1) : undefined;
   return (
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
@@ -111,16 +119,17 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       {menu && at && (menu.days ? (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`Move ${at.text} to`} onClose={() => setMenu(null)}>
           {days.filter((d) => d.day !== at.day).map((d) => <MenuItem key={d.day} sub={`Day ${d.number}`} onClick={ask(() => void move(at, d.day))}>{d.title}</MenuItem>)}
-          {at.day && <MenuItem onClick={ask(() => void move(at, ""))}>Ideas</MenuItem>}
+          {at.day && <MenuItem key="ideas" onClick={ask(() => void move(at, ""))}>Ideas</MenuItem>}
         </Popover>
       ) : (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
-          <MenuItem icon="edit" onClick={ask(() => edit(at))}>Edit…</MenuItem>
+          <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
           {timed && <MenuItem icon="cal" onClick={ask(() => setEvent(timed))}>Add to Schedule…</MenuItem>}
+          {maySit(at) && !sits.on(at) && <MenuItem icon="x" onClick={ask(() => sits.tick(at, true))}>Sit this out</MenuItem>}
           <MenuSep />
           {next && <MenuItem icon="down" shortcut="Alt+Down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
           {back && <MenuItem icon="up" shortcut="Alt+Up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
-          {days.length > 1 && <MenuItem icon="right" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
+          {days.length > 1 && <MenuItem icon="move" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
           {at.day && <MenuItem icon="star" onClick={ask(() => void move(at, ""))}>Move to Ideas</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
@@ -128,7 +137,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       ))}
       {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
       {editing && <ItemForm entry={editing} days={days} today={today} onClose={() => setEditing(null)} onSave={async (fields) => {
-        const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields }, made.current);
+        const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields }, trips.reading(`p.${editing.id}`, editing));
         setEditing(null);
         await desk.reload();
         desk.tell(`Saved: ${r.item.text}`, r.undo);

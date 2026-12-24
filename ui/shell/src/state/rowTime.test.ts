@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rowSubtitle, rowWhen, SOON_MS, timesOf } from "./rowTime";
+import { leftOffAt, rowSubtitle, rowWhen, SOON_MS, timesOf } from "./rowTime";
 
 const now = new Date(2026, 11, 24, 10, 0).getTime(), MIN = 60_000;
 const at = (start: number, end: number) => rowWhen({ time: { start: now + start * MIN, end: now + end * MIN } }, now);
@@ -24,6 +24,26 @@ describe("when a row takes place", () => {
   });
   it("is over from its last moment on", () => {
     expect(at(-30, 0)).toEqual({ phase: "over", words: "" });
+  });
+});
+
+describe("when a row was left off", () => {
+  const row = (time?: { start: number; end: number }) => ({ appId: "a", id: "x", kind: "item" as const, title: "x", lastActiveAt: now - 7 * 24 * 60 * MIN, ...(time ? { time: { start: now + time.start * MIN, end: now + time.end * MIN } } : {}) });
+  it("is when it was last used without a time, or with one that makes no sense", () => {
+    expect(leftOffAt(row(), now)).toBe(now - 7 * 24 * 60 * MIN);
+    expect(leftOffAt(row({ start: 5, end: 5 }), now)).toBe(now - 7 * 24 * 60 * MIN);
+    expect(leftOffAt({ ...row(), lastActiveAt: undefined, openedAt: 4 }, now)).toBe(4);
+    expect(leftOffAt({ ...row(), lastActiveAt: undefined }, now)).toBeUndefined();
+  });
+  it("is the end of its time once that is over, now while it is on, and nothing before it", () => {
+    expect(leftOffAt(row({ start: -90, end: -60 }), now)).toBe(now - 60 * MIN);
+    expect(leftOffAt(row({ start: -90, end: 0 }), now)).toBe(now);
+    expect(leftOffAt(row({ start: 0, end: 30 }), now)).toBe(now);
+    expect(leftOffAt(row({ start: 1, end: 30 }), now)).toBeUndefined();
+  });
+  it("is never later than a clock that was set back", () => {
+    const e = row({ start: -30, end: -10 });
+    expect([now, now - 20 * MIN, now - 40 * MIN].map((t) => leftOffAt(e, t))).toEqual([now - 10 * MIN, now - 20 * MIN, undefined]);
   });
 });
 

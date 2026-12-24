@@ -65,7 +65,7 @@ function NoOrganisation() {
       <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <Tile icon="org" size={44} radius={12} />
         <div>
-          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
+          <h1 class="t-head" style={{ margin: 0 }}>You are not in an organisation yet</h1>
           <p class="muted" style={{ fontSize: "var(--pt-fs-body)", margin: "var(--sp-2) 0 0" }}>
             An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
           </p>
@@ -73,7 +73,7 @@ function NoOrganisation() {
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
         </div>
-        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
+        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Join an organisation.</p>
         {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
         <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
@@ -200,7 +200,9 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   // Admin and operator items sit behind one Admin row, closed until opened (remembered) or until something there needs
   // the person: a count waits on one of them, or the open page is one of them.
   const inAdmin = !!item && isAdminItem(item);
-  const adminCount = nav.filter(isAdminItem).reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  // Approvals already counts the devices and catalog requests that Devices and Apps say again, so they are not added twice.
+  const elsewhere = nav.filter((n) => isAdminItem(n) && n.id !== "approvals").reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  const adminCount = Math.max(badge("approvals"), elsewhere);
   const [adminOpen, toggleAdmin] = useFold(ADMIN_FOLD, inAdmin || adminCount > 0, s.nav.section);
   const hasAdmin = nav.some(isAdminItem);
   const whereLabel = useCallback((g: NavItem["group"]) => groupLabel(g, s.org.name), [s.org.name]);
@@ -243,7 +245,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<><OrgHeader s={s} />{find}</>}
           tail={hasAdmin ? (
             <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
-              badge={itemBadge} onOpen={openItem} />
+              badge={itemBadge} total={adminCount} onOpen={openItem} />
           ) : undefined}
           footer={s.liveOn ? (
             <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
@@ -359,7 +361,7 @@ export function OrgMark({ s, size = 34 }: { s: Session; size?: number }) {
   if (logo && /^\s*<svg[\s>]/i.test(logo)) {
     return <img alt="" width={size} height={size} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo)}`} style={{ borderRadius: 9, flex: "none", objectFit: "contain", background: "var(--raised)", boxShadow: "var(--pill-shadow)" }} />;
   }
-  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 650, fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: "var(--fw-semibold)", fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
 }
 
 function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
@@ -378,11 +380,11 @@ function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left + 6, y: r.bottom + 4 }); }}
         style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", margin: "var(--sp-25) var(--sp-2) var(--sp-05)", padding: "var(--sp-15) var(--sp-15)", border: 0, borderRadius: "var(--r-lg)", background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
         <OrgMark s={s} />
-        <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-          <span style={{ display: "block", fontWeight: 650, fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
+        <span style={{ flex: 1, minWidth: 0, lineHeight: "var(--lh-tight)" }}>
+          <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
           <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
         </span>
-        {many && <Icon name="down" size={13} color="var(--muted)" />}
+        {many && <Icon name="down" size={14} color="var(--muted)" />}
       </button>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label="Organisations">

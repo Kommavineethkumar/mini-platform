@@ -50,7 +50,6 @@ beforeEach(() => {
   root.className = "mini-vibrant";
   delete root.dataset.transparency;
   delete root.dataset.contrast;
-  root.style.removeProperty("--card-right");
   media([]);
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ""; root.className = ""; });
@@ -91,17 +90,19 @@ describe("planeIsSolid", () => {
 });
 
 describe("trackPlane", () => {
+  /** On the shell, not the root (restyleCost.test.ts). */
+  const cardRight = () => { expect(root.style.getPropertyValue("--card-right")).toBe(""); return document.querySelector<HTMLElement>(".shell")?.style.getPropertyValue("--card-right"); };
   it("marks the pane and host, sets --card-right to width plus seam, tells the frame, and puts everything back", () => {
     const { pane, host, post } = setup(400);
     const stop = trackPlane(pane, 12, "f1");
     expect(pane.hasAttribute("data-plane")).toBe(true);
     expect(host.hasAttribute("data-plane")).toBe(true);
-    expect(root.style.getPropertyValue("--card-right")).toBe("412px");
+    expect(cardRight()).toBe("412px");
     expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: false }, "*");
     stop();
     expect(pane.hasAttribute("data-plane")).toBe(false);
     expect(host.hasAttribute("data-plane")).toBe(false);
-    expect(root.style.getPropertyValue("--card-right")).toBe("");
+    expect(cardRight()).toBe("");
     expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
   });
   it("stays solid (no marks, no variable) when the plane is not translucent", () => {
@@ -109,7 +110,7 @@ describe("trackPlane", () => {
     const { pane, post } = setup();
     const stop = trackPlane(pane, 12, "f1");
     expect(pane.hasAttribute("data-plane")).toBe(false);
-    expect(root.style.getPropertyValue("--card-right")).toBe("");
+    expect(cardRight()).toBe("");
     expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
     stop();
   });

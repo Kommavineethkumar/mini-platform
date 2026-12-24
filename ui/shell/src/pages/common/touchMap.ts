@@ -5,6 +5,7 @@ import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
 import { CONSENT_ID } from "@mini/types/topbarActivities";
+import { appNameFromId } from "@mini/types/appNames";
 
 // The tile table is shared with the Portal's listing review (sdk/types/touchAreas.ts), so both draw the same map.
 import { TOUCH_AREAS, type TouchTileDef } from "@mini/types/touchAreas";
@@ -25,6 +26,8 @@ export interface TouchLine {
   change?: "new" | "wider";
   /** An update review: the installed version asked for it and this one does not (drawn out of reach, marked Dropped). */
   dropped?: boolean;
+  /** An update, when the installed version's asks are known: whether that version asked for this too. */
+  had?: boolean;
   autoGranted?: boolean;
   perUse?: boolean;
   /**
@@ -49,6 +52,8 @@ export interface TouchTile extends TouchTileDef {
   autoGranted: boolean;
   perUse: boolean;
   reason?: string;
+  /** The exact action ids behind the words, for the tip. */
+  actions?: string[];
   info: CapInfo;
   /** The asked-for line, when there is one. */
   asked: boolean;
@@ -71,8 +76,35 @@ export function deviceWords(info: CapInfo, platform: string | undefined): CapInf
 /** The consent line of an app that shows top bar alerts is not in the catalogue, so its raw id was drawn as a name. */
 const named = (info: CapInfo): CapInfo => (info.id === CONSENT_ID ? { ...info, title: "Top bar alerts", sentence: "Show alerts in the top bar when something happens", sensitive: false } : info);
 
+/** The actions of other apps a line is held to, or none when it may use any. */
+export const namedActions = (l: Pick<TouchLine, "id" | "constraints"> | undefined): string[] => {
+  const only = l?.id === "actions.invoke" ? (l.constraints as { actions?: unknown } | null | undefined)?.actions : undefined;
+  return Array.isArray(only) ? only.filter((a): a is string => typeof a === "string" && a.length > 0) : [];
+};
+
+/**
+ * The same actions by the app each belongs to: "Use only some actions of Spending (add, linked)". Every app is named, however many
+ * there are; with more than a few actions they are counted. The exact ids stay in the tile's tip.
+ */
+export function actionWords(ids: readonly string[]): string {
+  const byApp = new Map<string, string[]>();
+  for (const id of ids) {
+    const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
+    const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
+    byApp.set(name, [...(byApp.get(name) ?? []), rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any"]);
+  }
+  const few = ids.length <= 6;
+  const each = [...byApp].map(([name, acts]) => `${name} (${few ? acts.join(", ") : acts.length})`);
+  return `Use only ${ids.length === 1 ? "this action" : few ? "these actions" : `${ids.length} actions`} of other apps: ${andList(each)}`;
+}
+
+const narrowed = (info: CapInfo, l: TouchLine | undefined): CapInfo => {
+  const ids = namedActions(l);
+  return ids.length ? { ...info, sentence: actionWords(ids) } : info;
+};
+
 const infoFor = (l: TouchLine | undefined, id: string): CapInfo =>
-  deviceWords(named(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {})), mini()?.platform);
+  deviceWords(narrowed(named(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {})), l), mini()?.platform);
 
 /** Every fixed tile, each lit, off or dim for these lines; asked-for capabilities with no tile go under "Other". */
 export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
@@ -84,7 +116,7 @@ export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
     const info = infoFor(l, d.id);
     const state: TileState = !l ? "dim" : l.on ? "lit" : "off";
     const isNew = Boolean(l?.isNew);
-    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l), since: state === "lit" && !isNew && l?.since ? l.since : undefined };
+    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, ...(namedActions(l).length ? { actions: namedActions(l) } : {}), info, asked: Boolean(l), since: state === "lit" && !isNew && l?.since ? l.since : undefined };
   };
   const areas: TouchArea[] = TOUCH_AREAS.map((a) => ({ id: a.id, name: a.name, tiles: a.tiles.map(tile) }));
   const other = lines.filter((l) => !KNOWN.has(l.id) && !l.dropped);
@@ -99,7 +131,7 @@ export type MapMode = "review" | "installed" | "across";
 export function tileStatus(t: TouchTile, mode: MapMode): string {
   if (t.state === "dim") return t.dropped ? "Out of reach. This version no longer asks for it." : "Out of reach.";
   const parts: string[] = [];
-  if (t.state === "off") parts.push("Off: it will not get this.");
+  if (t.state === "off") parts.push(mode === "installed" ? "Not allowed. Press to allow it." : "Off: it will not get this.");
   if (t.amber) parts.push("Sensitive.");
   if (t.wider) parts.push("Reaches further in this update.");
   else if (t.isNew) parts.push("New in this update.");
@@ -137,6 +169,20 @@ export function heldLines(asked: readonly CapabilityRequest[], grants: readonly 
   return lines;
 }
 
+/**
+ * What the installed version asks for and may not use now (declined in a review, or revoked), as off tiles on its page's map:
+ * a press there allows it. `held` are the map's lit lines. An area with no fixed tile is not drawn while it is off, as before:
+ * its row in the table has Allow, and the line for a stopped widget (library/areasNote.ts) names it with Restore access.
+ */
+export function notAllowedLines(asked: readonly CapabilityRequest[], held: readonly TouchLine[], notAllowed: readonly string[]): TouchLine[] {
+  const lit = new Set(held.map((l) => l.id));
+  const fixed = new Set<string>(TOUCH_AREAS.flatMap((a) => a.tiles.map((t) => t.id)));
+  return notAllowed.filter((id) => !lit.has(id) && fixed.has(id)).map((id) => {
+    const c = asked.find((x) => x.id === id);
+    return { id, constraints: c ? constraintsOf(c) : undefined, reason: c?.reason, on: false };
+  });
+}
+
 /** Capabilities the host grants without asking (`AUTO_GRANTED` in mini-contract). */
 export const AUTO_GRANTED: ReadonlySet<string> = new Set(["storage.kv", "storage.docs", "notify", "shell.sidebar"]);
 
@@ -158,11 +204,16 @@ export function withDropped(lines: readonly TouchLine[], previous?: readonly str
   if (!previous) return [...lines];
   const asked = new Set(lines.map((l) => l.id));
   const gone = [...new Set(previous)].filter((id) => !asked.has(id) && id !== "shell.sidebar");
-  return [...lines, ...gone.map((id) => ({ id, on: false, dropped: true }))];
+  const before = new Set(previous);
+  return [...lines.map((l) => ({ ...l, had: before.has(l.id) })), ...gone.map((id) => ({ id, on: false, dropped: true }))];
 }
 
-/** What an update changes, by tile name: new access, access that reaches further, what it keeps, what it no longer asks. */
-export interface UpdateDiff { added: string[]; wider: string[]; kept: string[]; dropped: string[] }
+/**
+ * What an update changes, by tile name: new access, access that reaches further, what the installed version asked for too, what
+ * it no longer asks, and what it asks for the first time that Mini gives every app (`automatic`: nothing to decide, but the
+ * installed version never asked for it, and the sentence must not say it did).
+ */
+export interface UpdateDiff { added: string[]; wider: string[]; kept: string[]; dropped: string[]; automatic?: string[] }
 
 export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
   const d: UpdateDiff = { added: [], wider: [], kept: [], dropped: [] };
@@ -171,7 +222,9 @@ export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
     if (l.dropped) d.dropped.push(name);
     else if (l.isNew && l.change === "wider") d.wider.push(name);
     else if (l.isNew) d.added.push(name);
-    else d.kept.push(name);
+    else if (l.had !== false) d.kept.push(name);
+    else if (l.autoGranted) d.automatic = [...(d.automatic ?? []), name];
+    else d.added.push(name);
   }
   return d;
 }
@@ -192,6 +245,7 @@ export function diffSentences(d: UpdateDiff, to: string, from?: string): string[
   if (d.added.length) out.push(`${v}adds ${andList(d.added)}.`);
   if (d.wider.length) out.push(`${andList(d.wider)} ${d.wider.length === 1 ? "reaches" : "reach"} further than before.`);
   if (!d.added.length && !d.wider.length) out.push(`${v}asks for nothing new.`);
+  if (d.automatic?.length) out.push(`It also uses ${andList(d.automatic)}, which every app may use.`);
   if (d.kept.length) out.push(`${from ? `${from} already asked for` : "It already asked for"} ${andList(d.kept)}.`);
   if (d.dropped.length) out.push(`It no longer asks for ${andList(d.dropped)}.`);
   return out;
@@ -206,7 +260,7 @@ export function keepCurrentText(from: string | undefined, to: string, stays: boo
 /** The ready screen's line on what a just-installed app can reach, by tile name. */
 export function reachSentence(ids: readonly string[]): string {
   const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => inSentence(tileName(id)));
-  return names.length ? `It can reach ${andList(names)}. Nothing else.` : "It reaches nothing outside itself.";
+  return names.length ? `It can reach ${andList(names)}, and nothing else.` : "It reaches nothing outside itself.";
 }
 
 // ---------------------------------------------------------------- a listing (LIB-02, round twenty-four)
@@ -324,7 +378,7 @@ export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revok
 }
 
 /** What an app's settings say once their Revoke struck a grant through the Trust ledger (round two hundred and sixty-two). */
-export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from the Trust ledger for 30 days.";
+export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from What you've allowed for 30 days.";
 
 /**
  * Revoke what a lit tile holds. Restorable grants go through the Trust ledger (a 30-day tombstone on the host); the rest,

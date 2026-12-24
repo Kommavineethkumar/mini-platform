@@ -17,6 +17,7 @@ import { writeVcard } from "../core/vcard";
 import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine } from "../types";
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
+import { useAgentRow } from "./AgentRow";
 import { ComingUp, COMING_DAYS, SoonSaid } from "./ComingUp";
 import { copyText, saveFile } from "./device";
 import { saysPicture } from "./drawPhoto";
@@ -29,13 +30,14 @@ import { OrderRows, orderSaid } from "./OrderRows";
 import { type ListHandle, PeopleList } from "./PeopleList";
 import type { Form } from "./PersonFields";
 import { PersonPage } from "./PersonPage";
-import { changePhoto, fileWithPhotos } from "./photos";
+import { changePhoto, fileWithPhotos, pictureOf, showPhoto } from "./photos";
 import { RecentChanges } from "./RecentChanges";
 import { SamePeople } from "./SamePeople";
 import { leftSaid, OnlyChip, OnlyEmpty, ToComplete } from "./ToComplete";
 import { useWhileShown } from "./useWhileShown";
 import { type CopyKind, copiedSaid, formWithTag, oneEach, taggedSaid } from "./several";
 import { SeveralPeople } from "./SeveralPeople";
+import { type ListRead, PASTED } from "../core/list";
 import { useArrivals } from "./useArrivals";
 import { usePicks } from "./usePicks";
 import { groupPeople, knownTags, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
@@ -48,8 +50,8 @@ const SOON = 14;
 type Place =
   | { at: "none" } | { at: "coming" } | { at: "add" } | { at: "same" } | { at: "complete" }
   | { at: "person"; id: string }
-  /** `there`: they come from Keep in touch, which holds this many. */
-  | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan; there?: number };
+  /** `there`: they come from Keep in touch, which holds this many. `list`: from a pasted text, which `kept` lets go of. */
+  | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan; there?: number; list?: { count: number; kept: () => void } };
 
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 /** Only pictures are held. A window that does not say what is held before it is dropped answers no. */
@@ -206,6 +208,8 @@ export function App() {
   };
   /** Back to the person who was open before, or to the list. Focus goes where the person came from. */
   const close = (toList?: boolean) => {
+    // The look of a pasted list was one step on from the box, which still has the text.
+    if (place.at === "import" && place.list && !toList) { setPlace({ at: "add" }); return; }
     const was = place.at, id = left.current.person;
     const stay = !toList && was !== "person" && !narrow && id && now.current.people.some((c) => c.id === id);
     setPlace(stay ? { at: "person", id } : { at: "none" });
@@ -257,16 +261,18 @@ export function App() {
   const say = (text: string, o: { change?: Change; sub?: string; icon?: string; kind?: StackToast["kind"]; actions?: StackToast["actions"] } = {}) => {
     const id = ++seq.current, change = o.change?.id;
     setToasts((t) => [...t.slice(-3), { id, text, kind: o.kind ?? "neutral", icon: o.icon ?? (o.kind === "warn" || o.kind === "danger" ? "warn" : "check"), duration: 8000, ...(o.sub ? { sub: o.sub } : {}), ...(change ? { change } : {}),
-      ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions } : {}) }]);
+      ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions.map((a) => (a.label === "Undo" ? { ...a, run: () => { setToasts((now) => now.filter((x) => x.id !== id)); return a.run(); } } : a)) } : {}) }]);
     return id;
   };
+  const agentRow = useAgentRow(() => setMenu(null), say);
   const planOf = (read: FileRead): ImportPlan => planImport(read.drafts, now.current.people, (id) => now.current.connected(id).map((c) => c.name));
   const sent = useArrivals({
-    ready: ready && people !== null, onAdd: place.at === "add" && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding,
-    openAdd: () => open({ at: "add" }), openFile: (fileName, read) => open({ at: "import", fileName, read, plan: planOf(read) }),
+    ready: ready && people !== null, onAdd: place.at === "add" && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding, today,
+    openList: (list, kept) => lookOver(list, kept), openAdd: () => open({ at: "add" }), openFile: (fileName, read) => open({ at: "import", fileName, read, plan: planOf(read) }),
     warn: (text) => say(text, { kind: "warn" }), startedOver: (undone) => say("Started over with the new text", { actions: [{ label: "Undo", run: undone }] }),
   });
   acts.current = { follow, arrive: sent.arrive };
+  const lookOver = ({ read, count }: ListRead, kept: () => void) => open({ at: "import", fileName: PASTED, read, plan: planOf(read), list: { count, kept } });
   const undo = async (change: Change) => {
     try {
       const r = await call("people.undo.v1", { change: change.id });
@@ -281,18 +287,20 @@ export function App() {
 
   // ---- writing
   const put = (c: Contact) => setPeople((was) => { const list = was ?? []; return list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]; });
-  const saveContact = async (next: Draft & { id: string }, said: string, anyway?: boolean) => {
+  const saveContact = async (next: Draft & { id: string }, said: string, anyway?: boolean, o: { photo?: string; sub?: string } = {}) => {
     let was = now.current.people.find((c) => c.id === next.id)?.updatedAt;
     if (anyway) was = (await load())?.find((c) => c.id === next.id)?.updatedAt;
     const before = going.current;
-    const r = await call("people.save.v1", { contact: next, ...(was === undefined ? {} : { was }) });
+    const r = await call("people.save.v1", { contact: next, ...(was === undefined ? {} : { was }), ...(o.photo ? { photo: o.photo } : {}) });
+    showPhoto(r.contact.photo, o.photo);
     put(r.contact);
-    const sub = goOn(r.contact, before);
+    const sub = o.sub ?? goOn(r.contact, before);
     say(said, { change: r.change, ...(sub ? { sub } : {}) });
   };
   const add = async (draft: Draft, card: HTMLElement | null) => {
     const parting = partFrom(card);
-    const { contact: c, change } = await call("people.save.v1", { contact: { ...draft, tags: knownTags(draft.tags, tags.map((t) => t.tag)) } });
+    const { contact: c, change } = await call("people.save.v1", { contact: { ...draft, tags: knownTags(draft.tags, tags.map((t) => t.tag)) }, ...(adding.photo ? { photo: adding.photo } : {}) });
+    showPhoto(c.photo, adding.photo);
     setAdding(NOTHING_TYPED);
     setQuery(""); setTag(null); setOnly(null);
     put(c);
@@ -305,7 +313,8 @@ export function App() {
   };
   const fill = async (next: Contact) => {
     const { createdAt: _c, updatedAt: _u, ...card } = next;
-    await saveContact(card, `Added to ${shownName(next)}`);
+    const { photo } = adding;
+    await saveContact(card, `Added to ${shownName(next)}`, false, photo ? (next.photo ? { sub: "They have a photo already, and it stays." } : { photo }) : {});
     setAdding(NOTHING_TYPED);
     openPerson(next.id);
   };
@@ -324,6 +333,18 @@ export function App() {
 
   const setPhoto = async (c: Contact, files: File[] | null) => {
     try { const r = await changePhoto(c.id, files); put(r.contact); if (r.change) say(r.change.label, { change: r.change }); } catch (e) { say(explain(e), { kind: "danger" }); }
+  };
+
+  /** A picture for whoever is being added: made small now, and kept with the card. The last one chosen counts, and none that comes after the box started over. */
+  const [drawing, setDrawing] = useState(0);
+  const chosen = useRef(0), box = useRef(0);
+  box.current = sent.box;
+  const addPhoto = async (files: File[]) => {
+    const mine = ++chosen.current, at = box.current;
+    setDrawing((n) => n + 1);
+    try { const photo = await pictureOf(files); if (mine === chosen.current && at === box.current) setAdding((was) => ({ ...was, photo })); }
+    catch (e) { say(explain(e), { kind: "danger" }); }
+    finally { setDrawing((n) => n - 1); }
   };
 
   // ---- who belongs together
@@ -404,8 +425,9 @@ export function App() {
     } catch { read = { drafts: [], empty: 0, left: {}, shortened: 0, problem: "The file could not be opened. Check that it is still where it was, then choose it again." }; }
     open({ at: "import", fileName, read, plan: planOf(read) });
   };
-  const importAll = async (fileName: string, more: Draft[], filled: Filled[]) => {
+  const importAll = async (fileName: string, more: Draft[], filled: Filled[], kept?: () => void) => {
     const r = await call("people.import.v1", { fileName, add: more.map((d) => ({ ...d, tags: knownTags(d.tags, tags.map((t) => t.tag)) })), fill: filled });
+    kept?.();
     await load();
     setPlace({ at: "none" });
     left.current = { ...left.current, person: null };
@@ -446,11 +468,12 @@ export function App() {
   const over = useRef(0);
   /** Whose page a picture goes to: it is open, and in sight. */
   const photoOn = contact && !forms[contact.id] && !picks.on && !showing ? contact : undefined;
+  const takesPicture = !!photoOn || (place.at === "add" && !picks.on && !showing);
   const drag = {
-    onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(photoOn && holdsPicture(e) ? "picture" : "file"); } },
+    onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(takesPicture && holdsPicture(e) ? "picture" : "file"); } },
     onDragOver: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } },
     onDragLeave: (e: DragEvent) => { if (hasFiles(e) && --over.current <= 0) { over.current = 0; setDropping(false); } },
-    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); const files = [...(e.dataTransfer?.files ?? [])]; if (photoOn && files.length && files.every(saysPicture)) void setPhoto(photoOn, files); else void readFiles(files); } },
+    onDrop: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current = 0; setDropping(false); const files = [...(e.dataTransfer?.files ?? [])]; if (takesPicture && files.length && files.every(saysPicture)) void (photoOn ? setPhoto(photoOn, files) : addPhoto(files)); else void readFiles(files); } },
   };
 
   // ---- keys
@@ -492,8 +515,11 @@ export function App() {
   const hiddenBy = [wanted && "your search", tagNow && "the tag you chose", onlyNow && "what you chose to see"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
 
   let page: ComponentChildren = null;
-  if (place.at === "add") page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back} />;
-  else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} there={place.there} back={back} onImport={(a, f) => importAll(place.fileName, a, f)} onClose={() => close()} onOther={choose} />;
+  if (place.at === "add") page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
+    onList={(list) => lookOver(list, () => setAdding(({ photo }) => ({ ...NOTHING_TYPED, ...(photo ? { photo } : {}) })))}
+    picture={{ over: dropping === "picture", busy: drawing > 0, onFiles: (files) => void addPhoto(files), onRemove: () => setAdding(({ photo: _gone, ...was }) => was) }} />;
+  else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} there={place.there} list={place.list?.count} back={back} onImport={(a, f) => importAll(place.fileName, a, f, place.list?.kept)} onClose={() => close()} onOther={choose}
+    onDone={place.list && (() => { place.list?.kept(); close(true); })} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
     onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
     onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
@@ -518,7 +544,7 @@ export function App() {
       <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
       {empty && (
         <div class="pp-center">
-          <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device."}
+          <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device, and the Agent looks someone up only when you ask."}
             action={{ label: asking ? "Add yourself" : "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }}
             actions={inTouch && !asking ? <LinkButton onClick={() => void bringIn()}>Bring in from Keep in touch</LinkButton> : undefined} />
         </div>
@@ -532,13 +558,13 @@ export function App() {
               else if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); }
             }}>
               <Field type="search" value={query} onInput={setQuery} placeholder="Search" ariaLabel="Search people" icon="search" onEnter={() => { const first = found[0]; if (wanted && first) { if (picks.on) picks.toggle(first.id); else openPerson(first.id); } }}
-                trailing={query ? <IconButton icon="x" size={13} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
+                trailing={query ? <IconButton icon="x" size={14} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
             </div>
             <Button kind={picks.on ? undefined : "primary"} onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
           </div>
           {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
-          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={13} label="Not now" onClick={() => setAsking(false)} /></div></div>}
+          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={14} label="Not now" onClick={() => setAsking(false)} /></div></div>}
           {onlyNow && <OnlyChip only={onlyNow} company={onlyNow.kind === "company" ? companies.get(onlyNow.key)?.name : undefined} count={onlyCount} onEnd={endOnly} />}
           {!wanted && tags.length > 0 && (
             <div class="pp-filter"><ChipGroup label="Show one tag">
@@ -574,15 +600,16 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />
-          {all.length > 1 && <MenuItem icon="list" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
+          {all.length > 1 && <MenuItem icon="sliders" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
           <MenuItem icon="edit" onClick={() => { setMenu(null); open({ at: "complete" }); }}>Find cards to complete…</MenuItem>
           <MenuSep />
           <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>
+          {agentRow}
         </Popover>
       )}
       {shown && <CardCode key={shown.id} contact={shown} mine={shown.id === mine?.id} show={shown.id === mine?.id ? me?.show : undefined} onShow={(show) => keepShown(shown.id, show)} onSaveFile={(card) => saveAs([card], fileOf(card), true)} onClose={() => setShowing(null)} />}
       {changesOpen && <RecentChanges onClose={() => setChangesOpen(false)} onUndo={async (c) => { const r = await call("people.undo.v1", { change: c.id }); setToasts((t) => t.filter((x) => x.change !== c.id)); await load(); if (r.kept) say(`${r.kept === 1 ? "1 card was" : `${r.kept} cards were`} edited since and ${r.kept === 1 ? "stays as it is" : "stay as they are"}`); }} />}
-      {dropping === "file" && <div class="pp-drop" aria-hidden="true"><span><Icon name="users" size={18} />{photoOn ? "Drop a contacts file, or a picture for this person" : "Drop a contacts file to look it over"}</span></div>}
+      {dropping === "file" && <div class="pp-drop" aria-hidden="true"><span><Icon name="users" size={18} />{takesPicture ? "Drop a contacts file, or a picture for this person" : "Drop a contacts file to look it over"}</span></div>}
       <ToastStack items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} pauseOnHover pauseWhenHidden undoWindowMs={8000} />
     </div>
   );

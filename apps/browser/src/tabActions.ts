@@ -1,6 +1,8 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
 import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, tabsBefore, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { projectTabOf, withOpenNeighbour, type ProjectTab } from "./core/projectTabs";
+import { projectTabIds, rememberProjectTabs } from "./projectTabs";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
 import { uniqueGroupName } from "./core/groupName";
@@ -16,7 +18,7 @@ import { readBeforeClose } from "./lookAgain";
 import { startCloseTimer } from "./closeTiming";
 import { canPlace } from "./core/ownership";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
-import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
+import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab, waitingScroll } from "./pages";
 import { allHistory, bookmarks, dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
 import { pickClosedWindow } from "./core/windows";
 import { dropWindowRecords, listWindowRecords, putWindowRecordBack, takeWindowRecord } from "./windowMemory";
@@ -186,7 +188,7 @@ export function closeActions(tab: Tab, preferredId?: string): TabAction[] {
  * a start page opens in the closing tab's mode, so the reducer never falls back to a private tab, an agent tab or another pane's page.
  * With nothing at all left, only the closes go out and the Browser opens its own start page.
  */
-function batchCloseActions(leaving: readonly Tab[]): TabAction[] {
+export function batchCloseActions(leaving: readonly Tab[]): TabAction[] {
   const actions: TabAction[] = leaving.map((t) => ({ type: "close", id: t.id }));
   const { activeId, tabs: list } = tabs.peek();
   const front = leaving.find((t) => t.id === activeId);
@@ -233,23 +235,51 @@ export async function loadClosed() {
   });
 }
 
-/** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
-async function closing(t: Tab): Promise<ClosedTab | null> {
+/** For a closing tab that is in a project (Labs: Projects): what the project keeps of it, by the ring's own record. */
+const forProject = new WeakMap<ClosedTab, ProjectTab>();
+
+/**
+ * What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. `ownsProject` keeps it for
+ * its project too; without it, the shell's word decides. `with_` are the tabs that close in the same step.
+ */
+export async function closing(t: Tab, ownsProject = !!projectTabIds.peek()?.has(t.id), with_?: ReadonlySet<string>): Promise<ClosedTab | null> {
   if (t.private || t.agent || t.peek) return null;
   // Its place as it is now: the scroll read below is slow, and other tabs may close meanwhile.
-  const before = tabsBefore(tabs.peek().tabs, t.id, closedList.peek());
+  const list = tabs.peek().tabs;
+  const before = tabsBefore(list, t.id, closedList.peek());
+  const waiting = ownsProject ? waitingScroll(t.id) : undefined;
   const scroll = await scrollOf(t.id).catch(() => undefined);
-  return closedEntry(t, tabs.value.groups, scroll, Date.now(), before);
+  const entry = closedEntry(t, tabs.value.groups, scroll, Date.now(), before);
+  if (entry && ownsProject) {
+    const stays = list.slice(0, list.findIndex((x) => x.id === t.id)).filter((x) => !x.private && !x.peek && !with_?.has(x.id)).map((x) => x.id).reverse();
+    const rec = projectTabOf(entry, { lastActive: t.lastActive, scroll: waiting, before: withOpenNeighbour(before, stays) });
+    if (rec) forProject.set(entry, rec);
+  }
+  return entry;
 }
+/** Keep closed tabs for their projects, those that are in one. Never holds a close up with a failure. */
+export const keepForProjects = (entries: readonly ClosedTab[]): Promise<void> => rememberProjectTabs(entries.flatMap((e) => forProject.get(e) ?? []));
 
 /** Pages still being closed, by tab id: a tab reopened with its own id waits for its old page to be gone first. */
 const pagesClosing = new Map<string, Promise<void>>();
+/** Settles once the old pages of these tabs are gone, and what is kept of them is on its way to storage. */
+export const oldPagesGone = (ids: readonly string[]): Promise<unknown> => Promise.allSettled(ids.map((id) => pagesClosing.get(id)));
+
+/** The ring as it is stored, behind every change this view has begun. Empty when it can't be read. */
+export const readRing = async (): Promise<ClosedTab[]> => (await closedSerial(tryReadStored)) ?? [];
+/** Change the ring in its own queue. A ring that can't be read whole is left as it is. */
+export const changeRing = (fn: (list: ClosedTab[]) => ClosedTab[]): Promise<void> => closedSerial(async () => {
+  const list = await readStored(true), next = fn(list);
+  if (next === list) return;
+  await mini.kv.set(KV.closed, next);
+  keepClosed(next);
+});
 
 /**
  * Reserve a tab's page in `pagesClosing` (synchronously, so a same-turn reopen queues behind it), run `finish` once `ready` is
  * settled, and release the reservation when the page is gone. Shared by `closeTab` and `tidyTabs`.
  */
-function closeAfter<T>(id: string, ready: Promise<T>, finish: (v: T) => Promise<void>): Promise<void> {
+export function closeAfter<T>(id: string, ready: Promise<T>, finish: (v: T) => Promise<void>): Promise<void> {
   const page = ready.then(finish).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
   pagesClosing.set(id, page);
   return page;
@@ -290,13 +320,14 @@ export async function closeTabOutcome(id: string): Promise<"remembered" | "histo
     keepClosed(next);
     return entry.tabId === id ? "remembered" as const : "no-undo" as const;
   }).catch(() => "history-unconfirmed" as const);
+  const kept = capture.then((entry) => keepForProjects(entry ? [entry] : []));
   const page = closeAfter(id, Promise.all([capture, shown]), async () => {
     // Recomputed now: if the person moved on during the read, the closing tab is no longer in front and only closes.
     await dispatch(...closeActions(t).filter((a) => a.type === "close"));
     await reading;
     await closePage(id);
   });
-  const [outcome] = await Promise.all([stored, page]);
+  const [outcome] = await Promise.all([stored, page, kept]);
   return outcome;
 }
 
@@ -311,12 +342,13 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
     .filter((t): t is Tab => !!t && !pagesClosing.has(t.id) && !t.private && !t.agent && !t.peek);
   if (!picked.length) return { closed: [], evicted: 0 };
   // Reserve the history slot before the scroll reads, as `closeTab` does; every page is reserved before the first await.
-  const captures = picked.map((t) => closing(t));
+  const together = new Set(picked.map((t) => t.id));
+  const captures = picked.map((t) => closing(t, undefined, together));
   const stillIdle = (t: Tab) => {
     const now = tabs.peek(), cur = now.tabs.find((x) => x.id === t.id);
     return !!cur && ok(cur, t, now.activeId);
   };
-  const nothing = { ring: new Map<string, string>(), evicted: 0 };
+  const nothing = { ring: new Map<string, string>(), evicted: 0, entries: [] as ClosedTab[] };
   const stored = closedSerial(async () => {
     const entries: ClosedTab[] = [], owner = new Map<ClosedTab, Tab>();
     (await Promise.all(captures)).forEach((e, i) => { const t = picked[i]; if (e && t) { entries.push(e); owner.set(e, t); } });
@@ -331,17 +363,18 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
     keepClosed(batch.list);
     const ring = new Map<string, string>();
     batch.kept.forEach((e, i) => { const t = owner.get(e); if (t) ring.set(t.id, batch.ids[i] ?? ""); });
-    return { ring, evicted: batch.evicted.length };
+    return { ring, evicted: batch.evicted.length, entries: batch.kept };
   }).catch(() => nothing);
   // The ring is written: only now do the kept tabs leave the screen, and they close together. A tab used during the write stays
   // open, and its record is taken back out of the ring, so Undo never opens a second copy of a tab that never left.
   const readings = new Map<string, Promise<void>>();
-  const gone = stored.then(async ({ ring }) => {
+  const gone = stored.then(async ({ ring, entries }) => {
     const leaving = picked.filter((t) => ring.has(t.id) && stillIdle(t));
     const go = new Set(leaving.map((t) => t.id));
     const back = [...ring].filter(([id]) => !go.has(id)).map(([, ringId]) => ringId);
     for (const t of leaving) { hidePageNow(t.id); readings.set(t.id, readBeforeClose(t.id)); }
     if (leaving.length) await dispatch(...batchCloseActions(leaving));
+    await keepForProjects(entries.filter((e) => e.tabId && go.has(e.tabId)));
     if (back.length) await closedSerial(async () => {
       const cur = await tryReadStored();
       if (!cur) return;

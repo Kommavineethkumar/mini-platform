@@ -659,7 +659,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
           {rows.map((r, i) => (
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
               lead={<span aria-hidden="true" class="bb-row-ic"><Icon name={ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
-              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
+              title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
           <div class="bb-foot">
@@ -777,7 +777,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
       </div>
     );
   }
-  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
+  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
 }
 
 /** How many page items the band shows at rest beside the bookmark: the one that applies most. */
@@ -908,7 +908,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
                   <MenuSep />
                   <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
                   <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
                 </>
               )}
             </>

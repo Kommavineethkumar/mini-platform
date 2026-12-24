@@ -3,6 +3,7 @@
 // constants. Units: "5 km to mi", "10kg in lb", "72 f to c", "512 mb to gib", "90 min to h"; a bare "5 km" converts
 // to the usual counterpart. Number bases: "0xff", "0b101010", "255 in hex", "0xff to dec". Time zones (Intl only):
 // "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25".
+import { canonicalZone, resolveZone, titleCase, type Zone } from "@mini/types/zones";
 
 export interface CalcResult {
   kind: "math" | "unit" | "base" | "tz" | "date";
@@ -13,6 +14,8 @@ export interface CalcResult {
   copy: string;
   /** Second line: the expression as Mini read it. */
   detail: string;
+  /** For a time somewhere: where that is. */
+  to?: Zone;
 }
 
 // ---------------------------------------------------------------- math
@@ -254,53 +257,6 @@ function parseBase(s: string): CalcResult | null {
 
 // ---------------------------------------------------------------- time zones (Intl only, no tables of offsets)
 
-const TZ_ABBR: Record<string, string> = {
-  utc: "UTC", gmt: "UTC",
-  est: "America/New_York", edt: "America/New_York", et: "America/New_York",
-  cst: "America/Chicago", cdt: "America/Chicago", ct: "America/Chicago",
-  mst: "America/Denver", mdt: "America/Denver", mt: "America/Denver",
-  pst: "America/Los_Angeles", pdt: "America/Los_Angeles", pt: "America/Los_Angeles",
-  ist: "Asia/Kolkata", cet: "Europe/Berlin", cest: "Europe/Berlin", bst: "Europe/London",
-  jst: "Asia/Tokyo", kst: "Asia/Seoul", hkt: "Asia/Hong_Kong", sgt: "Asia/Singapore",
-  aest: "Australia/Sydney", aedt: "Australia/Sydney",
-};
-const TZ_CITY: Record<string, string> = {
-  london: "Europe/London", paris: "Europe/Paris", berlin: "Europe/Berlin", amsterdam: "Europe/Amsterdam", madrid: "Europe/Madrid",
-  rome: "Europe/Rome", zurich: "Europe/Zurich", moscow: "Europe/Moscow", dubai: "Asia/Dubai",
-  india: "Asia/Kolkata", mumbai: "Asia/Kolkata", delhi: "Asia/Kolkata", "new delhi": "Asia/Kolkata", bangalore: "Asia/Kolkata",
-  bengaluru: "Asia/Kolkata", chennai: "Asia/Kolkata", kolkata: "Asia/Kolkata",
-  singapore: "Asia/Singapore", "hong kong": "Asia/Hong_Kong", shanghai: "Asia/Shanghai", beijing: "Asia/Shanghai",
-  tokyo: "Asia/Tokyo", seoul: "Asia/Seoul", sydney: "Australia/Sydney", melbourne: "Australia/Melbourne", auckland: "Pacific/Auckland",
-  "new york": "America/New_York", nyc: "America/New_York", toronto: "America/Toronto", chicago: "America/Chicago", denver: "America/Denver",
-  "los angeles": "America/Los_Angeles", la: "America/Los_Angeles", "san francisco": "America/Los_Angeles", sf: "America/Los_Angeles",
-  seattle: "America/Los_Angeles", "sao paulo": "America/Sao_Paulo",
-};
-
-interface Zone { zone: string; label: string }
-const titleCase = (s: string) => s.replace(/(^|[\s_-])([a-z])/g, (_m, a: string, b: string) => `${a}${b.toUpperCase()}`);
-const canonicalZone = (z: string): string | null => { try { return new Intl.DateTimeFormat("en-US", { timeZone: z }).resolvedOptions().timeZone; } catch { return null; } };
-let ianaByCity: Map<string, string> | undefined;
-function cityZone(key: string): string | undefined {
-  if (!ianaByCity) {
-    ianaByCity = new Map();
-    const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
-    for (const z of list) { const city = z.split("/").pop()!.replace(/_/g, " ").toLowerCase(); if (!ianaByCity.has(city)) ianaByCity.set(city, z); }
-  }
-  return ianaByCity.get(key);
-}
-
-/** A zone from what a person types: an abbreviation ("pst"), a city ("tokyo") or an IANA name ("Europe/Paris"). */
-export function resolveZone(name: string): Zone | null {
-  const key = name.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!key || key.length > 40) return null;
-  if (TZ_ABBR[key]) return { zone: TZ_ABBR[key]!, label: key.toUpperCase() };
-  if (TZ_CITY[key]) return { zone: TZ_CITY[key]!, label: key.length <= 3 ? key.toUpperCase() : titleCase(key) };
-  if (key.includes("/")) { const z = canonicalZone(name.trim().replace(/\s+/g, "_")); return z ? { zone: z, label: z.split("/").pop()!.replace(/_/g, " ") } : null; }
-  if (!/^[a-z][a-z .'-]+$/.test(key)) return null;
-  const z = cityZone(key);
-  return z ? { zone: z, label: titleCase(key) } : null;
-}
-
 interface Wall { y: number; mo: number; d: number; h: number; mi: number; s: number }
 function wallIn(date: Date, zone: string): Wall {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(date);
@@ -341,7 +297,7 @@ function parseTz(s: string, now: Date, local: string): CalcResult | null {
   const a = wallIn(at, from.zone), b = wallIn(at, to.zone);
   const days = Math.round((Date.UTC(b.y, b.mo - 1, b.d) - Date.UTC(a.y, a.mo - 1, a.d)) / 86_400_000);
   const display = `${clock(b)} ${to.label}${days > 0 ? ", next day" : days < 0 ? ", previous day" : ""}`;
-  return { kind: "tz", value: utc, display, copy: display, detail: `${clock(a)} ${from.label} in ${to.label}` };
+  return { kind: "tz", value: utc, display, copy: display, detail: `${clock(a)} ${from.label} in ${to.label}`, to };
 }
 
 // ---------------------------------------------------------------- dates

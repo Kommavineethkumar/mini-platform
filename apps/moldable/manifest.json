@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.18.0",
+  "version": "0.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together and share views.",
+  "description": "For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together and share views.",
   "icon": "icon.svg",
   "category": "developer",
   "kind": "app",

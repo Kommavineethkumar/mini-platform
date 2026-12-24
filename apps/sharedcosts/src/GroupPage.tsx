@@ -16,7 +16,7 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
   const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
   return [`Shared with ${s.with} by ${sharedBy(s)}${more.length ? "." : ""}`, ...more].join(" ");
 }
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
 
 export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
@@ -48,7 +48,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         </div>
         <div class="head-acts">
           {fixed || waiting ? null : g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
-            : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add a cost</Button>}
+            : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add cost</Button>}
           {!waiting && !(fixed && blank) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
         </div>
       </header>
@@ -61,7 +61,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         : <div class="waiting" role="status" aria-label="Reading the costs"><Skeleton height={48} /><Skeleton height={48} /><Skeleton height={48} /></div>
       ) : blank ? (
         <EmptyPanel level={2} icon="note" title="No costs yet" body={g.archived ? undefined : fixed ? "They show here once a teammate adds one." : `Write down the first thing one of you paid. It is split between ${g.people.length === 2 ? "you both" : `all ${g.people.length} of you`} unless you say otherwise.`}
-          action={g.archived || fixed ? undefined : { label: "Add a cost", onClick: () => onAsk("add"), haspopup: "dialog" }} />
+          action={g.archived || fixed ? undefined : { label: "Add cost", onClick: () => onAsk("add"), haspopup: "dialog" }} />
       ) : (
         <div class="group" data-tab={tab}>
           <div class="tabs"><Segmented label="Show" value={tab} onChange={setTab} items={[{ value: "costs", label: "Costs" }, { value: "balances", label: "Who owes whom" }]} /></div>
@@ -77,9 +77,10 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           {!g.archived && !fixed && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
           {!fixed && <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>}
           {!fixed && <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>}
-          {!blank && <MenuItem icon="download" onClick={pick("export")}>Save as a spreadsheet</MenuItem>}
+          {!blank && <MenuItem icon="download" onClick={pick("export")}>Export as a spreadsheet</MenuItem>}
+          {!g.archived && !g.shared && <MenuItem icon="upload" onClick={pick("import")}>Import costs</MenuItem>}
           {(g.intoSpending || (desk.spending.there && (!g.shared || mine))) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
-          {!g.shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
+          {!g.shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
           {!fixed && <MenuSep />}
           {!g.archived && !fixed && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
           {g.shared ? !fixed && sharing?.canStop && <MenuItem icon="lock" onClick={pick("stop")}>Stop sharing…</MenuItem> : <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>}
@@ -137,7 +138,7 @@ function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull;
           </li>
         ))}
       </ul>
-      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all. Your share is ${say(mine)}.`} /></p>}
+      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
     </section>
   );
 }

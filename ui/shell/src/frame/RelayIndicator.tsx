@@ -17,9 +17,9 @@ function RelayMenu({ x, y, state, onClose }: { x: number; y: number; state: keyo
   const open = () => { onClose(); navigate("settings/relay"); };
   return <Popover x={x} y={y} width={260} onClose={onClose} label={REMOTE_LABEL}>
     <div class="sb-mh" data-testid="relay-menu-head">{HEAD[state]}</div>
-    {!load.data && !load.error && <div class="sb-mh">Loading sessions…</div>}
-    {load.error && <div class="sb-mh">Sessions could not be listed.</div>}
-    {load.data && !sessions.length && <div class="sb-mh">No paired sessions</div>}
+    {!load.data && !load.error && <div class="sb-mh say">Loading sessions…</div>}
+    {load.error && <div class="sb-mh say">Sessions could not be listed.</div>}
+    {load.data && !sessions.length && <div class="sb-mh say">No paired sessions</div>}
     {sessions.map((s) => (
       <MenuItem key={s.id} icon="laptop" sub={s.scope === "full" ? "Full access" : "Read-only"} onClick={open}>{s.label || "Unnamed device"}</MenuItem>
     ))}

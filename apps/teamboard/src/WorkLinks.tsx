@@ -1,5 +1,5 @@
 // "Linked work" on a task: what was added to it from other apps, with a way to open each and take it off. What the team shares and
-// what only this person has (privateWork.ts) are one list, oldest first.
+// what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one, from under the task's notes.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -76,7 +76,7 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
             <li key={l.key}>
               <WorkIcon face={face} />
               <span class="work-t"><span title={l.title}>{l.title}</span> <span class="work-meta">{faceWords(face)}</span></span>
-              {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={11} />Only you</span>}
+              {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={12} />Only you</span>}
               <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${l.title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>
               {mayChange(l) && <IconButton icon="x" size={12} label={`Remove ${l.title} from this task`} onClick={() => void remove(l)} />}
             </li>

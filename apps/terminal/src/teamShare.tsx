@@ -1,23 +1,25 @@
 // Sharing a command, a snippet or a runbook with the workspace, the app's part: App.tsx calls `useTeamShare` once and places what it returns.
 // In a personal workspace all of it is absent and no room is opened. The dialogs and the list are loaded when one is first opened.
-import { mini, type CollabScope, type MiniShared, type SharedInfo } from "@mini/sdk";
+import { mini, type CollabScope, type MiniShared, type SharedInfo, type SharedItem } from "@mini/sdk";
 import { IconButton } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CmdEntry } from "./cmdLog";
-import { draftOfCommand, draftOfSnippet, draftOfText, plainName, shareTitle, type Draft, type SnippetDraft } from "./commandShare";
-import { looksLikeBook, newStep, type BookDraft } from "./runbook";
+import { draftOfCommand, draftOfSnippet, draftOfText, plainName, shareKey, shareTitle, type Draft, type SnippetDraft } from "./commandShare";
+import { bookId, draftOfCommands, looksLikeBook, newStep, type BookDraft } from "./runbook";
 import { putAtPrompt } from "./commandLabs";
 import { copyToClipboard, type LiveSession } from "./live";
 import { newsAt, openShareRoom, type ShareRoom, type TeamShare, type TeamSnippet } from "./shareRoom";
+import type { NoteDraft } from "./RunThroughs";
+import { maskedText } from "./secretCover";
 import type { SuggestDraft } from "./suggest";
 
 type Views = Pick<typeof import("./ShareDialog"), "ShareDialog" | "ShareSnippetDialog"> & Pick<typeof import("./SharedPanel"), "SharedPanel" | "ReadShare">
-  & Pick<typeof import("./RunbookPanel"), "RunbookPanel"> & Pick<typeof import("./RunbookDialog"), "RunbookDialog">;
+  & Pick<typeof import("./RunbookPanel"), "RunbookPanel"> & Pick<typeof import("./RunbookDialog"), "RunbookDialog"> & Pick<typeof import("./RunbookPick"), "RunbookPick">;
 let views: Views | null = null;
 const loadViews = async (): Promise<void> => {
-  const [a, b, c, d] = await Promise.all([import("./ShareDialog"), import("./SharedPanel"), import("./RunbookPanel"), import("./RunbookDialog")]);
-  views = { ShareDialog: a.ShareDialog, ShareSnippetDialog: a.ShareSnippetDialog, SharedPanel: b.SharedPanel, ReadShare: b.ReadShare, RunbookPanel: c.RunbookPanel, RunbookDialog: d.RunbookDialog };
+  const [a, b, c, d, e] = await Promise.all([import("./ShareDialog"), import("./SharedPanel"), import("./RunbookPanel"), import("./RunbookDialog"), import("./RunbookPick")]);
+  views = { ShareDialog: a.ShareDialog, ShareSnippetDialog: a.ShareSnippetDialog, SharedPanel: b.SharedPanel, ReadShare: b.ReadShare, RunbookPanel: c.RunbookPanel, RunbookDialog: d.RunbookDialog, RunbookPick: e.RunbookPick };
 };
 
 /** When this person last looked, by workspace: the time the newest thing they saw reached it, by the workspace's own clock. */
@@ -32,6 +34,8 @@ function teamScope(): CollabScope | null {
 
 /** `mini.shared`, when this Mini has it. */
 const sharedApi = (): MiniShared | undefined => (mini as Partial<typeof mini>).shared;
+/** For the team's "What changed": what this person did by hand and the workspace has now, never what is in it. `item`: when it may not be the one on show. */
+const did = (words: string, item?: SharedItem) => sharedApi()?.did?.(words, item);
 
 export interface TeamShareDeps {
   session(): LiveSession | undefined;
@@ -68,6 +72,8 @@ export interface TeamShareApp {
   shareLast(): void;
   shareEntry(e: CmdEntry): void;
   shareText(text: string): void;
+  /** Pick from what this terminal ran, for a new runbook. */
+  bookOfCommands(): void;
   /** Absent in a personal workspace. */
   snippets: TeamSnippets | undefined;
   /** Put a teammate's command at the prompt, where it waits for Enter. False when it was not, and the person has been told why. */
@@ -92,13 +98,18 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   /** The runbook that is open in the list's place. */
   const [bookAt, setBookAt] = useState<string | null>(null);
   const [writingBook, setWritingBook] = useState<BookDraft | null>(null);
+  /** The commands a new runbook is picked from. */
+  const [picking, setPicking] = useState<{ entries: readonly CmdEntry[]; cover: ((text: string) => string) | undefined } | null>(null);
   /** Runbooks being written, by workspace: moving to another one and back does not lose the words. They stay on this device. */
   const unsent = useRef(new Map<string, BookDraft>());
   /** Suggestions being written, by the command they are for. */
   const tips = useRef(new Map<string, SuggestDraft>());
+  /** Notes on steps being written, by runbook: one in each. */
+  const noting = useRef(new Map<string, NoteDraft>());
   /** The row the list goes back to. */
   const cameFrom = useRef<string | null>(null);
-  const undo = useRef<(() => Promise<void>) | null>(null);
+  /** One for each "Undo" that may still be on the screen (Mini shows four notices at most), the newest last. */
+  const undo = useRef<(() => Promise<void>)[]>([]);
   /** The room while it opens, for a share that is pressed before it has. */
   const opening = useRef<Promise<ShareRoom | null>>(Promise.resolve(null));
   const now = useRef(d);
@@ -121,14 +132,19 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       // The workspace can change while a room opens.
       if (!r || !live || r.scope !== key) { r?.close(); return null; }
       mine = r;
-      offs = [r.onChange(() => setTurn((n) => n + 1)), r.onRefused((why) => mini.ui.toastError(why))];
+      offs = [r.onChange(() => setTurn((n) => n + 1)), r.onRefused((why, notes) => {
+        // A note comes back to its field, unless another is being written there.
+        for (const n of notes) { const at = r.runbooks().find((b) => bookId(b.key) === n.book)?.key; if (at && !noting.current.has(at)) noting.current.set(at, { step: n.step, text: n.text }); }
+        setTurn((n) => n + 1);
+        mini.ui.toastError(why);
+      })];
       setRoom(r);
       return r;
     });
     opening.current = wait.catch(() => { if (live) setFailed(true); return null; });
     return () => { live = false; for (const off of offs) off(); mine?.close(); setRoom(null); };
   }, [key, tries]);
-  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); setBookAt(null); setWritingBook(null); undo.current = null; }, [key]);
+  useEffect(() => () => { setOpen(false); setDraft(null); setSnippet(null); setReading(null); setBookAt(null); setWritingBook(null); setPicking(null); undo.current = []; }, [key]);
   useEffect(() => {
     const kept = key ? unsent.current.get(key) : undefined;
     let live = true;
@@ -140,6 +156,9 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const snippets = useMemo(() => room?.snippets() ?? [], [room, turn]);
   const books = useMemo(() => room?.runbooks() ?? [], [room, turn]);
   const last = key && looked ? looked[key] ?? 0 : Number.POSITIVE_INFINITY;
+  /** What came since this is marked as new for as long as the list is open, also when a runbook stood in its place for a while. */
+  const lookedAt = useRef(last);
+  if (!open || lookedAt.current === Number.POSITIVE_INFINITY) lookedAt.current = last;
   /** When what teammates added came. */
   const news = [...shares.map(newsAt), ...books.filter((b) => !b.mine).map((b) => b.got)];
   const seen = Math.max(0, ...news);
@@ -163,7 +182,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const toasts = useRef<Record<string, () => void>>({});
   toasts.current = {
     Show: () => { if (key) { setBookAt(null); show(); } },
-    Undo: () => { const back = undo.current; undo.current = null; back?.().catch((e: Error) => mini.ui.toastError(e.message)); },
+    Undo: () => { undo.current.pop()?.().catch((e: Error) => mini.ui.toastError(e.message)); },
   };
   useEffect(() => key ? mini.on("command", (c: { name?: string; args?: unknown }) => {
     const a = (c.args as { action?: unknown } | undefined)?.action;
@@ -174,10 +193,16 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const inDialog = (show: () => void) => { void loadViews().then(show, () => mini.ui.toastError("Could not open this. Try again.")); };
   const compose = (next: Draft) => inDialog(() => setDraft(next));
   const shareEntry = (e: CmdEntry) => compose(draftOfCommand(e, d.session()?.log?.output(e) ?? null, Date.now()));
+  const nothingRan = (words: string) => mini.ui.toast(d.shellIntegration() ? words : "Terminal can't see your commands. Turn on Shell integration in its settings, then open a new session");
   const shareLast = () => {
     const last = d.session()?.last, e = last?.entry;
     if (last && e) compose(draftOfCommand(e, last.output(e), Date.now()));
-    else mini.ui.toast(d.shellIntegration() ? "There is no command to share yet. Run one first" : "Terminal can't see your commands. Turn on Shell integration in its settings, then open a new session");
+    else nothingRan("There is no command to share yet. Run one first");
+  };
+  const bookOfCommands = () => {
+    const s = d.session(), entries = [...s?.last?.log.entries ?? []];
+    if (entries.some((e) => e.command !== null)) inDialog(() => setPicking({ entries, cover: s?.covering ? maskedText : undefined }));
+    else nothingRan("There are no commands to pick from yet. Run one first");
   };
   const canShare = !!scope?.capabilities.canWrite && (room ? room.canWrite() : true);
   const V = views;
@@ -189,7 +214,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   useEffect(() => (found ? mini.onActive(setLooking) : undefined), [found]);
   const book = open && bookAt ? books.find((b) => b.key === bookAt) : undefined;
   const item = read ? { key: read.key, waiting: read.waiting, title: shareTitle(read, 80) } : reading ? undefined : book;
-  const named = item && !item.waiting && !draft && !snippet && !writingBook && looking && room?.scope === key ? item : undefined;
+  const named = item && !item.waiting && !draft && !snippet && !writingBook && !picking && looking && room?.scope === key ? item : undefined;
   const itemKey = named?.key, title = named?.title;
   useEffect(() => { sharedApi()?.show(itemKey && title ? { key: itemKey, title } : null); }, [itemKey, title]);
   useEffect(() => () => sharedApi()?.show(null), []);
@@ -197,7 +222,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   useEffect(() => sharedApi()?.onInfo(setInfo), []);
   // A teammate's link. It can come before the room has loaded: what opens says so until then. A share being written stays on top.
   const writing = useRef(false);
-  writing.current = !!draft || !!snippet || !!writingBook;
+  writing.current = !!draft || !!snippet || !!writingBook || !!picking;
   useEffect(() => sharedApi()?.onOpen((k) => {
     const what = looksLikeBook(k) ? "runbook" : "command";
     if (!teamScope()) { mini.ui.toastError(`That ${what} is shared with a team. Switch to that workspace, then open it again.`); return; }
@@ -215,8 +240,10 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   };
   const sent = (waits: boolean, done = `Shared with ${name}`) => (waits ? `You are offline. It goes out to ${name} when you are back online` : done);
   const send = async (what: Parameters<ShareRoom["share"]>[0]) => {
-    const sending = draft, waits = await (await reach()).share(what);
+    const sending = draft, at = shareKey(scope?.self?.id ?? ""), to = await reach(), waits = await to.share(what, at);
     setDraft((d) => (d === sending ? null : d));
+    const s = waits || teamScope()?.key !== key ? undefined : to.list().find((x) => x.key === at);
+    if (s) did(s.run ? "shared a command" : "shared some text", { key: at, title: shareTitle(s, 80) });
     mini.ui.toast(sent(waits), "Show");
   };
   const sendSnippet = async (what: Parameters<ShareRoom["shareSnippet"]>[0], at?: string) => {
@@ -225,14 +252,17 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     mini.ui.toast(sent(waits, sending?.key ? `Changed for ${name}` : undefined));
   };
   const changing = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { mini.ui.toastError((e as Error).message); } };
-  const stop = (s: Pick<TeamShare, "key">) => changing(async () => {
-    undo.current = await room?.stop(s.key) ?? null;
-    setReading(null); setBookAt((k) => (k === s.key ? null : k));
-    mini.ui.toast("Stopped sharing", "Undo");
+  /** `f` answers with what takes it back. */
+  const undoable = (f: () => Promise<(() => Promise<void>) | undefined> | undefined, said: string) => changing(async () => {
+    const back = await f();
+    if (back) { undo.current = [...undo.current.slice(-3), back]; mini.ui.toast(said, "Undo"); }
   });
+  const takeBack = (s: Pick<TeamShare, "key">) => undoable(() => room?.stop(s.key), "Stopped sharing");
+  /** One that is open closes at the press: it is gone from the room before the answer comes. */
+  const stop = (s: Pick<TeamShare, "key">) => { setReading(null); setBookAt((k) => (k === s.key ? null : k)); void takeBack(s); };
   const suggest = async (to: string, what: SuggestDraft) => {
     const waits = await (await reach()).suggest(to, what);
-    if (!waits) sharedApi()?.did?.("suggested a command");
+    if (!waits) did("suggested a command");
     mini.ui.toast(sent(waits));
   };
   const openBook = (k: string | null) => { cameFrom.current = bookAt; takeFocus.current = true; setBookAt(k); };
@@ -243,9 +273,28 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     // The workspace can change while it goes.
     if (teamScope()?.key !== at) return;
     setWritingBook(null);
+    if (!waits) did(what.key ? "changed the runbook" : "shared a runbook", { key: to, title: plainName(what.title) });
     openBook(to);
     if (!open) { now.current.opening(); setOpen(true); }
     mini.ui.toast(sent(waits, what.key ? `Changed for ${name}` : undefined));
+  };
+  /** The runbook at `k` as the workspace has it now, or undefined while something of it, or of this run-through, still waits here or Terminal has moved on. */
+  const arrived = (k: string) => teamScope()?.key !== key ? undefined : room?.runbooks().find((b) => b.key === k && !b.waiting && !b.started?.waiting && !b.steps.some((s) => s.ticks.some((t) => t.waiting)));
+  const tick = (k: string, step: string, on: boolean) => changing(async () => {
+    await room?.tick(k, step, on);
+    const b = on ? arrived(k) : undefined;
+    if (b && b.done === b.steps.length) did("ticked off the last step", { key: k, title: b.title });
+  });
+  const startOver = (k: string) => undoable(async () => {
+    const back = await room?.startOver(k), b = arrived(k);
+    if (b) did("started it over", { key: k, title: b.title });
+    return back;
+  }, "Started over");
+  const note = async (k: string, step: string, text: string) => {
+    const old = room?.runbooks().find((b) => b.key === k)?.steps.find((s) => s.id === step)?.notes.some((n) => n.mine);
+    const waits = await (await reach()).note(k, step, text), b = old || waits ? undefined : arrived(k);
+    if (b) did("added a note to a step", { key: k, title: b.title });
+    mini.ui.toast(sent(waits, old ? `Changed for ${name}` : undefined));
   };
   const state = failed ? "failed" : room?.status ?? "loading";
   const unseen = listed ? 0 : news.filter((t) => t > last).length;
@@ -261,9 +310,9 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
 
   return {
     canShare: !!key && canShare, open: open && !!key && !!V, hide: () => setOpen(false),
-    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), put,
+    shareLast, shareEntry, shareText: (text) => compose(draftOfText(text)), bookOfCommands, put,
     snippets: key ? {
-      name, list: snippets, canShare, onStop: (s) => void stop(s), onRetry: failed ? retry : undefined,
+      name, list: snippets, canShare, onStop: (s) => void takeBack(s), onRetry: failed ? retry : undefined,
       onShare: (s) => inDialog(() => setSnippet(draftOfSnippet(s))), onChange: ({ key: at, name: called, text }) => inDialog(() => setSnippet({ key: at, name: called, text, covered: 0 })),
     } : undefined,
     // Someone who may only look has no use for it before there is something to see.
@@ -273,27 +322,35 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
       </span>
     ) : null,
     panel: !open || !key || !V || !looked ? null : bookAt ? <V.RunbookPanel key={bookAt} book={book} state={state} canShare={canShare} over={d.over} focus={takeFocus.current} discuss={talk}
-      onTick={(s, on) => void changing(async () => { await room?.tick(bookAt, s.id, on); })}
-      onStartOver={() => void changing(async () => { undo.current = await room?.startOver(bookAt) ?? null; mini.ui.toast("Started over", "Undo"); })}
+      onTick={(s, on) => void tick(bookAt, s.id, on)}
+      onStartOver={() => void startOver(bookAt)}
+      notes={canShare ? {
+        team: name, offline: room?.status === "offline", kept: () => noting.current.get(bookAt),
+        onWrite: (d) => { if (d) noting.current.set(bookAt, d); else { noting.current.delete(bookAt); setTurn((n) => n + 1); } },
+        onShare: (step, text) => note(bookAt, step, text),
+        onTake: (step) => void undoable(() => room?.takeNote(bookAt, step), "Took back your note"),
+      } : undefined}
+      onForget={(run) => void undoable(() => room?.forget(bookAt, run), "Removed")}
       onPut={d.activeId ? (command) => void put(command, () => {}) : undefined}
       onChange={(b) => setWritingBook({ key: b.key, title: b.title, steps: b.steps.map(({ id, text, command }) => ({ id, text, command })) })}
-      onStop={(b) => void stop(b)} onRetry={retry} onBack={() => openBook(null)} onClose={close} />
-      : <V.SharedPanel key={key} shares={shares} books={books} from={cameFrom.current} state={state} canShare={canShare} lookedAt={last} over={d.over} focus={takeFocus.current}
-      onRead={(s) => setReading(s.key)} onOpenBook={(b) => openBook(b.key)} onNewBook={() => setWritingBook({ title: "", steps: [newStep()] })} onShareLast={shareLast} onRetry={retry} onClose={close} />,
+      onStop={stop} onRetry={retry} onBack={() => openBook(null)} onClose={close} />
+      : <V.SharedPanel key={key} shares={shares} books={books} from={cameFrom.current} state={state} canShare={canShare} lookedAt={lookedAt.current} over={d.over} focus={takeFocus.current}
+      onRead={(s) => setReading(s.key)} onOpenBook={(b) => openBook(b.key)} onNewBook={() => setWritingBook({ title: "", steps: [newStep()] })} onBookOfCommands={bookOfCommands} onShareLast={shareLast} onRetry={retry} onClose={close} />,
     dialog: !key || !V ? null
       : draft ? <V.ShareDialog draft={draft} team={name} offline={room?.status === "offline"} makesWay={room?.makesWay ?? none} onShare={send} onClose={() => setDraft(null)} />
       : snippet ? <V.ShareSnippetDialog draft={snippet} team={name} offline={room?.status === "offline"} mine={snippets.filter((s) => s.mine)} onShare={sendSnippet} onClose={() => setSnippet(null)} />
+      : picking ? <V.RunbookPick entries={picking.entries} cover={picking.cover} onPick={(c) => { setPicking(null); setWritingBook(draftOfCommands(c)); }} onClose={() => setPicking(null)} />
       : writingBook ? <V.RunbookDialog key={key} draft={writingBook} kept={unsent.current.get(key) === writingBook} team={name} offline={room?.status === "offline"} onWrite={(b) => unsent.current.set(key, b)} onShare={sendBook} onClose={doneWriting} />
       : reading ? <V.ReadShare key={reading} share={read} state={state} discuss={talk}
-          onRetry={retry} onStop={(s) => void stop(s)} onClose={() => setReading(null)}
+          onRetry={retry} onStop={stop} onClose={() => setReading(null)}
           onCopy={(text, said) => { void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast(said) : mini.ui.toastError("Could not copy"))); }}
           onPut={d.activeId ? (command) => void put(command) : undefined}
           suggest={canShare ? {
             team: name, offline: room?.status === "offline", kept: () => tips.current.get(reading),
             onWrite: (words) => { if (words) tips.current.set(reading, words); else tips.current.delete(reading); },
             onShare: (what) => suggest(reading, what),
-            onWorked: (s) => void changing(async () => { await room?.setWorked(reading, s); if (s && room?.status === "live") sharedApi()?.did?.("marked what worked"); }),
-            onStop: (s) => void changing(async () => { undo.current = await room?.stop(s.key) ?? null; mini.ui.toast("Stopped sharing", "Undo"); }),
+            onWorked: (s) => void changing(async () => { await room?.setWorked(reading, s); if (s && room?.status === "live") did("marked what worked"); }),
+            onStop: (s) => void takeBack(s),
           } : undefined} />
       : null,
   };

@@ -1,12 +1,12 @@
 // A message to the team, as plain data: words that somebody spoke or typed in Voice and sent to everyone in the workspace, perhaps
 // meant for one of them, with short answers. Pure: no room, no storage, no DOM. It has a room of its own, so an older Voice goes on
 // reading its handoffs. As with those (teamHandoff.ts), an entry counts only when the portal says it was written by the person its key names.
-import { ANSWER_MOST, isPerson, namesMe, plain, type Answer, type RoomEntry } from "./teamHandoff";
+import { ANSWER_MOST, idIn, isForMe, isPerson, plain, type Answer, type RoomEntry } from "./teamHandoff";
 
-export interface NewMessage { text: string; /** Who it is meant for, as a name somebody typed; "" for everyone. */ to: string }
+export interface NewMessage { text: string; /** Who it is meant for, as a name; "" for everyone. */ to: string; /** That person's id at the portal, when they were picked from the people there. */ toId?: string }
 export interface TeamMessage extends NewMessage {
   key: string; by: string; mine: boolean; at: number;
-  /** It was meant for somebody of my name. */
+  /** It was meant for me. */
   forMe: boolean;
   /** Kept on this device until there is a connection. */
   waiting: boolean;
@@ -46,18 +46,23 @@ export function messageEntryProblem(id: string, v: unknown): string | null {
 
 /** The messages in a room, newest first, each with its answers. `now` stands in for the time of what still waits here. */
 export function readTeamMessages(entries: readonly RoomEntry[], me: { id: string; name: string }, now: number): TeamMessage[] {
-  const good = entries.flatMap((e) => { const k = parseMessageKey(e.id); return k && k.writer === e.by && !messageEntryProblem(e.id, e.value) ? [{ k, e, v: e.value as Record<string, unknown> }] : []; });
+  const good = entries.flatMap((e) => {
+    const k = parseMessageKey(e.id), v = e.value;
+    if (!k || k.writer !== e.by || !isRec(v) || v.v !== 1) return [];
+    const text = plain(v.text, k.kind === "t" ? MESSAGE_MOST : ANSWER_MOST);
+    return text ? [{ k, e, v, text }] : [];
+  });
   const by = (e: RoomEntry, v: Record<string, unknown>) => (e.by === me.id ? "You" : plain(v.by, 80) || "A teammate");
   const at = (e: RoomEntry) => (e.pending || !(e.at > 0) ? now : e.at);
   const answers = new Map<string, Answer[]>();
-  for (const { k, e, v } of good) {
+  for (const { k, e, v, text } of good) {
     if (k.kind !== "r") continue;
-    answers.set(k.message, [...(answers.get(k.message) ?? []), { key: e.id, by: by(e, v), mine: e.by === me.id, text: plain(v.text, ANSWER_MOST), at: at(e), waiting: !!e.pending }]);
+    answers.set(k.message, [...(answers.get(k.message) ?? []), { key: e.id, by: by(e, v), mine: e.by === me.id, text, at: at(e), waiting: !!e.pending }]);
   }
-  return good.filter(({ k }) => k.kind === "t").map(({ e, v }): TeamMessage => {
-    const to = plain(v.to, TO_MOST), mine = e.by === me.id;
+  return good.filter(({ k }) => k.kind === "t").map(({ e, v, text }): TeamMessage => {
+    const to = plain(v.to, TO_MOST), toId = to && idIn(v.toId), mine = e.by === me.id;
     return {
-      key: e.id, by: by(e, v), mine, at: at(e), text: plain(v.text, MESSAGE_MOST), to, forMe: !mine && !!to && namesMe(to, me.name), waiting: !!e.pending,
+      key: e.id, by: by(e, v), mine, at: at(e), text, to, ...(toId ? { toId } : {}), forMe: !mine && isForMe(to, toId, me), waiting: !!e.pending,
       answers: (answers.get(e.id) ?? []).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)),
     };
   }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at || a.key.localeCompare(b.key));

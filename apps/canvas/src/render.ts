@@ -1,5 +1,6 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
+import { CAPTION_H, CAPTION_SIZE, drawPicture, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
@@ -13,7 +14,9 @@ import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
-import { GROUP_PAD, groupOutline, isCorner } from "./groupResize";
+import { drawThing, THING_ROUND, type ThingsNow } from "./thingDraw";
+import { thingKey, thingOf } from "./things";
+import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
@@ -26,6 +29,8 @@ import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transfo
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
+  /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
+  danger?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
   hair?: string;
   /** The soft shade (`--scrim-picker`) under a sticky and under a shape in hand; without it the board is drawn flat. */
@@ -59,7 +64,7 @@ export interface Scene {
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
-  /** Several shapes selected that can be resized together: the box round them has a handle on each corner (groupResize.ts). */
+  /** Several shapes selected that can be resized together: the box round them has a handle on each corner and side (groupResize.ts). */
   groupHandles?: boolean;
   /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
   under?: ShapeId | null;
@@ -81,6 +86,8 @@ export interface Scene {
   lender?: Rect;
   /** Measure spacing (Labs, measure.ts): the spaces round the selection while Alt is held, each with its size. */
   measure?: readonly Guide[];
+  /** Things of other apps (things.ts): how each card's thing is now. Left out, a card shows only what the board holds: a picture for the Agent, an earlier version. */
+  things?: ThingsNow | null;
   /** Dot vote (Labs, vote.ts): the dots on each shape, and once shown the counts. */
   votes?: readonly VoteMark[];
   /** Focus a frame (Labs, focus.ts): the frame and what it holds, drawn at full strength; the rest at `alpha`. */
@@ -280,6 +287,8 @@ function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
 
 /** The screen's own pixels while a crisp frame is drawn (`Scene.crisp`): pixels per canvas unit, and where the canvas's origin falls. */
 let px: { s: number; x: number; y: number } | null = null;
+/** How the things of other apps are now while a frame is drawn (`Scene.things`). */
+let thingsNow: ThingsNow | null = null;
 
 /** A line width as a whole number of screen pixels, never less than one; `w` as it is when the frame is not crisp. */
 const crispWidth = (w: number): number => (px ? Math.max(1, Math.round(w * px.s)) / px.s : w);
@@ -482,6 +491,8 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawNotInApp(g, s, m, pal, zoom);
 }
 
+/** The outline of the shape a line in hand joins when let go, in screen pixels. */
+const JOIN_LINE = 3;
 /** How strongly the outline of the shape under the pointer is drawn. */
 const UNDER_ALPHA = 0.35;
 /** How strongly a part no longer in the app is drawn, and the words it shows. */
@@ -503,8 +514,8 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
 }
 
 function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
-  const card = editing ? undefined : cardOf(s);
-  if (card && Math.max(s.w, s.h) * zoom >= 16) {
+  const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
+  if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
     if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
@@ -512,11 +523,11 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
       g.fillStyle = pal.ground;
       g.beginPath();
-      g.roundRect(0, 0, s.w, s.h, 18);
+      g.roundRect(0, 0, s.w, s.h, card ? 18 : Math.min(THING_ROUND, s.h / 3));
       g.fill();
       g.restore();
     }
-    const drawn = drawCard(g, card, s, pal, zoom);
+    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!thing && drawThing(g, thing, thingsNow?.states.get(thingKey(thing)), s, pal, zoom, thingsNow?.offered);
     g.restore();
     if (drawn) return;
   }
@@ -588,7 +599,19 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     const cap = capOf(box);
     g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
   }
-  if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
+  const picture = pictureOf(s);
+  if (picture) {
+    g.save();
+    g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+    g.translate(box.x, box.y);
+    drawPicture(g, picture, box, !!s.text);
+    if (s.text && showText && box.h > CAPTION_H * 2) {
+      g.font = `${CAPTION_SIZE}px ${pal.font}`;
+      g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cachedTextWidth(g, t)), box.w / 2, box.h - CAPTION_H / 2);
+    }
+    g.restore();
+  } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     label(g, s.text, box, pal);
   }
@@ -840,11 +863,10 @@ function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: stri
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
  * squares), those there is room for. One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
-function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false, only?: (h: Handle) => boolean) {
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false) {
   const width = turned ? hairline(1, zoom, dpr) : crispWidth(hairline(1, zoom, dpr));
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
-    if (only && !only(h)) continue;
     // The one in hand stays, however small the shape is made.
     if (h !== active && !handleShown(r, h, zoom)) continue;
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
@@ -1182,6 +1204,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
 
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
+  thingsNow = scene.things ?? null;
   px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
   g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
@@ -1222,7 +1245,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
@@ -1340,7 +1363,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Several shapes selected: one dashed box around them all, so they read as one selection.
   const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
   if (group) outline(g, group, pal.accent, zoom, true, dpr);
-  if (group && scene.handles && scene.groupHandles) handles(g, groupOutline(group, zoom), pal, zoom, scene.handleLook, dpr, false, isCorner);
+  if (group && scene.handles && scene.groupHandles) handles(g, groupOutline(group, zoom), pal, zoom, scene.handleLook, dpr);
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
@@ -1370,7 +1393,16 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.link) {
     const over = scene.link.over ? boundsOf(scene.link.over) : undefined, line = scene.link.path;
-    if (over) outline(g, over, pal.accent, zoom, true, dpr);
+    // The shape this end joins when let go: a full line in its own outline, turned with it. The dashed box is a selection's.
+    const joins = scene.link.over ? doc.get(scene.link.over) : undefined, own = boxed(joins), turned = scene.link.over ? layout.transform(scene.link.over) : undefined;
+    if (over && own && turned) {
+      g.save();
+      g.strokeStyle = pal.accent; g.lineWidth = JOIN_LINE / zoom; g.lineJoin = "round";
+      g.transform(turned[0], turned[1], turned[2], turned[3], turned[4], turned[5]);
+      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own));
+      g.stroke();
+      g.restore();
+    } else if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
       if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));

@@ -1,23 +1,27 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useListMotion } from "@mini/kit";
+import { AutoChunkSentinel, Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useAutoChunk, useListMotion } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
-import { Change, type ChangeHost } from "./changeFlow";
+import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
+import { besideParams, loginFromParams } from "./beside";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
+import { Tidy, tidyStart, type TidyPlace } from "./Tidy";
+import { nameList, tidyGroups, type TidyRow } from "./tidyCore";
 import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
+import { NewPassword } from "./NewPassword";
 import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
 import { KeptByMini } from "./KeptByMini";
@@ -44,13 +48,6 @@ const filterLabel = Object.fromEntries(filters) as Record<Filter, string>;
 const labels: Record<Group, string> = { lower: "a–z", upper: "A–Z", digits: "0–9", symbols: "Symbols" };
 const groupOrder: Group[] = ["lower", "upper", "digits", "symbols"];
 const MENU_WIDTH = 220;
-/** "Bank", "Bank and Mail", "Bank, Mail and 3 more": the other logins by name, never by id. */
-function reuseNames(ids: string[], items: Item[]): string {
-  const names = ids.map(id => items.find(item => item.id === id)?.name).filter((name): name is string => !!name);
-  const shown = names.slice(0, 2);
-  const more = names.length - shown.length;
-  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ");
-}
 /** The new password went before it was saved, and there was no copy of it. `inSettings`: this login is saved there, so Vault cannot know whether it was. */
 const droppedNote = (name: string, why: "locked" | "away", inSettings: boolean) => `${inSettings ? `If you did not save the new password for ${name} in Settings, it is gone` : `The new password for ${name} was not saved`}: ${why === "locked" ? "the vault was locked" : "Vault was hidden for more than 30 minutes"}, so Vault dropped it. If the site already accepted it, set another one there with “Forgot password”.`;
 // The generator folds away by default; whether the person left it open is remembered on this device. Storage can throw
@@ -343,8 +340,11 @@ export function App() {
   const easy = passwordTyped && newKind === "login" ? easyBecause(form.password, form) : null;
   // Escape in a form that holds typed values asks once more before it drops them.
   const [escapeAgain, setEscapeAgain] = useState(false);
-  // The import and export cards. One thing is open at a time: a card, or the new item form.
-  const [panel, setPanel] = useState<"import" | "export" | null>(null);
+  // The import, export and tidy up cards. One thing is open at a time: a card, or the new item form.
+  const [panel, setPanel] = useState<"import" | "export" | "tidy" | null>(null);
+  const [tidyPlace, setTidyPlace] = useState<TidyPlace>(tidyStart);
+  /** The item a press in Tidy up led to: closing it leads back there. */
+  const fromTidy = useRef<string>();
   // A password file the person brought into Mini and chose Vault for (the shell's "Bring something in"): the import card
   // reads it once the vault can be read. Let go when the card closes or the app is hidden.
   const [brought, setBrought] = useState<File | null>(null);
@@ -373,6 +373,8 @@ export function App() {
   // The login whose password is being changed, in place of its details (ChangePassword.tsx).
   const [changing, paintChanging] = useState<Change | null>(null);
   const changeNow = useRef<Change | null>(null);
+  /** The item that was open when Vault was hidden: its id and when, nothing of what it holds. It opens again on return. */
+  const openAway = useRef<{ id: string; at: number }>();
   /** The change that was open when Vault was hidden (changeFlow.ts). In memory only; it opens again on return. */
   const changeAway = useRef<Change | null>(null);
   const setChanging = (change: Change | null) => { changeNow.current = change; paintChanging(change); };
@@ -380,6 +382,11 @@ export function App() {
   const changeStays = () => changeOpen.current && !!changeNow.current?.hold();
   const changeOpen = useRef(false);
   const changeWanted = useRef<string | null>(null);
+  const besideWanted = useRef<string | null>(null);
+  /** The login on screen was handed over on the way to its site: its details say how to go on there. */
+  const [signingIn, setSigningIn] = useState("");
+  /** The login something was copied from in the main area, where the copy goes as soon as another app is opened. */
+  const [copiedFrom, setCopiedFrom] = useState("");
   /** How a change ended while nobody could see it. Names the login, never the password. */
   const [changeNote, setChangeNote] = useState("");
   /** Beside "Your vault is locked": the login whose new password has its copy in there. */
@@ -387,10 +394,14 @@ export function App() {
   /** The kept copies whose line above the list was sent away, until Vault opens again. */
   const [quietCopies, setQuietCopies] = useState<ReadonlySet<string>>(new Set());
   const onScreen = useRef(true);
+  /** The id that `signingIn` and `copiedFrom` are about. */
+  const lastOpen = useRef<string>();
   const setDetail = (item: Item | null) => {
     selectedDetail.current = item;
     if (changeNow.current && changeNow.current.login.id !== item?.id) { changeNow.current.end(); setChanging(null); }
     setDeleteId("");
+    if (item?.id !== lastOpen.current) { setSigningIn(""); setCopiedFrom(""); }
+    lastOpen.current = item?.id;
     paintDetail(item);
   };
   const [hideSignal, setHideSignal] = useState(0);
@@ -401,7 +412,15 @@ export function App() {
   const { own, minis } = useMemo(() => splitMinis(vault.items), [vault.items]);
   const items = useMemo(() => sortItems(filterItems(own, query, filter), sort), [own, query, filter, sort]);
   const listRef = useRef<HTMLUListElement>(null);
-  useListMotion(listRef, items.map(item => item.id), { view: `${filter}|${query}|${sort}` });
+  const listView = `${filter}|${query}|${sort}`;
+  // A long list draws the rows near what is in sight, and more as the page is scrolled to them. `openAt`: the open item is among them.
+  const openAt = detail ? items.findIndex(item => item.id === detail.id) + 1 : 0;
+  const rows = useAutoChunk(items.length, { resetKey: listView, minShown: openAt });
+  const drawnItems = rows.shown < items.length ? items.slice(0, rows.shown) : items;
+  // More rows of the same list are simply there: only what the person changed moves.
+  const drawnBefore = useRef(rows.shown);
+  useListMotion(listRef, drawnItems.map(item => item.id), { view: listView, still: drawnBefore.current !== rows.shown });
+  useLayoutEffect(() => { drawnBefore.current = rows.shown; }, [rows.shown]);
   const reused = useMemo(() => reuse.current?.groups(own.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [own, reuseTick]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
@@ -448,9 +467,15 @@ export function App() {
       const change = changeNow.current;
       setChanging(null);
       if (change?.away()) changeAway.current = change;
+      openAway.current = selectedDetail.current ? { id: selectedDetail.current.id, at: Date.now() } : undefined;
       request.current++; setDetail(null); setBrought(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1);
     };
-    const back = () => { onScreen.current = true; void refresh(); };
+    const back = () => {
+      onScreen.current = true;
+      const was = openAway.current;
+      openAway.current = undefined;
+      void refresh(was && Date.now() - was.at < AWAY_MS ? was.id : undefined);
+    };
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
       if (next === wasVisible) return;
@@ -510,9 +535,21 @@ export function App() {
   // A change handed over from the main area: it opens once the list is here to find the login in.
   const [, wantTick] = useState(0);
   function wantChange(params: unknown) {
-    const id = changeFromParams(params);
-    if (id) { changeWanted.current = id; wantTick(n => n + 1); }
+    const id = changeFromParams(params), login = loginFromParams(params);
+    if (id) changeWanted.current = id;
+    if (login) besideWanted.current = login;
+    if (id || login) wantTick(n => n + 1);
   }
+  // A login handed over from the main area on the way to its site. What is being typed or changed here stays.
+  useEffect(() => {
+    const id = besideWanted.current;
+    if (!id || vault.status !== "unlocked") return;
+    besideWanted.current = null;
+    const item = vault.items.find(i => i.id === id && i.kind === "login");
+    if (!item || changeStays() || (formOpen && holdsTyped(currentForm.current))) return;
+    closeForm(); setPanel(null); setDetail(item); setSigningIn(id);
+    setSaid(`Showing details of ${item.name}.`);
+  });
   useEffect(() => {
     const id = changeWanted.current;
     if (!id || vault.status !== "unlocked") return;
@@ -619,12 +656,47 @@ export function App() {
   function openVaultSettings() {
     try { mini.ui.openView({ app: "core", view: "settings", params: { section: "vault" } }); } catch { setMessage("Could not open Settings from here. Open Mini Settings, then Vault."); }
   }
-  const showDetail = (item: Item | null) => { if (!changeStays()) setDetail(item); };
+  const showDetail = (item: Item | null) => {
+    if (changeStays() || (!item && backToTidy())) return;
+    // From a login to its kept copy: still on the way that began in Tidy up.
+    if (fromTidy.current !== undefined) fromTidy.current = fromTidy.current === selectedDetail.current?.id ? item?.id : undefined;
+    setDetail(item);
+  };
+  /** Closing what a press in Tidy up opened. False when this item was opened from the list. */
+  function backToTidy(): boolean {
+    const back = fromTidy.current !== undefined && fromTidy.current === selectedDetail.current?.id;
+    fromTidy.current = undefined;
+    if (back) { setDetail(null); setPanel("tidy"); }
+    return back;
+  }
+  function tidyPress(row: TidyRow) {
+    const item = row.items[0];
+    if (!item) return;
+    setPanel(null);
+    if (row.press === "change") startChange(item, false); else setDetail(item);
+    fromTidy.current = item.id;
+  }
+  function leaveRow(row: TidyRow) {
+    setTidyPlace(place => ({ ...place, left: new Set([...place.left, row.key]) }));
+    // The line above the list is about the same copies, so it is answered too.
+    if (row.kind === "kept") setQuietCopies(quiet => new Set([...quiet, ...row.items.flatMap(item => isKept(item) ? [item] : keptFor(item, vault.items)).map(copy => copy.id)]));
+  }
 
   /** Hands the site's address to the Browser, or to the app the person picks. Only the address: never the username or the item. */
   async function openSite(url: string) {
     const result = await Promise.resolve().then(() => mini.intents.send({ intent: "open.url", data: { url } })).catch(() => null);
     if (!result || (!result.ok && result.status === "error")) setMessage("Could not open the site from here. Copy its address into your browser.");
+  }
+
+  /** To the site of a login, or only to the side: from the main area Vault opens beside it first, on this login. */
+  function openBeside(item: Item, url: string | null) {
+    if (item.kind === "login" && inMainArea()) mini.ui.openView({ view: "main", slot: "sidebar-panel", params: { ...besideParams(item.id) } });
+    if (url) void openSite(url);
+  }
+  async function copyFromLogin(item: Item, text: string): Promise<boolean> {
+    const ok = await copyAndReport(text);
+    if (ok && inMainArea() && selectedDetail.current?.id === item.id) setCopiedFrom(item.id);
+    return ok;
   }
 
   async function saveItem(e: Event) {
@@ -664,11 +736,15 @@ export function App() {
     const { id } = review;
     const reviewed = selectedDetail.current;
     if (reviewedDelete.current !== review || reviewed?.id !== id || leaving.has(id)) return;
-    setDetail(null);
+    if (!backToTidy()) setDetail(null);
+    holdItem(reviewed);
+  }
+  function holdItem(item: Item) {
+    if (leaving.has(item.id)) return;
     setMessage("");
-    setLeaving(ids => new Set(ids).add(id));
-    held.hold(reviewed);
-    setSaid(`${reviewed.name} is about to be deleted. Choose Undo to keep it.`);
+    setLeaving(ids => new Set(ids).add(item.id));
+    held.hold(item);
+    setSaid(`${item.name} is about to be deleted. Choose Undo to keep it.`);
   }
 
   async function deleteNow(item: Item) {
@@ -694,18 +770,18 @@ export function App() {
     const item = held.undo();
     if (!item) return false;
     stays(item.id);
-    setDetail(item);
+    if (panel !== "tidy") setDetail(item);
     setSaid(`${item.name} was kept.`);
     // The line goes away with its button: on to the item that is back.
-    setTimeout(() => { if (focusFell()) focusOn('.item[aria-current="true"]', ".detail button"); }, 0);
+    setTimeout(() => { if (focusFell()) focusOn(...(panel === "tidy" ? tidyStops : ['.item[aria-current="true"]', ".detail button"])); }, 0);
     return true;
   }
   const undoLatest = useRef(undoDelete);
   undoLatest.current = undoDelete;
 
-  function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
+  function startCreate() { if (changeStays()) return; fromTidy.current = undefined; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   /** False when a password change in progress asks to be finished first. */
-  function openPanel(next: "import" | "export"): boolean { if (changeStays()) return false; closeForm(); setDetail(null); setPanel(next); return true; }
+  function openPanel(next: "import" | "export" | "tidy"): boolean { if (changeStays()) return false; fromTidy.current = undefined; closeForm(); setDetail(null); setPanel(next); return true; }
   function closePanel() { setPanel(null); setBrought(null); }
   /** Something is typed in the new item form, or an import runs: neither is thrown away for a file or a link. */
   const atWork = () => importing.current || savePending.current || holdsTyped(currentForm.current);
@@ -751,13 +827,14 @@ export function App() {
   // to what the person came from (never to the page, where the next Tab would start from the top).
   const library = useRef<HTMLElement>(null);
   const [stop, setStop] = useState(0); // the row the list's one Tab stop is on
-  const tabRow = Math.min(stop, items.length - 1);
+  const tabRow = Math.min(stop, drawnItems.length - 1);
   const focusOn = (...choices: string[]) => {
     for (const choice of choices) {
       const el = library.current?.querySelector<HTMLElement>(choice);
       if (el) { el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: "nearest" }); return; }
     }
   };
+  const tidyStops = [".tidy-back", ".tidy-row .btn", ".tidy-card"];
   const card = formOpen ? "form" : panel;
   const wasCard = useRef(card);
   useEffect(() => {
@@ -767,7 +844,7 @@ export function App() {
     // After the More menu has closed and handed focus back.
     const timer = setTimeout(() => {
       if (card) focusOn(".create-card form input, .create-card .bring-drop button", ".create-card");
-      else if (focusFell()) focusOn(before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
+      else if (focusFell()) focusOn(before === "tidy" ? ".detail .btn" : before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
     }, 0);
     return () => clearTimeout(timer);
   }, [card]);
@@ -806,11 +883,14 @@ export function App() {
   function onListKey(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const row = e.currentTarget as HTMLElement;
-    const rows = [...(row.closest(".item-list")?.querySelectorAll<HTMLElement>("[data-flip-key] .item") ?? [])];
-    const to = listStep(e.key, rows.indexOf(row), rows.length);
+    const drawn = () => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-flip-key] .item") ?? [])];
+    const to = listStep(e.key, drawn().indexOf(row), items.length);
     if (to === null) return;
     e.preventDefault();
-    rows[to]?.focus();
+    // Past the rows drawn so far (End, or down from the last of them): drawn first, then given the keyboard.
+    if (to < drawnItems.length) { drawn()[to]?.focus(); return; }
+    rows.ensureShown(to + 1);
+    setTimeout(() => drawn()[to]?.focus(), 0);
   }
 
   function openMenu(e: MouseEvent) {
@@ -830,12 +910,12 @@ export function App() {
   }
 
   const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed in Mini" : "Running outside Mini";
-  const activeTitle = detail ? detail.name : formOpen ? "New item" : filters.find(([value]) => value === filter)?.[1] ?? "All";
+  const activeTitle = detail ? detail.name : formOpen ? "New item" : panel === "tidy" ? "Tidy up" : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
   const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Mini Settings → Vault, then choose Refresh.${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
-    : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Open Requests in Mini and choose Allow." }
+    : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Press Review in the request, then choose Allow once." }
     : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
     : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
   const status = <div class="status"><span class={`dot ${vault.status}`} aria-hidden="true" />{stateLabel}</div>;
@@ -848,6 +928,8 @@ export function App() {
       if (copies.length) return { login, copies };
     }
   }, [vault, quietCopies]);
+  const tidying = panel === "tidy" && vault.status === "unlocked";
+  const toTidy = useMemo(() => tidying ? tidyGroups(own, reused, tidyPlace.left) : [], [tidying, own, reused, tidyPlace.left]);
   // One banner at a time: something that just went wrong, else why the vault cannot be read, else a pending approval.
   const banner = message ? <Banner key="message" role="status" onDismiss={() => setMessage("")}>{message}</Banner>
     : vault.status !== "unlocked" ? <Banner key="state" role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}
@@ -855,9 +937,9 @@ export function App() {
         : vault.status === "locked" ? <Button size="sm" onClick={() => void refresh()}>Refresh</Button> : undefined}>
       {notice.body}
     </Banner>
-    : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner>
+    : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Press Review in the request, then choose Allow once.</Banner>
     : changeNote ? <Banner key="change" role="status" onDismiss={() => setChangeNote("")}>{changeNote}</Banner>
-    : unfinished && !isChanging && detail?.id !== unfinished.login.id ? <Banner key="kept" role="status" icon="key" onDismiss={() => setQuietCopies(quiet => new Set([...quiet, ...unfinished.copies.map(copy => copy.id)]))}
+    : unfinished && !isChanging && !tidying && detail?.id !== unfinished.login.id ? <Banner key="kept" role="status" icon="key" onDismiss={() => setQuietCopies(quiet => new Set([...quiet, ...unfinished.copies.map(copy => copy.id)]))}
       action={<Button size="sm" onClick={() => showDetail(unfinished.login)}>Show how</Button>}>
       The new password for {unfinished.login.name} is not saved on it yet. Vault kept a copy.
     </Banner> : null;
@@ -875,7 +957,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [found]);
 
-  return <main class={`shell${embedded ? " embedded" : ""}${isChanging ? " changing" : ""}`}>
+  return <main class={`shell${embedded ? " embedded" : ""}${isChanging ? " changing" : ""}${tidying ? " tidying" : ""}`}>
     <h1 class="sr-only">Vault</h1>
     <p class="sr-only" role="status">{said}</p>
     {!embedded && <header class="top">
@@ -894,7 +976,8 @@ export function App() {
         <div class="section-heading">
           <h2 id="library-title">Items {hasItems && chips.length < 2 && <span class="count">{own.length}</span>}</h2>
           <div class="heading-actions">
-            {embedded && status}
+            {/* Not beside the banner that says the same in full: waiting, locked, not allowed. */}
+            {embedded && (vault.status === "unlocked" || message) && status}
             {hasItems && !formOpen && !panel && !isChanging && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menuAt} onClick={openMenu} />
           </div>
@@ -908,6 +991,7 @@ export function App() {
               {SORTS.map(([value, label]) => <MenuItem key={value} check={sort === value} onClick={() => { setMenuAt(null); setSort(value); setSaid(`Sorted by ${label.toLowerCase()}.`); }}>{`Sort: ${label.toLowerCase()}`}</MenuItem>)}
             </>}
             <MenuSep />
+            {hasItems && <MenuItem icon="wand" onClick={() => { setMenuAt(null); openPanel("tidy"); }}>Tidy up…</MenuItem>}
             <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import…</MenuItem>
             {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
           </>}
@@ -919,7 +1003,7 @@ export function App() {
           onMouseEnter={() => held.pause(true)} onMouseLeave={() => held.pause(false)} onFocusIn={() => held.pause(true)} onFocusOut={() => held.pause(false)}>
           <span class="held-text"><strong>{waitingItem.name}</strong> is about to be deleted</span>
           <Button size="sm" onClick={undoDelete}>Undo</Button>
-          <Button size="sm" kind="ghost" onClick={() => { held.now(); setTimeout(() => { if (focusFell()) focusOn('[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]'); }, 0); }}>Delete now</Button>
+          <Button size="sm" kind="ghost" onClick={() => { held.now(); setTimeout(() => { if (focusFell()) focusOn(...(panel === "tidy" ? tidyStops : ['[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]'])); }, 0); }}>Delete now</Button>
         </fieldset>}
 
         {hasItems && <div class="find">
@@ -938,6 +1022,8 @@ export function App() {
         {panel === "import" && <ImportCard items={own} file={vault.status === "unlocked" ? brought : null} waitsFor={brought && vault.status !== "unlocked" ? brought.name : undefined} busyRef={importing} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} onClose={closePanel} />}
         {panel === "export" && <ExportCard items={own} onClose={() => setPanel(null)} />}
 
+        {tidying && <Tidy groups={toTidy} place={tidyPlace} onPlace={setTidyPlace} onPress={tidyPress} onLeave={leaveRow} onDelete={holdItem} openSettings={openVaultSettings} onClose={() => setPanel(null)} />}
+
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>
           <div class="card-head">
             <h2 id="create-title">New item</h2>
@@ -954,12 +1040,9 @@ export function App() {
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
-              <label class="field">Password
-                <div class="input-action">
-                  <input required type="password" autoComplete="new-password" aria-describedby={easy ? "vault-easy" : undefined} value={form.password} onFocusOut={() => setPasswordTyped(!!currentForm.current.password)} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
-                  <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
-                </div>
-              </label>
+              <NewPassword value={form.password} describedBy={easy ? "vault-easy" : undefined} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport}
+                onLeave={() => setPasswordTyped(!!currentForm.current.password)} onInput={password => setForm(current => ({ ...current, password }))}
+                suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
               <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
                 <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
@@ -984,28 +1067,30 @@ export function App() {
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
-            {items.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
-                <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
+            {drawnItems.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+              <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; fromTidy.current = undefined; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
+                <span class="item-icon"><Icon name={kindIcon(item.kind)} size={16} /></span>
                 <span class="item-text">
-                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {kindLabel(item.kind)}, </span>}
-                  <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
+                  <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {item.kind === "login" && `${kindLabel(item.kind)}, `}</span>}
+                  {/* The small picture is not enough to tell a note from a login of the same name. */}
+                  <small>{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{item.site ? siteLabel(item.site) : item.username || (item.kind === "login" ? kindLabel(item.kind) : "")}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
-                <Icon name="right" size={13} />
+                <Icon name="right" size={14} />
               </button>
             </li>)}
+            {rows.hasMore && <li aria-hidden="true"><AutoChunkSentinel onReach={rows.loadMore} /></li>}
           </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
             title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
             body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Bring in the passwords your browser keeps, or save one by hand. They are sealed on this computer."}
-            action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Bring in passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
+            action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Bring in passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
             secondary={own.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
 
           {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>
             <div class="detail-head">
-              <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
+              <span class="item-icon lg" aria-hidden="true"><Icon name={kindIcon(detail.kind)} size={16} /></span>
               <div class="detail-title">
                 <h3>{detail.name}</h3>
                 <p>{kindLabel(detail.kind)}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</p>
@@ -1014,15 +1099,15 @@ export function App() {
             {isChanging && changing ? <ChangePassword key={detail.id} change={changing} target={saveTarget(detail, vault.items)} asideFirst={inMainArea()}
               earlier={keptFor(detail, vault.items).filter(copy => copy.id !== changing.kept?.id)}
               generator={store => <PasswordGenerator id="vault-change-gen" store={store} hideSignal={hideSignal} onMessage={setMessage} onSaid={setSaid} />}
-              openPage={url => openForChange(detail, url)} openSettings={openVaultSettings} removeEarlier={removeEarlier} onClose={() => setChanging(null)} /> : <>
+              openPage={url => openForChange(detail, url)} openSettings={openVaultSettings} removeEarlier={removeEarlier} onClose={() => { if (!backToTidy()) setChanging(null); }} /> : <>
             {copiesHere.length > 0 && <KeptNote login={detail} copies={copiesHere} openSettings={openVaultSettings} showCopy={showDetail} />}
             {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings, Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
               {detail.site && <div><dt>{detail.kind === "api_key" ? "Provider" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
-                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title="Open site" onClick={() => void openSite(detailUrl)} />}
+                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title={detail.kind === "login" && inMainArea() ? "Open site, with Vault beside it" : "Open site"} onClick={() => openBeside(detail, detailUrl)} />}
               </dd></div>}
               {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
-                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyAndReport(detail.username ?? "")} />
+                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyFromLogin(detail, detail.username ?? "")} />
               </dd></div>}
               <div>
                 <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
@@ -1033,18 +1118,20 @@ export function App() {
                 </dd>
               </div>
             </dl>
+            {signingIn === detail.id && <p class="beside-note">To sign in with Mini’s Browser, press the username box on the page, then “Use saved login” beside the address. You can also copy the username here.</p>}
             {detail.updatedAt !== undefined && <p class="changed-note" title={new Date(detail.updatedAt).toLocaleDateString(undefined, { dateStyle: "long" })}>Last changed {changedAgo(detail.updatedAt)}
               {isOldLogin(detail) && <small>Any change counts, such as a new name, so the password can be older.</small>}</p>}
             {reused.has(detail.id) && <p class="reuse-note">
               <Icon name="warn" size={13} />
-              <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], own)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
+              <span>Uses the same password as {nameList((reused.get(detail.id) ?? []).flatMap(id => own.find(item => item.id === id)?.name ?? []))}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
             </p>}
-            {detail.kind !== "portal_token" && <div class="detail-actions">
+            <div class="detail-actions">
               {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
-              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Edit in Settings"}</Button>
-            </div>}
+              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Show or edit in Settings"}</Button>
+            </div>
             </>}
-            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
+            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={text => copyFromLogin(detail, text)} onMessage={setMessage} />}
+            {copiedFrom === detail.id && <p class="beside-note" role="status">Copied for as long as Vault is in view. To paste it in Mini, move Vault to the side and copy it there. <button type="button" class="change-link" onClick={() => openBeside(detail, null)}>Move Vault to the side</button></p>}
             {!isChanging && <div class="delete-area">
               {deleteReview?.id === detail.id
                 ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>

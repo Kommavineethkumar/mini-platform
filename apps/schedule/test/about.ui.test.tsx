@@ -59,6 +59,37 @@ it("keeps it through an edit, and a press opens the task on Board", async () => 
   expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ title: "Launch post, draft", about }), { ifSeq: 1 });
 });
 
+it("opens the task on the board of its own project when another one is open, and an older block as before", async () => {
+  const own = (id: string, title: string, more: object) => row(id, { title, kind: "build", start: on(8, 14), end: on(8, 15), about: { ...about, title, ...more } });
+  lab.mine.rows = [own("p1", "In the other project", { project: "prj_2" }), own("p2", "On the workspace board", { project: "" }), own("p3", "Odd one", { project: "a b/c" })];
+  await start();
+  const opened = async (title: string) => { lab.openView.mockClear(); await click(body(title), "the event"); await click(line()?.querySelector("button"), "the task"); await press("Cancel"); return lab.openView.mock.calls[0]?.[0]; };
+  const plain = { app: "dev.mini.teamboard", view: "main", params: { task: "t1" } };
+  expect(await opened("In the other project")).toEqual({ ...plain, context: { account: "fixture", workspace: "team:first", project: "prj_2" } });
+  expect(await opened("On the workspace board")).toEqual(plain); // the workspace's own board is the one open here
+  expect(await opened("Odd one")).toEqual(plain);
+});
+
+it("says an event is for words in Reader, and a press opens Reader at them", async () => {
+  const words = { app: "dev.mini.reader", task: "pass:p0123456789", title: "Send the report" };
+  lab.mine.rows = [row("p1", { title: "Send the report", kind: "build", start: on(8, 14), end: on(8, 15), about: words })];
+  await start();
+  await click(body("Send the report"), "the event");
+  expect(line()?.textContent).toBe("For words in Reader: Send the report");
+  await click(line()?.querySelector("button"), "the words");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.reader", view: "main", params: { task: "pass:p0123456789" } });
+});
+
+it("leads back to a shape on a Canvas board, with what Canvas handed over and nothing else", async () => {
+  const shape = { app: "dev.mini.canvas", task: "go=ab12:3&ws=acc/ws1", title: "Launch ideas" };
+  lab.mine.rows = [row("p2", { title: "Launch ideas", kind: "build", start: on(8, 14), end: on(8, 15), about: shape })];
+  await start();
+  await click(body("Launch ideas"), "the event");
+  expect(line()?.textContent).toBe("For a note on Canvas: Launch ideas");
+  await click(line()?.querySelector("button"), "the note");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.canvas", view: "main", params: { task: "go=ab12:3&ws=acc/ws1" } });
+});
+
 it("shows nothing for an event of the shared schedule that claims to be for a task", async () => {
   lab.shared.rows = [row("s1", { title: "Planning", host: asha, start: on(8, 10), end: on(8, 11), about })];
   await start();
@@ -77,4 +108,43 @@ it("notes who the person is on the shared schedule once, for the times it offers
   await start();
   await vi.waitFor(() => expect(lab.kv.get("schedule.person.v1/team")).toEqual({ id: "u1", name: "Rico" }));
   expect(lab.cap.mock.calls.filter(([, op, a]) => op === "set" && a.key.startsWith("schedule.person"))).toHaveLength(1);
+});
+
+it("offers Start focus on the card while the time is on, and hands Focus the task with the minutes left; the dialog has its own way", async () => {
+  lab.actions = [{ id: "focus.task.time.v1" }];
+  lab.mine.rows = [row("p1", { title: "Launch post, second half", kind: "build", start: on(7, 9), end: on(7, 10), about }), row("p2", { title: "Later", start: on(7, 14), end: on(7, 15), about: { ...about, task: "t2" } })];
+  await start();
+  const card = () => need(root.querySelector<HTMLElement>(".next"), "Up next");
+  await vi.waitFor(() => expect(button("Start focus", card())).toBeTruthy());
+  const sent = { app: "dev.mini.focus", view: "main", params: { task: { id: "t1", title: "Write the launch post", place: { account: "fixture", workspace: "team:first" } }, minutes: 55, at: expect.any(Number) } };
+  await press("Start focus", card());
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith(sent);
+  await click(body("Launch post, second half"), "the event");
+  expect(lab.mine.update).not.toHaveBeenCalled();
+  await press("Cancel");
+  await click(body("Later"), "the later event");
+  expect(line()?.textContent).toBe("For a task on Board: Write the launch post");
+  expect(root.querySelector(".event-form .task-row")).toBeNull();
+});
+
+it("offers it for no shared event, and not without Focus", async () => {
+  lab.mine.rows = [row("p1", { title: "Launch post", start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  expect(root.querySelector(".next")).toBeTruthy();
+  expect(button("Start focus")).toBeUndefined();
+  await act(async () => render(null, root));
+  lab.actions = [{ id: "focus.task.time.v1" }];
+  lab.mine.rows = [];
+  lab.shared.rows = [row("s1", { title: "Planning", host: asha, start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  expect(root.querySelector(".next")).toBeTruthy();
+  expect(button("Start focus")).toBeUndefined();
+});
+
+it("stands beside Take notes on a personal schedule, where such a time may have notes too", async () => {
+  lab.actions = [{ id: "focus.task.time.v1" }, { id: "notes.meeting.find.v1" }, { id: "notes.meeting.start.v1" }];
+  Object.assign(lab.shared.scope, { kind: "personal" });
+  lab.shared.rows = [row("p1", { title: "Launch post", start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  await vi.waitFor(() => expect([...root.querySelectorAll(".next .card-acts button")].map((b) => b.textContent?.trim())).toEqual(["Start focus", "Take notes"]));
 });

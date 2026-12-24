@@ -15,6 +15,7 @@ import { loadReadPages, readOnlyFor, readPages, setReadPage } from "./agentReadP
 import { quietToast } from "./live";
 import { recentTabs } from "./core/recentTabs";
 import { PRIVATE_REFUSED, canReadLater, saveTabForLater } from "./readLater";
+import { readPageAloud } from "./readAloud";
 import { activeTab, settings, tabs } from "./state";
 import { isAway } from "./core/place";
 import { activate, newTab, switchableTabs } from "./tabActions";
@@ -24,7 +25,7 @@ import { translateOn, translateTab } from "./translateLab";
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.page.readAloud.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -76,6 +77,12 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (tab?.private) throw refuse(PRIVATE_REFUSED);
       if (!canReadLater(tab)) throw refuse("Open a web page first.");
       return { ok: await saveTabForLater(tab?.id) };
+    case "browser.page.readAloud.v1":
+      // Says for itself why a page could not be read.
+      if (tab?.private) throw refuse("Private pages are not shared with other apps.");
+      if (!tab || !isWebUrl(tab.url)) throw refuse("Open a web page first.");
+      await readPageAloud(tab.id);
+      return { ok: true };
     case "browser.tabs.readGroupLater.v1":
       if (tab?.private) throw refuse(PRIVATE_REFUSED);
       if (!tab?.group) throw refuse("Put this tab in a group first.");

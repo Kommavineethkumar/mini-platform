@@ -1,8 +1,8 @@
 body { margin: 0; background-color: var(--ground); background-image: none; font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
 .page { padding: var(--sp-4) var(--sp-5) 28px; max-width: 720px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
 .page.in-shell { padding-top: var(--sp-3); }
-h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -.015em; margin: 0 0 var(--sp-35); }
-h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; margin: var(--sp-25) 0 0; color: var(--ink); }
+h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); margin: 0 0 var(--sp-35); }
+h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); margin: var(--sp-25) 0 0; color: var(--ink); }
 
 /* The view switcher is the only chrome when hosted: the shell already names the app. */
 .viewbar { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid transparent; }
@@ -17,6 +17,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 :where(.stack) > h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 :where(.stack) > ul { margin: 0; padding-inline-start: var(--sp-4); }
 .stack .mini-disc-body > p { margin: 0 0 var(--sp-3); }
+/* A fold's own edges stand out past the column, so its arrow and what it holds line up with everything else. */
+.stack > .mini-disc, .stack > .said-card > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 /* A button or the readiness pill keeps its own width instead of stretching across the column. */
 .stack > .btn, .stack > h2 + span { align-self: flex-start; }
 .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
@@ -51,12 +53,20 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .entry:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .entry-head, .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .entry-head { margin-bottom: var(--sp-1); }
-.entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
+/* Pick what to include: Close stays at the end of the first line, however long the line is. */
+.composer > section > .entry-head:first-child { flex-wrap: nowrap; align-items: flex-start; }
+.composer > section > .entry-head:first-child > p { min-width: 0; padding-block: var(--sp-05); }
+/* And where a thing goes stays at the end of its row, under no long title. */
+.composer > section > [role="group"] > .entry-head { flex-wrap: nowrap; }
+.composer > section > [role="group"] > .entry-head > :first-child { flex: 1; min-width: 0; }
+.composer > section > [role="group"] > .entry-head > :nth-child(2) { flex: none; }
+.entry-head strong { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .entry time { font-size: var(--fs-sm); }
-.body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.entry > .mini-went { margin-top: var(--sp-2); }
+.body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .body h3:first-child { margin-top: 0; }
 .body p { margin: 0; }
-.body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
+.body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); }
 /* The digest of a weekly check is prose people will read, not code. */
 pre.body { font-family: inherit; }
 
@@ -70,6 +80,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* Blockers of your own latest check-in: the words, and "Make a task" at the end of their row. */
 .blocker-lines { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
+.blocker-lines p { margin: 0; }
 .blocker-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); }
 .blocker-line > p { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; }
 .blocker-does { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); max-width: 100%; }
@@ -89,7 +100,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
   border-radius: var(--c-chip-r, var(--r-sm));
   background: var(--c-chip-c, var(--fill2));
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .checks .num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }
@@ -117,8 +128,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 /* Recent check-ins heading, with a quiet streak line beside it. */
-.feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
-.feed-head h2 { margin: 0; }
+.feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-25); }
+/* What stands beside the heading keeps together at the end of the row. */
+.feed-head h2 { margin: 0; margin-inline-end: auto; }
 .streak { font-size: var(--fs-sm); }
 /* Search past check-ins: a pill field with a "/" keycap hint. */
 .feed-search .inp { border-radius: var(--r-pill); }
@@ -143,12 +155,15 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .lab-card h2 { margin: 0; }
 .lab-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
 .lab-small { font-size: var(--fs-sm); }
-.lab-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.lab-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .lab-list { list-style: none; margin: 0; padding: 0; }
 .lab-list > li + li { border-top: 1px solid var(--hair-0); }
+.lab-card > .lab-list:last-child { margin-block-end: calc(-1 * var(--sp-2)); } /* The last row brings its own room to the foot of the card. */
 .lab-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; font-size: var(--fs-body); line-height: var(--lh); }
 .lab-more { white-space: pre-line; }
-.lab-fold { align-self: flex-start; }
+/* These buttons have no edge of their own at rest: the words line up with the words around them, and the hover wash stands out past them. */
+.lab-fold { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); }
+.lab-head > .btn.ghost { margin-inline-end: calc(-1 * var(--sp-2)); }
 /* The words take the room they need; the three choices drop under them in a narrow pane. */
 .leftoff-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; }
 .leftoff-row .lab-text { flex: 1 1 220px; }
@@ -162,7 +177,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 /* What is holding the release: a sign-off has nothing to open, so its row is plain text in line with the buttons. */
 .holding-sign { padding: var(--sp-2) 0; overflow-wrap: anywhere; }
 /* How it is going, week by week: the mark sits high for on track, in the middle for at risk and low for off track, with its shape and its word. */
-.weeks-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.weeks-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 /* Eight in a row at 320 px; with larger text they go on to a second row rather than run into each other. */
 .weeks { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(28px * var(--text-scale)), 1fr)); gap: var(--sp-05); }
 .week { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--sp-05); min-width: 0; padding: var(--sp-1) 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-tight); text-align: center; overflow-wrap: normal; transition: background-color var(--dur-fast) var(--ease); }
@@ -190,8 +205,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .roundup-p { margin: 0; }
 .roundup-group { display: flex; flex-direction: column; gap: var(--sp-2); }
 .roundup-group + .roundup-group { padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); }
-.roundup-group h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.roundup-group h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.roundup-group h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.roundup-group h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .roundup-list { margin: 0; padding-inline-start: var(--sp-4); }
 .roundup-list > li::marker { color: var(--faint); }
 .roundup-said { flex: 1; min-width: 0; }
@@ -200,11 +215,12 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .who-line { display: flex; align-items: baseline; gap: var(--sp-15); max-width: 100%; margin: 0 calc(-1 * var(--sp-1)); padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; line-height: var(--lh); text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .who-line:hover { background: var(--hover); }
 .who-line:active { background: var(--press); }
-.who-chev { flex: none; transition: transform var(--dur-base) var(--ease); }
+/* As tall as the first line and in its middle, so it turns in place. */
+.who-chev { display: flex; align-items: center; align-self: flex-start; flex: none; height: 1lh; transition: transform var(--dur-base) var(--ease); }
 [dir="rtl"] .who-chev { transform: scaleX(-1); }
 .who-line[aria-expanded="true"] .who-chev { transform: rotate(90deg); }
 .who-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding-block-start: var(--sp-2); padding-inline-start: var(--sp-4); }
-@media (pointer: coarse) { .who-line { align-items: center; } }
+@media (pointer: coarse) { .who-line { align-items: center; } .who-chev { align-self: center; } }
 .who-body[hidden] { display: none; }
 .who-body p, .who-lists, .who-lists dd { margin: 0; }
 .who-lists { display: flex; flex-direction: column; gap: var(--sp-1); line-height: var(--lh); }
@@ -212,7 +228,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .who-lists dd { color: var(--ink2, var(--ink)); }
 /* Read it at a glance: a check-in as three short lists. */
 .glance { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: var(--sp-2); }
-.glance-part h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.glance-part h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .glance-part[data-part="blockers"] h3 { color: var(--warn-ink); }
 .glance-count { font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .glance-part ul { margin: 0; padding-inline-start: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); white-space: pre-wrap; }
@@ -239,7 +255,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .talk-row, .talk-send, .talk-by { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .talk-row { gap: var(--sp-05) var(--sp-4); }
 .talk-tasks, .talk-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
-.talk-new { color: var(--ink); font-weight: var(--fw-semibold); }
+.talk-new { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-weight: var(--fw-medium); }
+.talk-new::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--progress); }
+@media (forced-colors: active) { .talk-new::before { forced-color-adjust: none; background: Highlight; } }
 .talk-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-block-start: var(--sp-1); padding-inline-start: var(--sp-3); border-inline-start: 1px solid var(--hair); }
 .talk-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .talk-by { gap: 0 var(--sp-2); min-height: var(--hit-sm); }
@@ -274,7 +292,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .sign-said, .sign-open { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sign-said { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; color: var(--muted); }
 .sign-said > span { min-width: 0; }
-.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--sp-05); }
+.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--icon-top-14); }
 .sign-said[data-say] { color: var(--ink2, var(--ink)); }
 .sign-said[data-say="signed"] > svg { color: var(--ok-ink); }
 .sign-said[data-say="not_ready"] > svg { color: var(--danger-ink); }
@@ -323,15 +341,16 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .round-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); overflow-wrap: anywhere; }
 .round-problem { flex: 1 1 100%; min-width: 0; }
 .round { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-5); padding: calc(var(--sp-4) + var(--safe-top)) calc(var(--sp-5) + var(--safe-right)) 0 calc(var(--sp-5) + var(--safe-left)); overflow: hidden auto; overscroll-behavior: contain; background: var(--ground-solid); color: var(--ink); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; outline: none; }
+:root:has(.round) { overflow: hidden; } /* The page behind it stays put, and shows no scrollbar beside this one. */
 .round p, .round h2, .round h3 { margin: 0; }
 .round-top, .round-stage, .round-foot { box-sizing: border-box; width: 100%; max-width: 640px; margin-inline: auto; min-width: 0; }
 .round-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .round-top > p { min-width: 0; }
 .round-where { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.round-leave { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
+.round-leave { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline: auto calc(-1 * var(--sp-3)); } /* The words of the last button end where the page does. */
 .round-stage { flex: 1 0 auto; }
 .round-turn { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.round-name { font-family: var(--font-display, var(--font)); font-size: calc(var(--fs-head) * 1.4); font-weight: var(--fw-semibold); letter-spacing: -.015em; line-height: var(--lh-tight); outline: none; }
+.round-name { font-family: var(--font-display, var(--font)); font-size: calc(var(--fs-head) * 1.4); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); outline: none; }
 .round-name .muted { font-size: var(--fs-title); font-weight: var(--fw-regular); letter-spacing: normal; }
 .round-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .round-none { font-size: var(--fs-lg); color: var(--ink2, var(--ink)); }
@@ -358,17 +377,22 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (forced-colors: active) { .round-foot { border-color: CanvasText; } .round-words .glance-part[data-part="blockers"] h3 { color: CanvasText; } }
 /* Check-in days: the line, with what is yours to do at its end; it drops under the words in a narrow pane. */
 .days { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
+.who-lines { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+/* While both are only offers, they share a line. */
+.who-lines:not(:has(.who-line, .days-edit, .asks-edit, .days-undo)) { flex-flow: row wrap; gap: var(--sp-1) var(--sp-4); }
 .days-undo { margin: 0; }
 .days > .days-change { align-self: flex-start; }
 .days-row, .days-acts, .days-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }
 .days-row > .who-line { flex: 0 1 auto; min-width: 0; }
 .days-row > .days-acts { padding-inline-start: var(--sp-1); }
 .days-edit { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); min-width: 0; max-width: 100%; }
+/* The field asks for its own width, and a time box with none of its own shrinks to nothing: the time could not be read. */
+.days-edit input[type="time"] { min-width: calc(132px * var(--text-scale)); }
 .days .who-body p { color: var(--ink2, var(--ink)); }
 .days .who-body .muted { color: var(--muted); }
 /* The team's own questions: a quiet line beside the check-in days. In the change of them, each question is a row with its two small buttons at the end. */
 .asks { display: flex; flex-direction: column; align-items: stretch; min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
-.asks > .asks-change { align-self: flex-start; }
+.asks > :is(.asks-change, .who-line) { align-self: flex-start; }
 .asks .mini-linkbtn { white-space: normal; }
 .asks .who-body p { color: var(--ink2, var(--ink)); }
 .asks .who-body .muted { color: var(--muted); }
@@ -390,7 +414,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .asked .mini-linkbtn { white-space: normal; }
 /* Everyone's answers to one question, by week. */
 .given { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
-.given-week { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.given-week { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .given-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 .given-by { margin: 0; font-size: var(--fs-sm); }
 .given-words { margin: 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; }

@@ -6,13 +6,13 @@
 // Two ways to drop a rule on a team: drag its chip onto a room on the plan (or a team in the list), with the mouse, a pen
 // or touch; or, from the keyboard, pick the rule and the team from two lists and press Dry-run.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, NumberField, Select } from "@mini/kit";
+import { Button, Icon, IconButton, NumberField, Select } from "@mini/kit";
 import { Note } from "../kitx";
 import { ROUTES, RULE_DECISIONS, type RiskRule } from "../policy";
 import type { Floor } from "../floor";
 import {
   NOTHING_SAVED, OUTCOMES, acceptDryRun, dotsOf, dropTargets, dryRunSentence, newTrayRule, portalTeamDryRun, roomDryRunLabel, ruleOf,
-  shownCount, trayRuleName, trayRuleProblem, trayRuleShort, type DryRunCounts, type DryRunTeam, type TeamDryRun, type TeamDryRunEvaluator, type TrayRule,
+  shownCount, trayRuleName, trayRuleShort, trayRuleWrong, type DryRunCounts, type DryRunTeam, type TeamDryRun, type TeamDryRunEvaluator, type TrayRule,
 } from "../floorDryRun";
 
 /** At most this many rules in the tray: it is a place to try a rule, not a second policy editor. */
@@ -52,20 +52,22 @@ export function RoomDryRun({ roomId, result }: { roomId: string; result?: TeamDr
   return <DryRunDots counts={result.counts} label={roomDryRunLabel(result)} />;
 }
 
-function RuleFields({ r, onChange, onRemove, removable, onChip, onPress, chipRef }: { r: TrayRule; onChange: (patch: Partial<RiskRule>) => void; onRemove: () => void; removable: boolean; onChip: (e: PointerEvent) => void; onPress: () => void; chipRef: (el: HTMLButtonElement | null) => void }) {
+const PROBLEM_ID = "floor-tray-problem";
+
+function RuleFields({ r, wrong, onChange, onRemove, removable, onChip, onPress, chipRef }: { r: TrayRule; /** The field that keeps this rule from running. */ wrong?: "action" | "slaMinutes"; onChange: (patch: Partial<RiskRule>) => void; onRemove: () => void; removable: boolean; onChip: (e: PointerEvent) => void; onPress: () => void; chipRef: (el: HTMLButtonElement | null) => void }) {
   const name = trayRuleShort(r);
   return (
     <li class="floor-trayrule">
       <button type="button" ref={chipRef} class="floor-chip" data-rule={r.id} aria-label={`${trayRuleName(r)} Drag onto a team, or press to pick it and choose a team below.`} title="Drag onto a team" onPointerDown={onChip} onClick={onPress}>
-        <span class="floor-chipgrip" aria-hidden="true">⋮⋮</span><span class="ell">{name}</span>
+        <span class="floor-chipgrip" aria-hidden="true"><Icon name="grip" size={12} /></span><span class="ell">{name}</span>
       </button>
       <div class="floor-trayfields">
-        <input class="inp mono" aria-label="Action" value={r.action} placeholder="terminal.run git push" onInput={(e) => onChange({ action: (e.target as HTMLInputElement).value })} />
+        <input class="inp mono" aria-label="Action" aria-invalid={wrong === "action" || undefined} aria-describedby={wrong === "action" ? PROBLEM_ID : undefined} value={r.action} placeholder="terminal.run git push" onInput={(e) => onChange({ action: (e.target as HTMLInputElement).value })} />
         <input class="inp" aria-label="Applies to" value={r.appliesTo} onInput={(e) => onChange({ appliesTo: (e.target as HTMLInputElement).value })} />
         <Select label="" ariaLabel="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => onChange({ decision: v })} />
         {r.decision === "admin" && <>
           <Select label="" ariaLabel="Goes to" value={r.routeTo} options={ROUTES} onChange={(v) => onChange({ routeTo: v })} />
-          <NumberField ariaLabel="Answer within, in minutes" min={1} width={80} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => onChange({ slaMinutes: v ?? Number.NaN })} />
+          <NumberField ariaLabel="Answer within, in minutes" invalid={wrong === "slaMinutes"} describedBy={PROBLEM_ID} min={1} width={80} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => onChange({ slaMinutes: v ?? Number.NaN })} />
         </>}
         {removable && <IconButton icon="trash" label={`Remove draft rule ${r.action.trim() || "with no action"}`} onClick={onRemove} />}
       </div>
@@ -119,7 +121,7 @@ export function DraftRuleTray({ floor, result, onResult, evaluate = portalTeamDr
   const [ruleId, setRuleId] = useState("r1");
   const [teamId, setTeamId] = useState(teams[0]?.id ?? "");
   const [status, setStatus] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ id: string; field: "action" | "slaMinutes"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
   const live = useRef(true);
@@ -135,8 +137,8 @@ export function DraftRuleTray({ floor, result, onResult, evaluate = portalTeamDr
   const run = async (rid: string, team: DryRunTeam) => {
     const r = rules.find((x) => x.id === rid);
     if (!r) return;
-    const why = trayRuleProblem(r);
-    if (why) { setProblem(why); setStatus(`Nothing ran. ${why}`); return; }
+    const wrong = trayRuleWrong(r);
+    if (wrong) { setProblem({ id: rid, field: wrong.field, text: wrong.problem }); setStatus(`Nothing ran. ${wrong.problem}`); return; }
     setProblem(null);
     const n = ++seq.current;
     setBusy(true);
@@ -246,7 +248,7 @@ export function DraftRuleTray({ floor, result, onResult, evaluate = portalTeamDr
       <p class="floor-traynote muted">Try a high-risk agent rule on one team before it goes anywhere. Rules here stay on this screen: they are never saved or published.</p>
       <ul class="floor-trayrules" aria-label="Draft rules in the tray">
         {rules.map((r) => (
-          <RuleFields key={r.id} r={r} removable={rules.length > 1} onChange={(p) => update(r.id, p)} onRemove={() => remove(r.id)} onChip={startDrag(r.id)} onPress={() => pressChip(r.id)}
+          <RuleFields key={r.id} r={r} wrong={problem?.id === r.id ? problem.field : undefined} removable={rules.length > 1} onChange={(p) => update(r.id, p)} onRemove={() => remove(r.id)} onChip={startDrag(r.id)} onPress={() => pressChip(r.id)}
             chipRef={(el) => { if (el) chips.current.set(r.id, el); else chips.current.delete(r.id); }} />
         ))}
       </ul>
@@ -259,7 +261,8 @@ export function DraftRuleTray({ floor, result, onResult, evaluate = portalTeamDr
         </div>
         <Button kind="primary" size="sm" disabled={busy || !chosenTeam} onClick={() => { if (chosenTeam) void run(ruleId, chosenTeam); }}>{chosenTeam ? `Dry-run on ${chosenTeam.name}` : "Dry-run"}</Button>
       </div>
-      {problem && <div role="alert" class="hint floor-trayproblem">{problem}</div>}
+      {/* The line under it says it aloud, once. */}
+      {problem && <div id={PROBLEM_ID} class="hint floor-trayproblem">{problem.text}</div>}
       <p class="floor-traystatus muted" aria-live="polite">{status}</p>
       {result && <DryRunPanel result={result} onClear={() => { onResult(null); setStatus("Cleared. Nothing was saved, published or applied."); }} />}
     </aside>

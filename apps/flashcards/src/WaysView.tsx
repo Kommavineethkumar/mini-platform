@@ -21,8 +21,9 @@ export function WayList({ ways, me, max = SHOWN }: { ways: readonly Way[]; me: s
   );
 }
 
-/** Cards after a live round: what people left to remember each by, and the place to leave one. `ask`: also where nobody has yet. */
-export function WayCards({ label, cards, ways, ask, onLeave }: { label: string; cards: readonly Seen[]; ways: Ways | undefined; ask?: boolean; onLeave: (card: Seen) => void }) {
+/** Cards after a live round: what people left to remember each by, and the place to leave one. `ask`: also where nobody has yet.
+ *  `had`: how many had it. */
+export function WayCards({ label, cards, ways, ask, had, onLeave }: { label: string; cards: readonly Seen[]; ways: Ways | undefined; ask?: boolean; had?: (card: Seen) => string; onLeave: (card: Seen) => void }) {
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul role="list" class="pairs" aria-label={label}>
@@ -33,6 +34,7 @@ export function WayCards({ label, cards, ways, ask, onLeave }: { label: string; 
           <li key={c.front}>
             <Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words>
             {c.card && ways?.mayWrite && (ask || left.length > 0) && <Button kind="ghost" size="sm" label={`${word} to remember ${c.front}`} onClick={() => onLeave(c)}>{word}</Button>}
+            {had?.(c) && <span class="muted had">{had(c)}</span>}
             <WayList ways={left} me={ways?.me ?? ""} />
           </li>
         );
@@ -45,7 +47,7 @@ export function LeaveWay({ card, front, ways, onClose, onLeft }: { card: string;
   const all = ways.of(card), mine = all.find((w) => w.by === ways.me)?.text ?? "", others = all.filter((w) => w.by !== ways.me);
   const [text, setText] = useState(mine), [before] = useState(mine);
   return (
-    <Ask title="A way to remember it" sub={front} verb={before && !tidyWay(text) ? "Remove" : "Save"} onClose={onClose} act={() => {
+    <Ask title="A way to remember it" sub={front} verb={before && !tidyWay(text) ? "Remove" : "Save"} typed={[text]} onClose={onClose} act={() => {
       const next = tidyWay(text);
       if (!next && !before) return "Write a way to remember it.";
       if (next.length > WAY_MAX) return `Keep it to ${WAY_MAX} characters.`;

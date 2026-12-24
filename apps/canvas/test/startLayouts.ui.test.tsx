@@ -86,7 +86,7 @@ describe("starting a board", () => {
   it("adds a layout from the empty board as one step: selected, and one Undo takes it all away", async () => {
     await open();
     const cards = [...el.querySelectorAll<HTMLButtonElement>(".first-run [data-starter]")];
-    expect(cards.map((c) => c.textContent)).toEqual(["Brainstorm", "Retro", "Flow", "User journey"]);
+    expect(cards.map((c) => c.textContent)).toEqual(["Brainstorm", "Look back", "Flow chart", "User journey"]);
     await press(el.querySelector('[data-starter="brainstorm"]'));
     expect(canvasLabel()).toBe("Canvas with 7 shapes, 7 selected");
     await press(barButton("Undo"));
@@ -99,6 +99,19 @@ describe("starting a board", () => {
     await press([...el.querySelectorAll<HTMLButtonElement>(".first-run button")].find((b) => b.textContent?.includes("Add a sticky note")));
     expect(canvasLabel()).toBe("Canvas with 1 shape, 1 selected");
     expect(el.querySelector("textarea.text-edit")).not.toBeNull();
+  });
+
+  it("a picked tool takes the card out of its way and says what it does, and Escape brings both back", async () => {
+    await open();
+    const key = (k: string, on: EventTarget = document.body) => act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await key("s");
+    await vi.waitFor(() => expect(el.querySelector(".first-run")).toBeNull());
+    expect(el.querySelector(".tool-hint")?.textContent).toBe("Click to add a sticky note, or drag to size it. Esc goes back to Select.");
+    expect(el.querySelector(".canvas-app")?.getAttribute("data-tool")).toBe("sticky");
+    await key("Escape", el.querySelector(".bar button") as Element);
+    await vi.waitFor(() => expect(el.querySelector(".first-run:not([data-leaving])")).not.toBeNull());
+    expect(el.querySelector(".tool-hint")).toBeNull();
+    expect(el.querySelector(".canvas-app")?.getAttribute("data-tool")).toBe("select");
   });
 
   it("offers the layouts later too: More, then a dialog, and in the command menu", async () => {

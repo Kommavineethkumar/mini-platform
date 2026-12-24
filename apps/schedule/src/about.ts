@@ -2,12 +2,13 @@
 // (schedule.about.list.v1), the words an event says it with, and what another app may open Schedule with. Pure.
 //
 // Such an event is an Only me event. The answer goes only to the app whose task it is, or to the person themselves, and it
-// names nothing that app did not hand over itself: its own task ids, the event's id and its times. The Dashboard's wrap-up of
+// names nothing that app did not hand over itself: its own task ids, the event's id and its times. Board, whose "Plan today" holds
+// to-dos from Notes beside its tasks, may name those too, by their note and words. The Dashboard's wrap-up of
 // the day gets less still (schedule.about.today.v1): which Board tasks had a time today that is over, and that time.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
 import { NOTES_APP } from "./meetingNotes";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
+import { DAY_MINUTES, KIND_ICON, KIND_LABEL, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const ABOUT_LIST_ACTION = "schedule.about.list.v1";
@@ -17,7 +18,7 @@ export const MAX_TASKS = 100;
 export const AHEAD_DAYS = 366;
 export const PER_TASK = 10;
 
-export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean }
+export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
 
 /** Who is asking, as the host says it (never as the input says it). */
 export interface Asker { kind: string; appId?: string | undefined }
@@ -28,12 +29,27 @@ export const mayAskAbout = (actor: Asker | undefined, app: unknown, task?: strin
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
+/** The to-dos in Notes that Board asks about, by the name they go by here, each with the ids Board knows it by (which come back as `task`). */
+function todosAsked(o: Record<string, unknown>): Map<string, string[]> {
+  const by = new Map<string, string[]>();
+  for (const x of o.app === BOARD_APP && Array.isArray(o.todos) ? o.todos.slice(0, MAX_TASKS) : []) {
+    if (!isRecord(x) || !isTaskId(x.id) || typeof x.noteId !== "string" || typeof x.text !== "string") continue;
+    const key = todoKey(x.noteId, x.text);
+    by.set(key, [...(by.get(key) ?? []), x.id]);
+  }
+  return by;
+}
+
 /** The events set aside for these tasks that are on now or still to come, soonest first. */
 export function plannedFor(events: Stored[], input: unknown, now: number, incomplete = false): PlannedEvents {
   const o = isRecord(input) ? input : {};
   const wanted = new Set((Array.isArray(o.tasks) ? o.tasks : []).filter((x): x is string => typeof x === "string").slice(0, MAX_TASKS));
   // Only from where nobody else writes: an event of a shared schedule never says what this person planned.
-  const askedOf = ({ about }: ScheduleEvent): string[] => (about && about.app === o.app ? [...new Set(refsOf(about).map((r) => r.task))].filter((t) => wanted.has(t)) : []);
+  const todos = todosAsked(o);
+  const askedOf = (e: ScheduleEvent): string[] => [...new Set([
+    ...(e.about && e.about.app === o.app ? refsOf(e.about).map((r) => r.task).filter((t) => wanted.has(t)) : []),
+    ...(todos.size ? todosOf(e).flatMap((t) => todos.get(t.key) ?? []) : []),
+  ])];
   const mine = events.filter((e) => e.private && askedOf(e.value).length > 0);
   const count = new Map<string, number>();
   return {
@@ -86,16 +102,43 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
+/** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
+export const CANVAS_APP = "dev.mini.canvas";
+const APPS: ReadonlyMap<string, { thing: string; name: string }> = new Map([[BOARD_APP, { thing: "task", name: "Board" }], [CANVAS_APP, { thing: "note", name: "Canvas" }]]);
+
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, or "PDF" for one Reader made. */
+export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
+
+/** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
+const READER_APP = "dev.mini.reader";
+const FROM_READER: Record<string, string> = { pass: "For words in Reader:", sit: "For reading in Reader:" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
-  const app = about && APPS[about.app];
-  return app ? `For a task on ${app}:` : null;
+  if (about?.app === READER_APP) {
+    const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
+    return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
+  }
+  const app = about && APPS.get(about.app);
+  return app ? `For a ${app.thing} on ${app.name}:` : null;
 };
 
 /** The Board task a block of time is for, or null. */
 export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);
+
+const isProject = (x: unknown): x is string => typeof x === "string" && /^[\w.-]{0,100}$/.test(x);
+/** The project an app said its task is in, as `about` keeps it; nothing when it said none, or something that cannot be one. */
+export const projectIn = (x: unknown): { project?: string } => (isProject(x) ? { project: x } : {});
+
+export interface TaskPlace { account?: string; org?: string; workspace: string; project?: string }
+/**
+ * Where to open the Board task a block is for, when that is not the board of the project open here: Only me events are the
+ * workspace's, so a block of one project's task is on screen in all of them. Null: here will do, or the block does not say.
+ */
+export function taskPlace(about: EventAbout, here: TaskPlace | null | undefined): TaskPlace | null {
+  const { app, project } = about;
+  if (app !== BOARD_APP || !here?.account || !isProject(project) || project === (here.project ?? "").split("/").at(-1)) return null;
+  return { account: here.account, ...(here.org ? { org: here.org } : {}), workspace: here.workspace, ...(project ? { project } : {}) };
+}
 
 /** One thing an event is for, as it is stored. */
 export interface Ref { app: string; task: string; title: string }
@@ -127,6 +170,11 @@ export function thingsOf(e: Pick<ScheduleEvent, "about">): Thing[] {
 /** The to-dos in Notes an event is for. */
 export const todosOf = (e: Pick<ScheduleEvent, "about">): Thing[] => thingsOf(e).filter((t) => t.app === NOTES_APP);
 
+/** The icon of an event: the app its task or to-do lives in, before the kind it was stored as. Time for a phone call is no build session. */
+export const iconFor = (e: Pick<ScheduleEvent, "about" | "kind">): string => { const app = thingsOf(e)[0]?.app; return app === NOTES_APP ? "note" : app === BOARD_APP ? "kanban" : KIND_ICON[e.kind]; };
+/** The same in words. */
+export const kindSaid = (e: Pick<ScheduleEvent, "about" | "kind">): string => { const app = thingsOf(e)[0]?.app; return app === NOTES_APP ? "Time for a to-do" : app === BOARD_APP ? "Time for a task" : KIND_LABEL[e.kind]; };
+
 /** Whether a value can name a Board task: what `about` can hold. */
 export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });
 
@@ -144,13 +192,13 @@ export function dayAsked(params: unknown, now: number): number | null {
 export interface PlanAsk { about: EventAbout; start: number; minutes: number }
 
 /**
- * `{ planFor: { app, task, title, minutes, start? }, at }`: open the New event form for a task, filled in and not saved.
+ * `{ planFor: { app, task, title, minutes, start?, project? }, at }`: open the New event form for a task, filled in and not saved.
  * `start` is a local time (`YYYY-MM-DDTHH:mm`); without one the form starts at the next half hour, like any new event.
  */
 export function planAsked(params: unknown, now: number): PlanAsk | null {
   if (!isRecord(params) || !isRecord(params.planFor) || !askedNow(params.at, now)) return null;
   const p = params.planFor;
-  const about = { app: p.app, task: p.task, title: clean(p.title, LIMITS.title) };
+  const about = { app: p.app, task: p.task, title: clean(p.title, LIMITS.title), ...projectIn(p.project) };
   if (!isAbout(about)) return null;
   const minutes = typeof p.minutes === "number" && Number.isInteger(p.minutes) && p.minutes >= LIMITS.minMinutes && p.minutes < DAY_MINUTES ? p.minutes : 60;
   const m = typeof p.start === "string" ? /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(p.start) : null;

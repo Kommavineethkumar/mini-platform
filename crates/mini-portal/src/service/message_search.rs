@@ -107,7 +107,7 @@ pub fn search(tx: &mut Tx<'_>, user: &User, org_key: &str, q: MessageSearchQ) ->
             break;
         }
         let (scanned, rows) = tx.messages_matching(&c.id, floor(user, ms), left, |m| {
-            q.by.as_deref().is_none_or(|by| m.sender_id == by) && { let h = hay(m); words.iter().all(|w| h.contains(w.as_str())) }
+            m.removed_at.is_none() && q.by.as_deref().is_none_or(|by| m.sender_id == by) && { let h = hay(m); words.iter().all(|w| h.contains(w.as_str())) }
         })?;
         // Stopped inside this conversation: older messages of it were not looked at.
         partial |= scanned == left && rows_left(ms, user, c, scanned);
