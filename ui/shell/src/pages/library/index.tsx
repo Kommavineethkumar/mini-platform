@@ -8,7 +8,7 @@ import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
 import { focusIsLost } from "../common/keepPlace";
 import { useAction, useLoad, useSettleSm } from "../common/hooks";
-import { installScopes, scopeLabel } from "../common/scopes";
+import { installScopes } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
@@ -170,7 +170,7 @@ export function LibraryPage(props: PageProps) {
       if (catalogRequest.current === request) catalogReceipt.current = { data, context: ctxKey };
     }, () => {});
     return response;
-  }, [ctxKey, catalogVersion.value, appsSignal.value]);
+  }, [ctxKey, catalogVersion.value]);
   const checkingContext = catalogReceipt.current?.data !== catalog.data || catalogReceipt.current?.context !== ctxKey;
   // A newer catalogue mirror can be browsed, but its metadata never describes a built-in update.
   const localBrowserRows = !checkingContext && !catalog.error && !catalog.loading

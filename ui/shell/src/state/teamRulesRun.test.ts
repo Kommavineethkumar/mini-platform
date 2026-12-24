@@ -10,7 +10,7 @@ const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, En
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
-    const name = /\/([a-z-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
+    const name = /\/([a-z.-]+)(?:\/ops)?(?:\?|$)/.exec(path)?.[1] ?? "";
     portal.rooms[name] ??= {};
     const room = portal.rooms[name];
     if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
@@ -39,10 +39,19 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: call } };
 });
 
+// The discussion of an item that is no task: itemThread's own tests and teamRules.e2e.test.ts have the real one.
+const talk = vi.hoisted(() => ({ said: [] as string[], no: null as string | null, during: null as (() => void) | null }));
+vi.mock("./itemThread", async (orig) => ({
+  ...(await orig<typeof import("./itemThread")>()),
+  answerThread: async (i: { key: string }, text: string, _id: string, via?: string) => { if (!talk.no) talk.said.push(`${i.key}: ${text} (${via})`); return talk.no; },
+  handQuietly: async (i: { key: string }, to: { id: string }, note: string, _id: string, via?: string) => { talk.during?.(); if (talk.no) return { ok: false, message: talk.no }; talk.said.push(`${i.key} to ${to.id}: ${note} (${via})`); return { ok: true }; },
+}));
+
 import { looksGoodNote, type HandoverComment } from "@mini/briefs/handover";
-import { contexts, status, toasts } from "./store";
+import { activeTeamScope } from "./itemDiscussions";
+import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
-import { heard, resetRulesForTests } from "./teamRulesRun";
+import { happened, heard, resetRulesForTests } from "./teamRulesRun";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
 import { resetShelfForTests } from "./teamShelf";
@@ -66,6 +75,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
   localStorage.clear(); resetRulesForTests(); resetShelfForTests();
   Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], bodies: [], refuse: {}, me: "u_ben" });
+  Object.assign(talk, { said: [], no: null, during: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -224,5 +234,76 @@ describe("taking it back", () => {
     expect(Object.keys(portal.tasks)).toHaveLength(2);
     expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
     expect(toasts.value.at(-1)?.text).toBe("Taken back, except what somebody has changed since");
+  });
+});
+
+describe("about any item", () => {
+  const NOTE = "dev.mini.notes";
+  const note = (o: object = {}) => ({ scope: activeTeamScope.value, appId: NOTE, key: "n1", title: "Offsite plan", ...o }) as never;
+  const act = async (moment: Parameters<typeof happened>[1], o: object = {}) => { happened(note(o), moment); await settle(); };
+  const here = (...ids: string[]) => { apps.value = ids.map((id) => ({ id, manifest: { id, name: id }, enabled: true })) as never; };
+  it("adds a task that leads back to it, writes on it and hands it over", async () => {
+    rule("r", { when: { on: "good" }, does: [{ do: "task", title: "Send it out", to: PRIYA }, { do: "say", text: "Ready to go", to: PRIYA }, { do: "hand", to: PRIYA }] });
+    await act({ m: "good" });
+    expect(portal.calls).toEqual(["POST workspaces/ws/tasks"]);
+    expect(portal.bodies[0]).toMatchObject({ title: "Send it out: Offsite plan", assignee: "user:u_priya", via: "Team rule" });
+    expect(portal.bodies[0]?.notes).toMatch(/^About “Offsite plan”: mini:\/\/open/);
+    expect(talk.said).toEqual(["n1: @{user:u_priya} Team rule: Ready to go (Team rule)", "n1 to u_priya: a team rule passed this on. (Team rule)"]);
+    expect(did()).toEqual([["Added the task “Send it out: Offsite plan” for Priya", "Wrote “Ready to go” on it and told Priya", "Handed it to Priya"]]);
+    const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(200);
+    expect(toasts.value.at(-1)?.text).toBe("Taken back, except what was written and who it was handed to");
+  });
+  it("counts only the last word: an answer that is changed or taken back is not one", async () => {
+    rule("g", { when: { on: "good" }, does: [{ do: "say", text: "Good" }] }); rule("c", { when: { on: "changes" }, does: [{ do: "say", text: "Changes" }] });
+    happened(note(), { m: "good" }); await wait(500); await act({ m: "changes" });
+    expect(talk.said).toEqual(["n1: Team rule: Changes (Team rule)"]);
+    happened(note({ key: "n2" }), { m: "good" }); await wait(500); await act(null, { key: "n2" });
+    expect(talk.said).toHaveLength(1);
+  });
+  it("names a task after what was decided, once for each decision", async () => {
+    rule("d", { when: { on: "decided" }, does: [{ do: "task", title: "Carry out", to: "who" }] });
+    await act({ m: "decided", text: "We meet in Lisbon" });
+    await act({ m: "decided", text: "We fly on Monday" });
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Carry out: We meet in Lisbon", "Carry out: We fly on Monday"]);
+    expect(runs().map((r) => r.item.title)).toEqual(["Offsite plan", "Offsite plan"]);
+  });
+  it("does nothing for what is no longer on the shelf, or for somebody who may only look", async () => {
+    rule("k", { when: { on: "kept" }, does: [{ do: "say", text: "New on the shelf" }] });
+    await act({ m: "kept" });
+    expect(talk.said).toEqual([]);
+    rule("s", { when: { on: "settled" }, does: [{ do: "shelf" }] });
+    contexts.value = tree("viewer");
+    await act({ m: "settled" });
+    expect(runs()).toEqual([]);
+  });
+  it("does not start from its own hand-over, and says so where there is no discussion", async () => {
+    rule("g", { when: { on: "good" }, does: [{ do: "hand", to: PRIYA }] }); rule("h", { when: { on: "handed" }, does: [{ do: "say", text: "Yours now" }] });
+    talk.during = () => happened(note(), { m: "handed", to: PRIYA });
+    await act({ m: "good" });
+    expect(talk.said).toEqual(["n1 to u_priya: a team rule passed this on. (Team rule)"]);
+    await act({ m: "good" }, { key: "c1", appId: "dev.mini.canvas", discussion: false });
+    expect(did()[0]).toEqual(["Not handed to Priya: it has no discussion"]);
+    talk.no = "You can read this discussion but not write in it.";
+    await act({ m: "handed", to: PRIYA }, { key: "n3" });
+    expect(did()[0]).toEqual(["Nothing was written on it: you can read this discussion but not write in it"]);
+  });
+  it("starts a note and puts a time on the Schedule, and takes both back while nobody has changed them", async () => {
+    here(NOTE, "dev.mini.schedule", "dev.mini.teamboard");
+    rule("r", { when: { on: "done" }, does: [{ do: "note", title: "Notes on" }, { do: "event", title: "Look at it together", days: 1, at: 14 * 60 + 30 }] });
+    task("t1", { title: "Launch page" });
+    await move("t1", "done");
+    const [n] = Object.values(portal.rooms.notes ?? {}), [e] = Object.values(portal.rooms.schedule ?? {});
+    expect(JSON.stringify(n?.value)).toContain("Notes on: Launch page");
+    expect(e?.value).toMatchObject({ title: "Look at it together: Launch page", start: new Date("2027-03-02T14:30:00").getTime(), end: new Date("2027-03-02T15:00:00").getTime(), attendees: [] });
+    expect(Object.keys(portal.rooms["board.work"] ?? {})).toHaveLength(2);
+    expect(did()[0]?.[1]).toMatch(/^Put “Look at it together: Launch page” on the Schedule for Tuesday, Mar 2 at /);
+    (e as Entry).seq = 9999;
+    const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(300);
+    expect([Object.keys(portal.rooms.notes ?? {}).length, Object.keys(portal.rooms.schedule ?? {}).length, Object.keys(portal.rooms["board.work"] ?? {}).length]).toEqual([0, 1, 1]);
+  });
+  it("says when the app is not on", async () => {
+    rule("r", { when: { on: "decided" }, does: [{ do: "note", title: "Notes on" }, { do: "event", title: "Talk", days: 1, at: 600 }] });
+    await act({ m: "decided", text: "Yes" });
+    expect(did()).toEqual([["No note was started: Notes is not on in your Mini", "Nothing was put on the Schedule: it is not on in your Mini"]]);
   });
 });

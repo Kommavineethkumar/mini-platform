@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A scheduled session's time left under the live bar: "12 min left" with a slim line, "Almost out of time" near the end,
 // and one calm "Time is up" line at it. A session with no end time shows none of it.
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
