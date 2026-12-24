@@ -7,6 +7,7 @@ import { clampBotIdentity } from "./bot-limits";
 import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
+import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
@@ -249,6 +250,7 @@ export const K = {
   /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
   botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
   /** What a bot brought its person, and what its looks saw and cost (core/bot-looks.ts): both go with the bot. */
+  botJobs: (convId: string) => `bot-jobs:${convId}`, // the same key as `botJobsKey` (core/bot-jobs.ts)
   botUpdates: (convId: string) => `bot-updates:${convId}`, // the same key as `botUpdatesKey` (core/bot-updates.ts)
   botLook: (convId: string) => `bot-look:${convId}`, // the same key as `lookStateKey` (core/bot-look-run.ts, which imports this module)
   /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
@@ -474,7 +476,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
@@ -2343,6 +2345,8 @@ export class AgentStore {
       if (k === K.outbox(id) && isDeletionClaim(await this.kv.get<unknown>(k))) continue;
       await this.deleteKey(k);
     }
+    // What the automatic checks did in this chat goes with it; the rest of their log stays.
+    if (withoutChat(await this.kv.get<unknown>(HOOK_LOG_KEY), id)) await updateKv<unknown>(this.kv, HOOK_LOG_KEY, (log) => withoutChat(log, id));
   }
 
   /** Chat `id` leaves the deletions under way (its deletion is done). */
@@ -2772,6 +2776,51 @@ export class AgentStore {
     return hits;
   }
 
+  /**
+   * The chats that hold most of a question's words, best first, for a question no chat holds every word of ("what did we
+   * decide about the boiler?"). A word that few chats hold counts for more, one in the title for more still; everyday words
+   * do not count, and a word's ending does not matter. A chat with less than half of what was asked is not an answer.
+   */
+  async nearestTextSearch(query: string, o: { limit?: number; conversationIds: readonly string[]; candidateKeys?: CandidateKeys; since?: number; until?: number }): Promise<ConversationSearchHit[]> {
+    const words = questionWords(query);
+    if (!words.length) return [];
+    const open = new Set(o.conversationIds);
+    let list = (await this.listConversations()).filter((s) => open.has(s.id) && s.updatedAt >= (o.since ?? -Infinity) && s.updatedAt <= (o.until ?? Infinity));
+    const inTitle = (s: ConversationSummary, w: string) => holdsWord((s.title ?? "").toLowerCase(), w);
+    if (o.candidateKeys && list.length > SEARCH_INDEX_MIN_CANDIDATES) {
+      // The index is asked word by word: a chat with any of them may be the one. A word it cannot answer for means every chat.
+      const keys = await Promise.all(words.map((w) => o.candidateKeys!([w])));
+      if (keys.every((k) => k)) {
+        const some = new Set(keys.flatMap((k) => k ?? []));
+        list = list.filter((s) => some.has(K.conv(s.id)) || words.some((w) => inTitle(s, w)));
+      }
+    }
+    const read: { s: ConversationSummary; texts: string[]; title: string[]; body: string[] }[] = [];
+    for (let at = 0; at < list.length; at += 8) {
+      const batch = list.slice(at, at + 8);
+      const records = (await this.readMany(batch.map((s) => K.conv(s.id)))).map((v) => bareRecord(v));
+      for (const [i, s] of batch.entries()) {
+        const texts = records[i] ? conversationTexts(records[i]!) : [];
+        const said = texts.join("\n").toLowerCase();
+        const title = words.filter((w) => inTitle(s, w)), body = words.filter((w) => !title.includes(w) && holdsWord(said, w));
+        // Only what a hit is made of is kept: the chats may be many and long.
+        if (title.length || body.length) read.push({ s, texts: body.length ? [searchSnippet(texts, body)] : texts.slice(0, 1), title, body });
+      }
+    }
+    // A word that no chat holds is often only said another way, so it counts against every chat by half.
+    const worth = new Map(words.map((w) => {
+      const holds = read.filter((r) => r.title.includes(w) || r.body.includes(w)).length;
+      return [w, Math.log(1 + (list.length + 1) / (1 + holds)) * (holds ? 1 : 0.5)];
+    }));
+    const sum = (ws: readonly string[]) => ws.reduce((n, w) => n + worth.get(w)!, 0);
+    const all = sum(words);
+    return read.filter((r) => sum(r.title) + sum(r.body) >= all / 2)
+      .map((r) => ({ r, score: 1.5 * sum(r.title) + sum(r.body) }))
+      .sort((a, b) => b.score - a.score || b.r.s.updatedAt - a.r.s.updatedAt)
+      .slice(0, Math.max(1, Math.min(MAX_SEARCH_LIMIT, o.limit ?? DEFAULT_SEARCH_LIMIT)))
+      .map(({ r }) => searchHit(r.s, r.texts, r.body));
+  }
+
   private async rawRuns(): Promise<RunSummary[]> {
     const v = await this.kv.get<RunSummary[]>(K.runIndex);
     return Array.isArray(v) ? v : [];
@@ -3079,6 +3128,29 @@ const EXTRA_FRAGMENT_CONTEXT = 30;
 /** The distinct lower-case words of a query. */
 export function searchWords(query: unknown): string[] {
   return typeof query === "string" ? [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))] : [];
+}
+
+/** Words a question is made of that say nothing of what it is about. */
+const EVERYDAY = new Set("a about after again ago agree agreed all also am an and any are as at be been before but by can chat chats choose chose chosen conversation could decide decided did discuss discussed do does earlier else find for from get gave give got had has have he her him his how i if in into is it its just last like long look me mine my no not of on one or our ours out remember said same say she should so some talk talked talking tell that the their them then there these they thing things this those time to told up us was we week went were what when where which who why will with would yesterday you your".split(" "));
+
+/** The words a question is about, without their endings and without the everyday ones. */
+export function questionWords(query: unknown): string[] {
+  if (typeof query !== "string") return [];
+  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return [...new Set(words.filter((w) => !EVERYDAY.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:ings?|ed|es|s|e)$/, "") : w)))].slice(0, 16);
+}
+
+/** What may follow a short word for it to be the same one ("work", "works", "working", not "worktop"). */
+const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{N}])/u;
+
+/** Does a (lower-case) text hold this word, with any ending? */
+function holdsWord(text: string, word: string): boolean {
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    if ((at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]!)) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
+    // Languages written without spaces have no word starts to go by.
+    if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) return true;
+  }
+  return false;
 }
 
 /** A chat's message text, whitespace collapsed: what the person typed and the text of the model's history (no tool traffic or reasoning). */

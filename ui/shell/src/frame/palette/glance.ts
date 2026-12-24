@@ -7,6 +7,7 @@ import { DUE_DAYS, WORK, lookAt, type Gap, type Glance, type Look, type Thing, t
 import { glanceSources, type GlanceAnswer } from "../../state/dayGlanceAsk";
 import { addDays, atMinute, clockSaid, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem, PaletteKind } from "../../state/rank";
+import { readReminders, type Reminder } from "../../pages/reminders/logic";
 import type { PaletteGroup } from "./bar";
 import { lengthSaid, rangeSaid } from "./quickAdd";
 
@@ -27,12 +28,13 @@ export type GlanceData =
   | { glance: "sum"; agenda: Agenda; /** Where Return goes. */ open: { appId: string; name: string; day: number | null } | null; join: CrossHit | null }
   | { glance: "gap"; open: { appId: string; name: string; day: number } }
   | { glance: "join"; join: CrossHit }
-  | { glance: "reminder"; ref: string; sentence: string };
+  /** What is done with it: reminders.ts. */
+  | { glance: "reminder"; reminder: Reminder };
 export const glanceOf = (it: PaletteItem | undefined): GlanceData | null => (it?.kind === "view" && it.id.startsWith(PREFIX) ? (it.data as GlanceData) : null);
 
 /** What Return does, for the foot and the button. */
 export function glanceVerb(d: GlanceData): string {
-  return d.glance === "join" ? "join" : d.glance === "reminder" ? "take it off" : d.glance === "sum" && !d.open ? "do nothing" : "open";
+  return d.glance === "join" ? "join" : d.glance === "sum" && !d.open ? "do nothing" : "open";
 }
 
 // ---------------------------------------------------------------- days and times in words
@@ -163,7 +165,7 @@ export const glanceTitle = (g: Glance): string => TITLE[g.ask];
 
 const thingRow = (t: Thing, now: number, day: boolean): PaletteItem => ({
   id: `${PREFIX}${t.kind}:${t.appId}:${t.ref}:${t.day}`, kind: KIND[t.kind], title: t.title, sub: lineOf(t, now, day), icon: ICON[t.kind],
-  data: t.hit ?? { glance: "reminder", ref: t.ref, sentence: `“${clip(t.title, 80)}” shows ${dayName(t.day, now)} at ${clockSaid(t.at ?? now)}. Take this reminder off?` } satisfies GlanceData,
+  data: t.hit ?? { glance: "reminder", reminder: readReminders({ reminders: [t.row] })[0] ?? { id: t.ref, text: t.title, repeat: null, at: t.at } } satisfies GlanceData,
 });
 
 const canJoin = (t: Thing | undefined, now: number): CrossHit | null => { const c = t?.hit?.facts?.call; return t?.hit && c && now >= c.from && now < c.until ? t.hit : null; };

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Settings › General › Your launcher: everything changed about the launcher in one place, each with its way back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextUpOn, reloadNextUp } from "../../state/nextUp";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { NO_LAUNCHER_SETTINGS, type LauncherSettings } from "@mini/types/launcherSettings";
@@ -66,6 +67,15 @@ describe("Settings › Your launcher", () => {
     expect(localStorage.getItem("mini.palette.opened")).toBeNull();
     act(() => toggle()?.click()); await settle();
     expect(openedOn.value).toBe(true);
+  });
+  it("turns the row about what is next off and on, for this device", async () => {
+    await mount(NO_LAUNCHER_SETTINGS);
+    const toggle = () => root.querySelector<HTMLElement>('[data-setting="launcher-next-up"] [role="switch"]');
+    act(() => toggle()?.click()); await settle();
+    expect([nextUpOn.value, toggle()?.getAttribute("aria-checked")]).toEqual([false, "false"]);
+    reloadNextUp(); expect(nextUpOn.value).toBe(false);
+    act(() => toggle()?.click()); await settle();
+    expect(nextUpOn.value).toBe(true);
   });
   it("draws no empty list, and nothing to reset, when nothing was changed", async () => {
     await mount(NO_LAUNCHER_SETTINGS);

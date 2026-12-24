@@ -1,7 +1,7 @@
 // A teammate's app that is still being made (docs/design/builder-team-apps.md): try it on one side, say what you think on the other.
 // It runs in the same sealed frame as every preview, with no network, no model and nothing of this person's: what is typed in it
 // stays in the frame and is gone with it.
-import { ago, Banner, Button, EmptyPanel, Icon, Segmented } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Icon, Segmented } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { faceFrom } from "../core/appIcon";
 import { type TeamApp, type TeamApps, type TeamComment, type TeamPage, type TeamPart } from "../core/teamApps";
@@ -17,6 +17,7 @@ import { TeamSuggested } from "./TeamSuggested";
 import { useTogether } from "./TeamTogether";
 import { type Open, TeamPreview } from "./TeamPreview";
 import { Composer } from "./TeamComposer";
+import { agoInside } from "./when";
 import "./TeamApps.css";
 
 export interface OwnVersion { version: string; page: TeamPage; both?: Together }
@@ -192,7 +193,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
         {app && <FaceTile face={faceFrom({ id: app.key, name: app.name, ...(app.mark ? { mark: app.mark } : {}) })} size={28} />}
         <div class="bd-team-id">
           <h1 id="bd-team-h" ref={title} tabIndex={-1} class="ell">{app?.name ?? "An app from your team"}</h1>
-          {app && <p class="muted small num ell">{of ? "Suggested" : `Version ${number}, shown`} by {app.mine ? "you" : app.by}, {ago(open?.app.at ?? app.at).toLowerCase()}</p>}
+          {app && <p class="muted small num ell">{of ? "Suggested" : `Version ${number}, shown`} by {app.mine ? "you" : app.by}, {agoInside(open?.app.at ?? app.at)}</p>}
         </div>
         {(before || other) && open && (
           <Segmented label="Which version to try" kind="choice" value={side} onChange={(v) => { setSide(v); setPointing(false); setPart(null); }}
