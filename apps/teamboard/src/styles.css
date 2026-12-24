@@ -1171,7 +1171,7 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
    Small faces across the card's lower edge: over the card, so nothing in it moves, and clear of the due date above them. */
 .t-here { position: absolute; right: var(--sp-25); bottom: -7px; display: inline-flex; align-items: center; animation: mini-fade var(--dur-enter) var(--ease); }
 /* The next card comes later on the page, and would cover the lower half of the faces. */
-.task-wrap:has(.t-here) { z-index: 1; }
+.task-wrap:has(.t-here) { z-index: 1; /* style-ok: over the next card, under the sticky heads */ }
 .t-here[data-gone] { opacity: 0; transition: opacity var(--dur-exit) var(--ease); }
 /* The same faces beside an open task's column: no taller than that line, so nothing under it moves. */
 .t-with { display: inline-flex; align-items: center; margin-block: calc(-1 * var(--sp-1)); animation: mini-fade var(--dur-enter) var(--ease); }
