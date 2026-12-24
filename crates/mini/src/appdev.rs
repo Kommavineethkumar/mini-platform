@@ -641,6 +641,7 @@ pub fn check(path: &Path) -> Result<CheckReport> {
             if o.get("description").and_then(Value::as_str).is_none_or(|d| d.trim().is_empty()) {
                 report.warnings.push("manifest.json has no description: the Library shows an empty line.".into());
             }
+            report.warnings.extend(crate::appdev_advice::advice(&m, text_in(&bytes, m["entry"]["worker"].as_str().unwrap_or_default()).as_deref()));
             // AK17 / AK9: what the person will see of the new fields (the host's parser below judges their validity).
             let strip = o.get("topbar").and_then(|t| t["actions"].as_array()).map_or(0, Vec::len);
             if strip > mini_contract::topbar::TOPBAR_MAX_VISIBLE {
@@ -721,12 +722,17 @@ fn mtime(p: &Path) -> Option<std::time::SystemTime> {
 
 /// `manifest.json` out of zip bytes, as JSON (None when it is missing or not JSON).
 fn manifest_in(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_str(&text_in(bytes, "manifest.json")?).ok()
+}
+
+/// One text file out of zip bytes, up to its first 4 MB (None when it is missing or not text).
+fn text_in(bytes: &[u8], name: &str) -> Option<String> {
     use std::io::Read;
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
-    let mut f = z.by_name("manifest.json").ok()?;
-    let mut buf = Vec::new();
-    (&mut f).take(1024 * 1024).read_to_end(&mut buf).ok()?;
-    serde_json::from_slice(&buf).ok()
+    let mut f = z.by_name(name).ok()?;
+    let mut text = String::new();
+    (&mut f).take(4 * 1024 * 1024).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 /// A stand-in package for a project that is not built: its `manifest.json`, its icon, and an empty file for each
@@ -978,6 +984,15 @@ mod tests {
         assert!(toomany.errors.iter().any(|(_, m)| m.contains("expiresSec")), "{:?}", toomany.errors);
         let bad = run("badplace", json!({"widgets": [{"id": "w", "title": "W", "action": "x.read.v1", "placements": ["sidebar", "lock"]}]}));
         assert!(bad.errors.iter().any(|(_, m)| m.contains("unknown placement lock")), "{:?}", bad.errors);
+    }
+
+    #[test]
+    fn check_reads_the_built_worker_for_what_the_manifest_does_not_allow() {
+        let (_tmp, dir, _) = make(|a| { a.kind = Some(AppKind::Service); a.script = true; });
+        std::fs::write(dir.join("worker.js"), r#"export default{"x":async(i,c)=>c.cap("net.fetch","request",{})}"#).unwrap();
+        let r = check(&dir).unwrap();
+        assert!(r.ok(), "advice never fails a check: {:?}", r.errors);
+        assert!(r.warnings.iter().any(|w| w.contains("worker.js uses net.fetch")), "{:?}", r.warnings);
     }
 
     #[test]

@@ -96,7 +96,15 @@ Each other template builds without edits and passes `mini app check`. Inside a M
 * a built folder (a package root, or a project's `dist/`): all its files;
 * a project that is not built yet: the manifest, and that the sources behind `entry.ui`, `entry.worker` and the icon exist. It says so, and you check again after the build.
 
-Warnings (unknown top-level fields, no icon, no description) never change the exit status. Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
+Warnings never change the exit status. They name what installs and then fails or reads badly, and what to write instead:
+
+* unknown top-level fields, no icon, no description;
+* `worker.js` uses a capability, or another app's action, that the manifest does not allow (in a built folder or a package);
+* actions with no description of their own, which Mini's agent cannot choose;
+* an action whose name says that it changes something (`add`, `delete`, `send`…) with `sideEffect: "none"`;
+* a capability with no reason, and more than five launcher commands.
+
+ Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
 
 ## test
 

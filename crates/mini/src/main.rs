@@ -35,6 +35,7 @@
 mod accounts;
 mod agentcmd;
 mod appdev;
+mod appdev_advice;
 mod appdev_build;
 mod appdev_source;
 mod appdev_watch;
