@@ -51,6 +51,10 @@ it("does not add a row without a name or a day, and says what it needs", async (
   await press("Add 3 events");
   expect(made()).toEqual([]);
   expect(rows()[1]?.textContent).toContain("Give it a title.");
+  // The keyboard is on the field to put right, which says what is wrong with it.
+  const at = document.activeElement;
+  expect(at?.getAttribute("aria-label")).toBe("Title of event 2");
+  expect(document.getElementById(at?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Give it a title.");
 });
 
 it("all of it can be one event instead, and the list is one press away again", async () => {

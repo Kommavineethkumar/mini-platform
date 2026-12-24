@@ -236,7 +236,7 @@ function mathBlockAt(lines: string[], i: number): { nodes: ComponentChildren[]; 
   for (let j = i; j < lines.length && lines[j].trim(); j++) {
     const line = j === i && !env ? first.slice(2) : lines[j].trimEnd();
     if (!line.endsWith(end)) { body.push(line); continue; }
-    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
+    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "), true);
     return nodes && { nodes, next: j + 1 };
   }
   return undefined;

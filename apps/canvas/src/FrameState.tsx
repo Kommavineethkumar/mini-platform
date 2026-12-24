@@ -297,14 +297,14 @@ function StatesList({ shown, open, wanted, toggle, go }: { shown: readonly Shown
   });
   return (
     <section ref={box} class="chat-note fb-queue state-list" aria-label={STANDS_LIST} data-mini-region="frame-states" data-mini-region-label={STANDS_LIST}>
-      <Button size="sm" kind="ghost" class="flush" expanded={open} onClick={toggle}>{STANDS_LIST}</Button>
+      <Button size="sm" kind="ghost" class="flush" icon={open ? "down" : "right"} expanded={open} onClick={toggle}>{STANDS_LIST}</Button>
       {open && groupStates(shown).map(({ state, frames }) => (
         <div key={state} class="state-group">
           <h3 id={`state-${state}`}><Icon name={STATE_ICON[state]} size={12} /><span>{STATE_WORDS[state]}</span></h3>
           <ul aria-labelledby={`state-${state}`}>
             {frames.map((s) => (
               <li key={s.frame} data-state-frame={s.frame}>
-                <Button size="sm" kind="ghost" class="flush" label={`Go to ${s.name}. ${s.who}, ${when(s.at)}.${s.changed ? " Changed since then." : ""}`} onClick={() => go(s.frame)}><span class="state-name">{s.name}</span></Button>
+                <Button size="sm" kind="ghost" class="flush" label={`Go to ${s.name}. ${s.who}, ${when(s.at)}.${s.changed ? " Changed since then." : ""}`} onClick={() => go(s.frame)}><span class="state-name" title={s.name}>{s.name}</span></Button>
                 <span class="state-by" aria-hidden="true">{s.changed ? "Changed since" : `${s.who}, ${when(s.at)}`}</span>
               </li>
             ))}
