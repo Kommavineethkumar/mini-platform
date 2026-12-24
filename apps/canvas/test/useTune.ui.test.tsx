@@ -81,7 +81,7 @@ describe("its memory", () => {
     ($(".tune-line") as HTMLElement).getBoundingClientRect = () => ({ left: 0, width: 400, top: 0, height: 10 }) as DOMRect;
     await fire($(".tune-bar") as HTMLElement, "pointerdown", { x: 5, y: 5 });
     expect(knob().getAttribute("aria-valuenow")).toBe("30");
-    expect($(".tune-fine")?.textContent).toContain("which is soon");
+    expect($(".tune-fine")?.textContent).toContain("It holds more than that now");
     await fire(window, "pointercancel", { x: 5, y: 5 });
     expect(asked).toEqual([]);
     expect(knob().getAttribute("aria-valuenow")).toBe("75");
@@ -160,6 +160,41 @@ describe("what it keeps", () => {
   });
 });
 
+describe("what goes on meanwhile", () => {
+  it("lines that are being written come along when it compacts again, and the person hears of it", async () => {
+    const kept = (of: string, lines: string[]): RunNow => ({ ...NOW, kept: { of, lines } });
+    await show(host(kept("c1", ["Eight", "Copy at night"]))); await press(/^Memory/);
+    await type($<HTMLInputElement>(".tune-kept li input"), "Four connections");
+    await show(host(kept("c2", ["Something new"])));
+    expect([...root.querySelectorAll<HTMLInputElement>(".tune-kept li input")].map((l) => l.value)).toEqual(["Something new", "Four connections"]);
+    expect(view.line?.text).toMatch(/^I compacted again/);
+    await press("Keep these");
+    expect(asked.at(-1)).toMatchObject({ keep: { of: "c2", add: ["Four connections"] } });
+  });
+  it("a line taken out hands the keyboard to the next one", async () => {
+    await show(host({ ...NOW, kept: { of: "c1", lines: ["One", "Two", "Three"] } })); await press(/^Memory/);
+    await press("Take out line 2");
+    expect((document.activeElement as HTMLInputElement).value).toBe("Three");
+    await press("Take out line 2");
+    expect((document.activeElement as HTMLInputElement).value).toBe("One");
+    await press("Take out line 1");
+    expect(document.activeElement?.textContent).toBe("Add a line");
+  });
+  it("a mark still on its way from the keys is dropped when the run ends", async () => {
+    await show(host()); await press(/^Memory/);
+    vi.useFakeTimers();
+    await key($("[role=slider]") as HTMLElement, "ArrowLeft");
+    await show(host({ state: "done" }));
+    await act(async () => { vi.advanceTimersByTime(KEYS_REST_MS * 2); });
+    expect(asked).toEqual([]);
+  });
+  it("a compaction that failed is not told as one that had too little to do", async () => {
+    await show(host()); await press(/^Memory/); await press("Compact now");
+    await show(host({ ...NOW, heard: ["b.1"], failed: ["b.1"] }));
+    expect(view.line?.text).toMatch(/couldn't compact/);
+  });
+});
+
 describe("helpers", () => {
   const open = async (o: Partial<RunHost> = {}, now: RunNow = NOW) => { await show(host(now, o)); await press("Helpers"); };
   it("one is dragged onto a card, and stands there until the run has it and after", async () => {
@@ -189,6 +224,21 @@ describe("helpers", () => {
     await fire(window, "pointerup", { x: 700, y: 500 });
     expect(asked).toEqual([]);
     expect(view.line?.text).toBe("Let it go on a card.");
+  });
+  it("let go over the pill, it goes back, though a card lies under it", async () => {
+    await open();
+    const robot = button("Violet helper") as HTMLElement, pill = document.createElement("div");
+    pill.className = "board-dock"; pill.getBoundingClientRect = () => ({ left: 90, right: 320, top: 90, bottom: 220 }) as DOMRect;
+    root.querySelector("#tray")!.replaceWith(pill); pill.append(robot);
+    await fire(robot, "pointerdown", { x: 150, y: 150 });
+    await fire(window, "pointermove", { x: 160, y: 158 });
+    expect($(".run-drop")).toBeNull();
+    await fire(window, "pointerup", { x: 160, y: 158 });
+    expect(asked).toEqual([]);
+  });
+  it("the agent's own helpers take none of the person's four", async () => {
+    await open({}, { ...NOW, helpers: ["a", "b", "c", "d"].map((id) => ({ id, title: id, own: true, state: "working" as const })) });
+    expect([...root.querySelectorAll<HTMLButtonElement>(".tune-robot")].map((b) => b.disabled)).toEqual([false, false, false, false]);
   });
   it("pressed, it waits for a card, by keyboard too, and Escape puts it back", async () => {
     await open();

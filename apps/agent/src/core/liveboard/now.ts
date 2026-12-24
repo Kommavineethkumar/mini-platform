@@ -21,9 +21,10 @@ export interface RunNow {
   /** How many helpers work at once. Absent: this run can have none. */
   atOnce?: number;
   helpers?: NowHelper[];
-  /** Ids of the newest asks from the board (`agent.run.tune.v1`) it has acted on, and of those that came too late. */
+  /** Ids of the newest asks from the board (`agent.run.tune.v1`) it has acted on, and of those that came too late or could not be done. */
   heard?: string[];
   late?: string[];
+  failed?: string[];
 }
 export const NOW_MAX = { prompt: 600, choices: 8, label: 100, title: 200, taken: 20 } as const;
 /** One line, with a card number masked as the chat's own card masks it (AskCard.tsx). */
@@ -37,12 +38,12 @@ function question(s: Step & { ask: NonNullable<Step["ask"]>; request: string }):
   return { request, prompt: cut(ask.prompt, NOW_MAX.prompt), choices, ...(ask.allowText && !elsewhere ? { words: true as const } : {}), ...(elsewhere ? { elsewhere: true as const } : {}) };
 }
 
-function tuned(run: Run): Pick<RunNow, "memory" | "kept" | "atOnce" | "helpers" | "heard" | "late"> {
-  const t = run.tune, helpers = helpersOf(run);
+function tuned(run: Run): Pick<RunNow, "memory" | "kept" | "atOnce" | "helpers" | "heard" | "late" | "failed"> {
+  const t = run.tune, helpers = helpersOf(run), heard = t?.heard.filter((id) => !t.doing?.includes(id));
   return {
     ...(t?.full !== undefined ? { memory: { full: t.full, mark: t.mark ?? MARK.usual, ...(t.mark === undefined ? { usual: true as const } : {}) } } : {}),
     ...(t?.kept ? { kept: t.kept } : {}), ...(t?.atOnce !== undefined ? { atOnce: t.atOnce } : {}), ...(helpers.length ? { helpers } : {}),
-    ...(t?.heard.length ? { heard: t.heard.slice(-NOW_MAX.taken) } : {}), ...(t?.late?.length ? { late: t.late.slice(-NOW_MAX.taken) } : {}),
+    ...(heard?.length ? { heard: heard.slice(-NOW_MAX.taken) } : {}), ...(t?.failed?.length ? { failed: t.failed.slice(-NOW_MAX.taken) } : {}), ...(t?.late?.length ? { late: t.late.slice(-NOW_MAX.taken) } : {}),
   };
 }
 

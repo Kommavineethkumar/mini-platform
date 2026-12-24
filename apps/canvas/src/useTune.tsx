@@ -45,6 +45,8 @@ export interface TuneView {
   aiming: boolean;
 }
 
+/** The agent's own helpers are of plain paper; the coloured ones are the person's. */
+const OWN = "#e8e2cf";
 const NAMES = ["Violet", "Sky", "Mint", "Peach"];
 const url = (mood: Mood, shell: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood, shell))}`;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -52,7 +54,7 @@ const busy = (h: RunHelper): boolean => h.state === "waiting" || h.state === "wo
 const MOOD: Record<RunHelper["state"], Mood> = { waiting: "stop", working: "work", done: "done", failed: "stop", stopped: "stop" };
 /** What a helper says in its bubble. */
 export const helperSays = (h: Pick<RunHelper, "state" | "line">, paused: boolean): string =>
-  h.state === "waiting" ? (paused ? "Waits until the agent goes on" : "Waits for its turn") : h.state === "working" ? h.line ?? "Reading" : h.state === "done" ? h.line ?? "Done. I told the agent what I found." : h.state === "failed" ? h.line ?? "I could not do it." : "Sent away";
+  h.state === "waiting" ? (paused ? "Waits until the agent goes on" : "Waits for its turn") : h.state === "working" ? h.line ?? "Reading" : h.state === "done" ? h.line ?? "Done. I told the agent what I found." : h.state === "failed" ? h.line ?? "I could not do it." : "I was stopped before I was done.";
 /** The pointer moves this far before a press becomes a drag. */
 const DRAG = 6;
 /** A mark set with the arrow keys is sent once they rest. */
@@ -75,26 +77,28 @@ export function useTune(host: TuneHost): TuneView {
   const [errand, setErrand] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [gone, setGone] = useState<readonly string[]>([]);
-  const hues = useRef(new Map<string, number>()), n = useRef(0), bar = useRef<HTMLDivElement>(null), rest = useRef<ReturnType<typeof setTimeout>>(), aim = useRef<HTMLDivElement>(null);
+  const hues = useRef(new Map<string, number>()), n = useRef(0), bar = useRef<HTMLDivElement>(null), knob = useRef<HTMLSpanElement>(null), list = useRef<HTMLFormElement>(null), rest = useRef<ReturnType<typeof setTimeout>>(), aim = useRef<HTMLDivElement>(null);
   const buttons = { memory: useRef<HTMLSpanElement>(null), helpers: useRef<HTMLSpanElement>(null) };
 
-  useEffect(() => { setTray(""); setSent([]); setMark(null); setEdit(null); setArm(null); setGone([]); setErrand(""); hues.current.clear(); }, [task]);
-  useEffect(() => { if (!going) { setTray(""); setArm(null); setSent([]); setMark(null); } }, [going]);
-  useEffect(() => () => clearTimeout(rest.current), []);
+  useEffect(() => { clearTimeout(rest.current); setTray(""); setSent([]); setMark(null); setEdit(null); setArm(null); setGone([]); setErrand(""); hues.current.clear(); }, [task]);
+  useEffect(() => { if (!going) { clearTimeout(rest.current); drop.current(); setTray(""); setArm(null); setSent([]); setMark(null); } }, [going]);
+  /** Ends a drag under way: the board went, or the run. */
+  const drop = useRef<() => void>(() => {});
+  useEffect(() => () => { clearTimeout(rest.current); drop.current(); }, []);
 
   // The run has heard: what was asked for shows from its own word now. What came too late is said once.
-  const heard = now?.heard, late = now?.late;
+  const heard = now?.heard, late = now?.late, broke = now?.failed;
   useEffect(() => {
     if (!sent.length || !heard) return;
-    const taken = new Set(heard), missed = new Set(late), done = sent.filter((s) => taken.has(s.id));
+    const taken = new Set(heard), missed = new Set(late), failed = new Set(broke), done = sent.filter((s) => taken.has(s.id));
     if (!done.length) return;
     for (const s of done) {
       if ("compactAt" in s.what && !sent.some((x) => x !== s && !taken.has(x.id) && "compactAt" in x.what)) setMark(null);
-      if ("keep" in s.what) { setEdit(null); if (missed.has(s.id)) live.current.tell("I had compacted again before I saw your changes. The new list is in my memory."); else live.current.tell("I'll keep it that way."); }
-      if ("compact" in s.what) live.current.tell(missed.has(s.id) ? "There isn't enough to compact yet." : "I've compacted my memory. You can change what I kept.");
+      if ("keep" in s.what) { setEdit(null); if (missed.has(s.id)) live.current.tell("I had compacted again before I saw your changes. Look at the new list."); else live.current.tell("I'll keep it that way."); }
+      if ("compact" in s.what) live.current.tell(failed.has(s.id) ? "I couldn't compact my memory this time. I still have all of it." : missed.has(s.id) ? "There isn't enough to compact yet." : "I've compacted my memory. You can change what I kept.");
     }
     setSent((was) => was.filter((s) => !taken.has(s.id)));
-  }, [heard, late, sent]);
+  }, [heard, late, broke, sent]);
 
   const ask = async (what: Asked, hue?: number): Promise<void> => {
     const { call, newId, tell } = live.current;
@@ -123,7 +127,8 @@ export function useTune(host: TuneHost): TuneView {
     const where = (x: number) => (x - box.left) / box.width * 100;
     let last = setAt(where(e.clientX));
     const move = (m: PointerEvent) => { last = setAt(where(m.clientX)); };
-    const up = (u: PointerEvent) => { view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); view.removeEventListener("pointercancel", up); if (u.type === "pointercancel") setMark(null); else settle(last); };
+    drop.current = () => { view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); view.removeEventListener("pointercancel", up); drop.current = () => {}; };
+    const up = (u: PointerEvent) => { drop.current(); if (u.type === "pointercancel") setMark(null); else settle(last); };
     view.addEventListener("pointermove", move); view.addEventListener("pointerup", up); view.addEventListener("pointercancel", up);
     el.querySelector<HTMLElement>("[role=slider]")?.focus({ preventScroll: true });
   };
@@ -138,23 +143,38 @@ export function useTune(host: TuneHost): TuneView {
 
   // ---- what it kept
   const kept = going ? now?.kept : undefined, stale = !!edit && !!kept && edit.of !== kept.of;
+  // It compacted again while the person was writing: their own words come along, at the end of the new list.
+  useEffect(() => {
+    if (!stale || !edit || !kept || sent.some((s) => "keep" in s.what)) return;
+    const mine = edit.rows.filter((r) => r.text.trim() && r.text !== r.was).map((r) => ({ key: `n${++n.current}`, was: "", text: r.text }));
+    setEdit(mine.length ? { ...kept, rows: [...keptRows(kept.lines), ...mine] } : null);
+    if (mine.length) live.current.tell("I compacted again, so the list is new. Your own words are at its end.");
+  }, [stale, sent]);
   const from = edit && !stale ? edit : kept ? { ...kept, rows: keptRows(kept.lines) } : null;
   const change = (to: (rows: KeptRow[]) => KeptRow[]) => { if (from) setEdit({ of: from.of, lines: from.lines, rows: to(from.rows) }); };
+  /** After a line went or came, the keyboard is on the line in its place. */
+  const next = useRef<number | null>(null), reach = (i: number) => { next.current = i; };
+  useEffect(() => {
+    if (next.current === null) return;
+    const inputs = list.current?.querySelectorAll("input"), to = inputs?.[Math.max(0, next.current)] ?? list.current?.querySelector("button");
+    next.current = null;
+    to?.focus({ preventScroll: true });
+  }, [edit]);
   const wanted = from ? keptEdit(from.lines, from.rows) : null, keeping = sent.some((s) => "keep" in s.what), compacting = sent.some((s) => "compact" in s.what);
 
   // ---- helpers
   const cards = film?.shapes ?? {}, onBoard = (card: string | undefined): card is string => !!card && Object.hasOwn(cards, card) && !!host.bounds(cards[card]);
   const told = now?.helpers ?? [], known = new Set(told.map((h) => h.id));
   const all: RunHelper[] = [...told, ...sent.flatMap((s) => ("helper" in s.what && !known.has(s.id) ? [{ id: s.id, card: s.what.helper.card, title: s.what.helper.title, state: "waiting" as const }] : []))]
-    .filter((h) => !gone.includes(h.id) && h.state !== "stopped" && !(sent.some((s) => "away" in s.what && s.what.away === h.id)));
+    .filter((h) => !gone.includes(h.id));
   const hueOf = (id: string): number => {
     const had = hues.current.get(id);
     if (had !== undefined) return had;
-    const used = new Set(all.filter(busy).map((h) => hues.current.get(h.id))), free = HELPERS.findIndex((_, i) => !used.has(i)), hue = free < 0 ? hues.current.size % HELPERS.length : free;
+    const used = new Set(all.filter((h) => busy(h) && !h.own).map((h) => hues.current.get(h.id))), free = HELPERS.findIndex((_, i) => !used.has(i)), hue = free < 0 ? hues.current.size % HELPERS.length : free;
     hues.current.set(id, hue);
     return hue;
   };
-  const out = new Set(all.filter(busy).map((h) => hueOf(h.id)));
+  const out = new Set(all.filter((h) => busy(h) && !h.own).map((h) => hueOf(h.id))), shellOf = (h: RunHelper): string => (h.own ? OWN : HELPERS[hueOf(h.id)]);
   const atOnce = going ? now?.atOnce : undefined, wish = sent.flatMap((s) => ("atOnce" in s.what ? [s.what.atOnce] : [])).at(-1) ?? atOnce ?? AT_ONCE.min;
   const put = (hue: number, card: string) => {
     const title = live.current.title(cards[card])?.trim().slice(0, 200) || card, text = errand.trim();
@@ -172,16 +192,18 @@ export function useTune(host: TuneHost): TuneView {
     const el = e.currentTarget, view = el.ownerDocument.defaultView, x0 = e.clientX, y0 = e.clientY;
     if (!view) return;
     try { el.setPointerCapture(e.pointerId); } catch { /* the pointer is gone already */ }
+    // The pill lies over the board: let go on it, a robot goes back.
+    const pill = el.closest(".board-dock"), inPill = (m: PointerEvent): boolean => { const r = pill?.getBoundingClientRect(); return !!r && m.clientX >= r.left && m.clientX <= r.right && m.clientY >= r.top && m.clientY <= r.bottom; };
     const move = (m: PointerEvent) => {
       if (!dragged.current && Math.hypot(m.clientX - x0, m.clientY - y0) < DRAG) return;
       dragged.current = true;
       setDrag({ hue, x: m.clientX, y: m.clientY });
-      live.current.over(live.current.cardAt(m));
+      live.current.over(inPill(m) ? null : live.current.cardAt(m));
     };
+    drop.current = () => { view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); view.removeEventListener("pointercancel", up); drop.current = () => {}; setDrag(null); live.current.over(null); };
     const up = (u: PointerEvent) => {
-      view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); view.removeEventListener("pointercancel", up);
-      setDrag(null); live.current.over(null);
-      if (!dragged.current || u.type === "pointercancel") return;
+      drop.current();
+      if (!dragged.current || u.type === "pointercancel" || inPill(u)) return;
       const card = live.current.cardAt(u);
       if (card) putNow.current(hue, card); else live.current.tell("Let it go on a card.");
     };
@@ -189,7 +211,7 @@ export function useTune(host: TuneHost): TuneView {
   };
   const putNow = useRef(put);
   putNow.current = put;
-  const away = (h: RunHelper) => { setOpen(null); if (busy(h) && going) void ask({ away: h.id }); else setGone((g) => [...g, h.id]); live.current.leave(); };
+  const away = (h: RunHelper) => { setOpen(null); if (busy(h) && going) void ask({ away: h.id }); setGone((g) => [...g, h.id]); live.current.leave(); };
 
   const swap = (t: "memory" | "helpers") => { setArm(null); setTray((was) => (was === t ? "" : t)); };
   const shut = (e: KeyboardEvent) => {
@@ -210,18 +232,18 @@ export function useTune(host: TuneHost): TuneView {
       <button type="button" class="dock-mode" disabled={compacting} onClick={() => void ask({ compact: true })}>{compacting ? "Compacts at the next step" : "Compact now"}</button></div>
     <div class="tune-bar" onPointerDown={pull}>
       <div ref={bar} class="tune-line"><i style={{ width: `${memory.full}%` }} /></div>
-      <span class="tune-knob" role="slider" tabIndex={0} aria-label="Compact when it reaches" aria-valuemin={MARK.min} aria-valuemax={MARK.max} aria-valuenow={at} aria-valuetext={`${at} percent. ${Math.round(memory.full)} percent is in use.`} style={{ left: `${at}%` }} onKeyDown={keyed} />
+      <span ref={knob} class="tune-knob" role="slider" tabIndex={0} aria-label="Compact when it reaches" aria-valuemin={MARK.min} aria-valuemax={MARK.max} aria-valuenow={at} aria-valuetext={`${at} percent. ${Math.round(memory.full)} percent is in use.`} style={{ left: `${at}%` }} onKeyDown={keyed} />
     </div>
-    <p class="tune-fine">{at <= memory.full ? `Compacts at ${at}%, which is soon: it holds more than that now.` : `Compacts at ${at}%.`}
-      {mark === null && !memory.usual && <button type="button" class="dock-mode" onClick={() => { setMark(MARK.usual); void ask({ compactAt: null }); }}>Use Mini's own, {MARK.usual}%</button>}</p>
-    {from && <form class="tune-kept" onSubmit={(e) => { e.preventDefault(); if (wanted && !keeping) void ask({ keep: { of: from.of, ...wanted } }); }}>
+    <p class="tune-fine">{at <= memory.full ? `Compacts at ${at}%. It holds more than that now, so it compacts each time it has grown by a tenth.` : `Compacts at ${at}%.`}
+      {mark === null && !memory.usual && <button type="button" class="dock-mode" onClick={() => { clearTimeout(rest.current); knob.current?.focus({ preventScroll: true }); setMark(MARK.usual); void ask({ compactAt: null }); }}>Use Mini's own, {MARK.usual}%</button>}</p>
+    {from && <form ref={list} class="tune-kept" onSubmit={(e) => { e.preventDefault(); if (wanted && !keeping) void ask({ keep: { of: from.of, ...wanted } }); }}>
       <b>What it keeps</b>
       <ul>{from.rows.map((r, i) => <li key={r.key}>
         <input value={r.text} maxLength={400} aria-label={r.line === undefined ? "New line" : `Kept line ${i + 1}`} placeholder="Something it must not forget" autocomplete="off" onInput={(e) => { const text = e.currentTarget.value; change((rows) => rows.map((x) => (x.key === r.key ? { ...x, text } : x))); }} />
-        <IconButton icon="x" label={r.line === undefined ? "Take out the new line" : `Take out line ${i + 1}`} onClick={() => change((rows) => rows.filter((x) => x.key !== r.key))} />
+        <IconButton icon="x" label={r.line === undefined ? "Take out the new line" : `Take out line ${i + 1}`} onClick={() => { reach(i + 1 < from.rows.length ? i : i - 1); change((rows) => rows.filter((x) => x.key !== r.key)); }} />
       </li>)}</ul>
       <div class="tune-row">
-        <button type="button" class="dock-mode" onClick={() => { const key = `n${++n.current}`; change((rows) => [...rows, { key, was: "", text: "" }]); }}><Icon name="plus" size={14} />Add a line</button><span />
+        <button type="button" class="dock-mode" onClick={() => { const key = `n${++n.current}`; reach(from.rows.length); change((rows) => [...rows, { key, was: "", text: "" }]); }}><Icon name="plus" size={14} />Add a line</button><span />
         {wanted && <button type="submit" class="dock-mode" data-strong="" disabled={keeping}>{keeping ? "Takes it at the next step" : "Keep these"}</button>}
       </div>
     </form>}
@@ -235,7 +257,7 @@ export function useTune(host: TuneHost): TuneView {
         <IconButton icon="plus" label="More at once" disabled={wish >= AT_ONCE.max} onClick={() => void ask({ atOnce: wish + 1 })} /></span>
     </div>
     <input class="tune-errand" value={errand} maxLength={1000} aria-label="What the helper should find out" placeholder="What should it find out? It checks the card if you leave this empty." autocomplete="off" onInput={(e) => setErrand(e.currentTarget.value)} />
-    {loose.length > 0 && <ul class="tune-loose">{loose.map((h) => <li key={h.id}><img src={url(MOOD[h.state], HELPERS[hueOf(h.id)])} alt="" width={22} height={22} /><p><b>{h.title}</b> {helperSays(h, host.paused)}</p>
+    {loose.length > 0 && <ul class="tune-loose">{loose.map((h) => <li key={h.id}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={22} height={22} /><p><b>{h.title}</b> {helperSays(h, host.paused)}</p>
       <IconButton icon="x" label={busy(h) ? `Send away the helper on ${h.title}` : `Clear the helper on ${h.title}`} onClick={() => away(h)} /></li>)}</ul>}
   </section> : null;
 
@@ -249,7 +271,7 @@ export function useTune(host: TuneHost): TuneView {
       return (
         <div key={h.id} class="tune-helper" data-state={h.state} {...(open === h.id ? { "data-open": "" } : {})} style={{ ...place({ x: b.x + b.w - 34 - k * 46, y: b.y - 30 }), scale: String(host.vp.zoom) }}
           onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape") { e.preventDefault(); setOpen(null); live.current.leave(); } }} onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen((o) => (o === h.id ? null : o)); }}>
-          <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => setOpen((o) => (o === h.id ? null : h.id))}><img src={url(MOOD[h.state], HELPERS[hueOf(h.id)])} alt="" width={48} height={48} draggable={false} /></button>
+          <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => setOpen((o) => (o === h.id ? null : h.id))}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={48} height={48} draggable={false} /></button>
           {/* A new word shows by itself for a while (tune.css); after that it is there when you reach for the robot. */}
           <div key={`${h.state}:${h.state === "working" ? "" : says}`} class="tune-says"><p>{says}</p><button type="button" onClick={() => away(h)}>{busy(h) ? "Send it away" : "Clear"}</button></div>
         </div>

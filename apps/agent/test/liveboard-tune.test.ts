@@ -41,7 +41,7 @@ describe("the helpers a board shows", () => {
     const board = { doc: { steps: [], board: { goal: "g", picture: { parts: [{ id: "reader", title: "Reader" }, { id: "shop", title: "Shop database" }] } } } };
     const children = [{ id: "a", subRunId: "r1", task: "Check the reader for limits", status: "running", startedAt: 1, lastAction: "Reading" }, { id: "b", subRunId: "", task: "Compare the Reader with the Shop database", status: "waiting", startedAt: 1 }];
     const got = helpersOf(run({ liveBoard: board as never, steps: [step({ virtualKind: "fanout", children: children as never })] }));
-    expect(got).toEqual([{ id: "s1:a", title: "Check the reader for limits", card: "reader", state: "working", line: "Reading" }, { id: "s1:b", title: "Compare the Reader with the Shop database", state: "waiting" }]);
+    expect(got).toEqual([{ id: "s1:a", title: "Check the reader for limits", own: true, card: "reader", state: "working", line: "Reading" }, { id: "s1:b", title: "Compare the Reader with the Shop database", own: true, state: "waiting" }]);
   });
   it("one whose job ended with its window is not at work any more", () => {
     expect(helpersOf(run({ childJobs: [{ id: "j", parentRunId: "run_1", runId: "r1", state: "stopped", startedAt: 1, delivered: false }], steps: [step({ subRunId: "r1" })] }))[0].state).toBe("stopped");
@@ -161,7 +161,7 @@ describe("helpers from the board", () => {
     expect(JSON.stringify(h.helped[0].messages)).toMatch(/Move the orders[\s\S]*Is eight too many\?/);
     expect(h.nows.some((n) => n.helpers?.[0]?.state === "working")).toBe(true);
     expect(h.nows.at(-1)!.helpers).toEqual([{ id: "h1", card: "reader", title: "Reader", state: "done", line: "Eight connections are too many. Use four." }]);
-    expect(JSON.stringify(h.seen.at(-1)!.messages)).toMatch(/helper that the person put on the card[^.]*Reader[\s\S]*Use four/);
+    expect(JSON.stringify(h.seen.at(-1)!.messages)).toMatch(/helper that the person put on a card of the board, titled[^.]*Reader[\s\S]*Use four/);
     expect(r.status).toBe("done");
   });
   it("one that was put there at the very end still reports before the run ends", async () => {

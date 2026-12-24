@@ -19,10 +19,11 @@ export interface RunNow {
   /** Ids of the changes (`agent.run.tune.v1`) it has taken, and of those that came too late. */
   heard?: string[];
   late?: string[];
+  failed?: string[];
 }
 export const HELPER_STATES = ["waiting", "working", "done", "failed", "stopped"] as const;
 /** Someone who helps the run: put on a card by the person, or the agent's own. */
-export interface RunHelper { id: string; card?: string; title: string; state: (typeof HELPER_STATES)[number]; line?: string }
+export interface RunHelper { id: string; card?: string; title: string; /** The agent's own. */ own?: boolean; state: (typeof HELPER_STATES)[number]; line?: string }
 /** The same as in the Agent (core/liveboard/tune.ts). */
 export const MARK = { min: 30, max: 90, usual: 75 } as const;
 export const AT_ONCE = { min: 1, max: 4 } as const;
@@ -35,7 +36,7 @@ export function validNow(v: unknown): v is RunNow {
   const { ask, review, taken } = v;
   if (ask !== undefined && !(isObj(ask) && str(ask.request, 200) && str(ask.prompt, 600) && Array.isArray(ask.choices) && ask.choices.length <= 8 && ask.choices.every((c) => isObj(c) && str(c.id, 40) && str(c.label, 100)))) return false;
   if (review !== undefined && !(isObj(review) && str(review.request, 200) && str(review.title, 200))) return false;
-  if (!ids(taken) || !ids(v.heard) || !ids(v.late)) return false;
+  if (!ids(taken) || !ids(v.heard) || !ids(v.late) || !ids(v.failed)) return false;
   const { memory, kept, atOnce, helpers } = v, percent = (n: unknown) => typeof n === "number" && n >= 0 && n <= 100;
   if (memory !== undefined && !(isObj(memory) && percent(memory.full) && percent(memory.mark))) return false;
   if (kept !== undefined && !(isObj(kept) && str(kept.of, 100) && Array.isArray(kept.lines) && kept.lines.length <= 40 && kept.lines.every((l) => typeof l === "string" && l.length <= 300))) return false;

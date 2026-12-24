@@ -2215,7 +2215,7 @@ export class AgentStore {
         // A run is gone once its record is the permanent run tombstone (a missing record is not proof: a save in flight
         // could still land it untracked) and its flags are gone.
         if (!isRunTombstone(await this.kv.get<unknown>(K.run(rid)))) { left.push(rid); continue; }
-        for (const k of [K.stop(rid), K.ctl(rid)]) if ((await this.kv.get<unknown>(k)) !== undefined) { left.push(rid); break; }
+        for (const k of [K.stop(rid), K.ctl(rid), K.tune(rid)]) if ((await this.kv.get<unknown>(k)) !== undefined) { left.push(rid); break; }
       }
       const index = await this.rawRuns();
       const registry = await this.registeredRuns(id);
@@ -2909,6 +2909,7 @@ export class AgentStore {
         await this.kv.delete(K.run(old.id));
         await this.kv.delete(K.stop(old.id));
         await this.kv.delete(K.ctl(old.id));
+        await this.kv.delete(K.tune(old.id));
         this.indexed.delete(old.id);
       } catch {
         // Best effort: a record left behind costs space, never correctness.

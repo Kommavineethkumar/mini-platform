@@ -2340,10 +2340,6 @@
         ]
       },
       "sideEffect": "local",
-      "preview": {
-        "kind": "text",
-        "template": "Sets how the run {task} remembers or gets help, from its next step"
-      },
       "handler": "worker"
     },
     {

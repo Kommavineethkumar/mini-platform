@@ -106,6 +106,8 @@ export interface SubAgentSpec {
   isolation?: "shared" | "worktree";
   base?: string;
   virtual: "delegate" | "handoff";
+  /** It works beside the agent: what the agent is writing goes on where it was. */
+  beside?: boolean;
   action: string;
   title: string;
   /** What the sub-agent is told (its whole context). */

@@ -233,6 +233,10 @@ export interface CompactOptions {
    * for it or chose when: left out, a long turn keeps its messages and only its old tool output is shortened.
    */
   within?: boolean;
+  /** With `within`: what the person said while the turn ran. It stays whole and in order after the message that started it. */
+  said?: readonly string[];
+  /** Lines the person wrote into what is kept. They come after the summary as they are. */
+  own?: readonly string[];
   /** Why it compacts, for the `beforeCompact` hook (default: `threshold` when `auto`, else `manual`). */
   reason?: "manual" | "threshold" | "overflow";
   hooks?: Pick<AgentHooks, "beforeCompact">;
@@ -371,6 +375,10 @@ export function pinnedFacts(messages: readonly ModelMessage[]): string {
 const SUMMARY_HEAD = summaryMessage("").split("\n")[0] ?? "";
 const STATE_HEAD = "[Structured conversation state at compaction";
 
+/** The person's own words among these messages: a steer stands in the same message as the results it came with. */
+const saidIn = (messages: readonly ModelMessage[], said: readonly string[] = []): ContentBlock[] =>
+  said.length ? messages.flatMap((m) => (m.role === "user" ? blocksOf(m).filter((b) => b.type === "text" && said.some((t) => t && b.text.startsWith(t))) : [])) : [];
+
 /** One of the blocks a compaction puts in front of a message: the summary, the exact values, the state. */
 const isMemoryBlock = (b: ContentBlock): boolean => b.type === "text" && [SUMMARY_HEAD, FACTS_NOTE, STATE_HEAD].some((h) => b.text.startsWith(h));
 
@@ -393,15 +401,24 @@ export function keptLines(history: readonly ModelMessage[]): string[] | undefine
 /** What the person changed in the kept lines, by their place in `keptLines`: a line nobody touched keeps every character. */
 export interface KeptEdit { drop?: number[]; change?: { line: number; text: string }[]; add?: string[] }
 /** Writes the person's changes into the stored summary. Their own lines say so. False: there was nothing to change. */
-export function editKept(history: ModelMessage[], edit: KeptEdit): boolean {
+const BY_PERSON = " (written by the person)";
+const plain = (line: string): string => line.replace(BULLET, "").replace(/\s+/g, " ").replaceAll(BY_PERSON, "").replaceAll(BY_PERSON.trim(), "").trim();
+const ownLine = (text: string): string => `- ${plain(text)}${BY_PERSON}`;
+/** Answers with the person's own lines as they are now, or nothing when there was nothing to change. */
+export function editKept(history: ModelMessage[], edit: KeptEdit, own: readonly string[] = []): string[] | undefined {
   const found = summaryBlock(history);
-  if (!found || found.held) return false;
+  if (!found || found.held) return undefined;
   const was = linesOf(found.block.text), drop = new Set(edit.drop), change = new Map(edit.change?.map((c) => [c.line, c.text]));
-  const own = (text: string) => `- ${text.replace(/\s+/g, " ").trim()} (written by the person)`;
-  const next = [...was.flatMap((l, i) => (drop.has(i) ? [] : change.has(i) ? [own(change.get(i)!)] : [l])), ...(edit.add ?? []).map(own)];
-  if (next.length === was.length && next.every((l, i) => l === was[i])) return false;
+  const next = [...was.flatMap((l, i) => (drop.has(i) ? [] : change.has(i) ? [ownLine(change.get(i)!)] : [l])), ...(edit.add ?? []).map(ownLine)];
+  if (next.length === was.length && next.every((l, i) => l === was[i])) return undefined;
   found.block.text = summaryMessage(next.join("\n"));
-  return true;
+  const gone = new Set(was.filter((_, i) => drop.has(i) || change.has(i)).map(plain));
+  return [...new Set([...own.filter((l) => !gone.has(plain(l))), ...(edit.change ?? []).filter((c) => !drop.has(c.line)).map((c) => plain(c.text)), ...(edit.add ?? []).map(plain)])].slice(-40);
+}
+/** The model's summary with the person's own lines after it. Only those carry the words that say so, whatever the summary says of itself. */
+function withOwn(summary: string, own: readonly string[]): string {
+  const said = new Set(own.map(plain));
+  return [...summary.split("\n").map((l) => l.replaceAll(BY_PERSON, "").trimEnd()).filter((l) => !said.has(plain(l))), ...own.map(ownLine)].join("\n").trim();
 }
 
 /** Restore conversation state from its authoritative fields, independent of the model's summary. */
@@ -458,7 +475,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     try {
       // Customs (labs): a summary of a history kept in one Room is kept in it; one of several Rooms is written without any.
       const r = await summarize(p, summarySource(conv.history, cut, room), o, preservationHint(conv, o.files));
-      summary = r.text;
+      summary = o.own?.length && r.text ? withOwn(r.text, o.own) : r.text;
       usage = r.usage;
     } catch (e) {
       failure = e;
@@ -467,7 +484,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     if (summary) {
       // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
       const start = inside === undefined ? cut : cutIndex(conv.history) ?? 0;
-      const head = inside === undefined ? conv.history[cut] : { ...conv.history[start], content: blocksOf(conv.history[start]).filter((b) => !isMemoryBlock(b)) };
+      const head = inside === undefined ? conv.history[cut] : { ...conv.history[start], content: [...blocksOf(conv.history[start]).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)] };
       const state = structuredState(conv, o.files ?? []);
       // Pinned facts live in the stored summary message, which only changes when compaction happens (prompt cache stays valid).
       const facts = pinnedFacts(summarySource(conv.history, cut, room));
