@@ -216,8 +216,11 @@ export async function changeTeamPage(id: string, title: string, words: string): 
 export async function removeTeamPage(id: string): Promise<string | null> {
   const at = teamHere();
   if (!at) return TEAM_CLOSED;
-  if (!at.room.get(id)) return null;
-  try { await at.room.remove(id); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
+  const was = at.room.get(id)?.value;
+  if (!was) return null;
+  // Two people who added one page at the same moment have an entry each, drawn as one row: with only the first gone, the row would be back.
+  const same = "url" in was ? at.room.entries().filter((e) => e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [id];
+  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /** Put a page the person took off back as it was: theirs only, so it is in their own name again. */
