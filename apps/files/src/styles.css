@@ -267,6 +267,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: var(--sp-25); padding-right: var(--sp-25); border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
 .numbered-code .code { flex: 1; min-width: 0; padding-left: var(--sp-35); padding-right: 18px; color: var(--ink2); }
 
+/* A line of code carries its own number, so the two stay side by side when a long line wraps. */
+.numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+.numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
+.numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
+
 .json-tree { flex: 1; min-width: 0; overflow: auto; padding: var(--sp-3) var(--sp-4); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
 .json-node > summary, .json-leaf { display: flex; align-items: baseline; gap: var(--sp-25); min-height: 24px; }
 .json-node > summary { cursor: pointer; color: var(--ink); }
