@@ -27,6 +27,8 @@ const ASKED: [string, string[]][] = [
   ["what is on my calendar this week", ["schedule.events.list.v1"]],
   ["list the files in a folder", ["files.list.v1"]],
   ["search for a file by name", ["files.search.v1"]],
+  ["read all the documents in a folder", ["files.folder.read.v1"]],
+  ["read the PDF and Word files in my Invoices folder", ["files.folder.read.v1"]],
   ["read a file", ["files.read.v1", "editor.read.v1"]],
   ["write a file", ["files.write.v1", "editor.write.v1"]],
   ["move a file to another folder", ["files.move.v1"]],
@@ -39,10 +41,14 @@ const ASKED: [string, string[]][] = [
   ["send a notification", ["platform.notify.v1"]],
   ["how much did I spend this month", ["spending.month.v1"]],
   ["record an expense", ["spending.add.v1"]],
+  ["what is left this month after the bills", ["spending.overview.v1"]],
+  ["how much money do I have left", ["spending.overview.v1"]],
+  ["who owes what, and what is still to pay", ["spending.overview.v1"]],
+  ["total spent across spending, bills and shared costs", ["spending.overview.v1"]],
   ["upcoming bills", ["bills.upcoming.v1"]],
   ["cancel a subscription", ["bills.cancel.v1"]],
   ["who owes whom in a shared group", ["sharedcosts.owed.v1", "sharedcosts.balances.v1"]],
-  ["plan meals for the week", ["cookbook.week.plan.v1"]],
+  ["plan meals for the week", ["cookbook.week.fill.v1", "cookbook.week.plan.v1"]],
   ["add milk to the shopping list", ["cookbook.shopping.add.v1"]],
   ["mark a habit as done today", ["habits.tick.v1"]],
   ["start a focus timer", ["focus.session.start.v1"]],
@@ -92,6 +98,13 @@ const HELD_OUT: [string, string[]][] = [
   ["where did I put my drill", ["belongings.search.v1", "belongings.list.v1"]],
   ["post my daily check-in", ["checkin.post.v1"]],
   ["draw a diagram on a board", ["canvas.board.draw.v1"]],
+  ["whose birthday is coming up", ["keepintouch.coming.v1"]],
+  ["what did I promise Ravi", ["people.lookup.v1", "keepintouch.coming.v1", "keepintouch.person.get.v1"]],
+  ["remember that I promised to send the photos", ["keepintouch.promise.add.v1"]],
+  ["mark a promise as done", ["keepintouch.promise.update.v1"]],
+  ["gift ideas for mum", ["people.lookup.v1", "keepintouch.person.get.v1", "keepintouch.coming.v1", "keepintouch.gift.add.v1"]],
+  ["when is a good time to call my sister", ["people.lookup.v1", "schedule.time.open.v1"]],
+  ["who have I not talked to in a while", ["keepintouch.coming.v1"]],
 ];
 
 describe("find_tools", () => {
@@ -124,6 +137,15 @@ describe("find_tools", () => {
     expect(findTools(offered, "list the terminal sessions").map((a) => a.id)).toContain("terminal.sessions.v1");
     expect(findTools(offered, "list the terminal sessions")[0]?.id).not.toMatch(/widget|launcher/);
     expect(findTools(offered, "terminal sessions widget").map((a) => a.id)).toContain("terminal.widget.sessions.v1");
+  });
+
+  it("offers what answers an agent ahead of what refuses one, also with only a few apps installed", () => {
+    const few = offered.filter((a) => /^(?:cookbook|schedule)\./.test(a.id)), ids = (query: string) => findTools(few, query).map((a) => a.id);
+    expect(ids("what is on my calendar")).toContain("schedule.events.list.v1");
+    expect(ids("what is on my calendar").filter((id) => /with\.person|\.day\.v1|from\.list/.test(id))).toEqual([]);
+    expect(ids("read my events for the coming days")).toContain("schedule.events.list.v1");
+    expect(ids("plan dinners for the week")).toContain("cookbook.week.fill.v1");
+    expect(ids("I am allergic to peanuts, leave them out")).toContain("cookbook.avoid.change.v1");
   });
 
   it("loads only what it found, and says what the model has already", () => {

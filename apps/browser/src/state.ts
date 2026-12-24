@@ -6,6 +6,7 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ow
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { returnsAt } from "./core/snooze";
 import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
@@ -79,13 +80,18 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDarkPages === "boolean") s.labsDarkPages = raw.labsDarkPages;
   if (typeof raw.labsDetails === "boolean") s.labsDetails = raw.labsDetails;
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
+  if (typeof raw.labsTyped === "boolean") s.labsTyped = raw.labsTyped;
+  if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
+  if (typeof raw.labsHideParts === "boolean") s.labsHideParts = raw.labsHideParts;
+  if (typeof raw.labsVideoNotes === "boolean") s.labsVideoNotes = raw.labsVideoNotes;
   if (typeof raw.labsSameTab === "boolean") s.labsSameTab = raw.labsSameTab;
+  if (typeof raw.labsWorkspaceHistory === "boolean") s.labsWorkspaceHistory = raw.labsWorkspaceHistory;
   return s;
 }
 
 let customSearchWarned = false;
 /** Take saved settings. A custom search address that is refused is said once a session (never echoed), so a typo is never silent. */
-function applySettings(raw: Record<string, unknown> | undefined): void {
+export function applySettings(raw: Record<string, unknown> | undefined): void {
   const s = readSettings(raw);
   const typed = typeof raw?.customSearchUrl === "string" && raw.customSearchUrl.trim() !== "";
   if (typed && !s.customSearch && !customSearchWarned) {
@@ -552,7 +558,7 @@ async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
       const said = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
       // History shows the host's row for this visit, so a page with no title yet keeps its last good name there too.
       const title = ownTitle(said, v.url) || lastTitle(history.peek(), v.url, v) || said;
-      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
+      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }, settings.peek().labsWorkspaceHistory ? workspace : undefined));
       if (workspace !== mini.context?.workspace) return;
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
@@ -735,6 +741,47 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
   });
 }
 
+/**
+ * Labs, History by workspace: delete this workspace's visits, all of them or those from `since` on. The host does it, for its own rows
+ * and this workspace's list together, so nothing goes when it can't; a Mini that does not know how refuses and deletes nothing.
+ * `left`: visits in that time that Mini noted no workspace for are still kept.
+ */
+export function clearWorkspaceHistory(since?: number): Promise<RangeClear & { left: boolean }> {
+  const workspace = historyWorkspace(), from = since ?? Number.NEGATIVE_INFINITY;
+  const keep = (v: PendingVisit) => v.at < from;
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  if (since === undefined) pendingTitles = [];
+  return enqueueHistory(async () => {
+    requireHistoryWorkspace(workspace);
+    if (!workspace) return { ok: false, removed: [], host: null, left: false };
+    const removed = readHistory(await mini.kv.get<unknown>(KV.history, workspace)).filter((h) => h.visitedAt >= from);
+    requireHistoryWorkspace(workspace);
+    let reply: { host?: unknown; left?: unknown };
+    try {
+      const q = new URLSearchParams({ workspace, ...(since === undefined ? {} : { since: String(Math.floor(since)) }) });
+      reply = await mini.request<{ host?: unknown; left?: unknown }>("DELETE", `/api/v1/history?${q}`);
+    } catch { return { ok: false, removed: [], host: null, left: false }; }
+    requireHistoryWorkspace(workspace);
+    // The host rewrote the list. What it had to leave (the Browser was being updated just then) goes here.
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireHistoryWorkspace(workspace);
+    const next = cur.filter((h) => h.visitedAt < from);
+    if (next.length !== cur.length) await mini.kv.set(KV.history, next, workspace);
+    requireHistoryWorkspace(workspace);
+    history.value = next;
+    const exact = (h: HistoryEntry) => `${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}`;
+    const mine = new Set(removed.map(exact));
+    hostHistoryRead++;
+    hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < from || (h.workspace ? h.workspace !== workspace : !mine.has(exact(h))));
+    let trail: TrailTaken | undefined;
+    try { if (since === undefined) await forgetTrails(); else trail = await forgetTrailSince(since); }
+    catch { return { ok: false, removed, host: null, left: false }; }
+    await forgetProjectTabs((r) => r.closedAt >= from);
+    return { ok: true, removed, host: typeof reply?.host === "number" ? reply.host : null, left: typeof reply?.left === "number" && reply.left > 0, ...(trail?.size ? { trail } : {}) };
+  });
+}
+
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
 export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace, trail?: TrailTaken): Promise<void> {
   return enqueueHistory(async () => {
@@ -867,9 +914,17 @@ const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil 
  * a tab the person opened early is not reported.
  */
 export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil && t.snoozedUntil <= now)) await dispatch({ type: "wakeDue", now });
+  // By the clock where the person is now: a repeating tab's time moves with it, so it can be due before the time noted here.
+  const due = new Set<string>();
+  let moved = false;
+  for (const t of tabs.value.tabs) {
+    const at = returnsAt(t);
+    if (at !== null && at <= now) due.add(t.id);
+    else if (at !== null && at !== t.snoozedUntil) moved = true;
+  }
+  if (due.size || moved) await dispatch({ type: "wakeDue", now });
   const cur = snoozedNow();
-  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && snoozedSeen.get(t.id)! <= now + 2000);
+  const back = tabs.value.tabs.filter((t) => snoozedSeen.has(t.id) && !cur.has(t.id) && (due.has(t.id) || snoozedSeen.get(t.id)! <= now + 2000));
   snoozedSeen = cur;
   return back;
 }

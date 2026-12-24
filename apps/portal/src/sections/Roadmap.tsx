@@ -88,9 +88,8 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
       {/* The timeline's legend row also holds its way back to today, so the timeline draws its own. */}
       {map.lanes.length > 0 && narrow && <Legend />}
-      {(res.data?.incomplete || res.error) && <Note icon="warn">
-        Could not load every project’s milestones. The roadmap may be incomplete.{" "}
-        <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>
+      {(res.data?.incomplete || res.error) && <Note icon="warn" action={<Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>}>
+        Could not load every project’s milestones. The roadmap may be incomplete.
       </Note>}
       {targetsOnly && <span class="muted" role="status">Showing project target dates while milestones load.</span>}
       {map.lanes.length === 0 && checkingMilestones ? <LoadingRows rows={4} />

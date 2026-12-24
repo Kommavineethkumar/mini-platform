@@ -413,6 +413,45 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha brings what last time left and add
   }
 }, 90_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("what last week left Ben to do is at this week's time for Asha, her press marks it done where he wrote it, and Vic can only read", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => { const p = await page(mini); pages.push(p); await until("the event", () => p.label()); await p.open(); return p; };
+  const list = () => [...document.querySelectorAll<HTMLElement>(".talk-steps")].find((x) => x.querySelector("h4")?.textContent?.startsWith("Still open"));
+  const words = () => [...(list()?.querySelectorAll(".talk-step-words") ?? [])].map((x) => x.textContent?.replace(/\s+/g, " ")).join();
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    const HOUR = 3_600_000, start = new Date(Date.now() - 7 * 24 * HOUR).setHours(22, 0, 0, 0), b = { id: ben.id, name: "Ben" };
+    const event: ScheduleEvent = { title: "Planning", kind: "meeting", start, end: start + 3 * HOUR, repeat: "weekly", host: { id: asha.id, name: "Asha" }, attendees: [b] };
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", event);
+    const forBen = await mb.collab.room<Record<string, unknown>>("schedule-talk"), at = { event: "plan", start, of: start, name: "Ben", who: b };
+    const [first, second] = [`s~11111111-0000-0000-0000-000000000000~${ben.id}`, `s~22222222-0000-0000-0000-000000000000~${ben.id}`];
+    await forBen.update(first, { ...at, text: "Book the room", at: 1 });
+    await forBen.update(second, { ...at, text: "Ask the printers", at: 2 });
+
+    const v = await show(mv);
+    await until("both in Vic's page", () => words() === "Book the room · Ben,Ask the printers · Ben");
+    expect(list()?.querySelectorAll("button")).toHaveLength(0);
+    await v.close();
+
+    const a = await show(ma);
+    await until("both in Asha's page", () => words() === "Book the room · Ben,Ask the printers · Ben");
+    need(list()?.querySelector<HTMLElement>('button[aria-haspopup="menu"]'), "More").click();
+    (await until("It is done", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === "It is done"))).click();
+    await until("one left", () => words() === "Ask the printers · Ben");
+    await a.close();
+    // His words are as he wrote them, and his own page has one left too.
+    expect(forBen.get(first)?.value).toMatchObject({ text: "Book the room", start });
+    await show(mb);
+    await until("one left in Ben's page", () => words() === "Ask the printers · You");
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does what, Asha sees it live and makes it a task for him, and Vic can only read", async () => {
   const BOARD = "dev.mini.teamboard", HOUR = 3_600_000;
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, BOARD], project: "Launch" });
@@ -468,7 +507,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
 
     // She makes the first a task: a real one on the project's board, his to do, and he sees that it is there.
     await press("Make it a task");
-    await until("the task's place in her page", () => find("On the Board"));
+    await until("the task's place in her page", () => [...talk().querySelectorAll("button")].some((b) => b.textContent?.startsWith("On the Board: ")));
     const board = await t.admin("GET", `/projects/${t.project}/board`) as { tasks: { id: string; title: string; notes?: string }[] };
     const task = need(board.tasks.find((x) => x.title === "Send the notes"), "the task");
     expect(board.tasks).toHaveLength(1);
@@ -477,12 +516,21 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
     await until("the link, at Ben's", () => (forBen.get(`k${stepId.slice(1)}`)?.value as { task?: string } | undefined)?.task === task.id);
     await a.close();
 
+    // Ben finishes it on the Board. Asha opens the meeting: the step is done, and nobody had to say it here too.
+    const { columns } = (await ben.action("teamboard.tasks.list.v1", {})).board as { columns: { id: string; name: string }[] };
+    const last = need(columns.at(-1), "the last column");
+    await ben.action("teamboard.task.update.v1", { id: task.id, column: last.id });
+    await a.open();
+    await until("done, in Asha's page", () => find("Done on the Board"));
+    expect(document.querySelector(".talk-step-words.done")?.textContent).toContain("Send the notes");
+    await a.close();
+
     // Vic reads all of it, and changes none.
     const v = await show(mv);
     await v.open();
     await until("it all, in Vic's page", () => all(".talk-came") === "What came of it: Ship on Monday · Ben" && all(".talk-step-words") === "Send the notes · Ben,Book the room · Asha");
     expect(talk().querySelectorAll("input, textarea, select")).toHaveLength(0);
-    expect([...talk().querySelectorAll("button")].map((x) => x.textContent)).toEqual(["On the Board", "Copy as text"]);
+    await until("what Vic may press", () => [...talk().querySelectorAll("button")].map((x) => x.textContent).join() === "Done on the Board,Copy as text");
     const forVic = await mv.collab.room<Record<string, unknown>>("schedule-talk");
     await expect(forVic.update(`s~44444444-0000-0000-0000-000000000000~${vic.id}`, { ...step })).rejects.toThrow();
   } finally {
@@ -629,6 +677,106 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("the key Asha's open event has opens the
     need(mb.at.open, "Ben's listener")("not-there");
     await until("a plain word about it", () => document.body.textContent?.includes("That event is no longer on this schedule."));
     expect([ma.at.named, mb.at.named]).toEqual([["Planning"], ["Planning"]]);
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares the days she is away, Ben sees them where they matter, Vic can only read, and they go when she deletes them", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => {
+    vi.resetModules();
+    vi.doMock("@mini/sdk", async (load) => ({ ...await load<object>(), mini }));
+    const { render, h } = await import("preact");
+    const { App } = await import("../src/App");
+    const root = document.body.appendChild(document.createElement("div"));
+    render(h(App, {}), root);
+    pages.push({ end: () => { render(null, root); root.remove(); } });
+    await until("the page", () => [...root.querySelectorAll('[role="tab"]')].some((b) => b.textContent === "Agenda"));
+    return root;
+  };
+  const dialog = () => document.querySelector<HTMLElement>('.mini-dialog[role="dialog"]');
+  const find = (text: string, within: ParentNode = document) =>
+    [...within.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find((b) => b.getAttribute("aria-label")?.startsWith(text) || b.textContent?.trim().startsWith(text));
+  const press = async (text: string, within?: ParentNode) => (await until(`“${text}”`, () => find(text, within))).click();
+  const fill = async (label: string, text: string) => {
+    const input = await until(label, () => document.getElementById([...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === label)?.getAttribute("for") ?? "") as HTMLInputElement | null);
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const closed = () => until("the dialog to close", () => !dialog());
+  const line = (root: ParentNode) => [...root.querySelectorAll(".away-run")].map((b) => b.getAttribute("aria-label") ?? "").join();
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d.getTime()); };
+    // An event names all three, so each of them can be named to the Agent.
+    const at = new Date(`${day(1)}T10:00`).getTime();
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", { title: "Planning", kind: "meeting", start: at, end: at + 3_600_000, host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }, { id: vic.id, name: "Vic" }] });
+
+    const b = await show(mb);
+    const forBen = await mb.collab.room<Record<string, unknown>>("schedule-away");
+    const a = await show(ma);
+    // From today on, so the first of them is in the week on screen whatever day this runs on.
+    await press("More", a);
+    await press("Say you are away");
+    await fill("First day", day(0));
+    await fill("Last day", day(2));
+    await fill("Who covers for you (optional)", "Ben");
+    await fill("A few words (optional)", "Dentist, then the train");
+    expect(forBen.entries()).toEqual([]);
+    expect(line(b)).toBe("");
+    await press("Share with everyone in Launch");
+    await closed();
+
+    await until("Asha's days, in Ben's week", () => line(b).startsWith("Asha away, you cover"));
+    const hers = need(forBen.entries()[0], "her entry");
+    expect(hers.by).toBe(asha.id);
+    expect(hers.value).toMatchObject({ from: day(0), to: day(2), name: "Asha", cover: { id: ben.id, name: "Ben" } });
+    // What Ben writes under Asha's id, or Vic's, is nobody's.
+    await forBen.update(`forged~${vic.id}`, { from: day(0), to: day(2), name: "Vic" });
+
+    // The form says so before he asks her to something on such a day.
+    await press("New event", b);
+    await fill("Title", "Review");
+    await fill("People", "Asha, Vic");
+    await fill("Date", day(1));
+    const warned = await until("the warning", () => document.querySelector(".suit-clash")?.textContent);
+    expect(warned).toContain("Asha is away");
+    expect(warned).not.toContain("Vic");
+    await fill("Date", day(3));
+    await until("no warning on the day she is back", () => !document.querySelector(".suit-clash")?.textContent);
+    dialog()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    if (dialog()) await press("Discard");
+    await closed();
+
+    // The Agent hears the days and who covers, and never the words.
+    const list = () => ben.action("schedule.events.list.v1", { from: day(0), to: day(4) });
+    const told = await until("the Agent to hear of it", async () => (await list()).away);
+    expect(told).toEqual([{ person: "Asha", from: day(0), to: day(2), cover: "Ben" }]);
+    expect(JSON.stringify(await list())).not.toContain("Dentist");
+
+    // Vic may only read: the line is there, no way to say or change anything, and nothing the room would take.
+    const v = await show(mv);
+    await until("the line in Vic's page", () => line(v).startsWith("Asha away, Ben covers"));
+    expect(find("Say you are away", v)).toBeUndefined();
+    find("More", v)?.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(find("Say you are away")).toBeUndefined();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    const forVic = await mv.collab.room<Record<string, unknown>>("schedule-away");
+    expect(forVic.readOnly).toBe(true);
+    await expect(forVic.update(`mine~${vic.id}`, { from: day(0), to: day(0), name: "Vic" })).rejects.toThrow();
+
+    // She takes them back, and nothing of them is left with the others.
+    await press("More", a);
+    await press("Your days away");
+    await press("Delete ", need(await until("her list", dialog), "her list"));
+    await until("nothing of hers with Ben", () => line(b) === "" && !forBen.entries().some((e) => e.by === asha.id));
+    await until("the Agent to hear nothing more", async () => !(await list()).away);
   } finally {
     for (const p of pages) p.end();
     vi.doUnmock("@mini/sdk");

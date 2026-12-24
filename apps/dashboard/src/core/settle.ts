@@ -23,7 +23,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (v: unknown): v is string => typeof v === "string" && DAY_RE.test(v);
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 /** Noon of a local day: a clock change never moves it to another day. */
-const noon = (day: string): Date => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+export const noon = (day: string): Date => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return new Date(y, m - 1, d, 12); };
 const daysFrom = (a: string, b: string): number => Math.round((noon(b).getTime() - noon(a).getTime()) / 86_400_000);
 
 // ---------------------------------------------------------------- the board
@@ -39,6 +39,8 @@ export interface Board {
   readOnly: boolean;
   /** The project's name, else the workspace's. */
   place: string;
+  /** The project whose board this is, "" for the workspace's own; left out when the Board does not say. */
+  project?: string;
   /** How many tasks the answer held, for the caller's own limit. */
   held: number;
 }
@@ -53,7 +55,7 @@ export function boardOf(out: unknown): Board | null {
     if (!id || !title) return [];
     return [{ id, title, due: isDay(t.due) ? t.due : "", column: text(t.columnId, 200), done: t.columnId === done.id, changed: count(t.updatedAt), blocked: t.blocked === true, bot: typeof t.assignee === "string" && /^(?:bot|agent):/.test(t.assignee) }];
   });
-  return { tasks, doneName: text(done.name, 40) || "Done", doneColumn: text(done.id, 200), review: typeof board.doneColumn === "string" || board.finishOnBoard === true, readOnly: board.readOnly === true, place: text(board.project, 80) || text(board.workspace, 80), held: out.tasks.length };
+  return { tasks, doneName: text(done.name, 40) || "Done", doneColumn: text(done.id, 200), review: typeof board.doneColumn === "string" || board.finishOnBoard === true, readOnly: board.readOnly === true, place: text(board.project, 80) || text(board.workspace, 80), ...(typeof board.projectId === "string" && /^[\w.-]{0,100}$/.test(board.projectId) ? { project: board.projectId } : {}), held: out.tasks.length };
 }
 /** The ids picked for `today` in Board's "Plan today" (`teamboard.today.list.v1`), in the person's order. A list of another day is not today's. */
 export function picksOf(out: unknown, today: string): string[] {
@@ -64,7 +66,7 @@ export function picksOf(out: unknown, today: string): string[] {
 // ---------------------------------------------------------------- the days
 
 /** The days off where the person is, 1 for Monday to 7 for Sunday. */
-function daysOff(): readonly number[] {
+export function daysOff(): readonly number[] {
   try {
     const locale = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { weekInfo?: { weekend?: number[] }; getWeekInfo?(): { weekend?: number[] } };
     const off = (locale.getWeekInfo?.() ?? locale.weekInfo)?.weekend;
@@ -94,7 +96,7 @@ export const CARRY_AHEAD = 15;
  * Where a task can go: the next working day, named when that is not tomorrow; tomorrow all the same; and the start of next week. A
  * day is offered once. `known`: the person's own working days, where they set them in Schedule; else the weekend where they are counts.
  */
-export function carryDays(now: number, locale: readonly number[] = daysOff(), known?: WorkingDays): CarryDay[] {
+export function carryDays(now: number, locale: readonly number[] = daysOff(), known?: WorkingDays): [CarryDay, ...CarryDay[]] {
   const today = dayOf(now), tomorrow = after(today);
   const own = known?.size ? [...new Set([...known].flatMap(([d, w]) => (w.off ? [noon(d).getDay() || 7] : [])))] : null;
   const off = own ?? locale, weekend = own ? weekendOf(own, locale) : locale;
@@ -107,12 +109,12 @@ export function carryDays(now: number, locale: readonly number[] = daysOff(), kn
   for (let i = 0; i < 6 && isOff(week, off); i++) week = after(week);
   const sub = (day: string) => noon(day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   const name = noon(next).toLocaleDateString(undefined, { weekday: "long" });
-  const all: CarryDay[] = [
-    next === tomorrow ? { id: "next", day: next, label: "Tomorrow", to: "tomorrow", sub: sub(next) } : { id: "next", day: next, label: name, to: name, sub: sub(next) },
+  const first: CarryDay = next === tomorrow ? { id: "next", day: next, label: "Tomorrow", to: "tomorrow", sub: sub(next) } : { id: "next", day: next, label: name, to: name, sub: sub(next) };
+  const more: CarryDay[] = [
     { id: "tomorrow", day: tomorrow, label: "Tomorrow", to: "tomorrow", sub: sub(tomorrow) },
     { id: "week", day: week, label: "Next week", to: "next week", sub: sub(week) },
   ];
-  return all.filter((d, i) => all.findIndex((x) => x.day === d.day) === i);
+  return [first, ...more.filter((d, i) => d.day !== first.day && more.findIndex((x) => x.day === d.day) === i)];
 }
 
 /** "Due today", "Was due yesterday", "Was due Monday", "Was due Dec 3", "Due Friday". */

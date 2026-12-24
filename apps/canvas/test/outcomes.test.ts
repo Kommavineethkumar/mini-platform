@@ -117,6 +117,9 @@ it("calls nobody by name in the chat, and knows what a message holds", () => {
 
 it("gives the task its way back: one line the Board takes, and the shape alone", () => {
   expect(madeFrom("Launch", "s:1" as ShapeId)).toEqual({ from: "canvas", title: "From the canvas Launch", back: { go: "s:1" } });
+  // From another of the team's boards the way back names it, or Open would go to the first board.
+  expect(madeFrom("Launch", "s:1" as ShapeId, "canvas").back).toEqual({ go: "s:1" });
+  expect(madeFrom("Launch", "s:1" as ShapeId, "canvas.team.ab12cd34").back).toEqual({ go: "s:1", board: "canvas.team.ab12cd34" });
   const long = madeFrom(`Big\n${"x".repeat(300)}`, "s:1" as ShapeId).title;
   expect(long.length).toBeLessThanOrEqual(120);
   expect(long).toMatch(/^From the canvas Big x+…$/);

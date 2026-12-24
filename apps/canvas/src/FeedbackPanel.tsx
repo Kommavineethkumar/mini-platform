@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
+import { Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -500,7 +500,7 @@ export function FeedbackPanel(p: FeedbackProps) {
           </ol>
         </div>
       )}
-      {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this board is view only.</p>}
+      {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this board is view only. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
       {roomVisible && !readOnly && roomFull && <p class="chat-note" role="note">This board holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
       {roomVisible && room && focus && (
         draftKey && draftStorage

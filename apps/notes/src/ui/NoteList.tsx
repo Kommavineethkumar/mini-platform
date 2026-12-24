@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
@@ -15,7 +15,6 @@ import { nearQueries } from "../find/near";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
-import { useMakesRoom } from "./motion";
 import { walkRows } from "../shelf/ShelfRail";
 import { MoreNotesLine, type MoreNotes } from "./moreNotes";
 import type { PurgeChoice, Ref, Sel } from "./types";
@@ -39,6 +38,8 @@ export interface NoteListProps {
   quick: QuickFilter | null; setQuick: (quick: QuickFilter | null) => void; quickCount: Record<QuickFilter, number>;
   error: string | null; setError: (e: string | null) => void; listError: string | null; setListError: (e: string | null) => void; trashError: string | null;
   load: () => Promise<void>; loadTrash: () => Promise<void>;
+  /** Show what was deleted here lately (a team's notes). */
+  showDeleted?: () => void;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
   workspace: Ref<string | undefined>;
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>; /** Open the import window; absent where importing does not apply. */ importNotes?: () => void;
@@ -54,7 +55,7 @@ export interface NoteListProps {
   firstNote?: ComponentChildren;
   /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
   lastRow: Ref<{ id: string; at: number; trash: boolean }>;
-  /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
+  /** The sources rail beside the list, or its button above it, holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
   /** How many notes there are when the list holds fewer, and the way to more. */
   moreNotes: MoreNotes;
@@ -76,7 +77,7 @@ export interface NoteListProps {
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
-export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
+export function NoteListHead({ notes, query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
   const box = useRef<HTMLDivElement>(null);
   const clear = () => { setQuery(""); box.current?.querySelector("input")?.focus(); };
   return (
@@ -86,8 +87,8 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clear} /> : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
-    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
+    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Not over one note: there is nothing to order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
+    {cards?.wide ? cards.arrange : ((notes?.length ?? 0) > 1 || sortBy() === "title") && <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
     {cards?.toggle}
     {cards?.wide && !compact
       ? <Button kind="primary" icon={readOnly ? "lock" : "plus"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly}>New note</Button>
@@ -123,7 +124,7 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
   // The rest of the tags come in under the first ones, and the list slides down for them.
-  useMakesRoom(tagsRef, allTags ? "all" : "", (box) => ([...box.children] as HTMLElement[]).slice(TAG_LIMIT));
+  useMakesRoom(tagsRef, allTags ? "all" : "", `:scope > :nth-child(n + ${TAG_LIMIT + 1})`);
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   // Of a part of the library, a count of what is in it would be a wrong number.
   const counted = (n: number) => (n > 0 && moreNotes.total === undefined ? n : undefined);
@@ -263,8 +264,13 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
 }
 
 /** Under the rows of a personal workspace: the way into Trash. */
-export function NoteListFoot({ inTrash, room, openTrash, trash }: NoteListProps) {
+export function NoteListFoot({ inTrash, room, openTrash, trash, showDeleted }: NoteListProps) {
   const trashCount = trash?.length ?? 0;
+  if (room && showDeleted) return (
+      <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
+        <button type="button" class="btn sm ghost trash-open" aria-haspopup="dialog" onClick={showDeleted}><Icon name="trash" size={13} />Recently deleted</button>
+      </div>
+  );
   if (!(!inTrash && !room)) return null;
   return (
       <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">

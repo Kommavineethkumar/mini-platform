@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { pageLinks, backlinks } from "../src/core/notebook";
-import { ADD_VIEW_SNIPPET, FIRST_SCRIPT, SAMPLE_PAGES, TOOL_TEMPLATES } from "../src/core/samples";
+import { EXAMPLE_TITLE, EXAMPLE_VIEW, FIRST_SCRIPT, SAMPLE_PAGES, TOOL_TEMPLATES } from "../src/core/samples";
 import { Session } from "../src/core/session";
+import { coachStep } from "../src/ui/Coach";
 
 const run = async (s: Session, src: string, origin?: string) => {
   const o = await s.run(src, { origin });
@@ -17,15 +18,19 @@ describe("first run", () => {
     expect(new Set(orders.map((o) => o.status))).toEqual(new Set(["open", "shipped", "late"]));
     expect(orders.every((o) => o.customer && typeof o.total === "number")).toBe(true);
   });
-  it("ADD_VIEW_SNIPPET adds a tool that ranks first for the orders", async () => {
+  it("the example view shows the orders as a chart, and one changed word shows them another way", async () => {
     const s = new Session();
-    const orders = await run(s, FIRST_SCRIPT);
-    expect(s.listTools()).toHaveLength(0);
-    expect(await run(s, ADD_VIEW_SNIPPET)).toBe(orders);
-    expect(s.listTools().map((t) => t.title)).toEqual(["By status"]);
-    const view = s.views.viewsFor(orders)[0];
-    expect(view.title).toBe("By status");
-    expect(await view.build(orders)).toMatchObject({ kind: "bars", items: [{ label: "open", n: 3 }, { label: "shipped", n: 3 }, { label: "late", n: 2 }] });
+    const chart = async (script: string) => {
+      const orders = await run(s, script);
+      const view = s.views.viewsFor(orders)[0];
+      expect(view?.title).toBe(EXAMPLE_TITLE);
+      return await view?.build(orders);
+    };
+    expect(await chart(EXAMPLE_VIEW)).toMatchObject({ kind: "bars", items: [{ label: "open", n: 330 }, { label: "shipped", n: 600 }, { label: "late", n: 140 }] });
+    expect(coachStep(s.listTools())).toBe("change");
+    expect(await chart(EXAMPLE_VIEW.replace('by = "status"', 'by = "customer"'))).toMatchObject({ kind: "bars", items: [{ label: "Ada", n: 430 }, { label: "Grace", n: 175 }, { label: "Linus", n: 195 }, { label: "Margaret", n: 270 }] });
+    expect(s.listTools()).toHaveLength(1);
+    expect(coachStep(s.listTools())).toBe("own");
   });
 });
 

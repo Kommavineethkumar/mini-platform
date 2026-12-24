@@ -20,9 +20,11 @@ const checked = (answer: unknown) => {
 };
 
 describe("Schedule in the launcher", () => {
-  it("declares what's next, join and a new event", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([
-      ["next", "screen", "schedule.launcher.next.v1"], ["join", "run", "schedule.event.join.v1"], ["add", "run", "schedule.event.type.v1"]]);
+  it("declares what's next, join and a new event, and Running late, which only opens Schedule and starts hidden", () => {
+    const commands = launcherCommandsOf(manifest);
+    expect(commands.map((c) => [c.id, c.mode, c.action])).toEqual([
+      ["next", "screen", "schedule.launcher.next.v1"], ["join", "run", "schedule.event.join.v1"], ["add", "run", "schedule.event.type.v1"], ["late", "open", undefined]]);
+    expect(commands.find((c) => c.id === "late")).toMatchObject({ view: "main", input: { restOfDay: true }, default: false });
   });
 
   it("lists what is coming under its day, and offers Join only for what can be joined now", () => {

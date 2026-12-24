@@ -2,7 +2,8 @@
 // function as the worker, so what it says is what will be kept.
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type CostFields, costFrom, itemsTotal, personIn, type Place, shareRest } from "./costs";
+import { type CostFields, costFrom, itemsTotal, type LastSplit, lastSplit, personIn, type Place, shareRest } from "./costs";
+import { dayInWords } from "./days";
 import { CURRENCIES, currencyOf } from "./currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { ITEMS_MAX } from "./items";
@@ -10,6 +11,7 @@ import { decimalsToShow, digitsOf, example, toDecimal } from "./money";
 import { Reveal, useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
+import { useSaving } from "./useSaving";
 import { beyondWords, costSentence, questionWords } from "./words";
 
 /** "items" is kept as exact amounts, with the items beside them. */
@@ -68,7 +70,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     setProblem(null);
   }, [g.id]);
   const [note, setNote] = useState(entry?.note ?? ""), [monthly, setMonthly] = useState(!!entry?.monthly);
-  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving();
   const form = useRef<HTMLFormElement>(null);
   // "Everyone" and "Share the rest equally" go once they are pressed.
   useKeepFocus(form);
@@ -93,8 +95,8 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
       setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-at="${r.at}"] :is(input, select, button)`)?.focus(), 0);
       return;
     }
-    setBusy(true);
-    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); setBusy(false); }
+    if (!begin()) return;
+    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
 
   const symbol = currencyOf(currency).symbol, marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "cost-says" } : {});
@@ -106,6 +108,14 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   function addItem(): void {
     change(() => setItems([...items, newItem()]));
     setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-at="item.${items.length}"] input`)?.focus(), 0);
+  }
+  // Said once the name is typed, and only while the cost is split another way.
+  const last = entry ? null : lastSplit(g.entries, what, g.people);
+  const splitNow: Typed = split === "items" ? {} : split === "equally" ? Object.fromEntries([...among].map((id) => [id, "1"])) : shares[split];
+  const another = !!last && (split !== last.split || group.people.some((p) => (Number(splitNow[p.id]) || 0) !== (Number(last.values[p.id]) || 0)));
+  function splitLike({ split: way, values }: LastSplit): void {
+    setSplit(way);
+    if (way === "equally") setAmong(new Set(Object.keys(values))); else setShares({ ...shares, [way]: values });
   }
   const billed = split === "items" && !amount.trim() ? itemsTotal(fields.items ?? [], currency) : null;
   const sentence = problem?.help ?? (cost ? costSentence(cost, group, desk.say) : amount.trim() && "help" in tried ? tried.help : "");
@@ -194,6 +204,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
               {split !== "parts" && rest(shares[split], split, (t) => setShares({ ...shares, [split]: t }))}
             </div>
           )}</Reveal>
+          {last && another && <LinkButton onClick={() => change(() => splitLike(last))}>{`Split it like “${last.what}” from ${dayInWords(last.date, desk.today)}`}</LinkButton>}
         </fieldset>
         <Disclosure title="More details" defaultOpen={!!entry?.note || !!entry?.monthly || currency !== home}>
           <div class="fields">

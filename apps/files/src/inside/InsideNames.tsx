@@ -1,7 +1,7 @@
 // Names from what is inside (Labs): the rename sheet's list for it. Each file with its old name, the name found for it, which
 // can be changed right there, and where that name came from.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, EmptyPanel, Icon, ProgressLine } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, ProgressLine, Waiting } from "@mini/kit";
 import { fileIcon } from "../core";
 import type { NamePlan } from "../pick/names";
 import type { Found } from "./inside";
@@ -25,10 +25,10 @@ function Thumb({ thumb }: { thumb: NonNullable<Found["thumb"]> }) {
 
 export function InsideNames({ inside, plans }: { inside: Inside; plans: readonly NamePlan[] }) {
   const { reading, offered, staying, linked, like, beyond } = inside;
-  if (reading) return <div class="inside-wait" role="status">
+  if (reading) return <Waiting class="inside-wait" role="status">
     <div><span>{`Reading ${Math.min(reading.done + 1, reading.total)} of ${plural(reading.total, "file", "files")}…`}</span><Button size="sm" onClick={inside.stop}>Stop</Button></div>
     <ProgressLine value={reading.done / reading.total} label="Reading the files" color="var(--ink2)" />
-  </div>;
+  </Waiting>;
   const planOf = new Map(plans.map((plan) => [plan.path, plan])), kept = offered.filter((row) => !inside.out(row.path)), paths = offered.map((row) => row.path), wrong = plans.filter((plan) => plan.problem).length;
   const next = (el: HTMLInputElement) => {
     const all = [...(el.closest("ul")?.querySelectorAll<HTMLInputElement>("input.inp") ?? [])];

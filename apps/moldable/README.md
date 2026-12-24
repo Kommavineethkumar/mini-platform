@@ -39,8 +39,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
   cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
-  a script cannot change what host code sees. A function it did not make itself (`[].slice`) cannot be given properties either:
-  host code calls `slice.call(...)` on its own objects.
+  a script cannot change what host code sees. A function it did not make itself (`[].slice`) takes no properties either, whichever way
+  they are put there: host code calls `slice.call(...)` on its own objects, and every script shares them.
 - **A script's output is words.** Every drawing is copied part by part with each word made a string (`asSpec` in
   `src/core/views.ts`), and so are error messages and example names. An object shaped like an element of the page would
   otherwise be drawn as one and hand the script the window.
@@ -72,6 +72,19 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
   view unless the person pins one. A result says when its script has changed since. What comes from the room is checked, bounded and
   cleaned of characters that hide or reorder text.
+- **A question is a value a team fills in.** On a shared page "Question for the team…" adds a piece that asks for a number, a short text or one
+  of at most 12 choices, under a name the page's scripts read (`src/core/questions.ts`, `src/ui/AskTeam.tsx`, `src/ui/QuestionView.tsx`). There is
+  one answer for everybody, with who changed it last; what each person says for themselves is a view used together (Quick poll), and the
+  dialog says so. The answer is a number or a line of text that a script may read and not set (`Session.run({ given })`); nothing in it is ever
+  parsed as code, and `undefined` stands for no answer. It is kept as a text snippet of a few plain lines in a ```` ```moldscript question ````
+  fence, in the pages' own room: a Moldable from before 0.24 shows those lines, keeps and moves them, and a copy, markdown and a note in Notes
+  carry them along and can still be run. A name that two questions share, that a script on the page makes itself, that every script has
+  already, or that is blocked is refused in the dialog; when it comes about later or elsewhere, the question says why and scripts get
+  nothing. Saving writes only over the answer the person saw: the second of two is told and keeps what they typed. An answer of the
+  wrong kind, or one that looks like a secret (also only together with the question), does not leave the device.
+- **A result says when an answer it was made with has changed**, also by way of another snippet's variables (`usedBy`), and has to be run again before
+  it can be pinned. A run of a page uses the answers of the moment it started. Pins and "how it ran" hold a mark of the answers, not the
+  answers, so they read as made with an older one too.
 - **A pinned result is a plain copy.** Each person runs a shared page's scripts in their own app, so nobody sees what another one got.
   "Pin this result" shows the copy that would go and sends that on the press (`src/teamPins.ts`, `src/core/pins.ts`): the result's own
   drawing through `asSpec`, words and numbers only, cut to 50 rows, 12 columns, 200 letters a word, 4,000 letters of text and 20 KB,
@@ -151,6 +164,9 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   `moldable.eval.v1`. It has no way to send any of it out.
 - A view used together writes its own button labels, so one could say less than it does; what it can change is that view's value only,
   under the name of who pressed. A changed Mini of a teammate who may write can change or remove any entry there, under its own person.
+- A question cannot be changed, only its answer: delete it and ask again. Which questions a result comes
+  from is read from the words of the scripts, so a name that stands only in a comment counts too. A Moldable from before 0.24
+  that imports markdown puts a question and the text before it into one snippet, which is then no question any more.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.

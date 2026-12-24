@@ -445,6 +445,7 @@ async fn backup_keeps_all_history_and_activity_at_a_tied_page_boundary() {
                 title: if n == 0 { "Sentinel visit" } else { "Tied visit" }.into(),
                 visited_at: at,
                 actor: HistoryActor { kind: "person".into(), run: None, app: None, profile: None },
+                workspace: None,
             }).unwrap();
             store.activity_insert(&mini_contract::ActivityEvent {
                 id: id.clone(),
@@ -856,4 +857,99 @@ async fn each_browser_profile_has_its_own_history_and_one_project_clears_alone()
     t.boot().await;
     assert_eq!(t.get("/api/v1/history?profile=project-beta").await.1["entries"][0]["actor"]["profile"], "project-beta");
     t.stop().await;
+}
+
+// ---------------------------------------------------------------- history by workspace (Labs)
+
+/// A token of one agent run of `app`, as the dispatcher mints it.
+fn agent_token(t: &T, app: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
+    let store = mini_store::Store::open(&t.profile().join("mini.db")).unwrap();
+    let mut row = store.token_lookup(&hash(&t.shell)).unwrap().unwrap();
+    let token = format!("fixture-agent-run-of-{app}");
+    row.hash = hash(&token);
+    row.kind = mini_store::TokenKind::AgentRun;
+    row.app_id = Some(app.into());
+    row.meta = json!({ "runId": "run_7" });
+    store.token_insert(&row).unwrap();
+    token
+}
+
+#[tokio::test]
+async fn a_visit_says_its_workspace_to_the_browser_and_never_to_an_agent() {
+    let mut t = T::start().await;
+    let mut browser = manifest_with(json!([]));
+    browser["id"] = json!("dev.mini.browser");
+    browser["name"] = json!("Browser");
+    browser["actions"][0]["id"] = json!("browser.ping.v1");
+    install(&t, browser).await;
+    let tok = t.post("/api/v1/apps/dev.mini.browser/token", json!({})).await.1["token"].as_str().unwrap().to_string();
+    let url = |p: &str| format!("{}{p}", t.host().url());
+    let (s, r) = call("POST", url("/api/v1/history"), &tok, Some(json!({ "url": "https://work.example/", "title": "W", "workspace": "local:ws_work" }))).await;
+    assert_eq!((s, r["entry"]["workspace"].as_str()), (200, Some("local:ws_work")), "{r}");
+    // An older Browser says nothing of it, and the row says nothing either.
+    let (_, r) = call("POST", url("/api/v1/history"), &tok, Some(json!({ "url": "https://old.example/", "title": "O" }))).await;
+    assert!(r["entry"].get("workspace").is_none(), "{r}");
+    for bad in [json!(""), json!(7), json!("a\nb"), json!("x".repeat(201))] {
+        assert_eq!(call("POST", url("/api/v1/history"), &tok, Some(json!({ "url": "https://x.example/", "workspace": bad }))).await.0, 400);
+    }
+    let (_, mine) = call("GET", url("/api/v1/history"), &tok, None).await;
+    assert!(mine.to_string().contains("local:ws_work"), "{mine}");
+    // An agent reads what it could before: the pages, not where they were opened, with a search or without. The Browser's own
+    // agent runs are agents too.
+    for app in ["dev.mini.agent", "dev.mini.browser"] {
+        let agent = agent_token(&t, app);
+        for p in ["/api/v1/history", "/api/v1/history?q=work", "/api/v1/history?workspace=local:ws_work"] {
+            let (s, r) = call("GET", url(p), &agent, None).await;
+            assert_eq!(s, 200, "{r}");
+            assert!(r.to_string().contains("work.example") && !r.to_string().contains("ws_work"), "{app} {p}: {r}");
+        }
+        assert_eq!(call("GET", url("/api/v1/history"), &agent, None).await.1["entries"].as_array().unwrap().len(), mine["entries"].as_array().unwrap().len() + usize::from(app == "dev.mini.browser"), "the field never narrows an agent's list");
+        // Nor can it say one, or delete one workspace's history.
+        let (s, r) = call("POST", url("/api/v1/history"), &agent, Some(json!({ "url": "https://agent.example/", "workspace": "local:ws_work" }))).await;
+        assert_eq!(s, 200, "{r}");
+        assert!(r["entry"].get("workspace").is_none(), "{r}");
+        assert_eq!(call("DELETE", url("/api/v1/history?workspace=local:ws_work"), &agent, None).await.0, 403);
+    }
+    let (_, r) = t.get("/api/v1/history?limit=50").await;
+    assert_eq!(r.to_string().matches("ws_work").count(), 1, "only the Browser's own visit says it: {r}");
+    t.stop().await;
+    logs_are_clean();
+}
+
+#[tokio::test]
+async fn clearing_one_workspace_takes_its_visits_and_says_what_is_left() {
+    let mut t = T::start().await;
+    let visit = |url: &str, at: i64, ws: Value| json!({ "url": url, "title": "t", "visitedAt": at, "workspace": ws });
+    // Two visits from before the workspace was kept: the Browser's list of Work holds one of them.
+    for v in [
+        visit("https://old-work.example/", 10, Value::Null),
+        visit("https://old-unknown.example/", 11, Value::Null),
+        visit("https://work.example/", 20, json!("local:ws_work")),
+        visit("https://home.example/", 21, json!("local:ws_home")),
+    ] {
+        assert_eq!(t.post("/api/v1/history", v).await.0, 200);
+    }
+    let list = |url: &str, at: i64| json!({ "url": url, "title": "t", "visitedAt": at, "by": "you" });
+    let env = t.host().env();
+    env.kv_set("app:dev.mini.browser:local:ws_work", "browser.history", &json!([list("https://old-work.example/", 10), list("https://work.example/", 20)])).unwrap();
+    env.kv_set("app:dev.mini.browser:local:ws_home", "browser.history", &json!([list("https://home.example/", 21)])).unwrap();
+    let del = |q: &str| call("DELETE", format!("{}/api/v1/history?workspace={q}", t.host().url()), &t.shell, None);
+    // Nothing is deleted on a request that does not read.
+    for bad in ["", "local:ws_work&since=soon"] {
+        assert_eq!(del(bad).await.0, 400);
+    }
+    let count = |h: &Value| h["entries"].as_array().unwrap().len();
+    assert_eq!(count(&t.get("/api/v1/history").await.1), 4);
+    let (s, r) = del("local:ws_work&since=15").await;
+    assert_eq!((s, r["host"].as_i64(), r["browserApp"].as_i64(), r["left"].as_i64()), (200, Some(1), Some(1), Some(0)), "{r}");
+    let (s, r) = del("local:ws_work").await;
+    assert_eq!((s, r["host"].as_i64(), r["browserApp"].as_i64(), r["left"].as_i64()), (200, Some(1), Some(1), Some(1)), "{r}");
+    let (_, h) = t.get("/api/v1/history").await;
+    let left: Vec<&str> = h["entries"].as_array().unwrap().iter().map(|e| e["url"].as_str().unwrap()).collect();
+    assert_eq!(left, ["https://home.example/", "https://old-unknown.example/"]);
+    assert_eq!(env.kv_get("app:dev.mini.browser:local:ws_home", "browser.history").unwrap().unwrap().as_array().unwrap().len(), 1);
+    t.stop().await;
+    logs_are_clean();
 }

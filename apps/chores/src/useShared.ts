@@ -11,6 +11,8 @@ import { told } from "./told";
 import { placeName, useTeamRoom } from "./useTeamRoom";
 
 export type Back = () => Promise<void>;
+/** What comes along of a chore that was a person's own: the days it was done, and the day it was put off to. */
+export interface Past { days: readonly string[]; putOff?: string }
 /** `parts`: one on each line. */
 export type SharedFields = ChoreFields & { parts?: string };
 export interface Shared {
@@ -29,13 +31,14 @@ export interface Shared {
   offline: boolean;
   unreachable: boolean;
   /** Each answers with the way to take it back. */
-  /** `past`: what comes along of a chore that was a person's own. */
-  add(fields: SharedFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
+  add(fields: SharedFields & { lastDone?: unknown }): Promise<{ id: string; name: string; back: Back }>;
   /** Several in one go: all of them or none. */
-  addMany(all: readonly ChoreFields[]): Promise<{ ids: string[]; back: Back }>;
+  addMany(all: readonly (ChoreFields & { past?: Past })[]): Promise<{ ids: string[]; back: Back }>;
   /** Changes the fields given, and leaves the others as they are now. `c` is the chore as the person saw it when they began: a field that somebody else changed since is not written over. */
   edit(c: SharedChore, fields: SharedFields): Promise<Back>;
   putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
+  /** Due for nobody until someone turns it on again. */
+  pause(c: SharedChore, yes: boolean): Promise<Back>;
   done(c: SharedChore, day?: string, note?: string): Promise<Back>;
   /** Ticks or unticks a part this person did. With the last part the chore is done: only then there is something to take back. */
   tick(c: SharedChore, part: string, yes: boolean): Promise<Back | undefined>;
@@ -129,9 +132,8 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const at = awayId(me.id), times = awayTimes(now(at) as AwayValue | undefined, to, today);
       return times.length ? put(at, { name: me.name, times }) : take(at);
     },
-    async add(fields, past) {
-      const made = newChore(newId(), fields, today), log = past ? [...past.days].sort() : made.log;
-      const chore = { ...made, log, ...(past?.putOff ? { putOff: { to: past.putOff, from: log[log.length - 1] ?? null } } : {}) };
+    async add(fields) {
+      const chore = newChore(newId(), fields, today);
       taken(chore.name);
       checkRoom((list?.length ?? 0) + gone.length);
       const parts = readParts(fields.parts ?? ""), back = await put(factsId(chore.id), { ...factsOf(chore), ...(parts.length ? { parts } : {}) });
@@ -139,7 +141,10 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       return { id: chore.id, name: chore.name, back };
     },
     async addMany(all) {
-      const made = all.map((f) => newChore(newId(), f, today));
+      const made = all.map(({ past, ...f }) => {
+        const c = newChore(newId(), f, today), log = past ? [...past.days].sort() : c.log;
+        return { ...c, log, ...(past?.putOff ? { putOff: { to: past.putOff, from: log[log.length - 1] ?? null } } : {}) };
+      });
       for (const c of made) taken(c.name);
       checkRoom((list?.length ?? 0) + gone.length, made.length);
       await run(made.map((c) => ({ op: "set", id: factsId(c.id), value: factsOf(c) })));
@@ -157,6 +162,11 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const to = by && (typeof by === "string" ? putOffTo(c.row, by, today) : parseLater(c.chore, by.to, today));
       const back = await change(c.chore.id, ({ putOff: _was, ...f }) => (to ? { ...f, putOff: { to, from: c.round || null } } : f));
       told(c.chore.id, to ? "put it off" : "put it back on its usual day", to ? "put a chore off" : "put a chore back on its usual day");
+      return back;
+    },
+    pause: async (c, yes) => {
+      const back = await change(c.chore.id, ({ paused: _p, pausedBy: _b, ...f }) => (yes ? { ...f, paused: true, pausedBy: { ...me, day: today } } : f));
+      told(c.chore.id, yes ? "paused it" : "turned it on again", yes ? "paused a chore" : "turned a chore on again");
       return back;
     },
     done: async (c, day = today, words = "") => {

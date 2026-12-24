@@ -140,7 +140,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
           </Section>
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-5)" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 26, minWidth: 0, borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-5)" }}>
         <AccessSettings />
         <BotSharing editable={editable} />
         <Disclosure class="pt-flush-disc" id="org-advanced" title="Advanced" sub="Mail with other organisations, company sign-in, directory groups and security tools" open={advanced ?? anyInUse} onToggle={setAdvanced}>

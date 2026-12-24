@@ -70,6 +70,7 @@ import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrust
 import { chatPageLinks } from "./core/page-links";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
+import { receiptReview } from "./core/receipt-apps";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { easyOptions, MODES, readSettings } from "./core/settings";
 import {
@@ -106,7 +107,9 @@ import {
   type RunStatus,
   type Thinking,
 } from "./core/types";
-import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { comingUp, type ComingInput } from "./core/coming-up";
+import { loadChoices, withChoices } from "./core/skillChoices";
+import { SKILL_NAME, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { chatsUsing } from "./core/usedIn";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
@@ -269,6 +272,15 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/**
+ * A job given in the Browser's address bar: the Browser shows it, stops it and says when its answer is there (apps/browser/src/jobs.ts),
+ * so the island and the "Agent finished" notice do not say it a second time. The host holds a call that needs a yes only for a moment,
+ * so the run soon says that it waits and the Browser's card can say it too; who may decide what is the same. Only the Browser itself can ask for that: a run any other
+ * app starts is always shown.
+ */
+const shownByBrowser = (ctx: WorkerCtx, source: unknown): boolean =>
+  ctx.actor?.kind === "app" && (ctx.actor as { appId?: string }).appId === "dev.mini.browser" && typeof source === "string" && source.startsWith("addressbar:");
+
 /** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
 function saidSince(run: Pick<Run, "segments">): string {
   const at = run.segments.map((s) => s.type).lastIndexOf("steer");
@@ -566,7 +578,8 @@ function keptDeps(ctx: WorkerCtx): KeptDeps {
     person: personStore ? { get: (key) => personStore.get(key) } : undefined,
     memory: { personWide: cfg.personWide, ...(cfg.hold ? { hold: true } : {}) },
     context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
-    skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),
+    // Asked of the host directly: a list that cannot be read must say so here, not look like an empty one.
+    skills: async () => withChoices(asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))), await loadChoices(platform)),
   };
 }
 
@@ -664,7 +677,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const cfg = readSettings(ctx.settings);
   const live = input.live === true && !notOwner(ctx);
   const look = o.look;
-  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live });
+  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live, ...(shownByBrowser(ctx, input.triggerSource) ? { quiet: true, invokeWaitMs: 1_000 } : {}) });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;
@@ -2118,6 +2131,16 @@ export default {
     return memoryFiles(engine, input, c);
   },
 
+  /**
+   * What is coming up, from every app that holds dates, in date order (core/coming-up.ts). Each app is asked as whoever asked this: an
+   * agent's call stays an agent's, so the app and the person's rules decide what it hears. Not for another app, which would read them all through this one.
+   */
+  async "agent.coming.list.v1"(input: ComingInput | undefined, ctx: WorkerCtx) {
+    if (ctx.actor?.kind === "app" && ctx.actor.appId !== AGENT_APP_ID) throw Object.assign(new Error("Only the person and their agents can ask this. Ask the apps themselves."), { code: "forbidden" });
+    const catalog = await ctx.cap("actions.invoke", "list", {});
+    return comingUp(input ?? {}, { now: Date.now(), catalog, call: (action, asked) => ctx.invoke(action, asked) });
+  },
+
   /** `page.links` v1 (core/page-links.ts): the person's chats a web page is part of, for the Browser acting for the person and nobody else. */
   async "agent.page.links.v1"(_input: Record<string, never>, ctx: WorkerCtx): Promise<PageLinks> {
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
@@ -2148,7 +2171,14 @@ export default {
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
     if (!name || (!SKILL_NAME.test(name) && !/^(profile|app|team):/.test(name))) throw invalid("name is required (a skill name from the list in the system prompt)");
-    const skill = asSkillBody(await ctx.cap("actions.invoke", "skill", { id: name }));
+    const platform = createWorkerPlatform(ctx);
+    const listed = await platform.listSkills?.() ?? [];
+    const found = listed.find((s) => s.id === name) ?? listed.find((s) => !s.shadowed && s.name === name);
+    const held = found ? undefined : listed.find((s) => s.name === name && s.state !== "on");
+    // Off, or someone else's words the person has not read: nobody gets them here, whoever asks and however they name it.
+    const not = held ?? (found?.state && found.state !== "on" ? found : undefined);
+    if (not) throw invalid(`${not.state === "off" ? `The person turned the skill ${not.name} off.` : `The person has not read the skill ${not.name} yet, so it may not be used.`} Go on without it. If they ask for it, tell them it is under Skills.`);
+    const skill = found ? await platform.readSkill?.(found.id) : undefined;
     if (!skill) throw notFound(`There is no skill called ${name}.`);
     // id, version and scope let the run record exactly which version it followed (`RunSkill`).
     return {
@@ -2156,6 +2186,12 @@ export default {
       ...(skill.version ? { version: skill.version } : {}), ...(skill.scope ? { scope: skill.scope } : {}),
       note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body,
     };
+  },
+
+  /** A receipt as one card to check (core/receipt.ts): reads Spending, Belongings and Bills, and saves nothing. */
+  async "agent.receipt.review.v1"(input: unknown, ctx: WorkerCtx) {
+    const now = Date.now();
+    return receiptReview(input, { read: (action, asked) => ctx.invoke(action, asked), kv: createWorkerPlatform(ctx).store, today: localDay(now, -new Date(now).getTimezoneOffset()), newId: () => newId("receipt") });
   },
 
   async "agent.bot.create.v1"(input: {

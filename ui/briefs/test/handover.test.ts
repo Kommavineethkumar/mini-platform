@@ -76,6 +76,7 @@ describe("a note that work is finished", () => {
     expect(outcomeNote(takeBody("usr_a"), "usr_a")).toEqual({ came: "taken", note: "" });
     expect(outcomeNote(giveBackBody("usr_a", "Away next week"), "usr_a")).toEqual({ came: "returned", note: "Away next week" });
     expect(outcomeNote(finishedBody(["usr_c", "usr_a"], "Sent it"), "usr_a")).toEqual({ came: "finished", note: "Sent it" });
+    expect(outcomeNote(takeBackBody("usr_a"), "usr_a")).toEqual({ came: "retaken", note: "" });
     expect(outcomeNote(looksGoodBody("usr_a"), "usr_a")).toEqual({ came: "looked", note: "" });
     for (const more of ["Looks good. @{usr_a} but the date is wrong", "Looks good to me. @{usr_a}", "Looks good. @{usr_c}"]) expect(outcomeNote(more, "usr_a"), more).toBeUndefined();
     expect(outcomeNote(finishedBody(["usr_c"], "For @{usr_a}"), "usr_a")).toBeUndefined();
@@ -88,8 +89,10 @@ describe("what a note asks of the person it names", () => {
     expect(requestNote(readyBody("usr_b", "The second page"), "usr_b")).toEqual({ asks: "review", note: "The second page" });
     expect(requestNote(askBackBody("usr_b"), "usr_b")).toEqual({ asks: "return", note: "" });
     expect(requestNote(sentBackBody("usr_b", "The date is wrong"), "usr_b")).toEqual({ asks: "change", note: "The date is wrong" });
+    expect(requestNote(notYetBody("usr_b", "The back is blank"), "usr_b")).toEqual({ asks: "change", note: "The back is blank" });
   });
   it("is nothing for anybody else, for a hand-over's own notes, or for words that only start alike", () => {
+    expect(requestNote(notYetBody("usr_c", "Ask @{usr_b}"), "usr_b")).toBeUndefined();
     expect(requestNote(readyBody("usr_b", "Ask @{usr_c}"), "usr_c")).toBeUndefined();
     expect(requestNote(sentBackBody(undefined, "The date is wrong"), "usr_b")).toBeUndefined();
     for (const body of [handoverBody("usr_b", {}), takeBody("usr_b"), finishedBody(["usr_b"]), "Ready for reviewing @{usr_b}?"]) expect(requestNote(body, "usr_b")).toBeUndefined();
@@ -103,6 +106,9 @@ describe("a review that is asked for, and an approval", () => {
     const before = say(ben, looksGoodBody(asha.id)), ask = say(asha, readyBody(ben.id)), bot = say(ben, looksGoodBody(asha.id), { from: "bot:b" }), other = say(cy, looksGoodBody(asha.id));
     expect(saidLooksGood([before, ask, bot, other], ask, ben.id)).toBe(false);
     expect(saidLooksGood([before, ask, say(ben, looksGoodBody(asha.id))], ask, ben.id)).toBe(true);
+    // Said to an earlier request, after the next one had come: he has not seen that one.
+    const next = say(asha, readyBody(ben.id)), to = (parentId: string) => say(ben, looksGoodBody(asha.id), { thread: { parentId } });
+    expect([to(ask.id), to(next.id), to(before.id)].map((c) => saidLooksGood([before, ask, next, c], next, ben.id))).toEqual([false, true, true]);
   });
   it("names the reviewer and keeps what to look at, over several lines", () => {
     const c = say(asha, readyBody(ben.id, " The second page.\nThe rest is as before. "));

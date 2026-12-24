@@ -31,6 +31,12 @@ export function watchUrl(raw: unknown): string | null {
   return url && !ownNetwork(new URL(url).hostname) ? url : null;
 }
 
+// Only a page that is nothing but a check has these. Cloudflare also puts a script of its own on ordinary pages; it is not among them.
+const CHECK_PAGE = String.raw`_cf_chl_opt|/challenge-platform/[^"'\s]*orchestrate|captcha-delivery\.com|px-captcha|_Incapsula_Resource|awsWafCaptcha|captcha\.awswaf\.com|id="captcha-form"`;
+const CHECK_BOX = String.raw`challenges\.cloudflare\.com/turnstile|hcaptcha\.com|/recaptcha/(?:api|enterprise)|arkoselabs\.com|funcaptcha\.com|friendlycaptcha`;
+/** Whether a page asks to prove that a human is there. Mini never answers it. */
+export const checkIn = (html: string): Reading["check"] => (new RegExp(CHECK_PAGE, "i").test(html) ? "page" : new RegExp(CHECK_BOX, "i").test(html) ? "box" : undefined);
+
 const CHROME_ROLE = /^(?:navigation|banner|contentinfo|search|menu|menubar)$/i;
 const hidden = (a: Record<string, string>): boolean => "hidden" in a || a["aria-hidden"] === "true" || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(a.style ?? "");
 
@@ -89,7 +95,8 @@ export function readHtml(html: string, url: string, via: Via = "fetch"): Reading
   const tree = parseXml(withoutSilent(html), { html: true, nodes: 60_000 }), shop = shopBits(tree, data, html);
   walk(tree, false);
   end(false);
-  return { url, title: cut(title, TITLE_MAX), ...fitted(lines, extra), data, ...(Object.keys(shop).length ? { shop } : {}), password, via };
+  const check = checkIn(html);
+  return { url, title: cut(title, TITLE_MAX), ...fitted(lines, extra), data, ...(Object.keys(shop).length ? { shop } : {}), password, ...(check ? { check } : {}), via };
 }
 const textIn = (n: XmlNode): string => n.kids.map((k) => (typeof k === "string" ? k : textIn(k))).join("");
 
@@ -106,16 +113,18 @@ export const READ_SCRIPT = `(() => {
     for (var j = 0; j < ld.length && j < ${DATA_BLOCKS}; j++) data.push(short(ld[j].textContent, ${DATA_CHARS}));
     var pass = d.querySelectorAll('input[type="password"]'), seen = false;
     for (var k = 0; k < pass.length; k++) if (pass[k].getClientRects().length) seen = true;
+    var html = short(d.documentElement && d.documentElement.outerHTML, 1500000);
+    var check = new RegExp(${JSON.stringify(CHECK_PAGE)}, "i").test(html) ? "page" : new RegExp(${JSON.stringify(CHECK_BOX)}, "i").test(html) ? "box" : "";
     // What it brought: another site's files do not say their size, so each counts as 100 KB.
     var bytes = 0, got = performance.getEntriesByType("resource").concat(performance.getEntriesByType("navigation"));
     for (var m = 0; m < got.length; m++) bytes += got[m].transferSize || (got[m].decodedBodySize ? 0 : 100000);
-    return { ready: d.readyState, bytes: bytes, url: String(location.href), title: short(d.title, 400), text: short(b && b.innerText, 400000), extra: extra, data: data, password: seen };
+    return { ready: d.readyState, bytes: bytes, url: String(location.href), title: short(d.title, 400), text: short(b && b.innerText, 400000), extra: extra, data: data, password: seen, check: check };
   } catch (e) { return null; }
 })()`;
 
 /** What READ_SCRIPT answered, as untrusted input. Null when the page said nothing usable yet. */
 export function readAnswer(raw: unknown): (Reading & { ready: boolean; size: number; bytes: number }) | null {
-  const r = raw as { ready?: unknown; bytes?: unknown; url?: unknown; title?: unknown; text?: unknown; extra?: unknown; data?: unknown; password?: unknown } | null;
+  const r = raw as { ready?: unknown; bytes?: unknown; url?: unknown; title?: unknown; text?: unknown; extra?: unknown; data?: unknown; password?: unknown; check?: unknown } | null;
   if (!r || typeof r !== "object" || typeof r.text !== "string" || typeof r.url !== "string" || !/^https?:/i.test(r.url)) return null;
   const strings = (v: unknown, n: number, each: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, n).map((x) => x.slice(0, each)) : []);
   const linesOf = (s: string) => s.split("\n").map(clean).filter(Boolean).map((l) => l.slice(0, LINE_CHARS));
@@ -126,7 +135,7 @@ export function readAnswer(raw: unknown): (Reading & { ready: boolean; size: num
   const lines = linesOf(r.text.slice(0, 400_000)).filter((l) => { const n = aside.get(l) ?? 0; if (n) aside.set(l, n - 1); return !n; }).slice(0, LINES);
   return {
     url: r.url.slice(0, URL_MAX), title: cut(clean(typeof r.title === "string" ? r.title : ""), TITLE_MAX), ...fitted(lines, extra),
-    data: strings(r.data, DATA_BLOCKS, DATA_CHARS), password: r.password === true, via: "page", ready: r.ready === "complete", size: r.text.length,
+    data: strings(r.data, DATA_BLOCKS, DATA_CHARS), password: r.password === true, ...(r.check === "page" || r.check === "box" ? { check: r.check } : {}), via: "page", ready: r.ready === "complete", size: r.text.length,
     bytes: typeof r.bytes === "number" && r.bytes >= 0 ? r.bytes : 0,
   };
 }

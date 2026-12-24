@@ -302,15 +302,16 @@ describe("five years at 200 entries a month", () => {
   };
   const read = (): number => new Set(host.calls.flatMap((c) => (c.op === "getMany" ? (c.args as { keys: string[] }).keys.filter((k) => k.startsWith("month:")) : []))).size;
 
-  it("opens by reading only the latest months, and the widget reads one", async () => {
+  it("opens by reading only the latest months, and the widget reads two", async () => {
     restore();
     start(new Date(2026, 11, 20, 10), years());
     expect((await run("spending.setup.v1", {})).months).toHaveLength(60);
     await run("spending.month.v1", { limit: 2500 });
     expect(read()).toBe(6);
     host.calls.length = 0;
+    // This month, and the one before to compare it with.
     await run("spending.widget.month.v1", {});
-    expect(read()).toBe(1);
+    expect(read()).toBe(2);
     expect((await run("spending.search.v1", { query: "thing 7" })).count).toBe(60 * 20);
     expect((await run("spending.export.v1", {})).rows).toBe(12_000);
   });
@@ -457,12 +458,36 @@ describe("the launcher and the widget", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.caption).toBe("₹40 over ₹300");
   });
-  it("shows no amount and no word of the person's where others may look", async () => {
+  it("shows a bar for each day of the month, and how it compares with the same day of the month before", async () => {
     await add("300 groceries");
+    expect(await run("spending.widget.month.v1", {})).not.toHaveProperty("days");
+    await add("40 bus yesterday"); await add("1000 rent 1 dec");
+    const alone = (await run("spending.widget.month.v1", {})).days;
+    expect(alone).toMatchObject({ text: "Most on 1 December: ₹1,000", from: "2026-12-01", today: 19 });
+    expect(alone?.bars).toHaveLength(31);
+    expect([alone?.bars?.[0], alone?.bars?.[18], alone?.bars?.[19], alone?.bars?.[20]]).toEqual([1000, 40, 300, 0]);
+    // The 25th of November is after this day of the month, so it is not held against it.
+    await run("spending.add.v1", { amount: 1500, what: "rent", date: "2026-11-02" }); await run("spending.add.v1", { amount: 900, what: "shoes", date: "2026-11-25" });
     const w = await run("spending.widget.month.v1", {});
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.days?.text).toBe("₹160 less than by this day in November");
+    // More back than spent on a day leaves it empty; the total still counts it.
+    await run("spending.add.v1", { amount: 100, what: "shoes back", date: "2026-12-05", moneyBack: true });
+    expect(await run("spending.widget.month.v1", {})).toMatchObject({ value: "₹1,240", days: { text: "₹260 less than by this day in November" } });
+    expect((await run("spending.widget.month.v1", {})).days?.bars?.[4]).toBe(0);
+  });
+  it("compares the last day of a month with all of a shorter one", async () => {
+    restore(); start(new Date(2027, 2, 31, 10));
+    for (const [date, amount] of [["2027-02-28", 50], ["2027-03-30", 20], ["2027-03-31", 60]] as const) await run("spending.add.v1", { amount, what: "x", date });
+    expect((await run("spending.widget.month.v1", {})).days).toMatchObject({ text: "₹30 more than by this day in February", today: 30 });
+  });
+  it("shows no amount and no word of the person's where others may look", async () => {
+    await add("300 groceries"); await add("40 bus yesterday");
+    const w = await run("spending.widget.month.v1", {});
+    expect(w.days).toBeDefined();
     const [widget] = manifest.widgets;
     for (const ctx of [{ surface: "topbar" as const }, { surface: "island" as const }, { presenting: true }, { locked: true }, { surface: "team" as const }]) {
-      expect(JSON.stringify(redactWidgetOutput(w, widget?.privacy, ctx)), JSON.stringify(ctx)).not.toMatch(/₹|300|groceries|Food/);
+      expect(JSON.stringify(redactWidgetOutput(w, widget?.privacy, ctx)), JSON.stringify(ctx)).not.toMatch(/₹|300|groceries|Food|days|bars/);
     }
     expect(checkWidgetData(widget?.preview)).toBeNull();
   });

@@ -29,7 +29,24 @@ const PromiseFacade = Object.freeze(Object.assign(function Promise(executor: (re
 
 const NUMBER_STATICS = ["isInteger", "isFinite", "isNaN", "isSafeInteger", "parseFloat", "parseInt", "MAX_SAFE_INTEGER", "MIN_SAFE_INTEGER", "EPSILON", "MAX_VALUE", "MIN_VALUE", "POSITIVE_INFINITY", "NEGATIVE_INFINITY", "NaN"];
 
-export function stdlib(): Record<string, unknown> {
+/**
+ * Every built-in function a script can come by takes no property any more: they are one and the same for every script, and an
+ * assignment (interp.ts `notOwn`) is not the only way to put one there. The functions only: the prototypes stay as they are, so what
+ * the app or a library adds to them later still can be.
+ */
+function settle(v: unknown): void {
+  if ((typeof v !== "function" && typeof v !== "object") || v === null) return;
+  for (const key of Reflect.ownKeys(v)) {
+    if (key === "constructor" || key === "prototype") continue;
+    const d = Reflect.getOwnPropertyDescriptor(v, key);
+    for (const f of [d?.value, d?.get, d?.set]) if (typeof f === "function") Object.freeze(f);
+  }
+}
+const iterators = [[].values(), new Map().entries(), new Set().values(), ""[Symbol.iterator](), "".matchAll(/x/g), (function* () {})()];
+for (const c of [Object, Function, Array, String, Number, Boolean, Date, RegExp, Map, Set, P, Error, Symbol, BigInt]) settle(c.prototype);
+for (const i of iterators) for (let o = Object.getPrototypeOf(i); o && o !== Object.prototype; o = Object.getPrototypeOf(o)) settle(o);
+
+function globals(): Record<string, unknown> {
   return {
     undefined, NaN, Infinity, Object: ObjectFacade, Promise: PromiseFacade,
     Math: namespace(Math, Object.getOwnPropertyNames(Math)), JSON: namespace(JSON, ["parse", "stringify"]),
@@ -40,4 +57,10 @@ export function stdlib(): Record<string, unknown> {
     ReferenceError: constructor(ReferenceError), SyntaxError: constructor(SyntaxError),
     parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
   };
+}
+
+export function stdlib(): Record<string, unknown> {
+  const all = globals();
+  for (const v of Object.values(all)) { settle(v); if (typeof v === "function") Object.freeze(v); }
+  return all;
 }

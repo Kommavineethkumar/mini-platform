@@ -2,7 +2,7 @@
 // Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
 // ("Browser"), Day and Stacks, then To do (an inbox). Around them: the workspace switcher, search, apps, the sidebar
-// panel slot, the run card and the footer. Styles: sidebar.css.
+// panel slot and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { toggleSidebar } from "./TopBand";
 import { sidebarGlidingOut } from "./sidebarSlide";
@@ -11,7 +11,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
-import { useMoreFold } from "./menuFold";
+import { MORE_LABEL, useMoreFold } from "./menuFold";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, RollingNumber, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useRovingGrid, useScrollEdges, useTooltip } from "@mini/kit";
@@ -19,7 +19,7 @@ import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import { toolsPlace } from "../state/toolsPanel";
 import {
-  activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
+  activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focused, hideSidebarOnCollapse, islands, layout, openCore,
   paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, dockSidebar, setSidebarCollapsed, sidebarCanDock, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
@@ -41,12 +41,13 @@ import { StacksList } from "./sidebar/Stacks";
 import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
 import { JournalList } from "./sidebar/Journal";
-import { BROWSER_APP, labJournal, labTape } from "../state/labs";
-import { labSiteCards } from "../state/labSignals";
+import { AGENT_APP, BROWSER_APP, labJournal, labTape } from "../state/labs";
+import { labPieces, labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
+import { SidebarPieces } from "./sidebar/Pieces";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
-import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
+import { appRuns, sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
@@ -72,6 +73,7 @@ import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
 import { attention, useAppButton } from "./sidebar/appButton";
+import { PHASE_WORDS, RunMark } from "./sidebar/RunMark";
 import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
@@ -114,6 +116,8 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
   const [layouts, showLayouts] = useMoreFold();
+  const [moreOpen, showMore] = useMoreFold();
+  const more = moreOpen || strip || filled;
   // A lab layout whose lab is off shows as Classic, as the sidebar draws it.
   const current = [...LAYOUTS, ...labs].find((l) => l.id === cur) ?? LAYOUTS.find((l) => l.id === "thread")!;
   // Once shown, the keyboard lands on the current layout (else the first), never on the page: the row that showed them is gone.
@@ -126,6 +130,12 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
     }
     (rows.find((e) => e.getAttribute("aria-current") === "true") ?? rows[0])?.focus({ preventScroll: true });
   }, [layouts]);
+  // The same for More…: the keyboard lands on the first row it showed.
+  const afterMore = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const first = moreOpen ? afterMore.current?.nextElementSibling : null;
+    if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+  }, [moreOpen]);
   return (
     <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
       {layouts ? (
@@ -144,33 +154,24 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
           {scope.scoped ? "Show: This window's apps" : "Show: Everything"}
         </MenuItem>
       )}
-      {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); setSidebarCollapsed(true); }}>Collapse sidebar</MenuItem>}
-      <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to show the rest of the window" : "Opening an app brings the rest of the window back"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only</MenuItem>
-      <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
+      {!strip && !filled && <MenuItem icon="sidebar" shortcut={formatShortcut(keyFor("toggleSidebar") ?? "") || undefined} onClick={() => { onClose(); setSidebarCollapsed(true); }}>{hideWords()}</MenuItem>}
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "appearance", { row: "sidebar-layout" }); }}>Sidebar settings…</MenuItem>
-      <MenuSep />
-      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
+      {/* The two ways the sidebar takes the window, and closing it, are rare: they wait behind More… unless one is on now. */}
+      {more ? (
+        <>
+          <MenuSep />
+          <span ref={afterMore} hidden />
+          <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to show the rest of the window" : "Opening an app brings the rest of the window back"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only</MenuItem>
+          <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
+          <MenuSep />
+          <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
+        </>
+      ) : <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}
     </Popover>
   );
 }
 
-// ---------------------------------------------------------------- run card, side panel
-function RunCard() {
-  const e = island.value;
-  if (!e || e.kind !== "working") return null;
-  const total = 5, done = Math.round((e.progress ?? 0) * total);
-  return (
-    <button type="button" class="run-card" onClick={() => { const it = layout.value.items.find((i) => i.appId === e.appId); if (it) openOnStage(() => focusView(it.id)); }} aria-label={`Run: ${e.text}`}>
-      <div style={{ display: "flex", alignItems: "center", gap: 7 }}><Spinner /><span style={{ fontWeight: "var(--fw-semibold)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || "Working"}</span><span class="muted num">{e.label ? e.label.replace(" of ", "/") : e.progress !== undefined ? `${Math.round(e.progress * 100)}%` : ""}</span></div>
-      {e.progress !== undefined && (
-        <div aria-hidden="true" style={{ marginTop: 7, display: "flex", gap: "var(--sp-1)" }}>
-          {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height: 4, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
-        </div>
-      )}
-    </button>
-  );
-}
-
+// ---------------------------------------------------------------- side panel
 function SidePanel() {
   // On the right of the window (state/toolsPanel.ts) the panel is the frame's own column, shown or closed: not drawn here.
   const it = sidePanelOf(layout.value);
@@ -201,14 +202,21 @@ function AppButton({ a, big, rail, tab }: { a: ShellApp; big?: boolean; rail?: b
   const grow = growTiles.value.get(a.id);
   // The count or the dot drawn on the icon is said in the name, so the marks themselves are not read twice.
   const counted = !!(big && n);
-  const dot = !counted && attention(a.id);
-  const name = counted ? `${a.manifest.name}, ${n} new` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
+  // An app at work, or waiting for the person's answer, has the same small mark its row has (sidebar/RunMark.tsx); the dot is for the rest.
+  // Where the app has a row of its own in the sidebar, that row has the mark and the icon stays quiet.
+  const kind = islands.value[a.id]?.kind;
+  const rowed = !rail && openRows.value.some((r) => r.appId === a.id);
+  const runs = appRuns.value.get(a.id);
+  const at = kind === "needs" || runs === "needs" ? "needs" as const : kind === "working" || runs === "working" ? "working" as const : null;
+  const phase = counted || rowed ? null : at;
+  const dot = !counted && !at && attention(a.id);
+  const name = counted ? `${a.manifest.name}, ${n} new` : phase ? `${a.manifest.name}, ${PHASE_WORDS[phase]}` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
   return (
     <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="">
       <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined}
         tabIndex={tab} data-grid-focus="" {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : dot && <span class="dot" aria-hidden="true" />}
+        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : phase ? <span class="app-run"><RunMark phase={phase} agent={a.id === AGENT_APP} /></span> : dot && <span class="dot" aria-hidden="true" />}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" tabIndex={tab} />
       {btn.menu}
@@ -276,6 +284,9 @@ const RAIL_PINS = 12;
 const OWN_KEYS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["rooms", "journal", "tape"]);
 
 /** The header's "Sidebar layout" menu button. */
+/** What putting the sidebar away does here (Settings, Appearance): one name for it, on the button and in the menu. */
+const hideWords = () => (hideSidebarOnCollapse.value ? "Hide sidebar" : "Show only icons");
+
 function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: MouseEvent) => void }) {
   const { anchor, tip } = useTooltip({ label: "Sidebar layout" });
   return (
@@ -463,7 +474,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
             {/* The kit's IconButton takes no data attributes: a box of its own rests it until the header is reached. */}
-            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span class="sb-hide" data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label="Hide sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
+            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span class="sb-hide" data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label={hideWords()} shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
             {/* Floating over the page: the same place gives it back its own room beside the page. */}
             {sheet && sidebarCanDock.value && shellStageMode.value === "full-shell" && <IconButton icon="sidebar" size={18} label="Keep sidebar open" shortcut={sidebarHidden.value ? keyFor("focusMode") ?? undefined : undefined} onClick={keepOpen} />}
           </>
@@ -552,8 +563,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
       {!rail && !tabScope && <SidebarWidgets />}
+      {!rail && !locked && !detached && labPieces.value && <SidebarPieces />}
       {!rail && <SidePanel />}
-      {!rail && <RunCard />}
 
       {!rail && lay !== "browser" && lay !== "thread" && apps_.length + pending.length > 0 && (
         <RovingStrip count={row.shown.length + pending.length + 1} class="sb-apps" label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">

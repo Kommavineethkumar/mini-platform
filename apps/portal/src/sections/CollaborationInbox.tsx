@@ -37,7 +37,7 @@ import { remindedWords } from "@mini/briefs/handover";
 import { readable } from "../answerHere";
 import { asRead } from "../sendTo";
 import { AnswerHere } from "./AnswerHere";
-import { useKeptRows } from "./answerParts";
+import { Below, Told, useKeptRows } from "./answerParts";
 import { namesOf } from "./answerPorts";
 
 /** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
@@ -251,7 +251,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {((item.kind === "task" && !helps) || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
-          {answer.lines}
+          <Told lines={answer.lines} over={answer.over} />
           {!!it.remindedAt && !item.readAt && <span class="pt-need-due">{remindedWords(it.remindedAt, Date.now())}</span>}
           {it.due && <DueLine due={it.due} />}
           {item.externalReview && <ExternalReviewLine key={JSON.stringify([item.id, ...reviewIdentity(item.externalReview)])}
@@ -268,7 +268,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
           {openLabel}
         </Button></>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot" />}
-        {answer.panel}
+        <Below panel={answer.panel} />
       </li>}</AnswerHere>
     );
   };
@@ -319,7 +319,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         </Rows>
       )}
       {list.length > NEEDS_LIMIT && (
-        <div><Button size="sm" kind="ghost" expanded={showAll} onClick={toggleMore}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
+        <div><Button class="pt-flush" size="sm" kind="ghost" expanded={showAll} onClick={toggleMore}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
       )}
     </Section>
     </div>

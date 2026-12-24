@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { KEPT_PREFIX, MINE_PREFIX } from "./shelf";
 
-const KINDS = ["seen", "asked", "saved", "kept", "mine", "loose"] as const;
+const KINDS = ["seen", "asked", "saved", "kept", "mine", "loose", "folded", "told"] as const;
 type Kind = typeof KINDS[number];
 /** The person's own file behind a share, as it was when its copy was made. */
 export interface OwnFile { path: string; size: number; mtime: number | null }
@@ -11,8 +11,8 @@ export interface OwnFile { path: string; size: number; mtime: number | null }
 export interface Kept { path: string; version: number; sha256: string }
 /** A room whose content should go: `drop` at once, otherwise only when nothing came of it (an app closed half way through). */
 export interface Loose { at: number; drop?: true }
-/** `seen`: the version looked at, by share. `asked`: when a request was first on screen. */
-interface Shapes { seen: number; asked: number; saved: number; kept: Kept; mine: OwnFile; loose: Loose }
+/** `seen`: the version looked at, by share. `asked`: when a request was first on screen. `folded`: groups that are shut. `told`: what the person said "Got it" to. */
+interface Shapes { seen: number; asked: number; saved: number; kept: Kept; mine: OwnFile; loose: Loose; folded: number; told: number }
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const good: { [K in Kind]: (v: unknown) => boolean } = {
@@ -22,6 +22,8 @@ const good: { [K in Kind]: (v: unknown) => boolean } = {
   kept: (v) => isMap(v) && typeof v.path === "string" && typeof v.version === "number" && typeof v.sha256 === "string",
   mine: (v) => isMap(v) && typeof v.path === "string" && typeof v.size === "number" && (v.mtime === null || typeof v.mtime === "number"),
   loose: (v) => isMap(v) && typeof v.at === "number",
+  folded: (v) => typeof v === "number",
+  told: (v) => typeof v === "number",
 };
 
 export interface Device {

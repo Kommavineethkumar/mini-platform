@@ -1,6 +1,6 @@
 // The Control Deck: what the strip shows, with room — Needs you, the focused app's live status (views, sessions, agent
 // runs, routines, its widget), all its actions, sending to the desktop, the open views, its options, and the top bar.
-import { LiveOutput } from "./LiveOutput";
+import { LiveOutput, canSend } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
@@ -80,7 +80,7 @@ export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean
                   <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{where}</span></span>
                 </button>
                 <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "focus_app", appId: v.appId, viewId: v.viewId, slot: v.slot, ...(inRelayMode ? { target: "relay" as const } : {}) }, `focus:${v.id}`)}>
-                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus on your other device" : "Focus on desktop"}
+                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Show on your other device" : "Show on computer"}
                 </button>
               </li>
             );
@@ -99,13 +99,13 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
+  if (!app) return null;
   const s = ctl.snapshot;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
   const views = (inRelayMode ? relay.openViews : s.shell.openViews).filter((v) => v.appId === app.id);
   const sessions = s.sessions.filter((x) => x.appId === app.id);
-  const viewCount = views.length ? plural(views.length, "open view") : "Not open";
+  const viewCount = views.length > 1 ? `Open in ${views.length} places` : views.length ? "Open" : "Not open";
   const sessionCount = sessions.length ? plural(sessions.filter((x) => x.status === "running").length, "running session") : "";
   // Following the other device changes which views the deck describes, not the desktop's running sessions.
   const viewStatus = inRelayMode ? `${viewCount} on your other device` : viewCount;
@@ -117,7 +117,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   // One visible button; the rest of the head's choices are in its More menu. Following or staying on this app is the
   // bar's Follow toggle.
   const more: { key: string; icon: string; label: string; onClick: () => void }[] = [
-    ...(isAgent ? [{ key: "focus", icon: "popout", label: "Focus on desktop", onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
+    ...(isAgent ? [{ key: "focus", icon: "popout", label: "Show on computer", onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
     ...(relay ? [{ key: "relay", icon: "globe", label: "Open on your other device", onClick: () => void focusOnDesktop(ctl, app.id, undefined, "relay") }] : []),
     ...(!isAgent ? [{ key: "ask", icon: "agent", label: askOpen ? "Hide the ask box" : "Ask the agent", onClick: () => setAskOpen(!askOpen) }] : []),
   ];
@@ -132,7 +132,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
         {isAgent ? (
           <button type="button" class="tb-btn sm" onClick={() => void newChat(ctl)}><FeedbackIcon state={fb("agent:new")} icon="plus" size={12} />New chat</button>
         ) : (
-          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Focus on desktop</button>
+          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Show on computer</button>
         )}
         {more.length > 0 && (
           <IconButton icon="more" label={`More for ${app.name}`} haspopup="menu" expanded={!!menu} onClick={(e) => {
@@ -309,26 +309,29 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
 
 // ---------------------------------------------------------------- actions
 
-/** A list this long gets a search field over it. */
+/** A list this long gets a search field over it, and shows its first few until asked for all of them. */
 const FIND_FROM = 9;
+const FEW = 6;
 
 export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
   const [query, setQuery] = useState("");
+  const [every, setEvery] = useState(false);
   // What was looked for in one app says nothing about the next.
-  useEffect(() => setQuery(""), [app?.id]);
+  useEffect(() => { setQuery(""); setEvery(false); }, [app?.id]);
   if (!app) return null;
   // The app's top-bar actions are first in the bar's scrubber, right above, so they are not repeated here.
   const { all } = ctl.layout;
   const feeds = app.actions.filter((a) => isFeedAction(app, a));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+  const listed = every || words.length || all.length < FIND_FROM ? found : found.slice(0, FEW);
   return (
     <div class="actions">
       {all.length >= FIND_FROM && <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />}
       {words.length > 0 && <p class={found.length ? "sr-only" : "muted act-none"} role="status">{found.length ? plural(found.length, "action") : "No actions match."}</p>}
       <ul class="act-list">
-        {found.map((a) => {
+        {listed.map((a) => {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
             <li key={a.id} class="act-row">
@@ -345,6 +348,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
         })}
         {!all.length && <li class="muted">{app.name} has no actions to run{feeds.length ? " (only widgets)" : ""}.</li>}
       </ul>
+      {listed.length < found.length && <button type="button" class="tb-btn sm act-all" onClick={() => setEvery(true)}>Show all {all.length} actions</button>}
     </div>
   );
 }
@@ -419,9 +423,10 @@ export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) 
     <div class="deck" ref={deck}>
       {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
-      <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
+      {/* Its own head names the app, so the section has no title that says it again. */}
+      {app && <section class="deck-sec" aria-label={app.name}><FocusedApp ctl={ctl} /></section>}
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
-      <LiveOutput ctl={ctl} />
+      {canSend(ctl) && <LiveOutput ctl={ctl} />}
       {hasViews && <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} chips={false} /></Section>}
       {app && app.settingsSchema.length > 0 && <section class="deck-sec"><AppOptions ctl={ctl} /></section>}
       <Section id="topbar" title="Top bar and system" icon="bell"><TopbarList ctl={ctl} /></Section>

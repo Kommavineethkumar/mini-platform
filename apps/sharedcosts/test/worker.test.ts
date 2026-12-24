@@ -83,6 +83,7 @@ describe("a group", () => {
     // An amount means nothing in another currency, so it goes, and undo brings it back with the old one.
     const other = await run("sharedcosts.group.update.v1", { group, currency: "JPY" });
     expect(other.group.budget).toBeUndefined();
+    expect(other.message).toContain("The budget was in the old currency, so it was taken away.");
     expect((await takeBack(other.undo) as { group: unknown }).group).toMatchObject({ currency: "EUR", budget: { amount: 1200.5, left: 1200.5, text: "The budget is €1,200.50" } });
     await run("sharedcosts.cost.add.v1", { group, what: "Tea", amount: 5 });
     expect(await refusal("sharedcosts.group.update.v1", { group, currency: "USD" })).toContain("The currency stays as it is once a group has costs.");

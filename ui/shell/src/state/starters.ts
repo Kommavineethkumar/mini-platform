@@ -8,7 +8,7 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
 import { scopeFor } from "./collabScope";
-import { readCoreRoom, teamRoomPath } from "./coreRooms";
+import { readCoreRoom, startersIn, teamRoomPath } from "./coreRooms";
 import { teamPlace } from "./homeTeamStore";
 import { bare } from "./inboxLogic";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
@@ -60,7 +60,7 @@ export const starterAppHere = (id: string): boolean => appById.value.get(id)?.en
 export const STARTED_ID = "place";
 export interface Started { set: string; name: string; by: { id: string; name: string }; at: number; seq: number; value: unknown }
 export async function readStarted(scope: CollabScope): Promise<Started | null> {
-  const e = (await readCoreRoom(scope, "starters"))?.entries.find((x) => x.id === STARTED_ID);
+  const e = (await startersIn(scope)).find((x) => x.id === STARTED_ID);
   if (!e) return null;
   const v = isObj(e.value) ? e.value : {}, line = (x: unknown, max: number) => (typeof x === "string" ? x.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, max) : "");
   return { set: line(v.set, 60), name: line(v.name, 60) || "a set", by: { id: e.by, name: line(v.byName, 60) || "A teammate" }, at: typeof v.at === "number" && Number.isFinite(v.at) ? Math.min(v.at, Date.now()) : e.at, seq: e.seq, value: e.value };
@@ -94,7 +94,11 @@ export const placePath = (s: CollabScope): string => (s.kind === "project" ? `pr
 
 const asked = new Set<string>();
 /** Find out, once per window, whether anybody has made anything in the place in front. Reads only; a failure just asks again later. */
-export async function lookForOffer(): Promise<void> {
+export const lookForOffer = (): Promise<void> => { const it = findOffer(); looking = Promise.all([looking, it]).then(() => {}); return it; };
+/** What has been asked so far is answered: a line that comes after this one waits for it. */
+export const offerKnown = (): Promise<void> => looking;
+let looking: Promise<void> = Promise.resolve();
+async function findOffer(): Promise<void> {
   const scope = activeTeamScope.peek(), place = teamPlace();
   if (!scope?.account || !place || !scope.capabilities.canWrite || connection.peek() !== "online" || asked.has(place) || done.includes(place)) return;
   if (!Object.values(STARTER_APPS).some((a) => appById.peek().get(a.id)?.enabled)) return;

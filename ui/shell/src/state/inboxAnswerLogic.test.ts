@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { handoverBody } from "@mini/briefs/handover";
+import { handoverBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
@@ -48,12 +48,15 @@ it("offers a reply to words and I have this for what was given", () => {
   expect(answersFor(msg("hi"), undefined).reply).toBe(false);
   expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
   expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
+  for (const body of ["Not finished yet. @{me}\nThe back is blank", "Sent back. @{me}\nNo prices"]) expect(answersFor(task(body), "me"), body).toEqual({ reply: true, take: true, back: false });
   expect(answersFor(task("Ready for review. @{me}\nThe second page"), "me")).toEqual({ reply: true, take: false, back: false, good: true });
   expect(answersFor(task("Ready for review. @{zed} and @{me}"), "zed").good).toBe(true);
   expect(answersFor(task("Ready for review. @{zed}\ncc @{me}"), "me").good).toBeUndefined();
+  expect(answersFor(task("@{me} How is this going?"), "me")).toEqual({ reply: true, take: false, back: false, how: true });
+  expect([answersFor(task("@{zed} How is this going?"), "me").how, answersFor(task("@{me} How is this going? Well?"), "me").how, answersFor(msg("@{me} How is this going?"), "me").how]).toEqual([undefined, undefined, undefined]);
   const nod = (body: string) => answersFor(task(body), "me").nod;
-  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed"), nod("Looks good. @{me}")]).toEqual(["Got it", "Thanks", "Thanks"]);
-  for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}"]) expect(nod(asks), asks).toBeUndefined();
+  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed"), nod("Looks good. @{me}"), nod(trackBody("me")), nod(takeBackBody("me"))]).toEqual(["Got it", "Thanks", "Thanks", "Got it", "Got it"]);
+  for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}", stuckBody("me", "no paper")]) expect(nod(asks), asks).toBeUndefined();
   expect(nod("@{me} is it booked?")).toBeUndefined();
   expect([msg("hi"), msg("Is 3 fine? "), msg("hi", "canvas:r1"), msg("hi", "comments:dev.mini.canvas:c1")].map((n) => answersFor(n, "me").nod)).toEqual(["Got it", undefined, undefined, undefined]);
 });
@@ -84,8 +87,8 @@ it("answers a comment under it, and says so when the comment is gone", () => {
   expect(commentTarget(n, [], "me").closed).toBe("This comment is no longer on the task.");
 });
 
-it("I have this answers a request for the task back only when it was said after it", () => {
-  const n = task("Can I have this back? @{me}"), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
+it.each(["Can I have this back? @{me}", "Not finished yet. @{me}\nThe back is blank"])("I have this answers %j only when it was said after it", (body) => {
+  const n = task(body), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
   const have = (at: number) => ({ ...comment("c_2", "me", "I have this. @{ana}"), createdAt: at });
   expect(commentTarget(n, [have(1), asked], "me").taken).toBe(false);
   expect(commentTarget(n, [asked, have(9)], "me").taken).toBe(true);

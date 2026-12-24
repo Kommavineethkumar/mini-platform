@@ -2,6 +2,7 @@ import type { PageBridge } from "@mini/sdk/team-records";
 import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
+import type { newsLine, NewsConfig } from "./app/news";
 import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
 import type { CallHow } from "./app/saving";
@@ -392,9 +393,9 @@ export function installedHost(): InstalledHost {
       await ready;
       const context = init?.context, app = init?.app;
       if (!init || !context || typeof context !== "object" || !app || typeof app !== "object" || !("id" in app)) return null;
-      const appId = String(app.id);
+      const appId = String(app.id), version = "version" in app && typeof app.version === "string" ? app.version : undefined;
       return {
-        init: () => ({ context: init?.context as never, appId, collab: init?.collab }),
+        init: () => ({ context: init?.context as never, appId, collab: init?.collab, ...(version ? { version } : {}) }),
         on: (type, cb) => void heard[type]?.push(cb),
         onSharePressed: (cb) => {
           onSharePressed = cb;
@@ -462,8 +463,9 @@ export function installedRuntime(
  * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address, and `caps.send` lets `mini.send`
  * (app/sends.ts) ask it to hand a task, a note or an event to another app, and `caps.show` lets `mini.show` (app/shows.ts) ask it to
  * open one thing in its own app.
+ * `news` and `told`: what the app's maker says is new in this version, for someone who used an earlier one (core/app/news.ts).
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, news?: typeof newsLine, told?: NewsConfig) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -521,6 +523,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
-
   );
+  // Outside Mini, or when Mini does not answer, there is nothing to tell.
+  if (news && told) void fence().then(() => news(window, told, (op, args) => host.cap("storage.kv", op, args))).catch(() => undefined);
 }

@@ -12,7 +12,8 @@ import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseS
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
-import { aboutChoices, focusWidget, lengthChoices, startChoice } from "./widget";
+import { aboutChoices, focusWidget, lengthChoices, minutesText, startChoice } from "./widget";
+import { lastDays } from "./widgetWeek";
 import { showBlock } from "./blockActivity";
 import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";
@@ -28,7 +29,7 @@ const validPresets = (value: unknown): value is Preset[] => Array.isArray(value)
   p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
 const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 // Shortest first, so the lengths read in order; 25 minutes is still the one picked when nothing is chosen.
-const defaults = [{minutes:15,title:"Quick finish"},{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"}];
+const defaults = [{minutes:15,title:"Short block"},{minutes:25,title:"Deep block"},{minutes:50,title:"Long block"},{minutes:60,title:"Full hour"}];
 function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
 // The host answers a key that was never written with `value: null`, so null is read as "nothing stored".
 async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T | null}>("storage.kv", "get", {key}))?.value ?? undefined; }
@@ -397,10 +398,11 @@ export default defineWorker<Actions>({
  },
  async "focus.widget.active.v1"(i,c) {
    const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
+   const days=lastDays(log.map(d=>({at:Date.parse(d.completedAt),minutes:d.focusedMin})),Date.now(),minutesText);
    return {
      ...focusWidget({
        status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, ...(s.status === "active" && s.session ? {endsAt:Date.parse(s.session.endsAt)} : {}), plannedMin:s.session?.durationMin ?? 0,
-       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
+       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0), ...(days ? {days} : {}),
        presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace, start:startChoice(i,BLOCK_MIN,BLOCK_MAX),
      }),
      ...(s.lastDigest?{lastDigest:s.lastDigest}:{}),

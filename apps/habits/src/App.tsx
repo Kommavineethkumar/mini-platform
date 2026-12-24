@@ -1,13 +1,19 @@
 import { saveCsv } from "@mini/bring/save";
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { onStartWith } from "@mini/sdk/startWith";
 import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
+import { putInSchedule, useCalendar } from "./calendar";
 import { type DayView, type HabitView, pressed, tally } from "./core";
 import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
 import { DeletedDialog } from "./DeletedDialog";
 import type { Details } from "./edits";
+import { focusStart } from "./FirstHabits";
 import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
@@ -19,7 +25,8 @@ import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { capital, type Meet, type Suggested, whenWords } from "./meet";
 import { MeetDialog, useNow } from "./MeetView";
-import { goalNow, type Group, isOver, meetsNow, names, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
+import { type Change, detailsOf } from "./changed";
+import { goalNow, type Group, isOver, type Link, meetsNow, names, newsOf, type Person, sameName, startsOn, timesIn, weekDays } from "./together";
 import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
@@ -28,12 +35,14 @@ import { explain, useHabits } from "./useHabits";
 
 type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
 /** Where the keyboard goes once the screen has been drawn again. */
-type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | ".mini-ib[aria-haspopup]" };
+type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | ".tick" | ".mini-ib[aria-haspopup]" };
 
 export function App() {
   const { lists, version, error, clearError, load, send, run, change } = useHabits(), together = useTogether(lists);
-  const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null), [filled, setFilled] = useState<Details>();
+  const [importing, setImporting] = useState<{ brought?: BroughtFile[] } | null>(null);
+  // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Habits first." : setImporting({ brought })));
   /** What is about to be kept together: a habit of the person's own, or one others keep here. */
   const [keeping, setKeeping] = useState<{ habit?: HabitView; group?: Group } | null>(null), [asked, setAsked] = useState("");
   /** The habit kept together whose goal for the week is being set. */
@@ -42,6 +51,8 @@ export function App() {
   const [ending, setEnding] = useState<string | null>(null), end = ending ? together?.groups.find((g) => g.id === ending) : undefined;
   /** The habit kept together whose day is being written about. */
   const [saying, setSaying] = useState<string | null>(null), about = saying ? together?.groups.find((g) => g.id === saying) : undefined;
+  /** The times that were put in the person's Schedule from here. */
+  const [planned, setPlanned] = useState<ReadonlySet<string>>(new Set()), calendar = useCalendar();
   /** The habit kept together that a time is being suggested for. */
   const [meeting, setMeeting] = useState<string | null>(null), meet = meeting ? together?.groups.find((g) => g.id === meeting) : undefined;
   const now = useNow(together?.groups.flatMap((g) => g.meets.map((m) => m.at)) ?? []);
@@ -73,6 +84,10 @@ export function App() {
 
   useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
   useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
+  // "Start something" elsewhere in Mini: the first habits to tick are ready for the keyboard. With habits here there is nothing to start.
+  const [startAsked, setStartAsked] = useState(false);
+  useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
+  useEffect(() => { if (startAsked && lists) { setStartAsked(false); if (!lists.habits.length && page.at === "today" && !form) focusStart(root.current); } }, [startAsked, lists]);
   // The habit on screen was deleted, here or elsewhere.
   useEffect(() => { if (lists && page.at === "habit" && !open) go({ at: page.back }); if (lists && page.at === "stopped" && !lists.stopped.length) go({ at: "today" }); }, [lists, page]);
   // A widget, the launcher or a link asks for one habit.
@@ -195,8 +210,8 @@ export function App() {
     const { group } = keeping;
     let habit = keeping.habit, added = false;
     if (group && !habit) {
-      const { name, every, days, times, amount, unit } = group.habit;
-      habit = (await send("habits.add.v1", { name, every, amount, ...(unit ? { unit } : {}), ...(every === "days" ? { days } : {}), ...(every === "week" ? { times } : {}) })).habit;
+      const { name, every, days, times, amount, unit } = group.habit, start = startsOn(group, today);
+      habit = (await send("habits.add.v1", { name, every, amount, ...(unit ? { unit } : {}), ...(every === "days" ? { days } : {}), ...(every === "week" ? { times } : {}), ...(start ? { from: dateText(start) } : {}) })).habit;
       added = true;
     } else if (habit?.status === "stopped") await send("habits.update.v1", { id: habit.id, stopped: false });
     if (!habit) return;
@@ -207,9 +222,12 @@ export function App() {
   /** `added`: it is a new one, which Undo takes away too. */
   async function share(t: Together, own: HabitView, group: Group | undefined, added: boolean) {
     const link = await t.keep(own, group?.id);
-    tellTeam(link.id, group ? "joined in" : "shared it", group);
+    const start = group ? startsOn(group, today) : own.status === "later" ? parseDate(own.from) ?? undefined : undefined, day = start && longDate(start, today);
+    // One that starts later is under "Not today", which opens so that it is there to see.
+    if (day && !own.today.due) setRestOpen(true);
+    tellTeam(link.id, group ? "joined in" : day ? `shared it, to start on ${day}` : "shared it", group);
     await load();
-    toast(group ? `You keep ${own.name} too.` : `${own.name} is kept together in ${t.place}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
+    toast(`${group ? `You keep ${own.name} too` : `${own.name} is kept together in ${t.place}`}${day ? `, from ${day}` : ""}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
   }
   const onKeep = (group: Group) => setKeeping({ group, habit: sameName(all, group.habit.name) });
   async function cheer(group: Group, person: Person) {
@@ -225,7 +243,7 @@ export function App() {
     return true;
   }
   async function setEnd(group: Group, until: number | null) {
-    if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? today, until }))) return false;
+    if (!(await together?.setEnd(group, until === null ? null : { from: group.end?.from ?? startsOn(group, today) ?? today, until }))) return false;
     setEnding(null);
     if (until !== null) tellTeam(group.id, "set a last day", group);
     setSaid(until === null ? "The last day is removed." : `You keep ${group.habit.name} together until ${longDate(until, today)}.`);
@@ -247,8 +265,24 @@ export function App() {
     return true;
   }
   async function join(group: Group, m: Meet, on: boolean) {
-    if (await together?.join(group, m, on)) setSaid(on ? `You are in, ${whenWords(m.at, Date.now())}.` : "The others see that you cannot come.");
+    if (await together?.join(group, m, on)) setSaid(on ? `You are in, ${whenWords(m.at, Date.now())}.` : `The others see that you cannot come.${inSchedule(group, m) ? " It is still in your Schedule." : ""}`);
     else toast("It was not saved. Try again.");
+  }
+  const inSchedule = (group: Group, m: Meet) => planned.has(`${group.id}:${m.at}`);
+  async function schedule(group: Group, m: Meet): Promise<boolean> {
+    try { await putInSchedule(group.habit.name, m); } catch (e) { toast(explain(e)); return false; }
+    setPlanned((was) => new Set(was).add(`${group.id}:${m.at}`));
+    setSaid("It is in your Schedule.");
+    return true;
+  }
+  /** What somebody changed about it: the person's own follows, or stays as it is. */
+  async function settleChange(link: Link, group: Group, change: Change, take: boolean) {
+    if (!together) return;
+    const { own } = change, was = link.seen, t = together;
+    if (take && !(await run("habits.update.v1", { id: own.id, ...detailsOf(change, group.habit) }))) return;
+    await t.saw(link, group.habit);
+    await load();
+    toast(take ? "Yours is changed too." : "Yours stays as it is.", async () => { if (take) await run("habits.update.v1", { id: own.id, ...detailsOf(change, own) }); await t.saw(link, was); });
   }
   async function say(group: Group, text: string) {
     if (!(await together?.say(group, text))) return false;
@@ -294,22 +328,44 @@ export function App() {
     if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
   }
   async function save(details: Details, withOthers: boolean): Promise<string> {
-    const at = form === "new" ? null : form;
+    const at = form === "new" ? null : form, joining = !at && withOthers ? toJoin(details.name ?? "") : undefined, start = joining && startsOn(joining, today);
     try {
-      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", details);
+      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", start ? { ...details, from: dateText(start) } : details);
       await load();
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
-      if (withOthers && together) await share(together, habit, toJoin(habit.name), true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
+      const one = at && together?.of.get(at.id);
+      if (one?.link.made && one.group && at?.howOften !== habit.howOften) tellTeam(one.link.id, "changed how often it is", one.group);
+      else if (one?.link.made && one.group && at && at.from !== habit.from && habit.status === "later") tellTeam(one.link.id, "changed the day it starts", one.group);
+      if (withOthers && together) await share(together, habit, joining, true).catch(() => toast(`${habit.name} is added, and only yours for now. “Keep it together” in its menu tries again.`));
       // What was done earlier today counts too.
       if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }
   /** "Ben and Cy keep one of that name", for a habit that others keep here and the person does not. */
-  const whose = (name: string) => { const who = toJoin(name)?.people.map((p) => p.name) ?? []; return who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : ""; };
-  async function start(name: string) { const out = await run("habits.add.v1", { name }); if (out) { await load(); setSaid(`${name} added, every day.`); } }
+  const whose = (name: string) => {
+    const group = toJoin(name), who = group?.people.map((p) => p.name) ?? [], start = group && startsOn(group, today);
+    return { who: who.length ? `${names(who)} ${who.length === 1 ? "keeps" : "keep"} one of that name` : "", starts: start ? longDate(start, today) : "" };
+  };
+  /** The person's own starts on the day the others start, when that was moved after they joined. */
+  async function startThen(own: HabitView, start: number) {
+    if (!(await run("habits.update.v1", { id: own.id, from: dateText(start) }))) return;
+    await load();
+    toast(`Yours starts on ${longDate(start, today)} too.`, () => run("habits.update.v1", { id: own.id, from: own.from }));
+  }
+  /** One of the first habits, already done today or not. */
+  async function start(details: Details & { name: string }, done: boolean): Promise<boolean> {
+    const out = await run("habits.add.v1", details);
+    if (!out) return false;
+    const { habit } = (done && await run("habits.tick.v1", { id: out.habit.id, done: true })) || out;
+    // The keyboard follows the habit that was picked; someone typing goes on typing.
+    if (!document.activeElement?.matches("input")) focus.current = { id: habit.id, on: ".tick" };
+    await load();
+    setSaid(`${habit.name} added, ${habit.howOften.toLowerCase()}${done ? ", and done today" : ""}.`);
+    return true;
+  }
 
   return (
     <>
@@ -317,7 +373,7 @@ export function App() {
         <div ref={root} class="column">
           <ErrorNote error={error} />
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} ownStart={open.status === "later" ? parseDate(open.from) ?? undefined : undefined} onStart={(day) => void startThen(open, day)} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} inSchedule={inSchedule} {...(calendar ? { onSchedule: schedule } : {})} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>
@@ -332,13 +388,13 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting(true)} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
               together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
-      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
-      {importing && <ImportHabits send={send} onClose={() => setImporting(false)} onFail={failed} onDone={async (message, undo) => {
+      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} start={filled} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
+      {importing && <ImportHabits brought={importing.brought} send={send} onClose={() => setImporting(null)} onFail={failed} onDone={async (message, undo) => {
         await load();
         // What stayed because it was changed since is said after an undo too.
         toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));

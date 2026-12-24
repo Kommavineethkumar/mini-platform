@@ -46,7 +46,12 @@
 .plan-editor .plan-row-n { display: inline-grid; place-items: center; min-width: 1.6em; min-height: var(--hit); color: var(--muted); font-variant-numeric: tabular-nums; }
 .plan-editor .plan-row-name { min-width: 0; }
 .plan-editor .plan-row-acts { display: inline-flex; align-items: center; }
-@media (max-width: 520px) { .plan-editor .plan-row { grid-template-columns: auto minmax(0, 1fr) auto; } .plan-editor .plan-row-acts { grid-column: 2 / -1; } }
+/* On a phone a step takes two lines: its name, then its minutes, its lane and the buttons that move it, all in line under the name. */
+@media (max-width: 520px) {
+  .plan-editor .plan-row { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .plan-editor .plan-row-name { grid-column: 2 / -1; }
+  .plan-editor .plan-row-name + div { grid-column: 2; }
+}
 
 @keyframes plan-bloom { from { opacity: 0; transform: scaleX(.2); transform-origin: left center; } 30% { opacity: 1; } to { opacity: 0; transform: scaleX(1); transform-origin: left center; } }
 @keyframes plan-in { from { opacity: 0; transform: translateY(40%); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }

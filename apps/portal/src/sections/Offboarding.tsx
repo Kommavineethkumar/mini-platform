@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
+import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, Who, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
@@ -36,7 +36,7 @@ export function Offboarding() {
             <div ref={box} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Scheduled</div>
               {scheduled.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nobody is being offboarded.</div> : (
-                <TableRows keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={narrow ? [
+                <TableRows lead keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={narrow ? [
                   { key: "who", title: "Person", render: (m: Member) => <div class="portal-cell"><b>{m.name || m.email}</b><span class="muted">{m.offboardAt ? `Access ends ${fmtTime(m.offboardAt)}` : "No end date set"}</span>
                     <span class="muted">{m.transferTo ? `Work moves to ${s.nameOf(m.transferTo)}` : "Nobody takes over their work yet"}</span></div> },
                   { key: "st", title: <span class="sr-only">Status</span>, width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
@@ -51,7 +51,7 @@ export function Offboarding() {
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Members</div>
               {eligible.length === 0 ? <EmptyState icon="users" title="No one else to offboard" sub="You are the only active member." /> : (
-                <TableRows keys={eligible.map((m) => m.userId)}><Table label="Members who can be offboarded" rows={eligible} columns={[
+                <TableRows lead keys={eligible.map((m) => m.userId)}><Table label="Members who can be offboarded" rows={eligible} columns={[
                   { key: "who", title: "Person", render: (m) => narrow ? <div class="portal-cell"><b>{m.name || m.email}</b><span class="muted">{[m.name ? m.email : "", role(m)].filter(Boolean).join(" · ")}</span></div> : <Who name={m.name || m.email} sub={m.email} /> },
                   ...(narrow ? [] : [{ key: "role", title: "Role", width: 130, render: role }]),
                   { key: "act", title: <span class="sr-only">Actions</span>, width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },

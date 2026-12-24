@@ -76,7 +76,7 @@ describe("Dashboard Ask the Agent", () => {
     try {
       await type("My first question");
       await act(() => { submit(); submit(); });
-      expect(ask.mock.calls).toEqual([["My first question"]]);
+      expect(ask.mock.calls).toEqual([["My first question", undefined, true]]);
       await type("My next private question");
       await act(async () => { finish("cancelled"); await Promise.resolve(); });
       expect(input().value).toBe("My next private question");
@@ -100,7 +100,7 @@ describe("Dashboard Ask the Agent", () => {
         input().dispatchEvent(permitted);
         expect(permitted.defaultPrevented).toBe(false);
       }
-      expect(ask.mock.calls).toEqual([["Keep the original after cancel"]]);
+      expect(ask.mock.calls).toEqual([["Keep the original after cancel", undefined, true]]);
       await act(async () => { input().dispatchEvent(key("Enter")); await Promise.resolve(); });
       expect(ask).toHaveBeenCalledTimes(2);
       const newline = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
@@ -120,7 +120,7 @@ describe("Dashboard Ask the Agent", () => {
         field.dispatchEvent(new Event("input", { bubbles: true }));
         submit(); submit();
       });
-      expect(ask.mock.calls).toEqual([["Final question"]]);
+      expect(ask.mock.calls).toEqual([["Final question", undefined, true]]);
       expect(input().value).toBe("Final question");
     } finally { s.dispose(); }
   });
@@ -130,7 +130,7 @@ describe("Dashboard Ask the Agent", () => {
     const s = await mountAsk(ask);
     try {
       await act(() => button(/^What needs my attention today/)?.click());
-      expect(ask.mock.calls).toEqual([["What needs my attention today?"]]);
+      expect(ask.mock.calls).toEqual([["What needs my attention today?", undefined, true]]);
       await type("Leave this draft here");
       expect(button(/^What needs my attention today/)).toBeUndefined();
       expect(button(/^Note$/)).toBeDefined();
@@ -145,7 +145,7 @@ describe("Today card", () => {
   it("draws seven labelled lines with a status badge each", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     draw(s);
-    expect([...root.querySelectorAll(".td-i .li-t")].map((e) => e.textContent)).toEqual(["Meetings", "Requests", "Agent runs", "Bot fleet", "Focus", "Due soon", "Next routines"]);
+    expect([...root.querySelectorAll(".td-i .li-t")].map((e) => e.textContent)).toEqual(["Meetings", "Requests", "Agent runs", "Bots", "Focus", "Due soon", "Next routines"]);
     expect(root.querySelector('[role="status"]')?.textContent).toBe("3 things need you");
     expect(row("Requests").textContent).toContain("1 waiting");
     expect(row("Meetings").textContent).toContain("Next: Standup with Dana, 10:30");
@@ -178,7 +178,7 @@ describe("Today card", () => {
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "run", params: { runId: "run1" } });
     await act(() => { button(/^Focus:/)!.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "core", view: "library" });
-    await act(() => { button(/^Bot fleet:/)!.click(); });
+    await act(() => { button(/^Bots:/)!.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "main" });
     await act(() => { button(/^Meetings:/)?.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main" });
@@ -197,7 +197,7 @@ describe("Today card", () => {
     expect(row("Due soon").getAttribute("data-state")).toBe("hidden");
     expect(row("Meetings").getAttribute("data-state")).toBe("hidden");
     expect(row("Meetings").textContent).toContain("Hidden while someone else may be looking");
-    expect(row("Bot fleet").textContent).toContain("Hidden");
+    expect(row("Bots").textContent).toContain("Hidden");
     expect(row("Requests").textContent).toContain("1 waiting");
     s.dispose();
   });
@@ -226,14 +226,14 @@ describe("Layouts dialog", () => {
     expect(text(/^Layouts/)).toBeUndefined();
     await act(() => press(/^More$/));
     await act(() => press(/^Layouts…$/));
-    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); }, { timeout: 8000 }); // the dialogs are a chunk of their own, loaded on first use
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Your day in one place, with Needs you"); }, { timeout: 8000 }); // the dialogs are a chunk of their own, loaded on first use
     expect(text(/^Use the Today layout$/)).toBeTruthy();
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();
     expect(s.doc.value!.items.map((i) => (i.ref as { id: string }).id)).toEqual(["greeting", "needs-you", "clock"]);
     await act(() => press(/^More$/));
     await act(() => press(/^Layouts…$/));
-    await act(() => { text(/^Add Today and Bot fleet$/)!.click(); });
+    await act(() => { text(/^Add Today and Bots$/)!.click(); });
     expect((s.doc.value!.items[0].ref as { id: string }).id).toBe("today");
     expect(s.toastText.value).toContain("Added Today.");
     s.dispose();

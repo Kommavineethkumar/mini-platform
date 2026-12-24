@@ -51,6 +51,12 @@ pub fn dark_start_script(ground: &str) -> String {
     include_str!("../../../assets/automation/page-dark-start.js").replace("__MINI_GROUND__", ground)
 }
 
+/// `create {startHold}`: a page of one of these sites is not drawn until its app has looked at it (or for a moment, if none does).
+/// `hosts` were checked by `ops.rs`.
+pub fn hold_start_script(hosts: &[String]) -> String {
+    include_str!("../../../assets/automation/page-hold-start.js").replace("__MINI_HOSTS__", &json!(hosts).to_string())
+}
+
 /// `window.find` as a fallback for in-page search (Linux, or macOS before 11).
 pub fn find_script(text: &str, backwards: bool) -> String {
     eval_wrapper(&format!("window.find({}, false, {}, true, false, false, false)", js_string(text), backwards))
@@ -396,6 +402,12 @@ pub fn window_blur_script() -> String {
     hook_script("windowBlur")
 }
 
+/// The window came to the front: `window.__MINI_SHELL__.windowFocus()`. The shell's page gets no `focus` event of its own when
+/// the keyboard was inside an app's frame.
+pub fn window_focus_script() -> String {
+    hook_script("windowFocus")
+}
+
 /// `window.__MINI_SHELL__.<name>()`, guarded, with one debug line (visible with `MINI_WEBVIEW_CONSOLE=1`) so that
 /// `tools/desktop-check.sh` and a person reading the console can count how often the desktop calls the shell.
 fn hook_script(name: &str) -> String {
@@ -431,6 +443,11 @@ pub fn palette_dispatch_script(payload: &Value) -> String {
 /// Push clipboard history entries to the floating palette / shell: `window.__MINI_SHELL__.clipboardHistory(list)`.
 pub fn clipboard_history_script(entries: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.clipboardHistory && window.__MINI_SHELL__.clipboardHistory({})", js_json(entries))
+}
+
+/// Some pictures of installed OS applications, by path: `window.__MINI_SHELL__.systemAppIcons(icons)`.
+pub fn system_app_icons_script(icons: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppIcons && window.__MINI_SHELL__.systemAppIcons({})", js_json(icons))
 }
 
 /// Push installed OS applications list to the floating palette / shell: `window.__MINI_SHELL__.systemApps(list)`.
@@ -474,6 +491,13 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
 }
 
+/// The menu bar window the person keeps open lost the keyboard: it is still on screen, and the person is elsewhere:
+/// `window.__MINI_SHELL__.glanceWatch({open: true, left: true})`.
+pub fn glance_watch_left_script() -> String {
+    let msg = json!({ "open": true, "left": true });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
+}
+
 /// The window became key (`true`) or resigned key (`false`): `window.__MINI_SHELL__.windowKey(on)` dims or restores the
 /// shell's chrome (ui/shell/src/state/windowKey.ts).
 pub fn window_key_script(on: bool) -> String {
@@ -505,7 +529,7 @@ pub fn island_shape_script(notch: bool, safe_top: f64, width: f64, expanded: boo
 }
 
 /// Tell the menu bar window whether it is on screen, whether it stays open by itself (`kept`), the latest background snapshot, and
-/// the point it unfolds from (`crate::window_state::popover_origin`), if it is to.
+/// the point it unfolds from (`crate::window_state::popover_origin`), if it is to; one that closes goes back into it.
 pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value, unfold: Option<(f64, bool)>) -> String {
     let mut msg = json!({ "shown": shown, "kept": kept, "snapshot": snapshot });
     if let Some((x, below)) = unfold {
@@ -973,8 +997,16 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     }
 
     #[test]
+    fn a_start_hold_names_its_sites_and_lets_go_by_itself() {
+        let js = hold_start_script(&["news.example".into(), "localhost:8080".into()]);
+        assert!(js.contains(r#"["news.example","localhost:8080"].includes(location.host"#) && !js.contains("__MINI_HOSTS__"));
+        assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
+        assert!(js.contains("setTimeout(off,500)"), "a page nobody looks at shows by itself");
+    }
+
+    #[test]
     fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
-        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur")] {
+        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur"), (window_focus_script(), "windowFocus")] {
             assert!(script.starts_with(&format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (")), "{script}");
             assert!(script.ends_with(&format!("window.__MINI_SHELL__.{name}())")), "{script}");
             assert_eq!(script.matches(&format!("{name}(")).count(), 1, "one call: {script}");
@@ -1257,6 +1289,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         let mb = menubar_shown_script(true, true, &json!({"locked": false}), None);
         assert!(!mb.contains("unfold"));
         assert!(menubar_shown_script(true, false, &json!({}), Some((180.0, true))).contains(r#""unfold":{"below":true,"x":180.0}"#));
+        assert!(menubar_shown_script(false, false, &json!({}), Some((180.0, false))).contains(r#""shown":false"#) && glance_watch_left_script().contains(r#""left":true"#));
         assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true") && mb.contains("\"kept\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
