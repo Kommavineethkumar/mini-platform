@@ -41,6 +41,14 @@ describe("sidebar entries", () => {
     expect(row("stopped").state?.unread).toBe(false);
     for (const id of ["fine", "closed", "plain"]) expect("subtitle" in row(id)).toBe(false);
   });
+  it("says a run failed out of sight until its chat is opened", () => {
+    const chat = (over: object) => [{ id: "c", title: "Sort photos", updatedAt: 5, lastRunId: "r", lastStatus: "error", unread: true, ...over }] as never;
+    const run = (over: object, open?: string) => chatEntries(chat(over), open).find((x) => x.kind === "run");
+    expect(run({})).toMatchObject({ id: "run:r", title: "Didn't finish", parentId: "c", state: { agent: false, loading: false, unread: true } });
+    expect(run({}, "c")).toBeUndefined();
+    expect(run({ unread: false })).toBeUndefined();
+    expect(run({ lastStatus: "done" })).toBeUndefined();
+  });
   it("publishes chats newest first and nests a live run under its chat", () => {
     const e = chatEntries([
       { id: "c1", title: "Find flights", updatedAt: 10, lastRunId: "r1", lastStatus: "done" },

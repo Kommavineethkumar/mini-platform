@@ -31,7 +31,8 @@ const shownChats = (convs: readonly ConversationSummary[]): ConversationSummary[
  * another (Passing paper's Copy, `view.duplicate`, or Fork: core/branch.ts `forkConversation` keeps `forkOf`) names that chat's
  * row as Kin `forked` (CONTRACT § 3.4), ids only, while that chat has a row here too: one archived, deleted or past the list's
  * end could not be named, so the link goes. A running run's row names the step it is on (AGT-02, `liveRowTitle`: a run the
- * person started, read from `runs`, the latest copy of each), else "Working…". Pure, tested.
+ * person started, read from `runs`, the latest copy of each), else "Working…". One that failed out of sight has its row until the chat
+ * is opened. Pure, tested.
  */
 export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null, runs?: Readonly<Record<string, Run | undefined>>, more: (c: ConversationSummary) => readonly MorePlaceRow[] = () => []): SidebarEntry[] {
   const out: SidebarEntry[] = [];
@@ -41,6 +42,8 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    // A run that failed while nobody looked says so until its chat is opened; the dot alone read as an answer to come back to.
+    const failed = c.lastStatus === "error" && !going && !!c.unread && c.id !== openId;
     const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
@@ -55,7 +58,7 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       ],
       ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
-    if ((going || interrupted) && c.lastRunId) {
+    if ((going || interrupted || failed) && c.lastRunId) {
       const candidate = runs?.[c.lastRunId];
       const run = candidate?.conversationId === c.id ? candidate : undefined;
       const paused = run && live(run.status) && run.paused;
@@ -63,13 +66,13 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveTitle,
+        title: interrupted ? "Interrupted" : failed ? "Didn't finish" : c.lastStatus === "waiting" ? "Needs your approval" : liveTitle,
         // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
         subtitle: c.title || "New chat",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
-        state: { agent: going, loading: going && c.lastStatus !== "waiting" && !paused, ...(interrupted ? { unread: true } : {}) },
-        actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : [{ id: "stop", label: "Stop run", destructive: true }],
+        state: { agent: going, loading: going && c.lastStatus !== "waiting" && !paused, ...(interrupted || failed ? { unread: true } : {}) },
+        actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : failed ? [] : [{ id: "stop", label: "Stop run", destructive: true }],
       });
     }
   }
