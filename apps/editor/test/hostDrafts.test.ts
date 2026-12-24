@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DraftSaver, DraftStore } from "../src/drafts";
 import { baseRevision, HostDraftStore, fileDraftKey } from "../src/hostDrafts";
 import { SessionStore } from "../src/session";
@@ -100,4 +100,41 @@ it("refuses eviction when another pane displaced the dirty file from the session
   other.save("one", { paths: ["y"], active: "y" });
   expect(await other.confirmed("one", ["y"])).toBe(true);
   expect(await tabs.confirmed("one", ["x"])).toBe(false);
+});
+
+it("keeps a draft that could not reach Mini once it answers again, the newest text, and says so meanwhile", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = host(), away = Object.assign(new Error("away"), { code: "network_error" });
+    let up = true;
+    const { get, compareExchange } = h.kv;
+    h.kv.get = async (k, ws) => { if (!up) throw away; return k === "mini.editor.reach" ? undefined : get(k, ws); };
+    h.kv.compareExchange = async (...a) => { if (!up) throw away; return compareExchange(...a); };
+    const v = h.view();
+    await v.load("one", "a");
+    up = false;
+    v.save("one", "a", "typed on a train", 1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    v.save("one", "a", "typed on a train, and more", 1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(h.problems.at(-1)).toContain("Could not save a recovery draft");
+    up = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await h.view().load("one", "a"))?.text).toBe("typed on a train, and more");
+    expect(h.problems.at(-1)).toBeNull();
+    v.stop();
+  } finally { vi.useRealTimers(); }
+});
+
+it("takes a draft that landed though its answer was lost as its own, and never another's", async () => {
+  const h = host(), v = h.view();
+  await v.load("one", "a");
+  const { compareExchange } = h.kv;
+  h.kv.compareExchange = async (...a) => { await compareExchange(...a); return false; };
+  v.save("one", "a", "mine", 1);
+  expect(await v.confirmed("one", "a", "mine")).toBe(true);
+  h.kv.compareExchange = async () => false;
+  v.save("one", "a", "mine again", 1);
+  await v.settled("one", "a");
+  expect(h.problems.at(-1)).toContain("Could not save a recovery draft");
 });
