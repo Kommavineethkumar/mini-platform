@@ -750,14 +750,6 @@ body { overscroll-behavior: none; }
   .pane-switch button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
-/* Windows, frameless (titlebar.rs Frameless): the shell's own caption buttons sit at the band's right edge. */
-.shell.frameless .topband { padding-right: 0; }
-.win-caption { display: flex; align-self: stretch; flex: none; -webkit-app-region: no-drag; }
-.win-cap { width: 46px; height: 100%; min-height: var(--band-h, 32px); display: grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: default; }
-.win-cap:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.win-cap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.win-close:hover { background: #c42b1c; color: #fff; }
-
 /* Accent and density (state/appearance.ts, docs/design/quick-style/DESIGN.md; Settings › Appearance and the Look panel).
    html[data-accent] replaces the system accent with one picked per theme: white text keeps 4.5:1 on it and it keeps 3:1 on
    --ground, --side and --raised (appearance.test.ts), so the focus ring is the accent itself. No attribute: the kit's own. */

@@ -78,6 +78,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
     const follow = (e: IslandModeEvent) => {
       sc.setSafeLeft(e.safeLeft);
+      els.root.style.setProperty("--safe-r", `${e.safeRight ?? 0}px`);
       els.root.style.setProperty("--chip-r", `${e.chip.right + e.chip.width}px`);
       if (e.phase === "start") {
         if (e.mode === "stage") sc.startFold(0, e.durationMs, e.reduceMotion);
