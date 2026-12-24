@@ -21330,14 +21330,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "sha256": "a3b83ddb0e71eb760cc1a27e4cfbc1448d0059f398d292372e8162da937b700c",
     "size": 235799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

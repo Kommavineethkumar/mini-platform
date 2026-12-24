@@ -729,6 +729,29 @@ Focus and Check-ins are in the tables below. An app that reads the day must do i
 hand the titles to any app that runs that action, because Schedule would see the app in the middle. Agents stay agents through a
 worker, so they are refused there.
 
+## Canvas and Schedule: time for a shape
+
+"Plan time…" on a sticky note, a shape with words or a frame, on any board of the person's, a view-only one too (Labs, Canvas setting
+`labsBoardTime`, off). It is Board's "Plan time" with the same panel (`TimesPanel`, `ui/kit/src/planTime.tsx`), the same reading of
+Schedule's answers (`ui/kit/src/planTimeModel.ts`) and the same Only me event. `about.app` is `dev.mini.canvas` and `about.task` is
+the shape's link as one string, `go=<shape>&board=…&ws=…&prj=…` (`shapeTask` and `linkOfTask`, `apps/canvas/src/links.ts`), at most 200
+characters, read back only when it is exactly what Canvas would write. Nothing is written on the board or in a room of it: others on the
+board cannot tell that a time was planned. This device keeps which shapes to ask about (`mini.canvas.planned.v1`: that string and when it
+was last known to have a time, newest 400) and never the time. A row is dropped a day after the last time that was known, so an Undo in
+Schedule still brings the mark back. An event for a shape is not a Board task: `schedule.blocks.list.v1`, Fit my tasks and Focus do not
+see it. Off, or without a Schedule that has all four actions: no row, no mark, and nothing is asked.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/PlanTime.tsx` `TimesPanel`, `schedule.time.open.v1` | "Plan time…" behind "More…" in the shape's menu, "Plan time" in the command menu, another length chosen | `{ minutes, limit }` | Schedule | the shape and the board | `apps/canvas/test/planTime.ui.test.tsx` |
+| the same file `add` (`planInput`), `schedule.event.create.v1` | one press on a time | `{ title, date, time, minutes, about: { app, task, title } }`; `title` the shape's first line or the frame's name, cut to 120 | Schedule, the Only me events only | the shape's other lines, who wrote it, the rest of the board | `planTime.ui.test.tsx`, `plannedTimes.test.ts` |
+| the same file `takeBack`, `schedule.event.undo.v1` | Undo in the notice, for eight seconds after the press | `{ id, version }` | Schedule | everything else | `planTime.ui.test.tsx` |
+| the same file `read`, `schedule.about.list.v1` | the board opens, the person comes back to it, after a press; never on a timer | `{ app, tasks }`, only shapes of this board that were planned on this device, 100 at most; an answer for a board or workspace that was left is dropped | Canvas, for the mark under the shape, to that person alone | shapes nothing was planned for; the marks are not in an exported picture and not printed | `planTime.ui.test.tsx`, `plannedTimes.test.ts` |
+| the same file `openAt`, `onForm` | a press on the mark, "Open its time in Schedule"; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }` | Schedule | as above | `planTime.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `forTask` | "For a note on Canvas: <title>" in the event's dialog | view params `{ task }`, the string Canvas gave; Canvas follows it as any link, with the same words when the shape is gone or the board is elsewhere | Canvas | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx`, `planTime.ui.test.tsx` |
+
+The script that drives both ends together on the real host is `tools/e2e/canvas-plan-time.e2e.mjs`.
+
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
