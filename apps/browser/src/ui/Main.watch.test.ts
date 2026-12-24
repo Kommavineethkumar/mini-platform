@@ -61,7 +61,7 @@ describe("where it is offered", () => {
 describe("the command bar", () => {
   it("opens the form for the page in front, and the watch that is there", async () => {
     await open();
-    expect(await runPaletteAction("browser.page.watch.v1", user)).toEqual({ ok: true });
+    expect(await runPaletteAction("browser.page.watch.v1", user)).toEqual({ ok: true, message: "" });
     expect(watchAsk.value).toMatchObject({ url: URL_ });
     watched.value = [one()];
     await runPaletteAction("browser.page.watch.v1", user);

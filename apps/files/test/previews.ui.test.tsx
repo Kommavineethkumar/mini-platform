@@ -84,6 +84,7 @@ it("lays Markdown out from plain elements, and opens links the way other apps do
   expect(page?.querySelector("b")).toBeNull();
   expect(page?.textContent).toContain("<b>raw</b>");
   expect(page?.querySelectorAll("a")).toHaveLength(1);
+  // This read came without the mark of what it read, so nothing may be written over it.
   expect(page?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
   await press(page?.querySelector("a"));
   expect(h.send).toHaveBeenCalledWith({ intent: "open.url", data: { url: "https://example.com" } });

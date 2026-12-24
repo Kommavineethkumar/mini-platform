@@ -21,6 +21,7 @@ import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
 import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
+import { pick } from "./script-later";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { lastReply, ranWith } from "./ran-with";
 import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
@@ -1305,7 +1306,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let openQuestion: { request: string; askedAt: number } | undefined;
   /** The call of `ask_user` that asked it. */
   let openQuestionFor: string | undefined;
-  /** The steps as they stood when the run was cut off. */
+  /** The steps as they stood when the run was cut off: a script also finds what a change of it gave back here. */
   let cutSteps: Step[] = [];
   if (input.resume?.resume) {
     run.tokens = { ...input.resume.resume.tokens };
@@ -4614,7 +4615,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A change that did not take is none: the script's count and its list of what was not made say so (change-held.ts).
         const held = !step.check || step.check.state === "silent";
         if (step.check) content = checkNote(step.check, !!web.web || !!planted);
-        Object.assign(forScript, { ok: !blocked && held, output: cleanOutput.output });
+        Object.assign(forScript, { ok: !blocked && held && !step.unsettled, output: cleanOutput.output });
         await afterResult(action.id, input, res, step);
         await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content, ...(blocked ? { isError: true } : {}) };
@@ -4754,6 +4755,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return progressive && (allTools.byName.has(name) || allTools.nameOf.has(name)) ? `"${name}" is not loaded. Load it with ${FIND_TOOLS} first, then run the script again` : `there is no tool "${name.slice(0, 80)}"`;
       },
       title: (action, i) => stepTitle(action, action.id, i),
+      pretend: !!dryRun,
       halted: () => (signal?.aborted ? "the person stopped the task" : ownsSteers && control?.hasSteers() ? "the person sent a new message" : turnHeld || spendOver || undefined),
       listed,
       call: async (tool, i, change) => {
@@ -4768,16 +4770,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const out = await execTool({ ...tu, id, name: tool.name, input: i }, undefined, undefined, false, mine);
         const last = run.steps.filter((s) => s.toolUseId === id).pop();
         if (last) last.batch = step.id;
+        let gave: CallEnd["gave"];
         if (change) {
+          if (last) step.listed![change.n - 1] = change.line;
           if (mine.ok) {
             made++;
+            const key = invokeKeys.get(id);
+            if (last && change.gives.length) {
+              // Made before Mini was closed: the host says so and not what it answered, which the step from then still knows.
+              gave = mine.output === undefined ? [...run.steps, ...cutSteps].find((s) => s !== last && !!key && s.sentAs === key && s.gave)?.gave : pick(mine.output, change.gives);
+              Object.assign(last, { gave, ...(key ? { sentAs: key } : {}) });
+              await saveRun();
+            }
             if (!asked) planGate?.note(changeKey(tool.name, change.action, i));
           }
           step.summary = `${made} of ${step.listed!.length} done`;
           saveRunThrottled();
         }
         const said = out.type === "tool_result" ? (typeof out.content === "string" ? out.content : "") : "";
-        return { ok: mine.ok === true, output: mine.output, content: said, refused: mine.refused ?? (!last || last.status === "denied" || last.status === "stopped"), check: mine.check, warning: mine.warning };
+        return { ok: mine.ok === true, output: mine.output, ...(gave ? { gave } : {}), content: said, refused: mine.refused ?? (!last || last.status === "denied" || last.status === "stopped"), check: mine.check, warning: mine.warning };
       },
     });
     step.endedAt = now();

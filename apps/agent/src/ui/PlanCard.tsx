@@ -5,8 +5,11 @@ import { Button, Icon, IconButton, MenuItem, Pill, Popover, StepsBar } from "@mi
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { checkWords, stepsNotDone } from "../core/plan-check";
 import { stableStringify } from "../core/stall";
+import { PLAN_CHOICES, planMark, planQuestion, planStep } from "../core/team/planAsk";
 import type { Mode, PlanArtifact, PlanStep } from "../core/types";
+import type { Controller } from "./controller";
 import { PathName } from "./PathName";
+import { useAskHere } from "./team/askHere";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 type Outcome = boolean | Promise<boolean>;
@@ -50,6 +53,8 @@ export interface PlanCardProps {
   busy?: boolean;
   /** Changes are already made without asking in this chat, so there is no such choice to offer. */
   noAsk?: boolean;
+  /** With it, a team can be asked what they think of a plan that isn't started. */
+  c?: Controller;
 }
 
 export function PlanCard(props: PlanCardProps) {
@@ -59,7 +64,7 @@ export function PlanCard(props: PlanCardProps) {
   return <Card key={revision} {...props} />;
 }
 
-function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
+function Card({ plan, actions = {}, busy, noAsk, c }: PlanCardProps) {
   const [sent, setSent] = useState("");
   const [checking, setChecking] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState("");
@@ -120,6 +125,13 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
   };
   const { start: onStart, edit: onEdit, revise: onRevise, drop: onDrop, finish: onFinish } = actions;
   const start = (mode?: Mode) => void decide(onStart && (() => onStart(plan, mode)), "Started.", "start");
+  const asks = draft && can && !!onStart && !busy;
+  // What a teammate says only fills in the words the person can send back. Starting it stays theirs.
+  const team = useAskHere(c, { id: planStep(plan) }, asks ? [{ id: planMark(plan), prompt: planQuestion(plan), choices: PLAN_CHOICES.map((label) => ({ id: label, label })), many: false, text: !!onRevise }] : [], asks, (_, reply) => {
+    const more = (reply.text ?? "").replace(/\s+/g, " ").trim();
+    setWords((now) => now.includes(more) ? now : [now.trim(), more].filter(Boolean).join(" ").slice(0, 2000));
+    show("words");
+  }, true);
   const said = checking ? "One moment…" : unconfirmed || sent;
   const details = draft ? steps.filter((s) => s.files?.length || s.verification) : [];
   return (
@@ -178,6 +190,7 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
           {actions.start && <Button size="sm" kind="primary" icon="play" disabled={off} onClick={() => start()}>Start</Button>}
           {actions.edit && <Button size="sm" icon="edit" class="plan-change" disabled={off} onClick={() => show("edit")}>Change steps</Button>}
           {!actions.edit && actions.revise && <Button size="sm" icon="edit" class="plan-change" disabled={off} onClick={() => show("words")}>Ask for changes</Button>}
+          {team.button}
           {(actions.drop || (actions.edit && actions.revise) || (actions.start && !noAsk)) && (
             <IconButton icon="more" label="More for this plan" haspopup expanded={!!menu} disabled={off} onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -194,6 +207,7 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
           {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}</span>}
         </div>
       )}
+      {team.below}
       {over && left > 0 && can && onFinish && (
         <div class="plan-acts"><Button size="sm" icon="play" disabled={off} onClick={() => void decide(() => onFinish(plan), "Started.", "start")}>Do what is left</Button></div>
       )}

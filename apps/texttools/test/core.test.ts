@@ -41,6 +41,12 @@ describe("lines", () => {
   it("removes repeated lines, keeps the first and the empty lines", () => {
     expect(run("unique", "milk\n\nBread\nmilk \n\ncafe\u0301\ncafé")).toBe("milk\n\nBread\n\ncafe\u0301");
   });
+  it("takes Milk for a repeat of milk, but a link only letter for letter", () => {
+    expect(run("unique", "Milk\nmilk\nÉclair\néclair\nhttps://a.in/Xy\nhttps://a.in/xy")).toBe("Milk\nÉclair\nhttps://a.in/Xy\nhttps://a.in/xy");
+  });
+  it("takes the boxes of a checklist off too, and leaves brackets that are none", () => {
+    expect(run("unmark", "- [ ] milk\n* [x] eggs\n☐ tea\n- [1] note\n[ ] alone")).toBe("milk\neggs\ntea\n[1] note\n[ ] alone");
+  });
   it("numbers lines, and takes numbers and bullets off again", () => {
     expect(run("number", "a\n\n b")).toBe("1. a\n\n2. b");
     expect(run("unmark", "1. a\n2) b\n- c\n• d\n१. e\n3.5 kg\n-5 degrees")).toBe("a\nb\nc\nd\ne\n3.5 kg\n-5 degrees");
@@ -67,6 +73,19 @@ describe("letters", () => {
   it("writes Title Case with small words small, but not at the ends", () => {
     expect(run("title", "the lord of the rings\nwhat to look for")).toBe("The Lord of the Rings\nWhat to Look For");
     expect(run("title", "élan and o'brien's day")).toBe("Élan and O'brien's Day");
+  });
+  it("leaves links, email addresses and names like @asha as they are", () => {
+    const t = "read https://a.in/list/Abc?a=1. then mail asha@example.in! ask @meera\nwww.shop.in/tea";
+    expect(run("sentence", t)).toBe("Read https://a.in/list/Abc?a=1. Then mail asha@example.in! Ask @meera\nwww.shop.in/tea");
+    expect(run("title", t)).toBe("Read https://a.in/list/Abc?a=1. Then Mail asha@example.in! Ask @meera\nwww.shop.in/tea");
+    expect(run("upper", "see https://a.in/Abc now")).toBe("SEE https://a.in/Abc NOW");
+    expect(run("lower", "SEE https://a.in/Abc or ASHA@Example.in")).toBe("see https://a.in/Abc or asha@example.in");
+    expect(run("sentence", "GO TO https://a.in/tea NOW")).toBe("Go to https://a.in/tea now");
+  });
+  it("is quick with a long text that has no spaces", () => {
+    const from = performance.now(), long = "字".repeat(200_000);
+    for (const s of ["sentence", "title", "upper", "lower", "unique"] as const) expect(run(s, long)).toBe(long);
+    expect(performance.now() - from).toBeLessThan(5000); // a few milliseconds alone; a slip to squared time takes minutes
   });
   it("changes capitals in the person's language and leaves other scripts alone", () => {
     expect(applyStep("iş", { do: "upper" }, "tr")).toBe("İŞ");
