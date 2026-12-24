@@ -18,8 +18,8 @@ import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } 
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { keepClearBoxes, keepClearRev } from "../state/keepClear";
-import { boxOf, CORNERS, KEPT_MARGIN, moveBy, placeAt, placeWords, roomFor, samePlace, stepAside, type Box, type KeptPlace, type KeptSize, type KeptWidget } from "../state/keptModel";
-import { changeKept, keptShown, takeOffScreen } from "../state/keptWidgets";
+import { asideFrom, boxOf, CORNERS, KEPT_MARGIN, moveBy, placeAt, placeWords, roomFor, samePlace, type Box, type KeptPlace, type KeptSize, type KeptWidget } from "../state/keptModel";
+import { changeKept, keepTyped, keptShown, takeOffScreen, typedIn } from "../state/keptWidgets";
 import { desktopHeld, isDesktop, LIFTABLE_REASONS, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted } from "../state/seamsOcclusion";
 import { appById, islandOpen, layout, sidebarMode, sidebarSheet, sidebarWidth, toasts } from "../state/store";
@@ -116,6 +116,8 @@ function useDesk(list: readonly KeptWidget[], root: { current: HTMLDivElement | 
     const taken: Box[] = [], nowBehind = new Set<string>(), nowTight = new Set<string>();
     const others = standing();
     let over = false, used = 0;
+    /** How wide the card that shows whole at each side is. */
+    const wide = { left: 0, right: 0 };
     for (const w of order) {
       const el = here.querySelector<HTMLElement>(`[data-kept="${CSS.escape(w.id)}"]`);
       if (!el) continue;
@@ -125,17 +127,20 @@ function useDesk(list: readonly KeptWidget[], root: { current: HTMLDivElement | 
       const size = { w: el.offsetWidth, h: el.offsetHeight };
       if (!folded) whole.set(w.id, { size: w.size, ...size });
       const full = whole.get(w.id);
-      if (!w.folded && full?.size === w.size) { if (opened.has(w.id) || roomFor(full, area, used)) used += full.w * full.h; else nowTight.add(w.id); }
+      if (!w.folded && full?.size === w.size) { 
+        const side = (moving.get(w.id) ?? w.place).h, across = wide[side === "left" ? "right" : "left"];
+        if (opened.has(w.id) || roomFor(full, area, used, across)) { used += full.w * full.h; wide[side] = Math.max(wide[side], full.w); } else nowTight.add(w.id);
+      }
       if (dragged.current?.id === w.id) { taken.push(dragged.current.box); over ||= overlapsAny([dragged.current.box], pages); continue; }
       const p = moving.get(w.id) ?? w.place, was = stood.get(w.id);
       const wanted = boxOf(p, size, area), clear = [...others, ...taken];
-      let to = stepAside(wanted, clear, area).box, hidden = false;
+      const rests = !!was && samePlace(was.place, p) && same(was.area, area) && was.box.w === size.w && was.box.h === size.h, atRest = rests && was ? was.box : null;
+      let to = asideFrom(wanted, atRest, clear, area).box, hidden = false;
       if (pages.length && isDesktop() && !lift) {
-        const off = stepAside(wanted, [...clear, ...pages], area);
+        const off = asideFrom(wanted, atRest, [...clear, ...pages], area);
         if (off.clear) to = off.box; else hidden = overlapsAny([to], pages);
       }
       // A notice that comes or goes never pulls a card away from under the pointer.
-      const rests = !!was && samePlace(was.place, p) && same(was.area, area) && was.box.w === size.w && was.box.h === size.h;
       if (rests && was && el.matches(":hover")) to = was.box;
       // It glides to a new place, and follows the window and the sidebar at once.
       el.toggleAttribute("data-still", !was || !same(was.area, area));
@@ -250,6 +255,9 @@ function useMover(w: KeptWidget, desk: Desk, card: { current: HTMLElement | null
   };
 }
 
+/** The person is on the card: with the pointer, or with the keyboard. A button pressed with the mouse keeps the focus and says neither. */
+const onIt = (card: HTMLElement | null): boolean => !!card && (card.matches(":hover") || !!card.querySelector(":focus-visible"));
+
 function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behind: boolean; tight: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -266,7 +274,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   // This card does not close by itself, so what it said goes after a while.
   useEffect(() => {
     if (!said) return;
-    const t = setInterval(() => { if (!ref.current?.matches(":hover, :focus-within")) clear(); }, SAID_MS);
+    const t = setInterval(() => { if (!onIt(ref.current)) clear(); }, SAID_MS);
     return () => clearInterval(t);
   }, [said]);
   if (!app || !def) return null;
@@ -300,6 +308,8 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   const state = widgetLine(w, st), { line } = state;
   const rows = ROWS[w.size];
   const act = f?.interactive ? {
+    // What is typed in the box outlives a card that folds, or goes for a slide show.
+    typed: { read: () => typedIn(w.id), write: (text: string) => keepTyped(w.id, text) },
     open: (to: WidgetOpen) => openWidgetTarget(to),
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
     runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },

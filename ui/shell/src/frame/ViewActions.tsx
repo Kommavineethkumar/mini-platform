@@ -14,6 +14,7 @@ import { closeApp, closeViewGlided, contexts, dockSpan, itemTitle, layout, maxPa
 import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
+import { KeptMenuItems, keptMenuRows } from "./KeptMenuItems";
 import { ItemPeople } from "./ItemPeople";
 import { discussable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
@@ -85,7 +86,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const lone = talk ? [] : [copy, sees].filter((r) => r !== null);
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
-  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + (elsewhere ? 1 : 0);
+  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
@@ -130,6 +131,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           <PaperMenuItems item={item} onClose={onClose} />
           <ChromeMenuItems item={item} onClose={onClose} />
           <PaneTouchMenuItem item={item} onClose={onClose} />
+          <KeptMenuItems item={item} onClose={onClose} />
           {elsewhere && <MenuSep />}
           {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
         </>
