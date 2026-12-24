@@ -25,6 +25,9 @@ import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
 import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, verifiedRevisionBytes, type Note, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
+import { FollowStrip } from "./live/PeopleHere";
+import { useFollowPerson } from "./live/useFollowPerson";
+import { useLiveReview } from "./live/useLiveReview";
 import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
@@ -845,6 +848,17 @@ export function App() {
     return { key: JSON.stringify([opened.generation, visit, contextVisit, id, revision, hash]), current, matches, apply, read };
   })();
 
+  // ---- live reviews (live/) ------------------------------------------------------------------------------------------
+  const [arrived, setArrived] = useState("");
+  // Said in a region of its own: the page cue, which changes as the person reads, must not replace it.
+  const live = useLiveReview({ refresh: commentRefresh, active: activeReview, page: s.page,
+    announce: (words) => setArrived((was) => (was === words ? `${words}\u00a0` : words)) });
+  const follow = useFollowPerson({
+    people: live.people, connection: activeReview && !live.denied ? live.connection : "off", visit: `${activeReview?.view.review.id}/${activeReview?.revision}/${s.generation}`,
+    revision: activeReview?.revision ?? 0, page: s.page, pages: s.pages, jumps: () => session.gotoSeq, now: () => session.state.page,
+    go: (n) => { blockTarget.current = null; session.goto(n); }, stage: scroller, loose: findOpen || (sidebar && tab === "results"), covered: presenting, say: (t) => say(t),
+  });
+
   const linkedReviewNote = activeReview?.linkedNote;
   const currentLinkedReviewNote = () => !!linkedReviewNote && commentRefresh?.current() === true &&
     session.state.page === linkedReviewNote.page && activeReview?.request === pendingReview.current &&
@@ -1272,7 +1286,7 @@ export function App() {
     escape: () => {
       const L = layers.current;
       if (L.presenting) leavePresenting();
-      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { closeFind(); } else if (follow.on) follow.stop(); else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
     },
   };
   const keyCommands = useRef(commands);
@@ -1523,7 +1537,7 @@ export function App() {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
             openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
-          }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          }}><Icon name="send" size={14} />{activeReview ? `Review comments${live.fresh.size ? ` (${live.fresh.size} new)` : ""}` : "Share for review…"}</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
             if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
           }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
@@ -1572,6 +1586,7 @@ export function App() {
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to an organisation, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
+          live={{ review: live, follow, pages: s.pages, go: (n) => { blockTarget.current = null; session.goto(n); } }}
           unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
@@ -1610,6 +1625,7 @@ export function App() {
         onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
       {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
+      {ready && !presenting && <FollowStrip follow={follow} />}
       {ready && !presenting && study.on && study.keeps && view === "page" && picked?.generation === s.generation && (
         <ExcerptChip where={() => pagesHandle.current?.selectionEnd?.() ?? null} root={rootRef} stage={scroller} onExcerpt={study.excerpt} />
       )}
@@ -1679,6 +1695,7 @@ export function App() {
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{spoken}</div>
+      {activeReview && <div class="sr" role="status" aria-live="polite">{arrived}</div>}
     </div>
   );
 }
