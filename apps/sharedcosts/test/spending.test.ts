@@ -83,6 +83,18 @@ describe("one share", () => {
     await write();
     expect(await spending.rows()).toEqual(["2026-12-20 Dinner 400"]);
   });
+  it("is not written into a Spending from before it could take shares, by hand or by the switch", async () => {
+    // Spending 0.1.0: it takes an entry but not the key, so the entry could be written twice and never be taken out again.
+    const { "spending.add.v1": addThere, ...linked } = spending.actions;
+    for (const a of Object.keys(linked)) delete spending.actions[a];
+    spending.actions["spending.add.v1"] = (input, ctx) => { const { key: _key, currency: _currency, ...rest } = input as Record<string, unknown>; return addThere?.(rest, ctx); };
+    const { entry: { id } } = await cost("Dinner", 1200);
+    await expect(put(id)).rejects.toThrow("Spending is not installed here, or it is turned off.");
+    await turn(true);
+    await cost("Taxi", 400);
+    expect([await write(), await marked()]).toEqual(["", []]);
+    expect((await spending.run<{ entries: unknown[] }>("spending.month.v1")).entries).toEqual([]);
+  });
   it("counts in the group's currency, and a payment to settle is none", async () => {
     const { entry: { id } } = await cost("Taxi", 40, { currency: "EUR", rate: 90 });
     await put(id);
@@ -149,6 +161,15 @@ describe("a group with the switch on", () => {
     host.kv.set(key ?? "", { v: 1, entries: entries.map(({ spent: _gone, ...e }) => e) });
     expect(await write()).toBe("");
     expect([await spending.rows(), await marked()]).toEqual([["2026-12-20 Dinner 300"], ["Dinner"]]);
+  });
+  it("puts right what Spending has from before the cost was changed, although Mini stopped in between", async () => {
+    await turn(true);
+    const { entry } = await cost("Dinner", 1200);
+    const [key, month] = [...host.kv].find(([k]) => k.startsWith("costs:")) ?? [];
+    const { entries } = month as { entries: { spent?: unknown }[] };
+    host.kv.set(key ?? "", { v: 1, entries: entries.map(({ spent: _gone, ...e }) => e) });
+    await run("sharedcosts.cost.update.v1", { id: entry.id, amount: 1600, what: "Supper" });
+    expect(await spending.rows()).toEqual(["2026-12-20 Supper 400"]);
   });
   it("cannot write into another currency, and says which", async () => {
     await start("EUR");

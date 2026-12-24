@@ -5,7 +5,7 @@ import type { ReaderPrefs } from "./Reader";
 import "./ReaderControls.css";
 
 /** `onRewrite` (Labs, The web, rewritten for you): offered only when the switch is on and the tab isn't private. */
-export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean; onRewrite?(): void }) {
+export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk?(): void; typeset?: boolean; onRewrite?(): void }) {
   const latest = useRef(prefs);
   useLayoutEffect(() => { latest.current = prefs; }, [prefs]);
   const change = (patch: Partial<ReaderPrefs>) => {
@@ -29,7 +29,7 @@ export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: {
       {typeset && <Segmented label="Layout" value={prefs.paged ? "pages" : "scroll"} onChange={(v) => change({ paged: v === "pages" })} items={[{ value: "scroll", label: "Scroll" }, { value: "pages", label: "Pages" }]} />}
       {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => change({ justify })} />}
       {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
-      <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
+      {onAsk && <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>}
     </div>
   );
 }

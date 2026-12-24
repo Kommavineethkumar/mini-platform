@@ -20,6 +20,7 @@ import { impactApi } from "./policyImpact";
 import { answersApi } from "./answerHere";
 import { savedRequiredTemplates } from "./templatepreview";
 import type { LinkData, LinkListing } from "./portfolioLinks";
+import type { FeedPage } from "./projectChanges";
 import type { ConnectedSource, LinkedReview, ReviewItemKind, ReviewSource } from "./externalReview";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
@@ -1132,6 +1133,8 @@ export async function projectSummaries(ws: string): Promise<ProjectSummary[] | n
   const r = await orMissing(req("GET", `/workspaces/${enc(ws)}/projects/summary`));
   return r === null ? null : asList(r, "projects", "summaries").map(normSummary);
 }
+/** One project's rollup, for a reader who has only its id (`GET /projects/{p}/summary`); refused without access. */
+export const projectSummary = async (p: string): Promise<ProjectSummary> => normSummary((await req<{ summary?: unknown }>("GET", `/projects/${enc(p)}/summary`))?.summary);
 
 export function normMilestone(r: any): Milestone {
   return {
@@ -1681,6 +1684,14 @@ export const discussedItems = (targetAccount: string, o: string, scope: { kind: 
 export const shelvedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
   mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/shelf`);
 
+/** What people did to the items of a workspace or project, from the shell too: projectChanges.ts checks each. */
+export const changedInScope = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/activity`);
+
+/** One page of the organisation's feed of changes after `since`: only what the caller may see, and only what this Portal still holds. */
+export const changeFeed = (targetAccount: string, o: string, since: number, limit: number) =>
+  mini.portal.request<FeedPage>(targetAccount, "GET", `/orgs/${enc(o)}/events?since=${since}&limit=${limit}`);
+
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
@@ -1833,7 +1844,12 @@ export const projectSearch = async (p: string, q: string, signal?: AbortSignal):
   return normSearch(signal ? await readPortalReviewFresh(account, path, signal) : await req("GET", path), p);
 };
 /** One task through the normal checks (`GET /tasks/{id}`). */
-export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
+export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask({ ...(r?.task ?? r), ...r?.standing }); };
+/** A new task on a workspace's or a project's board, through the board's own checks. `assignee` is an address of this portal. */
+export const createTask = async (at: { workspace: string; project?: string }, t: { title: string; notes?: string; due?: string; assignee?: string }): Promise<OrgTask> => {
+  const r: any = await req("POST", at.project ? `/projects/${enc(at.project)}/tasks` : `/workspaces/${enc(at.workspace)}/tasks`, t);
+  return normTask(r?.task ?? r);
+};
 export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
   req("DELETE", `/orgs/${enc(org)}/snapshots/${enc(id)}`, undefined, targetAccount);
 /** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */

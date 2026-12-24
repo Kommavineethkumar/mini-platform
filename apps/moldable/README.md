@@ -38,7 +38,11 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
   cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
-  a script cannot change what host code sees.
+  a script cannot change what host code sees. A function it did not make itself (`[].slice`) cannot be given properties either:
+  host code calls `slice.call(...)` on its own objects.
+- **A script's output is words.** Every drawing is copied part by part with each word made a string (`asSpec` in
+  `src/core/views.ts`), and so are error messages and example names. An object shaped like an element of the page would
+  otherwise be drawn as one and hand the script the window.
 - **`git` is off for now.** Moldable does not ask to run programs: the host cannot yet keep a repository's own settings from
   running helpers, so there is no History tab and no `git()` in scripts. The read-only filter (`checkGit`) stays as the guard
   for when a safe host path exists.
@@ -60,10 +64,36 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   an id of its own, so neither writes over anyone; a delete is refused when a teammate changed the snippet just before it. While a
   word is being composed (an input method) a teammate's change waits, then joins. A person's own pages never leave the device;
   "Share a copy" puts a copy there after saying what goes. The page view is the same one, over a small `PageEdits`.
+- **Who is here, and talking about it, is Mini's.** The shared page on show is named to Mini (`mini.shared`, `src/ui/useShared.ts`), so
+  Mini says who else has it open, keeps its discussion (Discuss, on the page) and opens it from a teammate's link. A person's own page is
+  never named. The room itself says only which snippet someone is writing in.
 - **A teammate's script runs only on a press.** Shared pages run in a `Session` apart from the person's own: no variables from
   Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
-  view and are never sent. A result says when its script has changed since. What comes from the room is checked, bounded and
+  view unless the person pins one. A result says when its script has changed since. What comes from the room is checked, bounded and
   cleaned of characters that hide or reorder text.
+- **A pinned result is a plain copy.** Each person runs a shared page's scripts in their own app, so nobody sees what another one got.
+  "Pin this result" shows the copy that would go and sends that on the press (`src/teamPins.ts`, `src/core/pins.ts`): the result's own
+  drawing through `asSpec`, words and numbers only, cut to 50 rows, 12 columns, 200 letters a word, 4,000 letters of text and 20 KB,
+  which is said in words. A tree and code go as text. Live values, a treemap's paths and a graph's ids are left out, and anything that
+  looks like a secret stops it. Reading a pin draws it and does nothing else; nothing in it can be inspected. It holds a mark of the
+  script it came from (`sourceMark`), to say when it is for an older version. "Compare with mine" draws the reader's last result
+  beside it, cut the same way, on their device only. One for each person and snippet, under a key with the owner's id that is checked
+  against the room's word, and never for a page of one's own. Pins have a room of their own: the pages' room is limited to about 2,000
+  snippets, and an older Moldable that removes a page there would leave its pins in it.
+- **How a page ran is told, never watched.** After Run page on a shared page, "Share how it ran…" shows and then sends how many snippets
+  ran, which stopped with the first line of each error (8 at most, 200 letters each), how many examples passed, and a mark of the scripts
+  that ran (`src/core/pageRuns.ts`, `src/ui/PageRuns.tsx`). Results and printed lines stay. A path in an error is cut to the name at its
+  end, and an error that looks like it holds a secret stops it. Everyone reads it as one line at the top of the page, which counts the
+  runs of the page as it is now, or says that they are for an older version; a changed text does not make one older, a changed or moved
+  script does. One entry for each person and page, `ran/<person>/<page>`, in the pins' room: a Moldable from before 0.18 leaves out what is
+  no pin when it reads that room and never writes over it (`test/page-runs.test.ts`). Nothing is told of a page of one's own.
+- **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
+  (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
+  sharer's name, as the dialog shows them, and nothing that was accepted by talking; anything in it that looks like a secret stops it. A teammate reads
+  the script and presses "Add a copy": the copy is a view like one they wrote, switched off, so nothing runs until they turn it on,
+  and then in an interpreter of its own with the view builders only. A newer version is offered, never taken by itself, and a script
+  that changes while it is being read stays as it was until the person asks for the new one. The key of an
+  entry holds who wrote it and is checked against the room's word; the name shown is the one their Mini gave.
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
   should change (move, hide, rename, sort or group columns and rows; sort, filter, cut or mark items and bars; open a tree to a
@@ -83,13 +113,18 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
 - `await` is not allowed inside callbacks run by built-ins (`map`, `forEach`, `sort`); use a `for` loop.
 - Work done inside built-in functions is not counted or stoppable: `"x".repeat(1e9)` or a catastrophic regular expression can
   freeze the UI tab (the Agent worker has a memory limit and timeout). Shortcut: acceptable for a person's own scripts; upgrade
-  by running the playground in a Worker, all the more now that a shared page can hold a script someone else wrote: nothing of it
-  runs before the press on Run, and what was typed is saved within half a second, but the tab has to be opened again.
+  by running the playground in a Worker, all the more now that a shared page or view can hold a script someone else wrote: nothing of it
+  runs before the press on Run, or before the copy is turned on, and what was typed is saved within half a second, but the tab has to
+  be opened again. A view that freezes as it is turned on is off again after that.
+- A view that is on is shown every value that is inspected, a shared one like one's own, and what it draws is also read by the Agent's
+  `moldable.eval.v1`. It has no way to send any of it out.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.
 - Spotter, the Agent's page actions, the widget and Mini's sidebar rows cover the person's own pages, not the shared ones.
 - All shared pages of a team are in one room: about 2,000 snippets and 4 MB together, 64 KB for one snippet, 300 snippets a page.
+- A person has at most 50 pins in a team. Pins of a snippet or page that was removed, and how that page ran, are seen by nobody, and stay in the room
+  until their owner pins or tells something again. A deleted snippet that is put back has a new id, so it comes back without its pins.
 - Examples and view builders called after a run use a fresh 5 M-step budget but no Stop button.
 - Tools are loaded when the app opens; one the Agent saved while it is open shows up after a reload.
 

@@ -32,6 +32,7 @@ describe("toolbarState", () => {
     expect(s.security).toBe("secure");
     expect(s.web).toBe(true);
     expect(toolbarState({ ...base, url: "http://example.com" }).security).toBe("insecure");
+    expect(toolbarState({ ...base, url: "http://example.com", noConnection: true }).security).toBe("none");
   });
   it("hands over the page title for the muted part of the field, capped, and never on a blank tab or when it only repeats the field", () => {
     expect(toolbarState(base).title).toBe("PR 18");
@@ -152,7 +153,7 @@ describe("toolbarItems", () => {
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
     expect(byId(base).zoom?.live).toBe(false);
-    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "125%" });
+    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "Zoom 125%" });
     expect(byId(base).readerSettings?.live).toBe(false);
     expect(byId({ ...base, reader: "ready" }).readerSettings?.live).toBe(true);
     expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);

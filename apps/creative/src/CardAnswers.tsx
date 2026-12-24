@@ -15,6 +15,7 @@ import { ChangedMark } from "./ChangedMark";
 import { dateText, LIMITS, oneLine, type Entry, type Item, type Kind, type Person } from "./model";
 import { explain, type Room } from "./rooms";
 import type { Removed } from "./undo";
+import { focusLost } from "./keepFocus";
 import "./answers.css";
 
 /** This many answers show on a card; more open in place. This person's own always shows. */
@@ -196,13 +197,15 @@ function Block({ b, id, short, list, asks, answered }: { b: Board; id: string; s
     if (words === "" || sending.current || b.readonly) return;
     if (words === mine?.value.text) { close(); return; }
     sending.current = true;
+    const held = !!form.current?.contains(document.activeElement);
     setBusy(true); setProblem(null);
     const why = await b.send(id, words);
     sending.current = false;
     // Drawn again in another lane meanwhile: what is kept there goes only once it is in.
     if (!alive.current) { if (why === null && b.kept(id)?.trim() === words) b.keep(id, null); return; }
     setBusy(false);
-    if (why !== null) setProblem(why);
+    // Send was off while it was sending, which takes the keyboard off it: the words are still there to send again.
+    if (why !== null) { setProblem(why); if (held && focusLost()) field()?.focus(); }
     // Words written after the press stay, to send as a change.
     else if (latest.current?.trim() === words) close();
   };

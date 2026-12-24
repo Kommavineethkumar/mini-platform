@@ -79,13 +79,19 @@ const llmPort = await freePort();
 await new Promise((r) => llm.listen(llmPort, "127.0.0.1", r));
 
 export const BUILDER = "dev.mini.builder";
+/** The stand-in model as a provider, for `POST /models/providers`. */
+export const standIn = { id: "standin", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${llmPort}/v1`, models: ["stand-in"], default: true, contextWindow: 200000 };
 let browser;
 export const people = [];
 export async function person(name, portalUrl, invite, at) {
   const dir = join(tmp, name), port = await freePort(), url = `http://127.0.0.1:${port}`;
-  const p = mini(["serve", "--dev", "--port", String(port), "--profile", join(dir, "profile")], dir);
-  await until(`${name}'s Mini`, () => /Mini host running/.test(p.text));
-  const token = (await json("GET", `${url}/api/v1/dev/shell-token`)).token;
+  let p, token;
+  const start = async () => {
+    p = mini(["serve", "--dev", "--port", String(port), "--profile", join(dir, "profile")], dir);
+    await until(`${name}'s Mini`, () => /Mini host running/.test(p.text));
+    token = (await json("GET", `${url}/api/v1/dev/shell-token`)).token;
+  };
+  await start();
   const call = (method, path, body) => json(method, `${url}/api/v1${path}`, token, body);
   if (invite) {
     const account = await call("POST", "/accounts", { portalUrl, ...invite });
@@ -93,7 +99,7 @@ export async function person(name, portalUrl, invite, at) {
     await call("PUT", "/contexts/active", { account: account.id, org: at.org, workspace: `${account.id}/${at.ws}` });
     const r = await call("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: BUILDER }, scope: { kind: "user" } });
     if (r.status === "review") await call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.map((c) => c.id) });
-    await call("POST", "/models/providers", { id: "standin", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${llmPort}/v1`, models: ["stand-in"], default: true, contextWindow: 200000 });
+    await call("POST", "/models/providers", standIn);
   }
   const context = await browser.newContext({ viewport: { width: 1280, height: 820 }, acceptDownloads: true });
   const view = await context.newPage();
@@ -105,6 +111,8 @@ export async function person(name, portalUrl, invite, at) {
   const box = () => view.getByRole("dialog").last();
   const self = {
     name, view, call, errors, frame, box,
+    /** Their Mini quits, comes back on the same profile and address, or stops answering without going away. */
+    quit: () => end(p), start, freeze: () => p.kill("SIGSTOP"), thaw: () => p.kill("SIGCONT"),
     press: (label) => box().getByRole("button", { name: label, exact: true }).click(),
     choose: (label) => box().locator("label").filter({ hasText: label }).first().click(),
     says: (text, ms) => until(`${name}'s window to say "${text}"`, async () => { self.last = (await box().innerText()).replace(/\s+/g, " "); return self.last.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.last}"`); }),
@@ -128,7 +136,7 @@ export async function person(name, portalUrl, invite, at) {
       }, 30000);
     },
     share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await box().innerText())); },
-    picture: async (file) => { await sleep(300); await view.screenshot({ path: join(out, `${file}.png`) }); },
+    picture: async (file, of = view) => { await sleep(300); await of.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);
   return self;

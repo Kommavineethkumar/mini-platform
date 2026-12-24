@@ -94,6 +94,24 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
 .notes .foot .btn.on-tasks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
+/* The empty library (ui/FirstNote.tsx): a new note, and three to begin with: rows, or side by side where all three fit. */
+.notes .first-note { container-type: inline-size; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; width: 100%; padding: 0 var(--sp-6) var(--sp-6); }
+.notes .first-note .mini-empty-panel { flex: none; padding: var(--sp-6) 0; }
+.notes .first-note h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.notes .first-note ul { flex: none; list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); width: min(100%, 340px); }
+.notes .first-note li { display: flex; min-width: 0; }
+.notes .first-note li button { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-05) var(--sp-25); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.notes .first-note li button:hover { background: var(--c-row-hov-c, var(--hover)); }
+.notes .first-note li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .first-note li svg { grid-row: span 2; color: var(--muted); }
+.notes .fn-label { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.notes .fn-about { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); }
+@container (min-width: 600px) {
+  .notes .first-note ul { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 620px); }
+  .notes .first-note li button { grid-template-columns: minmax(0, 1fr); align-content: start; padding: var(--sp-3); }
+  .notes .first-note li svg { grid-row: auto; }
+}
+.notes .list-none { margin: 0; padding: var(--sp-4) var(--sp-3); text-align: center; font-size: var(--fs-sm); color: var(--muted); }
 .notes .pad { padding: var(--sp-25); }
 .notes .skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); }
 /* Each stand-in takes the place of one row (.item below: its margin, padding, title and line under it), so nothing jumps when the notes arrive. */
@@ -164,6 +182,9 @@ body { overflow: hidden; background: var(--ground); }
 
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */
 .notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25) var(--sp-2); margin-top: calc(-1 * var(--sp-1)); max-height: calc(132px * var(--text-scale)); overflow: auto; }
+/* Under the last row, while the list is not all of the notes. */
+.notes .list-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.notes .list-more p { margin: 0; font-variant-numeric: tabular-nums; }
 .notes .list-foot { flex: none; display: flex; padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .notes .trash-open { gap: var(--sp-15); color: var(--muted); }
 .notes .trash-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }

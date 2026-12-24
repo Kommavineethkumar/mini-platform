@@ -124,7 +124,18 @@ describe("the rows", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
     // Two or more that can be put in rows: that comes first.
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up");
+    // One frame with shapes in it: they are what is tidied.
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up this frame");
     expect(names(boardRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
+  });
+
+  it("offer the selection to a task behind More…, and beside Copy link on a view-only board", () => {
+    const sending = { ...acts, addToTask: vi.fn() };
+    const o = { doc, order: [...doc.keys()], selection: [A] };
+    const all = selectionRows({ ...o, readOnly: false }, sending);
+    expect(names(all).length + 1).toBeLessThanOrEqual(10);
+    expect(behind(all)[0]).toBe("Add to a task…");
+    expect(names(selectionRows({ ...o, readOnly: true }, sending))).toEqual(["Copy", "Copy link to selection", "Add to a task…", "Zoom to selection"]);
   });
 
   it("offer to pick what is alike only while there is more of it, on a view-only board too", () => {

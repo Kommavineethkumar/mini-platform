@@ -68,7 +68,7 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
     setAsking(false); setBusy(true); setError(null); setSaid(null);
     try {
       const r = await api.undoRun(run, back.map((c) => c.step), confirmed);
-      if (live.current) { setMine(withUndone(run, r.undone, r.left, Date.now())); setSaid(undoneText(run, r.undone, r.left)); }
+      if (live.current) { setMine(withUndone(run, r.undone, r.left, Date.now())); setSaid(undoneText({ ...run, started: undefined }, r.undone, r.left)); /* what followed is said beside it already */ }
       await onUndone?.();
     } catch (e) { if (live.current) setError(explain(e)); }
     finally { going.current = false; if (live.current) setBusy(false); }

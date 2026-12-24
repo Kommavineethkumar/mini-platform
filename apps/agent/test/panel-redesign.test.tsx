@@ -14,7 +14,7 @@ import { Controller } from "../src/ui/controller";
 import { CrewFace } from "../src/ui/NightCrew";
 import { Panel, stripRun } from "../src/ui/Panel";
 import { nearBottom } from "../src/ui/panel/follow";
-import { agentsUsedLine, changedFiles, someOf, sourceHosts } from "../src/ui/panel/Results";
+import { agentsUsedLine, askedProjectsLine, changedFiles, someOf, sourceHosts } from "../src/ui/panel/Results";
 import { activitySummary, handoffLine, handoffStep, leftOpenRequest, liveLine, liveReply, replySplit, turnElapsed, turnsOf } from "../src/ui/panel/Thread";
 
 type Listener = (v: unknown) => void;
@@ -565,6 +565,10 @@ describe("the panel's transcript, drawn", () => {
     vi.spyOn(c, "followUpDefault").mockReturnValue("queue");
     await act(() => c.set({ newChatKey: c.state.newChatKey }));
     expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Ask a follow-up (queued)");
+    // Nothing chosen: the same plain words as in the full view.
+    vi.spyOn(c, "followUpDefault").mockReturnValue("ask");
+    await act(() => c.set({ newChatKey: c.state.newChatKey }));
+    expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Message while it works");
   });
 });
 
@@ -585,6 +589,12 @@ describe("what a run left, as words", () => {
     expect(agentsUsedLine(1, "1 done")).toBe("1 sub-agent · 1 done");
     expect(agentsUsedLine(3, "1 working · 2 done")).toBe("3 sub-agents · 1 working · 2 done");
     expect(agentsUsedLine(2, "")).toBe("2 sub-agents");
+    // Other projects that answered are named instead, once all are done.
+    const by = (role: string, state = "done") => ({ role, state }) as never;
+    expect(askedProjectsLine([by("project:Budget"), by("project:Budget")])).toBe("Asked Budget");
+    expect(askedProjectsLine([by("project:Budget"), by("project:Taxes")])).toBe("Asked Budget and Taxes");
+    expect(askedProjectsLine([by("project:Budget"), by("explore")])).toBeUndefined();
+    expect(askedProjectsLine([by("project:Budget", "failed")])).toBeUndefined();
     const segs: Run["segments"] = [{ type: "text", text: "Checking." }, { type: "step", stepId: "a" }, { type: "step", stepId: "sub" }, { type: "text", text: "Done." }];
     expect(replySplit({ segments: segs, steps: [step("a", "Read"), helper] })).toEqual({ before: "Checking.", after: "Done." });
     expect(replySplit({ segments: segs, steps: [step("a", "Read")] })).toEqual({ before: "Checking.\n\nDone.", after: "" });

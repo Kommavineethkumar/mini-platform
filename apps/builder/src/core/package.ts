@@ -23,7 +23,7 @@ const KIT = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fo
 /**
  * Narrows the host's CSP for an html app (crates/mini-host/src/assets.rs): no forms, frames, plugins, workers or `<base>`.
  * `connect-src` is narrowed at run time, once the handshake names the Mini origin (installedAppRuntime). Popups cannot be
- * turned off by a meta CSP: the host's `sandbox allow-popups` stays.
+ * turned off by a meta CSP: Mini's shell leaves `allow-popups` out of the app's frame (`frameSandbox`, ui/shell AppFrame.tsx).
  */
 export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">`;
 
@@ -66,7 +66,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const team = teamKeyFor(draft, surfaces);
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends ? { send: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   const worker = appWorkerSource(draft, app, reach.sites);
   const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({

@@ -57,3 +57,9 @@ describe("Bookmarks in a narrow pane", () => {
     expect(narrow).not.toMatch(/display: none|visibility: hidden/);
   });
 });
+
+it("a narrow find bar gives why it found nothing a line of its own, not three words of it", () => {
+  const rule = present(/^ {2}\.find-bar > \.find-msg \{[^}]*\}/m.exec(css))[0];
+  expect(rule).toMatch(/flex: 1 0 100%/);
+  expect(rule).toMatch(/white-space: normal/);
+});
