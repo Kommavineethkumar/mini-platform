@@ -190,6 +190,8 @@ The host runs widgets under budgets so one widget cannot slow Mini down. They ar
 
 The first overrun slows the widget to one refresh every 5 minutes. The third in a row **pauses** it: the person sees "Paused: used too much" and a Resume button, and Settings, Diagnostics lists every running widget with its measured cost. A clean run lifts the slowing. Pulls are made only while the widget is on screen.
 
+**A large worker costs a widget more than its own work does.** Every call loads the whole of `worker.js` before your action runs: 1 ms or more for each 100 KB, and several times that on a busy machine. Keep heavy code out of its top level. When the worker is far larger than its widgets need (several hundred KB), give them one of their own: put their actions in `src/widget-worker.ts` (a default export like the worker's, importing only what a widget reads), spread it into the worker's own table (`...widgetActions`), and add `"widgetWorker": "widget-worker.js"` to the manifest's `entry`. Mini then runs your widgets' actions from that file; an older Mini goes on with `worker.js`, which has them too.
+
 A widget is always in one of these states: loading, ok, **stale** (older than two refresh periods: the last data stays, with "Updated 14 min ago"), error (with the message), paused, or off (your app is not installed or is switched off; the widget keeps its place). Write `empty` data with a plain sentence for "nothing yet" instead of failing.
 
 ## Check it

@@ -46,7 +46,11 @@ export interface WgStyle { preset?: string; mode?: WgMode; tint?: string; split?
 /** `WidgetPreset` of `@mini/types`, structurally: `--wg-*` values for light and dark. */
 export interface WgPreset { id: string; tokens: { light: Record<string, string>; dark: Record<string, string> } }
 /** What a widget may do when it is interactive. Leave a function out and its buttons are drawn as plain text. `run` answers `false` when it did not work. */
-export interface WgActions { open?: (t: WgOpen) => void; run?: (a: WgAction) => unknown }
+export interface WgActions {
+  open?: (t: WgOpen) => void; run?: (a: WgAction) => unknown;
+  /** Where the words typed in the box wait while the widget is away. Without it they go with the box. */
+  typed?: { read: () => string; write: (text: string) => void };
+}
 /** Richer drawings a caller may plug in (the Dashboard's interactive chart and its markdown parser). */
 export interface WgSlots { chart?: (d: WgData) => ComponentChildren; markdown?: (src: string) => ComponentChildren }
 
@@ -240,7 +244,8 @@ export const ADD_WAIT_MS = 2000, ADD_SAID_MS = 6000;
  * says why, and the words come back, to the box or beside it.
  */
 function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => act?.typed?.read() ?? "");
+  useEffect(() => { act?.typed?.write(text); }, [text]);
   const [busy, setBusy] = useState(false);
   const [gone, setGone] = useState(false);
   const [lost, setLost] = useState<string | null>(null);

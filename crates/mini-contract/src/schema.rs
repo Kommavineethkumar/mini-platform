@@ -81,7 +81,7 @@ pub fn manifest_json_schema() -> Value {
             "kind": { "enum": kinds, "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md." },
             "entry": {
                 "type": "object",
-                "properties": { "ui": string("HTML entry of the views, for example ui/index.html."), "worker": string("Headless ES module, for example worker.js. A pack has none.") }
+                "properties": { "ui": string("HTML entry of the views, for example ui/index.html."), "worker": string("Headless ES module, for example worker.js. A pack has none."), "widgetWorker": string("A second, small ES module with only the actions the app's own widgets read, for example widget-worker.js: Mini then runs those there and does not load all of worker.js for them. worker.js has them too.") }
             },
             "views": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],

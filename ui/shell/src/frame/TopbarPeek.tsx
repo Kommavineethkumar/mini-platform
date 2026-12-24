@@ -30,6 +30,14 @@ export function peekFooter(footer: WidgetData["footer"], here: { app: string; na
   return footer.text.trim().toLowerCase().replace(/^open the /, "open ") === `open ${here.name}`.toLowerCase() ? {} : { beside: footer.text };
 }
 
+/** The words beside the title. A list's are the end of its figure ("open, 2 overdue"), as in the pane of a card: with it, they say something. */
+export function peekWords(d: WidgetData | undefined): string {
+  if (!d) return "";
+  const words = d.subtitle || (d.value === undefined ? "" : d.unit) || "";
+  const figure = d.value ?? d.items?.length;
+  return (d.kind === "list" || d.kind === "timeline") && words && figure !== undefined && !/^\d/.test(words) ? `${figure} ${words}` : d.subtitle ?? "";
+}
+
 export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: number; y: number }; onClose: () => void }) {
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
@@ -51,6 +59,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
   const state = widgetLine(w, st);
   const { line, taken } = state;
   const foot = peekFooter(full?.footer, { app: w.app, name, view: def.detail?.view });
+  const words = peekWords(full);
   const go = (to: WidgetOpen) => { onClose(); openWidgetTarget(to); };
   return (
     <Popover x={at.x} y={at.y} width={PEEK_WIDTH} role="dialog" modal label={title} onClose={onClose}>
@@ -58,7 +67,7 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
         <div class="tb-peek-h">
           <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />
           <h2 class="tb-peek-t">{title}</h2>
-          {full?.subtitle && <span class="tb-peek-s">{full.subtitle}</span>}
+          {words && <span class="tb-peek-s">{words}</span>}
         </div>
         {full
           ? <WidgetView data={{ ...full, footer: foot.footer }} rows={PEEK_ROWS} interactive={f?.interactive} app={w.app} onOpen={go}

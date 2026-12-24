@@ -93,6 +93,22 @@ describe("dist/worker.js", () => {
     await expect(run(root, { headless: true })).rejects.toThrow(/import statement/);
   });
 
+  it("builds the small worker the widgets read from, and refuses one that lacks what a widget reads", async () => {
+    const app = (small: Record<string, string>, widgetWorker = "widget-worker.js") => fixture({
+      "manifest.json": manifest({ entry: { worker: "worker.js", widgetWorker }, actions: [{ id: "t.add.v1", sideEffect: "none", handler: "worker" }, { id: "t.w.v1", sideEffect: "none", handler: "worker" }],
+        widgets: [{ id: "w", title: "W", action: "t.w.v1" }, { id: "other", title: "Other", source: { app: "dev.test.other", action: "o.w.v1" } }], capabilities: [{ id: "actions.invoke", reason: "Shows another app's widget" }] }),
+      "icon.svg": "<svg/>",
+      "src/worker.ts": `export default { "t.add.v1": () => "large", "t.w.v1": () => "large" };`, ...small,
+    });
+    const root = app({ "src/widget-worker.ts": `export default { "t.w.v1": () => "small" };` });
+    await run(root, { headless: true });
+    const table = (await import(`${pathToFileURL(join(root, "dist/widget-worker.js")).href}?t=1`)).default;
+    expect(Object.keys(table)).toEqual(["t.w.v1"]);
+    await expect(run(app({ "src/widget-worker.ts": "export default {};" }), { headless: true })).rejects.toThrow(/widget-worker\.js does not implement: t\.w\.v1/);
+    await expect(run(app({}), { headless: true })).rejects.toThrow(/no src\/widget-worker\.ts/);
+    await expect(run(app({}, "small.js"), { headless: true })).rejects.toThrow(/must be "widget-worker\.js"/);
+  });
+
   it("still refuses a worker that lacks an action the manifest routes to it", async () => {
     const root = headless(`export default { "t.other.v1": async () => 1 };`);
     await expect(run(root, { headless: true })).rejects.toThrow(/does not implement: t\.add\.v1/);

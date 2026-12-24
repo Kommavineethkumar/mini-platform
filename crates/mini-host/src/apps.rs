@@ -110,10 +110,11 @@ pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackag
             return Err(bad(format!("entry.ui {ui} is missing from the package")));
         }
     }
-    if let Some(w) = &manifest.entry.worker {
+    for (label, file) in [("entry.worker", &manifest.entry.worker), ("entry.widgetWorker", &manifest.entry.widget_worker)] {
+        let Some(w) = file else { continue };
         check_entry_name(w)?;
         if zip.by_name(w).is_err() {
-            return Err(bad(format!("entry.worker {w} is missing from the package")));
+            return Err(bad(format!("{label} {w} is missing from the package")));
         }
     }
     // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,

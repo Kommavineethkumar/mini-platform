@@ -131,7 +131,7 @@ export interface Manifest {
   /** Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. */
   iconLayers?: string[];
   category?: string; audience?: "any" | "person";
-  entry: { ui?: string; worker?: string };
+  entry: { ui?: string; worker?: string; widgetWorker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
   /**
