@@ -92,7 +92,8 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { active: true }), root));
 
-const ask = (id: string, inMin: number, over: object = {}) => ({ id, userId: "u_p", summary: `Ask ${id}`, risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + inMin * 60_000, ...over });
+// The queue is oldest first: the smaller the number, the longer it has waited.
+const ask = (id: string, inMin: number, over: object = {}) => ({ id, userId: "u_p", summary: `Ask ${id}`, risk: "low", status: "pending", createdAt: Date.now() - 3_600_000 + inMin * 1000, expiresAt: Date.now() + inMin * 60_000, ...over });
 const settle = () => act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); });
 const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUARD_MS + 40)); });
 /** Something changed at the portal: every list on the page reads again. */

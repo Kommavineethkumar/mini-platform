@@ -19,6 +19,9 @@ export const ARROWS = "Arrow keys";
 /** Shift held during a pointer gesture: drawing keeps a square or a straight line, resizing keeps the proportions. */
 export const SHIFT = "Shift";
 
+/** Alt held while dragging shapes (Option on a Mac). */
+export const ALT = "Alt";
+
 /** One row: what happens, and the keys (in the platform's spelling, `Mod+Z`) that do it, any one of them. */
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
 export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
@@ -37,6 +40,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
+      { label: "Rename a row in Layers", keys: ["F2"] },
       { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
       { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });
@@ -55,6 +59,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
+      { label: "Bring forward", keys: ["Shift+]"] },
+      { label: "Send backward", keys: ["Shift+["] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
@@ -74,6 +80,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   ];
   if (!readOnly) {
     view.push(
+      // Read by the pointer too: the shapes stay where they are and a copy goes where the drag ends (leaveCopy.ts).
+      { label: "While dragging, leave a copy behind", keys: [ALT], hold: true },
       { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
       { label: "While dragging, turn snapping off", keys: ["`"], hold: true },
       // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.

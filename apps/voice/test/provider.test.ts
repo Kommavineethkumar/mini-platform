@@ -123,7 +123,8 @@ describe("SessionProvider", () => {
     r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" });
     r.ctl.dispatch({ type: "heard", text: "and tomorrow?" });
     r.ctl.dispatch({ type: "answer", text: "Nothing yet.", kind: "reply" });
-    expect(r.published.at(-1).history[0].reply).toBe("Design crit at 3:00.");
+    // The later turn is a row of its own, so what was said in a follow-up is not lost from Recent.
+    expect(r.published.at(-1).history.map((h: { text: string; reply: string }) => [h.text, h.reply])).toEqual([["and tomorrow?", "Nothing yet."], ["what's on today?", "Design crit at 3:00."]]);
   });
   it("publishes when the session closes for silence, and Keep listening reaches the controller (VOI-02)", async () => {
     const r = rig();

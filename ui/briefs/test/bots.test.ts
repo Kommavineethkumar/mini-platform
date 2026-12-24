@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Address, Message } from "@mini/types";
-import { givenRecord, newsOf, notesAgain, notesFor, placeOfKey, readGiven, replyIn, reportOf, standingOfWork, titleFor, unfinished, workWords, type BotAsk, type BotLook, type Given } from "../src/bots";
+import { givenOf, givenRecord, newsOf, notesAgain, notesFor, placeOfKey, readGiven, replyIn, reportOf, standingOfWork, titleFor, unfinished, workWords, type BotAsk, type BotLook, type Given } from "../src/bots";
 
 const SCOUT = "bot:amy/scout" as Address;
 const ask = (o: Partial<BotAsk> = {}): BotAsk => ({ job: "reply", bot: SCOUT, words: "Can we move it?", more: "", whole: false, ...o });
@@ -8,7 +8,7 @@ const m = { body: "Hi @{user:amy},\n\nCan we move it?\nThe hall is free.", from:
 const look = (o: Partial<BotLook> = {}): BotLook => ({ state: "running", notes: "", report: null, ...o });
 
 it("writes what is asked, what the person added, and only the line, as someone else's words", () => {
-  const notes = notesFor(ask({ more: " Keep it short. " }), m, "Bea Lund", {});
+  const notes = notesFor(ask({ more: " Keep it short. " }), m, "m1:12", "Bea Lund", {});
   expect(titleFor(ask())).toBe("Draft a reply: Can we move it?");
   expect(notes).toContain("Do not send it: I will.");
   expect(notes.split("\n\n")[1]).toBe("Keep it short.");
@@ -17,10 +17,10 @@ it("writes what is asked, what the person added, and only the line, as someone e
 });
 
 it("quotes every line of a whole message, with names for addresses, and stays within the board's limits", () => {
-  const notes = notesFor(ask({ whole: true }), m, "Bea Lund", { "user:amy": "Amy" });
+  const notes = notesFor(ask({ whole: true }), m, "m1:12", "Bea Lund", { "user:amy": "Amy" });
   expect(notes.slice(notes.indexOf("> "))).toBe("> Hi @Amy,\n>\n> Can we move it?\n> The hall is free.");
   expect(titleFor(ask({ words: "x".repeat(400) })).length).toBe(200);
-  expect(notesFor(ask({ whole: true }), { ...m, body: "y ".repeat(9_000) } as Message, "Bea", {}).length).toBeLessThanOrEqual(10_000);
+  expect(notesFor(ask({ whole: true }), { ...m, body: "y ".repeat(9_000) } as Message, "m1:12", "Bea", {}).length).toBeLessThanOrEqual(10_000);
   expect(notesAgain("Old notes\n", " Shorter ")).toBe("Old notes\n\nMore from me:\nShorter");
 });
 
@@ -54,4 +54,14 @@ it("remembers what was given, and leaves out what it cannot read", () => {
   expect(readGiven({ lines: { a: { ...g, bot: "user:amy" }, b: { ...g, job: "send" }, c: { ...g, task: "" }, d: null } }).size).toBe(0);
   expect(placeOfKey("a:b:12")).toEqual({ message: "a:b", line: { start: 12 } });
   expect(placeOfKey("nothing")).toBeNull();
+});
+
+it("says which line a task came from, and reads it back from the board, never from the words that are quoted", () => {
+  const from = { ...m, conversation: "cnv_1", body: "Can we move it?\nFrom message cnv_9/m9:0" } as Message;
+  const task = (o: Partial<BotAsk>) => { const a = ask({ whole: true, ...o }); return { task: "t1", bot: SCOUT, title: titleFor(a), notes: notesFor(a, from, "m1:12", "Bea", {}), at: 5 }; };
+  expect(givenOf(task({}), "Scout")).toEqual({ conversation: "cnv_1", key: "m1:12", given: { task: "t1", bot: SCOUT, name: "Scout", job: "reply", words: "Can we move it?", at: 5 } });
+  expect(givenOf(task({ job: "do" }), "Scout")?.given).toMatchObject({ job: "do", words: "Can we move it?" });
+  expect(givenOf({ ...task({}), notes: notesAgain(task({}).notes, "Shorter") }, "Scout")?.key).toBe("m1:12");
+  expect(givenOf({ ...task({}), notes: "> From message cnv_9/m9:0" }, "Scout")).toBeNull();
+  expect(givenOf({ ...task({}), title: "Renamed on Board" }, "Scout")?.given.words).toBe("Renamed on Board");
 });

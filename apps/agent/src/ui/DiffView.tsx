@@ -150,7 +150,7 @@ const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", colo
  * excerpts, the hunk a Stage hunk names and the diff itself are unchanged. Round two hundred and twenty-four: also a step's
  * diff in the thread once it ran (parts.tsx `EditView`) and the Changes pane (ChangesPane.tsx).
  */
-export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk", maskNumbers }: { hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void; maskNumbers?: boolean }) {
+export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk", maskNumbers, openFromHead = true }: { /** False where the row above the diff already opens the file. */ openFromHead?: boolean; hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void; maskNumbers?: boolean }) {
   type CommentDraft = Omit<LineComment, "text">;
   const [draft, showComment] = useState<CommentDraft>();
   const activeComment = useRef<CommentDraft>();
@@ -205,7 +205,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         {diff.isNew && <Pill kind="ok">New</Pill>}
         <span class="diff-add" style={{ ...stat, color: "var(--ok-ink)" }}><span aria-hidden="true">+{additions}</span><span class="visually-hidden">{additions} added</span></span>
         <span class="diff-del" style={{ ...stat, color: "var(--danger-ink)" }}><span aria-hidden="true">−{deletions}</span><span class="visually-hidden">{deletions} removed</span></span>
-        {canOpen && <IconButton icon="popout" size={13} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
+        {canOpen && openFromHead && <IconButton icon="popout" size={13} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
         {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={13} onClick={() => copyText(copy)} />}
       </div>
       {rows.length === 0 ? (
@@ -220,7 +220,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
               {shown.map((r, i) =>
                 r.kind === "hunk" || r.kind === "meta" ? (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre" }}>
+                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre", textAlign: "left" /* not the line numbers' side: in a wide diff that is out of sight */ }}>
                       {r.text}
                       {r.kind === "hunk" && onStageHunk && <button type="button" class="diff-hunk-act" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (

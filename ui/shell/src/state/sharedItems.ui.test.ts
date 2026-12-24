@@ -45,7 +45,8 @@ describe("an app's ask", () => {
     sharedSaid("l", board);
     askShared("l", "discuss");
     expect(sharedAsked.value).toBeNull();
-    const view = sharedViews.value.get("l")!;
+    const view = sharedViews.value.get("l");
+    if (!view) throw new Error("the view is not listed");
     sharedInfos.value = new Map([[sharedRef(view.scope.key, CANVAS, "launch"), { available: true, comments: 1, unread: 0, resolved: false }]]);
     expect(sharedInfoOf(view).comments).toBe(1);
     askShared("l", "handOver");

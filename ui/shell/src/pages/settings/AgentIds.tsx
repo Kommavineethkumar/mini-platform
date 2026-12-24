@@ -7,11 +7,12 @@ import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { byAgent, docText, issuerProblem, keyLine, liveGrants, nextKeyText, nextStep, rotateConfirmText, rotationUntil, type AgentIdsStatus } from "./agentIdsModel";
 import "./agentIds.css";
 
-export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (msg: string) => void }) {
+export function AgentIds({ wagServers, toast }: { wagServers: number; toast: PageProps["toast"] }) {
   const st = useLoad(() => api.agentIds(), []);
   const act = useAction();
   const [draft, setDraft] = useState<string | undefined>();
@@ -54,7 +55,8 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
     if (r) { setDraft(undefined); toast(value.trim() ? "Issuer address saved" : "Issuer address removed"); void st.reload(); }
   };
   const copy = async (what: string, text: string) => {
-    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { /* blocked */ }
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+    catch { toast("Mini could not copy it. Your system did not allow it.", undefined, "error"); }
   };
   const rotate = async () => {
     const r = await act.run(() => api.rotateAgentIdsKey(leaked));

@@ -86,7 +86,14 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "recovery")[0]).toMatchObject({ value: "privacy", match: "Recovery key", row: "recovery-key" });
     expect(searchSettings(SECTIONS, "api key")[0]).toMatchObject({ value: "models", row: "add-provider" });
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
-    expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
+    for (const w of ["passwords", "password generator", "strong password"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "vault", row: "vault-items" });
+  });
+  it("goes to the apps in Notifications, not only to the page", () => {
+    const here = [{ value: "notifications", label: "General › Notifications", icon: "bell" }];
+    expect(searchSettings(here, "notifications from each app")[0]).toMatchObject({ value: "notifications", row: "notification-apps" });
+  });
+  it("still finds Add an assistant by the words it had before", () => {
+    for (const w of ["add an assistant", "register agent", "register agent provider"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "models", row: "add-acp" });
   });
   it("finds Find by key in Shortcuts", () => {
     const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];
