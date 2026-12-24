@@ -13278,6 +13278,13 @@
           "default": false
         },
         {
+          "key": "labsLiveDoor",
+          "type": "boolean",
+          "title": "Labs: Live sessions at the top of Mini",
+          "description": "While Creative is open but out of sight, the sessions on now wait as one calm entry at the top of Mini with Join, or Back to a session you stepped out of. Sessions that start together arrive together, one that ends says so for a moment, and nobody else sees it. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsInvite",
           "type": "boolean",
           "title": "Labs: Invite people to a session",

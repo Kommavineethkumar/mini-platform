@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -40,6 +40,10 @@
       "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
     },
     {
+      "id": "notify",
+      "reason": "Show the sessions on now at the top of Mini while Creative is out of sight, with Join, when Live sessions at the top of Mini is on in Labs"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
       "actions": [
@@ -60,6 +64,13 @@
       "type": "boolean",
       "title": "Labs: Invite people to a session",
       "description": "An Invite button in a shared session gives a link and a QR code that bring someone straight into that session, a message to paste into a chat, and a Show to the room card for a shared screen. The link names only the session and its workspace: it opens for people already in that workspace, who paste it into Mini's search. Knock first asks people who arrive later to knock, and you let them in. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveDoor",
+      "type": "boolean",
+      "title": "Labs: Live sessions at the top of Mini",
+      "description": "While Creative is open but out of sight, the sessions on now wait as one calm entry at the top of Mini with Join, or Back to a session you stepped out of. Sessions that start together arrive together, one that ends says so for a moment, and nobody else sees it. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
