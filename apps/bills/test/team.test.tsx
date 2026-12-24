@@ -231,6 +231,12 @@ describe("a teammate's link", () => {
     await does(() => shell.open?.("s:9"));
     expect(text()).toContain("That subscription is no longer on the team's list.");
   });
+  it("opens one chosen in the launcher or the widget", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await does(() => shell.listeners.get("params")?.forEach((fn) => { fn({ shared: "s:1" }); }));
+    expect(text()).toContain("Everyone in Studio sees this page.");
+  });
   it("says that it belongs to a team when there is none", async () => {
     await mount(team.scope("owner", "personal"));
     await does(() => shell.open?.("s:1"));

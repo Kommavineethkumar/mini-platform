@@ -32,7 +32,9 @@ describe("a contacts file", () => {
     expect(problem(latin("GIF89a\0\0\0"))).toMatch(/cannot read this kind of file/);
     expect(problem(utf8("hello"), "a.vcf")).toMatch(/no contact cards/);
     expect(problem(utf8("hello"))).toMatch(/first row/);
-    expect(problem(new Uint8Array(FILE_BYTES + 1))).toMatch(/larger than 20 MB/);
+    expect(problem(new Uint8Array(FILE_BYTES + 1))).toMatch(/larger than 100 MB/);
+    // A table that large is no address book; cards with photos can be.
+    expect(problem(new Uint8Array(20 * 1024 * 1024 + 1).fill(65))).toMatch(/larger than 20 MB/);
   });
   it("never throws on random bytes", () => {
     let seed = 7;
