@@ -58,7 +58,7 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
     <div role="group" class="wgl-card" data-wgl-card="" data-widget={`${w.app}/${w.widget}`} aria-label={`${title}, ${name}`} tabIndex={tab ? 0 : -1} autofocus={first} onFocus={onFocus} onKeyDown={onKeyDown as never}>
       <WidgetCard size="m" title={title} icon={<AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" />} style={style} preset={widgetPreset(style.preset)}
         data={full ? { ...full, footer: foot.footer } as unknown as WgData : undefined} body={body} act={act} rows={ROWS} now={widgetNow.value} />
-      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install" || line.action === "choose") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
+      {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install" || line.action === "choose" || line.action === "signin") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
       <div class="wgl-f">
         <span class="wgl-said" role="status">{said ? <><Icon name="check" size={13} /><span class="t">{said.text}</span></> : <span class="t">{foot.beside}</span>}</span>
         {said?.undo && <button type="button" class="btn ghost sm" onClick={() => { const undo = said.undo; clear(); undo?.(); }}>Undo</button>}

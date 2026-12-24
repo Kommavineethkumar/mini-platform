@@ -71,7 +71,7 @@ it("are told to an agent as words of teammates, with the day they were read", as
   });
 });
 it("are in the widget when they are due and it is my turn, before my own and in its count", async () => {
-  expect(await widget()).toMatchObject({ kind: "list", subtitle: "due", glance: { text: "1 due" }, items: [{ title: "Water the plants", subtitle: "Your turn · due 2 days ago · as of 23 Dec", open: { params: { shared: "plants" } } }] });
+  expect(await widget()).toMatchObject({ kind: "list", subtitle: "due", glance: { text: "1 due" }, items: [{ title: "Water the plants", subtitle: "Your turn · overdue 2 days · as of 23 Dec", open: { params: { shared: "plants" } } }] });
   for (let n = 0; n < 14; n++) await run("chores.add.v1", HERE, { name: `Chore ${n}`, rhythm: "1 month" });
   const full = await widget();
   expect(full).toMatchObject({ glance: { text: "15 due" }, footer: { text: "3 more" } });
@@ -85,9 +85,9 @@ it("say who asks for a hand, with their words, and who does it for them", async 
   expect((await screen())[0]?.items[1]).toMatchObject({ subtitle: expect.stringContaining("Asha asks for a hand"), icon: "users", detail: { facts: expect.arrayContaining([{ label: "Asks for a hand", value: "Late on Thursday" }]) } });
   expect((await widget()).items).toHaveLength(1); // not due yet
   kept("d:bins:2026-12-22:u2", { name: "Ben" }, "u1"); kept("t:bins:u1", { name: "Asha", since: 1, ask: { round: "2026-12-14" } }); kept("d:bins:2026-12-14:u2", { name: "Ben" }, "u2");
-  expect((await widget()).items).toMatchObject([{ title: "Water the plants" }, { title: "Take out the bins", subtitle: "Asha asks for a hand · due 3 days ago · as of 23 Dec" }]);
+  expect((await widget()).items).toMatchObject([{ title: "Water the plants" }, { title: "Take out the bins", subtitle: "Asha asks for a hand · overdue 3 days · as of 23 Dec" }]);
   kept("y:bins:u2", { name: "Ben", for: "u1", round: "2026-12-14" }, "u2");
-  expect((await widget()).items).toMatchObject([{ title: "Take out the bins", subtitle: "You do it for Asha · due 3 days ago · as of 23 Dec" }, { title: "Water the plants" }]);
+  expect((await widget()).items).toMatchObject([{ title: "Take out the bins", subtitle: "You do it for Asha · overdue 3 days · as of 23 Dec" }, { title: "Water the plants" }]);
   expect(await ask()).toMatchObject({ summary: expect.stringContaining("2 wait for the person"), chores: [{ name: "Take out the bins", turn: "You", doneFor: "Asha" }, {}] });
 });
 it("say what someone left for next time", async () => {
@@ -122,4 +122,9 @@ it("leave out what a teammate is on already, and say who", async () => {
   expect(JSON.stringify(await widget())).not.toContain("Water the plants");
   expect((await screen())[0]?.items[0]).toMatchObject({ title: "Water the plants", subtitle: "Due 2 days ago · Asha is on it", icon: "users" });
   expect(await ask()).toMatchObject({ chores: expect.arrayContaining([expect.objectContaining({ name: "Water the plants", turn: "You", onItNow: "Asha" })]) });
+});
+it("does not say there are no chores where the team has some that wait for somebody else", async () => {
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u9", on: "2026-12-20", in: "Studio" });
+  expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "None of the team's chores wait for you." }, glance: { text: "Nothing due" } });
+  expect((await widget(HOME)).empty?.text).toContain("No chores yet");
 });

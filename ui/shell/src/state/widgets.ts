@@ -21,6 +21,7 @@ import { MY_SETS_KEY, NO_SETS, parseMySets, type MySets } from "./mySets";
 import { KEPT_WIDGETS_KEY, parseKept, serializeKept, type KeptWidget } from "./keptModel";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
+import { widgetNews } from "./widgetNews";
 import { windowSlot } from "./windowSlot";
 import { labTouch } from "./labSignals";
 import { checkWidgetRefusal, plainRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
@@ -183,6 +184,14 @@ export async function unwatchWidgets(holder: string): Promise<void> {
   // A list that goes for another one (its component draws again) is one call, the new list's.
   await Promise.resolve();
   if (!holders.has(holder)) await send(holder).catch(() => { /* host gone or restarting */ });
+}
+/** Apps whose team changed something while nobody looked: their widgets are read when the window is shown. */
+const missed = new Set<string>();
+/** Read an app's widgets that are on screen, past what the host has kept: something changed elsewhere (widgetNews.ts). */
+function readNews(app: string): void {
+  const seen = new Map([...holders.keys()].flatMap(askedOf).map((w) => [keyOf(w), w]));
+  for (const w of seen.values()) if (w.app === app) void readWidget(w, true);
+  if (document.visibilityState === "hidden") missed.add(app);
 }
 /** Watch again what this window shows, and read it: the window was shown again, the host is a new process, or the context changed. */
 function rewatchAll(which: (holder: string) => boolean = () => true): void {
@@ -489,6 +498,7 @@ export function wireWidgets(): void {
       rewatchAll();
     });
   });
+  eventTaps.add(widgetNews(readNews));
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "widget.changed") {
       const app = typeof ev.appId === "string" ? ev.appId : "";
@@ -525,7 +535,10 @@ export function wireWidgets(): void {
     untracked(() => { void loadSidebarWidgets(); });
   });
   // A hidden window costs the host nothing: it is told that nothing is on screen, and again what is once the window is shown.
-  document.addEventListener("visibilitychange", () => { rewatchAll((holder) => !OTHER_WINDOW.has(holder)); });
+  document.addEventListener("visibilitychange", () => {
+    rewatchAll((holder) => !OTHER_WINDOW.has(holder));
+    if (document.visibilityState !== "hidden") { const apps = [...missed]; missed.clear(); apps.forEach(readNews); }
+  });
   // Nobody reads "Updated 14 min ago" in a hidden window: the clock stops, and moves at once on show if it is behind.
   visibleInterval(() => { widgetNow.value = Date.now(); }, 30_000);
 }
