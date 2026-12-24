@@ -1,8 +1,10 @@
 // Cooking from a dish: large text, the ingredients to tick off, and the steps one at a time or all together.
-import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, Skeleton, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Checkbox, Disclosure, ErrorNote, LinkButton, Segmented, Skeleton, useDelayed } from "@mini/kit";
+import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, words } from "./api";
+import { useSettled } from "./motion";
 import { Top, useEscape, Words } from "./parts";
 
 /** Where the person is with a dish today, so that looking something up elsewhere in the app loses nothing. */
@@ -14,7 +16,7 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
   const kept = places.get(id);
   const [place, setPlace] = useState<Place>(kept?.day === today ? kept : { day: today, ticked: new Set(), step: 0, all: false });
   const set = (patch: Partial<Place>): void => setPlace((was) => { const next = { ...was, ...patch }; places.set(id, next); return next; });
-  const text = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLElement>(null);
   useEscape(onBack);
   useEffect(() => {
     let live = true;
@@ -23,7 +25,7 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
   }, [id, servings]);
 
   const steps = dish?.steps ?? [], step = Math.min(place.step, Math.max(0, steps.length - 1));
-  useSettle(text, step, SETTLE_SM);
+  useSettled(text, place.all ? "all" : step);
   const move = (by: number): void => { const next = step + by; if (next >= 0 && next < steps.length) set({ step: next }); };
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -39,8 +41,9 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
     return () => window.removeEventListener("keydown", on);
   }, []);
 
+  const slow = useDelayed(!dish);
   const top = <Top title={name || dish?.name || "Cook"} back={{ label: "Stop cooking", go: onBack }} />;
-  if (!dish) return <>{top}{error ? <ErrorNote error={error} /> : <div class="waiting"><Skeleton height={160} radius={10} /></div>}</>;
+  if (!dish) return <>{top}{error ? <ErrorNote error={error} /> : slow && <div class="waiting"><Skeleton height={160} radius={10} /></div>}</>;
   const toTick = dish.ingredients.filter((i) => !i.heading).length, ticked = [...place.ticked].filter((n) => dish.ingredients[n] && !dish.ingredients[n]?.heading).length;
   const tick = (n: number, on: boolean): void => { const next = new Set(place.ticked); if (on) next.add(n); else next.delete(n); set({ ticked: next }); };
   const last = step === steps.length - 1;
@@ -64,10 +67,10 @@ export function CookView({ id, name, servings, today, onBack }: { id: string; na
             <>
               {steps.length > 1 && <div class="cook-choice"><Segmented kind="choice" label="Steps" value={place.all ? "all" : "one"} onChange={(v) => set({ all: v === "all" })} items={[{ value: "one", label: "One step" }, { value: "all", label: "All steps" }]} /></div>}
               {place.all || steps.length === 1 ? (
-                <ol class="cook-all">{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
+                <ol class="cook-all" ref={text as RefObject<HTMLOListElement>}>{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>
               ) : (
                 <>
-                  <div class="cook-one" ref={text} aria-live="polite">
+                  <div class="cook-one" ref={text as RefObject<HTMLDivElement>} aria-live="polite">
                     <p class="muted num">{`Step ${step + 1} of ${steps.length}`}</p>
                     <p class="cook-text"><Words>{steps[step] ?? ""}</Words></p>
                   </div>

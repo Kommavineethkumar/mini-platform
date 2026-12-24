@@ -1,7 +1,8 @@
 // The rows: what is coming up, everything the person has, and what was sold or is gone, folded away. A row opens its thing; one that is
 // lent out can also be marked back.
-import { Button, Disclosure, ListRow, useAutoChunk, useKeepFocus } from "@mini/kit";
+import { Button, Disclosure, ListRow, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
+import { useOpensRest } from "./motion";
 import { coming, type ThingRow } from "./rows";
 import { useCover } from "./useThings";
 
@@ -16,9 +17,9 @@ function Thumb({ row, version }: { row: ThingRow; version: number }) {
   return <span class="bl-thumb" aria-hidden="true">{url ? <img src={url} alt="" /> : [...row.name][0]?.toUpperCase()}</span>;
 }
 
-function Row({ row, line, id, version, openId, onOpen, onBack }: RowActions & { row: ThingRow; line?: string; id?: string }) {
+function Row({ row, line, id, flip = id, version, openId, onOpen, onBack }: RowActions & { row: ThingRow; line?: string; id?: string; flip?: string }) {
   return (
-    <li data-id={id}>
+    <li data-id={id} data-flip-key={flip}>
       <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Thumb row={row} version={version} />} title={row.name} sub={line?.replaceAll(" · ", "\u00a0· ")}
         actions={row.lent && !row.gone ? <span data-col="act"><Button size="sm" label={`${row.name} is back`} onClick={() => onBack(row)}>It's back</Button></span> : undefined} />
     </li>
@@ -26,7 +27,7 @@ function Row({ row, line, id, version, openId, onOpen, onBack }: RowActions & { 
 }
 
 /** Up and Down go to the same control of the next row, or to its name when it has no such control; Tab still visits every one. */
-function moveRows(e: KeyboardEvent): void {
+export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
@@ -45,6 +46,9 @@ export function ThingList({ rows, today, narrowed, ...on }: RowActions & { rows:
   const [allComing, setAllComing] = useState(false);
   const have = rows.filter((r) => !r.gone), gone = rows.filter((r) => r.gone), byId = new Map(rows.map((r) => [r.id, r]));
   const soon = narrowed ? [] : coming(rows, today);
+  const soonList = useRef<HTMLUListElement>(null);
+  useListMotion(list, [...soon.map((c) => `${c.kind}:${c.id}`), ...[...have, ...gone].map((r) => r.id)], { view: narrowed });
+  useOpensRest(soonList, allComing, COMING_SHOWN);
   const chunk = useAutoChunk(have.length, { resetKey: narrowed });
   const goneRows = gone.map((r) => <Row key={r.id} id={r.id} row={r} line={r.line} {...on} />);
   return (
@@ -53,9 +57,9 @@ export function ThingList({ rows, today, narrowed, ...on }: RowActions & { rows:
       {soon.length > 0 && (
         <section aria-labelledby="bl-soon">
           <h2 id="bl-soon" class="bl-group" data-first>Coming up</h2>
-          <ul class="bl-card">{(allComing || soon.length === COMING_SHOWN + 1 ? soon : soon.slice(0, COMING_SHOWN)).flatMap((c) => {
+          <ul ref={soonList} class="bl-card">{(allComing || soon.length === COMING_SHOWN + 1 ? soon : soon.slice(0, COMING_SHOWN)).flatMap((c) => {
             const row = byId.get(c.id);
-            return row ? [<Row key={`${c.kind}:${c.id}`} row={c.kind === "back" ? row : { ...row, lent: undefined }} line={[c.text, c.place].filter(Boolean).join(" · ")} {...on} />] : [];
+            return row ? [<Row key={`${c.kind}:${c.id}`} flip={`${c.kind}:${c.id}`} row={c.kind === "back" ? row : { ...row, lent: undefined }} line={[c.text, c.place].filter(Boolean).join(" · ")} {...on} />] : [];
           })}</ul>
           {!allComing && soon.length > COMING_SHOWN + 1 && <Button size="sm" kind="ghost" class="bl-more" onClick={() => setAllComing(true)}>{`Show all ${soon.length}`}</Button>}
         </section>

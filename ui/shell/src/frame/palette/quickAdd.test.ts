@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import { parseQuickAdd } from "../../state/quickAdd";
 import type { PaletteGroup } from "./bar";
-import { QUICK_GROUP_KEY, daySaid, placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickOf, quickRow, rangeSaid } from "./quickAdd";
+import { QUICK_GROUP_KEY, daySaid, placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb, rangeSaid } from "./quickAdd";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const NOW = at(2026, 12, 24, 11, 20);
@@ -36,6 +36,20 @@ describe("quick-add rows", () => {
     expect(quickOf(r)).toMatchObject({ action: REMIND, input: { text: "Call mum", at: new Date(at(2026, 12, 24, 17)).toISOString() }, made: "Mini will remind you today, 5:00 PM: Call mum" });
     expect(quickOf(rows("remind me every day at 9 to take pills")[0])?.input).toEqual({ text: "Take pills", daily: "09:00", tzOffsetMinutes: -new Date(NOW).getTimezoneOffset() });
     expect(rows("remind me every 2 hours to drink water")[0]?.title).toBe("Remind me: Drink water · Every 2 hours");
+  });
+  it("starts a timer from the moment it is run, and says how long it is", () => {
+    const [tea] = rows("timer 5 min tea"), [plain] = rows("timer 90 minutes");
+    expect(tea?.title).toBe("Start a timer: Tea · 5 minutes");
+    expect(plain?.title).toBe("Start a timer: 1 hour 30 minutes");
+    const d = quickOf(tea)!;
+    expect(quickVerb(d)).toBe("start it");
+    expect(d.made).toBe("Timer started: Tea, 5 minutes.");
+    expect(d.parts.map((p) => p.label)).toEqual(["What", "How long", "Until"]);
+    expect(quickInput(d, NOW + 7_000)).toEqual({ text: "Tea", at: new Date(NOW + 7_000 + 5 * 60_000).toISOString() });
+    expect(quickForm(d.quick).values).toEqual({ what: "Tea", minutes: "5" });
+    expect(quickFromForm(d.quick, { what: "Coffee", minutes: 4 }, NOW)).toMatchObject({ title: "Coffee", minutes: 4, at: NOW + 4 * 60_000 });
+    const call = quickOf(rows("remind me to call mum at 5pm")[0])!;
+    expect(quickInput(call, NOW + 7_000)).toBe(call.input);
   });
   it("without one-time reminders it is a short event, and the row says so", () => {
     for (const actions of [[EVENT], [EVENT, OLD_REMIND]]) {

@@ -88,8 +88,10 @@ export type NotesActions = {
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
   "notes.todos.ticked.v1": { input: { since: number }; output: { todos: TickedTodo[]; more: boolean } };
   "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
+  "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.unchanged.v1": { input: import("./unchanged").UnchangedInput | undefined; output: import("./unchanged").UnchangedAnswer };
   "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
@@ -138,6 +140,8 @@ export function undoText(revs: readonly Revision[], before: string, after: Pick<
 
 /** Thrown when an undo finds the note changed since the change it would take back. */
 export const CHANGED_SINCE = "That note changed since, so it was left as it is.";
+/** Another try with the same input can't help: the caller reads that from the code. */
+export const changedSince = (): Error => Object.assign(new Error(CHANGED_SINCE), { code: "conflict" });
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
 export interface PinnedWidget {
@@ -315,6 +319,7 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
   return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
 }
 
+const HEADING_LINE = /^\s*#{1,6}[ \t]+\S/;
 /**
  * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
  * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
@@ -325,12 +330,16 @@ export function previewOf(text: string, max = 110): string {
   const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
-  let preview = "", item = false;
+  let preview = "", item = false, heading = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
     const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
-    if (line) preview = joinPlain(preview, line, item && isItem);
+    if (line) {
+      // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
+      preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);
+      heading = HEADING_LINE.test(raw);
+    }
     item = isItem;
     if (max > 0 && preview.length > max) break;
     at = stop + 1;
@@ -445,15 +454,29 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
   return true;
 }
 
-/** A short excerpt around the first matching word, without Markdown marks. */
+/** How much of the text before a found word an excerpt keeps: a row of the list is short, and the word has to be in it. */
+const SNIPPET_LEAD = 14;
+
+/**
+ * A short excerpt that shows the first matching word, without Markdown marks. The title stands above it already, so it is
+ * looked for under the title first; a word that is only in the title leaves the usual preview.
+ */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
-  const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
+  const title = titleSpan(text);
+  const under = previewOf(title ? `T\n${text.slice(title.end)}` : text, text.length + radius * 2);
+  const plain = (t: string) => t.split("\n").map(plainLine).filter(Boolean).join(" ");
+  // The words may be a picture's label, which the line under the title leaves out: then all of the note is looked through.
+  const has = (t: string) => { const low = t.toLowerCase(); return ws.some((w) => low.includes(w)); };
+  const flat = under && (has(under) || !has(plain(text.slice(title?.end ?? 0)))) ? under : plain(text);
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
   if (at < 0) return flat.slice(0, radius * 2);
-  const from = Math.max(0, at - radius);
-  const to = Math.min(flat.length, at + radius + (ws[0]?.length ?? 0));
+  // From the start of a word, when one starts close enough.
+  const lead = Math.max(0, at - SNIPPET_LEAD);
+  const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
+  const from = space >= 0 && space < at ? space + 1 : lead;
+  const to = Math.min(flat.length, from + radius * 2);
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 

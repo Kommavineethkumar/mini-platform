@@ -93,6 +93,8 @@ export interface PublishMenuProps {
   onPutBack?: (version: string) => Promise<void> | void;
   /** Opens Name and icon for the app. */
   onName?: () => void;
+  /** What the team thinks of the version on screen, when it is shown to them (core/teamAnswers.ts). */
+  team?: string;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
@@ -308,6 +310,7 @@ export function PublishMenu(p: PublishMenuProps) {
                 <b class="ell">{p.draft.name || "Your app"}</b>
                 <span class="muted">{!have ? "Not in your Mini yet" : !mine ? "In your Mini" : mine.same ? "This version is in your Mini" : `Version ${mine.n} is in your Mini`}</span>
                 {shared && shared.version !== have?.version && <span class="muted">{`${sentName(p.draft, shared)} is shared`}</span>}
+                {p.team && <span class="muted">{p.team}</span>}
               </div>
             </div>
             {failed ? (

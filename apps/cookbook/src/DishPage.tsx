@@ -1,5 +1,5 @@
 // One dish: what it needs, for as many people as asked, and how it is made.
-import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton } from "@mini/kit";
+import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDelayed } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
@@ -31,11 +31,13 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
     return () => { live = false; };
   }, [id, valid, stamp]);
 
+  // Read in a moment as a rule: a skeleton for two frames would only flash inside the page that settles.
+  const slow = useDelayed(!dish);
   if (!dish) {
     return (
       <>
         <Top title={name || "Dish"} back={{ label: "All dishes", go: onBack }} />
-        {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your dishes</Button></div></> : <div class="waiting"><Skeleton width="50%" height={16} /><Skeleton height={120} radius={8} /></div>}
+        {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your dishes</Button></div></> : slow && <div class="waiting"><Skeleton width="50%" height={16} /><Skeleton height={120} radius={8} /></div>}
       </>
     );
   }

@@ -15,7 +15,7 @@ export interface RailProps {
   /** Still asking which apps keep things here (the first time only). */
   loading: boolean;
   onPick: (entry: RailEntry) => void;
-  /** Ask every app again now (the person pressed Refresh). Left out: no Refresh is offered. */
+  /** Ask every app again now (the person pressed Refresh). Left out, or with nothing of theirs here: no Refresh is offered. */
   onRefresh?: () => void;
 }
 
@@ -55,7 +55,7 @@ export function ShelfRail({ groups, current, loading, onPick, onRefresh }: RailP
       {loading && <div class="rail-wait" role="status" aria-label="Looking for other apps' things"><Skeleton width="50%" height={9} /><Skeleton width="70%" height={9} /></div>}
       {/* The line about other apps only once there is something of theirs here, or while they are being asked. */}
       {(loading || groups.some((g) => g.id.startsWith("app:"))) && <p class="rail-foot">Other apps keep their own things. Notes shows them here and keeps no copy. Vault never shows here.</p>}
-      {onRefresh && <div class="rail-refresh"><Button size="sm" kind="ghost" icon="refresh" onClick={onRefresh} label="Refresh what other apps keep">Refresh</Button></div>}
+      {onRefresh && groups.some((g) => g.id.startsWith("app:")) && <div class="rail-refresh"><Button size="sm" kind="ghost" icon="refresh" onClick={onRefresh} label="Refresh what other apps keep">Refresh</Button></div>}
     </nav>
   );
 }

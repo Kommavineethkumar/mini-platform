@@ -27,7 +27,7 @@ export interface Chore {
 }
 
 /** A sentence for the person; the worker's errors are all of these. */
-export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
 // ---------------------------------------------------------------- what is stored
 
@@ -210,6 +210,11 @@ export function summaryText(rows: readonly ChoreRow[], today: string): string {
   if (due) return `${due} due${soon ? `, ${soon} soon` : ""}`;
   const next = nextRow(rows);
   return next?.due ? `Nothing due. Next: ${next.name}, ${onOr(aheadText(next.due, today))}` : "Nothing due.";
+}
+/** The morning reminder, for whatever is due or late. It can be seen by others, so it names nothing. */
+export function reminderText(rows: readonly ChoreRow[]): string | null {
+  const due = rows.filter((r) => r.status === "due").length;
+  return due ? `${due === 1 ? "1 chore is" : `${due} chores are`} due today` : null;
 }
 /** "in 9 days" and "tomorrow" stand by themselves; a date takes "on". */
 const onOr = (when: string): string => (/^\d/.test(when) ? `on ${when}` : when);
