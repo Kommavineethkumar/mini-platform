@@ -103,7 +103,28 @@ const rightClick = async (id: string) => {
 const labels = () => menuRows("Selected shapes").map(rowLabel);
 const choose = async (label: string) => { const r = need(menuRows("Selected shapes").find((b) => rowLabel(b) === label), label); await act(async () => { r.click(); }); await tick(60); };
 
+/** How many times the board drew the faint outline of a shape pointed at (render.ts `UNDER_ALPHA`, then its line's width) while `run` went on. */
+const outlined = async (run: () => Promise<void>): Promise<number> => {
+  let n = 0, faint = false;
+  const was = HTMLCanvasElement.prototype.getContext;
+  const g = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 7 }) : () => {}), set: (_t, k, v) => { if (faint && k === "lineWidth") n++; faint = k === "globalAlpha" && v === 0.35; return true; } });
+  HTMLCanvasElement.prototype.getContext = (() => g) as unknown as typeof was;
+  try { await run(); await tick(60); } finally { HTMLCanvasElement.prototype.getContext = was; }
+  return n;
+};
+const over = (on: Element, type = "pointerover", pointerType = "mouse") => act(async () => { on.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType })); });
+
 describe("a row of Layers", () => {
+  it("outlines its shape on the board while it is pointed at or has the keyboard, and not under a finger", async () => {
+    await layers();
+    const list = need(el.querySelector("ul.layers"), "list"), first = need(row("me1:1"), "row"), second = need(row("me1:2"), "row");
+    expect(await outlined(async () => { await over(first, "pointerover", "touch"); })).toBe(0);
+    expect(await outlined(() => over(first))).toBeGreaterThan(0);
+    expect(await outlined(() => over(list, "pointerleave"))).toBe(0);
+    expect(await outlined(async () => { await act(async () => { second.focus(); }); })).toBeGreaterThan(0);
+    expect(await outlined(async () => { await act(async () => { second.blur(); }); })).toBe(0);
+  });
+
   afterEach(closeMenus);
 
   it("takes a frame's name on a double-click, kept as one line, and hands the row the keyboard back", async () => {

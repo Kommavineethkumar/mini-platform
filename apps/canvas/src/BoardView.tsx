@@ -246,6 +246,8 @@ export interface BoardViewProps {
   setReviewOpen: (on: boolean) => void;
   setSelection: (ids: ShapeId[]) => void;
   selectLayer: (id: ShapeId, additive: boolean) => void;
+  /** Outline a shape on the board while its row in Layers is pointed at or has the keyboard; null for none. */
+  pointAt?: (id: ShapeId | null) => void;
   /** Words typed in a row of Layers, which said `was` when the typing began. */
   renameShape?: (id: ShapeId, was: string, text: string) => void;
   /** The words of the notice after a delete, while it shows. */
@@ -1069,7 +1071,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
-            <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer}
+            <LayersList room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} pointAt={p.pointAt}
               renaming={renaming} setRenaming={setRenaming} startRename={readOnly || !p.renameShape ? null : startRename} rename={p.renameShape} openMenu={openLayerMenu} />
           </div>
         )}
@@ -1156,6 +1158,7 @@ function LayersList({
   selection,
   store,
   selectLayer,
+  pointAt,
   renaming,
   setRenaming,
   startRename,
@@ -1169,6 +1172,7 @@ function LayersList({
   selection: ShapeId[];
   store: MutableRef<Layout>;
   selectLayer: (id: ShapeId, additive: boolean) => void;
+  pointAt?: (id: ShapeId | null) => void;
   renaming: ShapeId | null;
   setRenaming: (id: ShapeId | null) => void;
   /** Null on a board that can only be read. */
@@ -1224,6 +1228,16 @@ function LayersList({
   const pick = useRef((id: ShapeId, additive: boolean) => { picked.current = id; selectRef.current(id, additive); }).current;
   const rowActs = useRef({ startRename, openMenu });
   rowActs.current = { startRename, openMenu };
+  // The row under the pointer, else the one the keyboard is on, is outlined on the board; a finger has no hover to show.
+  const pointRef = useRef(pointAt);
+  pointRef.current = pointAt;
+  const onRow = useRef<{ over: ShapeId | null; focus: ShapeId | null }>({ over: null, focus: null });
+  const mark = (change: { over?: ShapeId | null; focus?: ShapeId | null }) => {
+    Object.assign(onRow.current, change);
+    pointRef.current?.(onRow.current.over ?? onRow.current.focus);
+  };
+  const rowOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement>("[data-layer-id]")?.dataset.layerId as ShapeId | undefined : undefined) ?? null;
+  useEffect(() => () => pointRef.current?.(null), []);
   const startRow = useRef((id: ShapeId) => rowActs.current.startRename?.(id)).current;
   const menuRow = useRef((id: ShapeId, x: number, y: number) => { picked.current = id; rowActs.current.openMenu(id, x, y); }).current;
   // Another board, or an unmounted list: nothing is being named any more.
@@ -1264,7 +1278,9 @@ function LayersList({
     )}
     {query && reversed.length === 0 && <div class="panel-empty"><EmptyState icon="search" title="No matching layers" sub="Try other words, or press Escape to see every layer." /></div>}
     {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
-    <ul ref={layersRef} class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
+    <ul ref={layersRef} class="layers" role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers"
+      onPointerOver={(e) => { if (e.pointerType !== "touch") mark({ over: rowOf(e.target) }); }} onPointerLeave={() => mark({ over: null })}
+      onFocusIn={(e) => mark({ focus: e.target instanceof Element && e.target.matches(":focus-visible") ? rowOf(e.target) : null })} onFocusOut={() => mark({ focus: null })}>
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;

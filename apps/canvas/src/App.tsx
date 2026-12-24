@@ -33,6 +33,7 @@ import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
+import { setShapeUnder } from "./handleHover";
 import { lastCopyOf, nextCopyOps, sameShapes, type LastCopy } from "./copyStep";
 import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
@@ -2520,6 +2521,8 @@ export function App() {
       id: copy.id, text: copy.text, reason: copy.reason,
       dismiss: () => setConflictingTexts(current => current.filter(item => item !== copy)),
     })) : [];
+  /** The shape whose row in Layers is pointed at, or has the keyboard: outlined on the board as if the pointer were on it. */
+  const pointAt = (id: ShapeId | null) => { if (setShapeUnder(mode, id)) invalidate(); };
   const layerEpoch = boardEpoch.current;
   const selectLayer = (id: ShapeId, additive: boolean) => {
     if (!room || roomRef.current !== room || boardEpoch.current !== layerEpoch ||
@@ -2560,7 +2563,7 @@ export function App() {
     fill: () => recallStickyColour() ?? "progress", complete: (req, opts) => mini.model.complete(req, opts), onSize: () => {},
   });
   return (<>
-    <BoardView renameShape={rename} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView renameShape={rename} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
