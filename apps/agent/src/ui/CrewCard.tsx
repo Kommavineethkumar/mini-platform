@@ -66,12 +66,12 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
   const rootId = view && c ? familyRootId(c.state.runs, lead?.id ?? sub?.parentRunId) : undefined;
   const pieceId = fanoutChildId(stepId, child.id);
   // One line on the card, so in plain words: the marks of a report's markdown are taken off.
-  const snippet = phase === "failed" ? plainLine(child.summary ?? subError) || "The sub-agent failed." : plainLine(child.summary);
+  const snippet = phase === "failed" ? plainLine(child.summary ?? subError) || "The helper failed." : plainLine(child.summary);
   return (
-    <li class={`crew-member ${phase}`} data-phase={phase} style={{ "--c": crewColor(index) }} aria-label={`Sub-agent ${index + 1}: ${title}. ${PHASE_LABEL[phase]}`}>
+    <li class={`crew-member ${phase}`} data-phase={phase} style={{ "--c": crewColor(index) }} aria-label={`Helper ${index + 1}: ${title}. ${PHASE_LABEL[phase]}`}>
       <div class="crew-mhead">
         {c?.state && <AgentFace s={c.state} role={child.role} id={pieceId} state={child.status === "error" ? "failed" : child.status} queued={child.status === "waiting"} size="xs" />}
-        <span class="crew-model">{model || "Sub-agent"}</span>
+        <span class="crew-model">{model || "Helper"}</span>
         {child.role && <Pill kind="agent">{who}</Pill>}
         <span style={{ flex: 1 }} />
         {phase !== "queued" && <span class="muted num"><LiveDur from={child.startedAt} to={child.endedAt} live={phase === "working" || phase === "retrying"} /></span>}
@@ -79,7 +79,7 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
       <div class="crew-mtitle" title={child.task}>{title}</div>
       <div class={`crew-mline ${phase}`}><PhaseIcon phase={phase} /><span>{line}</span></div>
       {snippet && <div class={`crew-msnip${phase === "failed" ? " error" : ""}`}>{snippet}</div>}
-      <button type="button" class="crew-mmeta muted num" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={`${open ? "Hide" : "Show"} details of sub-agent ${index + 1}`}>
+      <button type="button" class="crew-mmeta muted num" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={`${open ? "Hide" : "Show"} details of helper ${index + 1}`}>
         <span>{`${kTokens(tokens)} tokens${cost ? ` · ${money(cost.usd)}` : ""}`}</span>
         <span style={{ flex: 1 }} />
         <Icon name={open ? "up" : "down"} size={12} />
@@ -87,8 +87,8 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
       {open && (
         <div class="crew-mdetail">
           <div>{child.task}</div>
-          {view && rootId && <LinkButton label={`View sub-agent ${index + 1} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
-          {child.subRunId && c && <LinkButton label={`See steps of sub-agent ${index + 1}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
+          {view && rootId && <LinkButton label={`View helper ${index + 1} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+          {child.subRunId && c && <LinkButton label={`See steps of helper ${index + 1}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
         </div>
       )}
     </li>
@@ -125,7 +125,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
     try {
       await c.mini.updateSettings({ crewConcurrency: n });
     } catch {
-      toast(c, "Couldn't save how many sub-agents run at once.");
+      toast(c, "Couldn't save how many helpers run at once.");
     } finally {
       setSaving(false);
     }
@@ -137,11 +137,11 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
   const speed = speedupLabel(stats);
   const merged = state.kind === "done" ? `Merged ${stats.returned} result${stats.returned === 1 ? "" : "s"}` : state.kind === "merging" ? `Merging ${stats.returned} result${stats.returned === 1 ? "" : "s"}` : `${stats.returned} of ${stats.total} returned`;
   return (
-    <section class="crew" aria-label={`Lead and ${kids.length} sub-agents: ${leadLabel(state)}`} style={{ "--n": String(Math.max(1, kids.length)) }}>
+    <section class="crew" aria-label={`Lead and ${kids.length} helpers: ${leadLabel(state)}`} style={{ "--n": String(Math.max(1, kids.length)) }}>
       <div class="crew-bar">
         <span class="muted">At once</span>
         <fieldset class="crew-seg">
-          <legend class="sr-only">Sub-agents that run at once</legend>
+          <legend class="sr-only">Helpers that run at once</legend>
           {CONCURRENCY_CHOICES.map((n) => (
             <button key={n} type="button" aria-pressed={n === chosen} aria-label={`Run ${n} at once`} class={n === chosen ? "on" : ""} disabled={!c || saving} onClick={() => void choose(n)}>{n}</button>
           ))}
@@ -182,7 +182,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
             {merged}
           </span>
         </div>
-        <div class="crew-sbody">{summary ? <Markdown text={masked ? summaryMasked(summary, state.kind === "merging") : summary} caret={state.kind === "merging"} /> : <span class="muted">The lead merges what the sub-agents return.</span>}</div>
+        <div class="crew-sbody">{summary ? <Markdown text={masked ? summaryMasked(summary, state.kind === "merging") : summary} caret={state.kind === "merging"} /> : <span class="muted">The lead merges what the helpers return.</span>}</div>
         {stats.wallMs > 0 && (
           <dl class="crew-stats num">
             <div><dt>Tokens</dt><dd>{kTokens(stats.tokens)}</dd></div>

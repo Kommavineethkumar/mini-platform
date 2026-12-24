@@ -25,6 +25,7 @@ import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
+import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
@@ -135,6 +136,8 @@ export interface Scene {
   sway?: number;
   /** Follow the flow (Labs, flow.ts): where the selection leads, drawn as moving dots and step numbers. Live board only. */
   flow?: FlowLook | null;
+  /** A thing in hand over a timeline (timelineDraw.ts): the columns it would settle on, and their date beside it. Live board only. */
+  aim?: TimelineAim | null;
   /** Keeping the board in step (Labs, boardInStep.ts): parts just brought in from the app, outlined in the accent as it fades (1 to 0). Live board only. */
   lit?: ReadonlyMap<ShapeId, number>;
 }
@@ -201,23 +204,32 @@ export function readoutBox(px: number, py: number, w: number, h: number, size: {
   return { x: Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y: Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE)) };
 }
 
-/** The size pill beside the pointer, in screen pixels: the same size at every zoom, and kept inside the board. */
-function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) {
+/** A small pill of words, in screen pixels: the same size at every zoom. `at` says where its top-left corner goes for its size. */
+function drawPill(g: CanvasRenderingContext2D, text: string, at: (w: number, h: number) => { x: number; y: number }, alpha: number | undefined, size: { dpr: number }, pal: Palette) {
   g.save();
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-  if (r.alpha !== undefined) g.globalAlpha = r.alpha;
+  if (alpha !== undefined) g.globalAlpha = alpha;
   g.font = `600 11px ${pal.font}`;
-  const w = g.measureText(r.text).width + 12, h = 20;
-  const { x, y } = readoutBox((r.at.x - vp.x) * vp.zoom, (r.at.y - vp.y) * vp.zoom, w, h, size, r.finger);
+  const w = g.measureText(text).width + 12, h = 20, { x, y } = at(w, h);
   g.fillStyle = pal.ink;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h);
   g.fill();
   g.fillStyle = pal.ground;
-  g.textBaseline = "middle";
-  g.fillText(r.text, x + 6, y + h / 2);
+  g.textAlign = "left"; g.textBaseline = "middle";
+  g.fillText(text, x + 6, y + h / 2);
   g.restore();
 }
+/** The size pill beside the pointer, kept inside the board. */
+const drawReadout = (g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) =>
+  drawPill(g, r.text, (w, h) => readoutBox((r.at.x - vp.x) * vp.zoom, (r.at.y - vp.y) * vp.zoom, w, h, size, r.finger), r.alpha, size, pal);
+/** The date of a thing in hand over a timeline: just above it, or below it at the top edge of the board. */
+const AIM_GAP = 6;
+const drawAimWords = (g: CanvasRenderingContext2D, a: TimelineAim, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) =>
+  drawPill(g, a.words, (w, h) => {
+    const x = (a.box.x - vp.x) * vp.zoom, y = (a.box.y - vp.y) * vp.zoom, over = y - h - AIM_GAP;
+    return { x: Math.max(READOUT_EDGE, Math.min(x, size.w - w - READOUT_EDGE)), y: over >= READOUT_EDGE ? over : Math.min(y + a.box.h * vp.zoom + AIM_GAP, size.h - h - READOUT_EDGE) };
+  }, undefined, size, pal);
 
 /** A shape no longer on the board, as it was last drawn: a box by its world transform, a connector by its line. */
 export type Departed =
@@ -494,6 +506,11 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawNotInApp(g, s, m, pal, zoom);
 }
 
+/** What a timeline is drawn with: this frame's hairline, its whole screen pixels (not for a turned frame) and its measured words. */
+const penOf = (g: CanvasRenderingContext2D, line: number, plain: boolean): Pen => ({
+  line, x: (v) => (plain ? crispAt(v, "x", line) : v), y: (v) => (plain ? crispAt(v, "y", line) : v), width: (t) => cachedTextWidth(g, t),
+});
+
 /** The outline of the shape a line in hand joins when let go, in screen pixels. */
 const JOIN_LINE = 3;
 /** How strongly the outline of the shape under the pointer is drawn. */
@@ -585,6 +602,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
+  // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
+  if (s.timeline !== undefined && maxPx >= 40) drawTimeline(g, s, exact, pal, zoom, penOf(g, line, plain));
   // While a frame is being named, the field stands where its name is drawn.
   if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
     g.fillStyle = pal.muted;
@@ -1269,6 +1288,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = (quiet ? hushAlpha : 1) * (faded ? focused.alpha : 1);
     if (alpha < 1) { g.save(); g.globalAlpha = alpha; }
     paintOne(id, p, s, alpha);
+    if (scene.aim?.frame === id && isBox(s)) {
+      const m = p ? p.m : layout.transform(id);
+      if (m) { g.save(); g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); drawAim(g, s, { x: 0, y: 0, w: s.w, h: s.h }, scene.aim, pal); g.restore(); }
+    }
     // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
     if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();
@@ -1421,6 +1444,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);
     g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
   }
+  if (scene.aim) drawAimWords(g, scene.aim, vp, size, pal);
   if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
   px = null;
   return list.length;
