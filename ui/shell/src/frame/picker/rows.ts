@@ -1,7 +1,7 @@
 // The launcher's command rows (CONTRACT § 2 "Launcher commands", § 3.17): what apps declare in their `launcher` block and what
 // the person made, as palette rows; and what the person's own set-up (aliases, hidden rows) does to a list. Pure.
 import { launcherCommandsOf, type LauncherArgument, type LauncherCommand } from "@mini/types/launcher";
-import type { LauncherOwnCommand, LauncherSettings } from "@mini/types/launcherSettings";
+import type { LauncherBody, LauncherOwnCommand, LauncherSettings, LauncherStep } from "@mini/types/launcherSettings";
 import type { ActionInfo } from "@mini/types";
 import type { Field } from "../../state/schema";
 import type { PaletteItem } from "../../state/rank";
@@ -13,8 +13,10 @@ interface AppLike { id: string; enabled?: boolean; manifest: { name: string; act
 export type LaunchData = { from: "app"; appId: string; appName: string; command: LauncherCommand } | { from: "own"; own: LauncherOwnCommand };
 export const launchOf = (it: PaletteItem | undefined): LaunchData | null => (it?.kind === "launch" ? (it.data as LaunchData) : null);
 
-const OWN_ICON = { ask: "agent", run: "zap", open: "grid", link: "link" } as const;
+const OWN_ICON = { ask: "agent", run: "zap", open: "grid", link: "link", steps: "list" } as const;
 const OWN_SUB = { ask: "Asks the agent", run: "Runs an action", open: "Opens an app", link: "Opens a link" } as const;
+/** What kind of thing a command does, in a word or two. */
+const kindOf = (o: LauncherBody): string => (o.do === "steps" ? `${o.steps.length} steps` : OWN_SUB[o.do]);
 
 export function appCommandRows(apps: readonly AppLike[]): PaletteItem[] {
   return apps.flatMap((a) => (a.enabled === false ? [] : launcherCommandsOf(a.manifest).map((c): PaletteItem => ({
@@ -25,7 +27,7 @@ export function appCommandRows(apps: readonly AppLike[]): PaletteItem[] {
 
 export function ownCommandRows(own: readonly LauncherOwnCommand[]): PaletteItem[] {
   return own.map((o) => ({
-    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${plain(o.madeBy.name)} · ${OWN_SUB[o.do]}` : o.subtitle ?? OWN_SUB[o.do],
+    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${plain(o.madeBy.name)} · ${kindOf(o)}` : o.subtitle ?? kindOf(o),
     keywords: o.keywords, icon: o.icon ?? OWN_ICON[o.do], data: { from: "own", own: o } satisfies LaunchData,
   }));
 }
@@ -80,9 +82,10 @@ export function leadRow<G extends { kind: PaletteItem["kind"]; key?: string; tit
 // ---------------------------------------------------------------- arguments
 
 const INPUT = /\{input\}/g;
-export const ownHasInput = (o: LauncherOwnCommand): boolean => (o.do === "ask" && /\{input\}/.test(o.prompt)) || (o.do === "link" && /\{input\}/.test(o.url));
+export const ownHasInput = (o: LauncherBody): boolean => (o.do === "steps" ? o.steps.some(ownHasInput) : (o.do === "ask" && /\{input\}/.test(o.prompt)) || (o.do === "link" && /\{input\}/.test(o.url)));
 /** `{input}` in a prompt or an address, filled in. In an address it is escaped, so it stays one value there. */
-export function fillInput(o: LauncherOwnCommand, text: string): LauncherOwnCommand {
+export function fillInput<T extends LauncherBody>(o: T, text: string): T {
+  if (o.do === "steps") return { ...o, steps: o.steps.map((s: LauncherStep) => fillInput(s, text)) };
   if (o.do === "ask") return { ...o, prompt: o.prompt.replace(INPUT, () => text) };
   if (o.do === "link") return { ...o, url: o.url.replace(INPUT, () => encodeURIComponent(text)) };
   return o;
@@ -107,9 +110,9 @@ export const plain = (s: string): string => s
   .replace(/\n(?:[^\S\n]*\n){3,}/g, (m) => `\n⟨${m.split("\n").length - 2} empty lines⟩\n`)
   .replace(/[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, (c) => (/[\n\t\u200c\u200d]/.test(c) ? c : `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`));
 
-/** What a command made for the person does, whole, for the step that asks them: nothing of it is cut or hidden. */
-export const ownSentence = (o: LauncherOwnCommand, actions: readonly ActionInfo[]): string => plain(ownWords(o, actions));
-const ownWords = (o: LauncherOwnCommand, actions: readonly ActionInfo[]): string => {
+/** What a command made for the person does, whole, for the step that asks them: nothing of it is cut or hidden. Steps are one per line. */
+export const ownSentence = (o: LauncherBody, actions: readonly ActionInfo[]): string => plain(ownWords(o, actions));
+const ownWords = (o: LauncherBody, actions: readonly ActionInfo[]): string => {
   const given = (v: Record<string, unknown> | undefined) => (v && Object.keys(v).length ? ` with ${JSON.stringify(v)}` : "");
   switch (o.do) {
     case "ask": return `It asks the agent: “${o.prompt}”`;
@@ -119,5 +122,6 @@ const ownWords = (o: LauncherOwnCommand, actions: readonly ActionInfo[]): string
     }
     case "open": return `It opens ${o.app}${o.view ? ` (${o.view})` : ""}${given(o.params)}.`;
     case "link": return `It opens ${o.url}`;
+    case "steps": return `It does ${o.steps.length} things, one after another:\n${o.steps.map((s, i) => `${i + 1}. ${ownWords(s, actions)}`).join("\n")}`;
   }
 };

@@ -47586,7 +47586,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule from a message when you ask"
+          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask"
         },
         {
           "id": "collab.messages",
@@ -50757,14 +50757,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60138,6 +60138,10 @@
               "mine": {
                 "type": "boolean",
                 "description": "Only open tasks assigned to you"
+              },
+              "filter": {
+                "type": "string",
+                "description": "What was chosen in the screen's filter: all, or column: and a column's id"
               }
             }
           },
@@ -60232,7 +60236,8 @@
                   }
                 ]
               }
-            ]
+            ],
+            "fallback": true
           }
         ]
       },
