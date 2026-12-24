@@ -8,9 +8,12 @@ export const ACTIVITY_ASK = 100;
 /** Rows the tile lists. */
 export const ACTIVITY_SHOW = 30;
 
+/** Board looking whether a bot has a task to take, at every change: what a bot then does is a row of its own. */
+const ROUND = "teamboard.personal.work.v1";
+
 /** An action that is not known here is kept: it may have done something. What the person or an agent looked up is kept too. */
 export function shownActivity(rows: readonly ActivityRow[], defs: readonly Pick<ActionDef, "id" | "sideEffect">[]): ActivityRow[] {
-  const reads = new Set(defs.flatMap((d) => (d.sideEffect === "none" ? [d.id] : [])));
+  const reads = new Set([ROUND, ...defs.flatMap((d) => (d.sideEffect === "none" ? [d.id] : []))]);
   return rows.filter((r) => !(r.actorKind === "app" && r.result === "ok" && r.action !== undefined && reads.has(r.action))).slice(0, ACTIVITY_SHOW);
 }
 

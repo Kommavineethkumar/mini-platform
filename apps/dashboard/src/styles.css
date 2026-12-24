@@ -629,9 +629,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .wu-tomorrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .wu-tomorrow > :first-child { flex: 1 1 260px; min-width: 0; }
 .wu-again { display: inline-flex; }
-.wu-end { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.wu-end { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-inline-start: auto; }
 /* A line with something to press beside it: the task's words give way first, and what went wrong goes under them. */
-.wu-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); }
+.wu-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); padding-block: var(--sp-05); }
 .wu-row .wu-line { flex: 1 1 0; width: auto; margin-inline-end: 0; }
 .wu-row[data-moved] .wu-line-t { color: var(--muted); }
 .wu-row > .mini-linkbtn { margin-inline-end: var(--sp-2); }

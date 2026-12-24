@@ -80,7 +80,7 @@ function Row({ r, close, can, day, busy, now, go, follow }: { r: TaskRow; can: b
         <LinkButton disabled={busy} label={`Undo, and move \u201c${task.title}\u201d back`} onClick={() => { follow(task.id); void close.undo(task.id); }}>{move.problem ? "Try again" : "Undo"}</LinkButton>
         {r.planned && <LinkButton label={`Plan again: \u201c${task.title}\u201d in Schedule`} onClick={() => go(planAgain(task, r.planned as Planned, Date.now()))}>Plan again</LinkButton>}
       </> : (r.due || working) && can && (
-        <Button size="sm" kind="ghost" class="wu-act" disabled={busy} busy={working} label={`${day}: move \u201c${task.title}\u201d on Board`} onClick={() => { follow(task.id); void close.move(task); }}>{working ? "Moving…" : day}</Button>
+        <Button size="sm" class="wu-act" title={`Move it to ${dateWords(nextWorkingDay(now))} on Board`} disabled={busy} busy={working} label={`${day}: move \u201c${task.title}\u201d on Board`} onClick={() => { follow(task.id); void close.move(task); }}>{working ? "Moving…" : day}</Button>
       )}
       {said && <p class="wu-said" role={isAlert(move) ? "alert" : undefined}>{said}</p>}
     </li>
@@ -93,7 +93,7 @@ function Passed({ task, planned, now, go }: { task: DueTask; planned: Planned; n
   return (
     <li class="wu-row" data-task={task.id}>
       <Line text={task.title} note="Planned today" icon="cal" onClick={() => go(openTask(task.id))} />
-      <Button size="sm" kind="ghost" class="wu-act" label={`Plan again: \u201c${task.title}\u201d`} title={`Opens Schedule's form at the same time on ${dateWords(nextWorkingDay(now))}. Nothing is saved until you save it there.`} onClick={() => go(planAgain(task, planned, Date.now()))}>Plan again</Button>
+      <Button size="sm" class="wu-act" label={`Plan again: \u201c${task.title}\u201d`} title={`Opens Schedule's form at the same time on ${dateWords(nextWorkingDay(now))}. Nothing is saved until you save it there.`} onClick={() => go(planAgain(task, planned, Date.now()))}>Plan again</Button>
     </li>
   );
 }

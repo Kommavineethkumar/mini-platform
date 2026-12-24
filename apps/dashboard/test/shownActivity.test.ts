@@ -7,7 +7,7 @@ const DEFS = [{ id: "board.list", sideEffect: "none" as const }, { id: "board.ad
 
 describe("what Recent activity lists", () => {
   it("leaves out what an app looked up for itself, and keeps what was done", () => {
-    expect(shownActivity([row("board.list"), row("board.add"), row(undefined), row("gone.app.read")], DEFS).map((r) => r.id)).toEqual(["board.add", "none", "gone.app.read"]);
+    expect(shownActivity([row("board.list"), row("board.add"), row(undefined), row("gone.app.read"), row("teamboard.personal.work.v1")], DEFS).map((r) => r.id)).toEqual(["board.add", "none", "gone.app.read"]);
   });
   it("keeps a look-up that failed, and one by the person or an agent", () => {
     const rows = [row("board.list", { id: "failed", result: "error" }), row("board.list", { id: "me", actorKind: "user" }), row("board.list", { id: "agent", actorKind: "agent" })];
