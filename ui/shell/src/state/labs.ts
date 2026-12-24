@@ -79,6 +79,7 @@ export type LabId =
   | "listnotes"
   | "speakernotes"
   | "boardtime"
+  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -396,6 +397,10 @@ export type LabId =
   | "fillhours"
   | "pdfreviewmarks"
   | "teammarks"
+  | "phonepresent"
+  | "passon"
+  | "readto"
+  | "papertag"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -443,7 +448,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1086,6 +1091,13 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, right-click a sticky note: Plan time; Schedule, in an event: Open its board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTime" },
   },
+  {
+    id: "boardthings",
+    name: "Cards from your other apps",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu or a right-click on the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
+  },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
     id: "porthole",
@@ -1309,7 +1321,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, and see who says it looks good or needs changes.",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, see who says it looks good or needs changes, and make a task of a comment.",
     where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
@@ -1319,6 +1331,34 @@ export const LABS: readonly Lab[] = [
     sentence: "Share the passages you highlight in a PDF, and your notes, with teammates who have the same file. You see each other's on the page and in the reading view, and can reply.",
     where: "Reader, with a PDF open in a team workspace: More, \"Share highlights with …\"",
     switch: { kind: "app", app: READER_APP, key: "labsTeamMarks" },
+  },
+  {
+    id: "phonepresent",
+    name: "Present from your phone",
+    sentence: "While you present a PDF, your paired phone turns the pages and shows your own notes for the one on screen. It can also turn the screen black.",
+    where: "Reader, More › More… › Present, with a phone paired in Remote",
+    switch: { kind: "app", app: READER_APP, key: "labsPhonePresent" },
+  },
+  {
+    id: "passon",
+    name: "Turn words into a task, event or card",
+    sentence: "Select words in a PDF and add them to Board, Schedule or Flashcards. The page keeps a pen mark round them, and a note in the margin says where the task or event stands now.",
+    where: "Reader, with a PDF of your workspace open: select some words",
+    switch: { kind: "app", app: READER_APP, key: "labsPassOn" },
+  },
+  {
+    id: "readto",
+    name: "Read to here",
+    sentence: "Pull a ribbon down to where you will stop in a long PDF, by chapters and minutes. Then start, or set a time aside for it on your Schedule. The ribbon shows what is left, and a line on the page marks your stop.",
+    where: "Reader, with a PDF of five pages or more open: the ribbon at the top right, or More › Read to here…",
+    switch: { kind: "app", app: READER_APP, key: "labsReadTo" },
+  },
+  {
+    id: "papertag",
+    name: "Put a PDF where it belongs",
+    sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
+    where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
+    switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
   },
   {
     id: "fillsign",
@@ -2524,6 +2564,13 @@ export const LABS: readonly Lab[] = [
     sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
     where: "Schedule, on the card of the meeting that is on, in Up next",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
+  },
+  {
+    id: "nextSteps",
+    name: "Your next steps",
+    sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
+    where: "Schedule, More, \"Your next steps…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
   },
   {
     id: "todos",

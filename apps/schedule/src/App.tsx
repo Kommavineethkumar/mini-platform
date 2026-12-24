@@ -38,6 +38,8 @@ import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
 import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDialog";
 import { WeekWentDialog } from "./WeekWentDialog";
+import { nextSteps, stepsSaid } from "./nextSteps";
+import { NextStepsDialog } from "./NextStepsDialog";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
@@ -89,7 +91,7 @@ import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
-import { eventBack, eventText, onDay } from "./sendOut";
+import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { PastePlan } from "./PastePlan";
 import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
@@ -386,6 +388,7 @@ export function App() {
   const [dateMenu, setDateMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** "Where the week went" (Labs): its dialog is open. */
   const [wentOpen, setWentOpen] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
@@ -493,6 +496,7 @@ export function App() {
       setSharing(false);
       setRepeating(false);
       setWentOpen(false);
+      setStepsOpen(false);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
@@ -970,8 +974,8 @@ export function App() {
   const takeBrought = useRef<(file: File) => unknown>(() => false);
   takeBrought.current = () => false;
   useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
-  // An app takes back the event it just added (askedEvent.ts): bound the same way.
-  const undoer = useRef<((input: unknown, app: string) => Promise<UndoAnswer | null>) | null>(null);
+  // An app, or the person, takes back the event just added (askedEvent.ts): bound the same way.
+  const undoer = useRef<((input: unknown, app: string | null) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));
@@ -1318,6 +1322,11 @@ export function App() {
     try {
       await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, day) } });
     } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
+  };
+
+  /** "Add to a task…": Board asks which task. Mini itself says when no app takes it, so only a send that broke is said here. */
+  const eventOnTask = async (s: Stored, title: string, day: string) => {
+    try { await mini.intents.send(eventToTask(title, s.id, day)); } catch (e) { toast(`Could not add the event to a task: ${explain(e)}`, true); }
   };
 
   /** Says what a change did, with Undo, in the shell's own message; `spokenOnly` is for a host without them. */
@@ -2057,7 +2066,9 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
-  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown;
+  // "Your next steps" (Labs, nextSteps.ts): from the agendas of this schedule, so there is none without them.
+  const stepsShown = labs.nextSteps && talk.state !== "off";
+  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2204,7 +2215,7 @@ export function App() {
   const theirs = asking && stored.find((s) => !s.private && s.id === asking.on.eventId)?.value;
   const toTalkAbout = whoIsComing && meeting && theirs && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
     title={theirs.title} people={[theirs.host, ...theirs.attendees]} known={known} now={now}
-    openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
+    ticksSteps={labs.nextSteps} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
   // Who leads it, between the two.
@@ -2354,8 +2365,9 @@ export function App() {
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown) && <>
+          {(offersBusy || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
+            {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="clock" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
@@ -2593,6 +2605,13 @@ export function App() {
       {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes} onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
+      {stepsOpen && stepsShown && (
+        <NextStepsDialog talk={talk} me={me} now={now} onClose={() => setStepsOpen(false)}
+          onOpenEvent={(s) => { setStepsOpen(false);
+            const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event), at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
+            if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
+          }} />
+      )}
       {wentOpen && wentShown && (
         <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
@@ -2682,7 +2701,7 @@ export function App() {
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
           doing={doingFor(editing, open.at, open.day)}
-          onSend={(value) => void sendEvent(editing, value, open.day)}
+          onSend={(value) => void sendEvent(editing, value, open.day)} onToTask={(value) => void eventOnTask(editing, value.title, open.day)}
           alsoThen={askingWho?.mine?.answer === "no" ? undefined : alsoThen(editing.private)}
           onClose={() => setOpen(null)}
         />
