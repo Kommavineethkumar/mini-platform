@@ -9,3 +9,4 @@ export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./chang
 export { goToProblem, showProblems } from "./problems/problemsField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
+export { toggleLink, toggleMark } from "./textMarks";
