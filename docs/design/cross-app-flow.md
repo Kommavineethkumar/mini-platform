@@ -94,9 +94,27 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | "Save table to Notes" under a table in Reader mode (`ui/ReaderTableActions.tsx`, through `highlightsToNotes`) | `{ capture: { url, title, selection, quoted: true, kind: "clip", app, prefer }, kinFrom?, kinPage? }`, `selection` the table as Markdown (whole rows, up to 20,000 characters), `url` without session or campaign fields; saved only when the person presses Save in Notes' sheet | `dev.mini.notes`, view `capture` | the button is not shown, and `highlightsToNotes` refuses | `ui/ReaderSource.ui.test.tsx` |
 | The right-click menu on words selected in Reader mode (`ui/ReaderSelectionMenu.tsx`) | "Ask the agent about the selection" and "Save selection to Notes" are `sharePageAction` as above, with Reader's words | the Agent, Notes | neither row is shown, and `sharePageAction` refuses | `ui/ReaderSource.ui.test.tsx`, `integrations.private.test.ts` |
 | Opening a finished PDF in Reader (`core/downloads.ts` `downloadOpenData`, intent `open.file`) | `{ path, mime, kinFrom?, source? }`, `source` exactly `{ kind: "page", url }`: the file's own address, else the page it was found on, through `sourceUrl` (no user name, session or campaign field, fragment) | the app the person opens PDFs with | neither `kinFrom` nor `source` for a private download | `core/downloads.test.ts` |
+| "Add as a task…" in a how-to guide (Labs, `labsGuide`: `guide/TaskDialog.tsx`, `guide/live.ts` `addAsTask`, `guide/out.ts` `taskNotes`) | `create.task` `{ title, notes }`: the title as the person left it (at most 200 characters), and `notes` as the page's title and address (`guideAddress`: no user name, query or fragment, and only the site when the path looks like it names somebody), then one `- [ ] …` line for each step, and, when they left "Add the pictures" on, where Files keeps each picture. The pictures themselves go to Files on this computer (`files.picture.keep.v1`) | the app the person picks for a task, Board among them; in a team workspace everyone who sees that board | a guide cannot be begun in a private or an agent tab, and one being made ends when its tab becomes either (`canLassoRegion`, `tick`), before anything is asked of the page | `guide/live.test.ts`, `guide/out.test.ts`, `guide/guide.ui.test.tsx` |
 
 "Copy with source", "Copy link to this passage", "Copy table" and the Highlights rail's copies put the page's title and cleaned address on the
 clipboard. That is the person's own copy, not a hand-off, so a private tab offers it too.
+
+### A how-to guide as a task
+
+"Add as a task…" is in the guide editor's "More ways to keep it" menu. It opens a dialog with all that would go: the title, the page, the
+steps as the ticks they will be, and whether the pictures go to Files. Nothing goes before "Add task". The task takes the road "Mark up a
+page" uses (`create.task`), and says the same when it is waiting, refused or not confirmed.
+
+- **Steps.** Board reads steps from the notes (`apps/teamboard/src/steps.ts`). A page's words are made one line, so they cannot begin
+  another step, a heading or a code block. The words that lead somewhere keep their address beside them in brackets.
+- **Pictures.** A board holds words only. Each picture is kept in Files on this computer, once for a note and a task alike, and
+  `Picture: <path> in Files` stands further in under its step, so Board moves and removes the two together. Teammates see the words and
+  not the pictures, and the dialog says so.
+- **Room.** Board takes 10,000 characters of notes. A longer guide goes without the pictures' places, which the dialog says beforehand.
+  When the words alone are too long, it offers Save to Notes. No step is cut or left out for room.
+- **Meanwhile.** Another press does nothing while one is on its way. When the workspace or project changed since the dialog said who sees
+  the board, nothing is sent: it says it anew. An answer that comes after the guide was dropped changes nothing in the next one.
+- **After.** "Open the task" shows when Board made it and named it, and opens it only in the workspace and project it was made in.
 
 ### Coming in: a page at a passage
 
