@@ -8,7 +8,10 @@ import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import { type List, type Mark, MARK_WORDS, NO_SIDES, parseList } from "./paste";
 
 /** What is typed and not added yet. It outlives the screen, so going back to look at a deck loses nothing. */
-export interface Draft { deck: string; name: string; front: string; back: string; list: string; both: boolean }
+export interface Draft {
+  deck: string; name: string; front: string; back: string; list: string; both: boolean;
+  /** The text another app handed over, as it came. */ sent?: string;
+}
 export const EMPTY_DRAFT: Draft = { deck: "", name: "", front: "", back: "", list: "", both: false };
 
 const NEW_DECK = "new";
@@ -33,8 +36,9 @@ export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck
   const chosen = decks.find((x) => x.id === deck);
   const making = !chosen;
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
-  // The first empty field takes the focus: the name of a new deck, else the front or the list.
-  useEffect(() => { focusField(form.current, 0); }, [how]);
+  // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
+  // with a text from another app is not in sight yet.
+  useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, 0)); return () => cancelAnimationFrame(frame); }, [how]);
 
   useEscape(onBack);
 
@@ -107,7 +111,7 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
     }
     setMissing(null);
     await add([pair], (r) => {
-      set({ front: "", back: "" });
+      set({ front: "", back: "", sent: undefined });
       if (r.added) { setRecent((list) => [{ ...pair, undo: r.undo }, ...list].slice(0, 5)); setCount((n) => n + r.added); }
       setSaid(r.added ? "" : `${r.deck.name} already has this card, so it was not added again.`);
       setTurn((n) => n + 1);
@@ -121,8 +125,9 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   }
   return (
     <>
+      {d.sent && !d.list && d.back.trim() && <p class="muted" role="status">{`The text you sent is on the back. Write a question or a word for it on the front.${tidy(d.back).length > TEXT_MAX ? ` It is long for a card: keep the part to learn, up to ${grouped(TEXT_MAX)} characters.` : ""}`}</p>}
       <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
-      <SideField label="Back" value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
+      <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
       <BothWays on={d.both} set={set} />
       <div class="do">
         <BusyButton kind="primary" busy={busy} onClick={save}>Add card</BusyButton>

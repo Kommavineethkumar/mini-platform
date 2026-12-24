@@ -103,7 +103,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 @media (max-width: 460px) {
   .flashcards:has(.answers) { --toast-bottom: 144px; }
   .answers { grid-template-columns: repeat(2, 1fr); }
-  .hint-keys { display: none; }
+  :is(.hint-keys, .wide) { display: none; }
   .due-now .btn { flex: 1 1 100%; }
   .list-head > div { flex: 1 1 100%; max-width: none; }
   .top h1 { font-size: var(--fs-lg); }
