@@ -191,7 +191,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben typed with no connection is th
     await until("his words", () => again.bar().includes("You wrote something here before, and it did not reach your team."), 15_000);
     expect(again.body()).toBe(`// Ben\n${TEXT}`);
     expect(asha.body()).toBe(again.body());
-    const key = await until("the words, kept until he takes them", async () => { const k = await again.mini.kv.list("mini.editor.together.words.v1:"); return k.length === 1 && k[0]; });
+    const key = await until("the words, kept until he takes them", async () => { const k = await again.mini.kv.list("mini.editor.together.words.v1:"); return k.length === 1 ? k[0] : undefined; });
     expect(await again.mini.kv.get(key)).toMatchObject({ name: FILE, owner: "Asha", aside: expect.stringContaining("// on the train") });
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
 }, 90_000);
