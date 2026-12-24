@@ -27,6 +27,9 @@ function ScopedMyRequests() {
   const org = bare(s.org.id);
   const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params?.tab === "handoffs" ? "handoffs" : "all");
   useEffect(() => { if (s.nav.params?.tab === "handoffs") setTab("handoffs"); }, [s.nav.params]);
+  // In a narrow pane the tabs scroll: one opened by a link is brought into sight.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
   const offered = useWaiting().offers.waiting.length;
   const [filter, setFilter] = useState<SubmissionFilter>("all");
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
@@ -57,7 +60,7 @@ function ScopedMyRequests() {
   return (
     <Page>
       <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
-      <div class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
+      <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
       <Panel shows={tab}>
       {tab === "all" ? (

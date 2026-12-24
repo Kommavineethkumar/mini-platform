@@ -232,7 +232,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
         <div class="pt-need-body">
-          <b>{words.who}</b> {words.action} <b>{item.title}</b>
+          <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{item.title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {(item.kind === "task" || item.kind === "message") && <p>{readable(item.body, namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
