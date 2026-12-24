@@ -109,6 +109,9 @@ export function projectParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.project === "string" && PROJECT.test(p.project) ? p.project : null;
 }
 
+/** `{ start: true }` in the view params: a new view of Builder that opens on Start. */
+export const startParam = (params: unknown): boolean => { const p = rec(params); return !!p && !(HANDOFF_KEY in p) && p.start === true; };
+
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
 export function readSeen(stored: unknown): string[] {
   return Array.isArray(stored) ? stored.filter((s): s is string => typeof s === "string" && ID.test(s)).slice(-HANDOFF_SEEN_MAX) : [];

@@ -17,6 +17,11 @@ export interface MoreScope {
    * on a board (Canvas). A page made in the visual editor is never an html app, so this and "Edit the page" never both show.
    */
   send?: boolean;
+  /**
+   * The draft is an app made by describing it. "About this app" answers what the studio's widget, readiness, access and export
+   * panes did for it, so those are not listed; the panes stay reachable from Code.
+   */
+  app?: boolean;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -28,7 +33,7 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about";
 export interface MoreRow { label: string; to: MoreTarget; dev?: true }
 
 /**
@@ -37,6 +42,17 @@ export interface MoreRow { label: string; to: MoreTarget; dev?: true }
  */
 export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.empty) return [{ label: "Keyboard shortcuts", to: "keys" }];
+  if (scope.app) {
+    const rows: (MoreRow | false)[] = [
+      { label: "About this app", to: "about" },
+      scope.org && { label: "Share with my team", to: "workshop" },
+      scope.send === true && { label: "Send to…", to: "send" },
+      { label: "Keyboard shortcuts", to: "keys" },
+      { label: "Code", to: "code", dev: true },
+      { label: "Export the project", to: "ship", dev: true },
+    ];
+    return rows.filter((r): r is MoreRow => r !== false);
+  }
   const rows: (MoreRow | false)[] = [
     scope.visual && { label: "Edit the page", to: "visual" },
     { label: "Home widget", to: "widget" },
