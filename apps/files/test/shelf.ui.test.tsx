@@ -263,7 +263,7 @@ it("says that a file is still shared when Shared files was closed before it coul
   await mount({ scope: { role: "owner" } });
   await bens("Agenda.md", "# Agenda");
   await openShelf(); await pick("Agenda.md");
-  await press(button(pane(), "Stop sharing…")); await settle();
+  await paneRow("Stop sharing…"); await settle();
   await act(() => {
     button(document.body.querySelector(".mini-dialog"), "Stop sharing")?.click();
     amy.setScope({ capabilities: { canRead: true, canWrite: false, canArrange: false } });
