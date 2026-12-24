@@ -307,6 +307,23 @@ it("a chat deleted in one window leaves the other windows too, and what was just
   expect([...a.kv.keys()].filter((k) => k.includes(a.id) && !k.startsWith("ui:lastConversation"))).toEqual([]);
 });
 
+it("what was just typed in a chat deleted in another window goes on in a new chat, also while Undo can bring the chat back", async () => {
+  const a = await chat();
+  const b = await view(a.kv);
+  await b.c.open(a.id);
+  b.c.saveDraft(a.id, "and one more thing");
+  await a.c.deleteChat(a.id);
+  await wait(500);
+  expect(b.c.state.convs).toEqual([]);
+  expect(b.c.state.conv).toBeUndefined();
+  expect(b.c.state.info).toContain("deleted in another window");
+  expect(b.c.state.leaving?.map((x) => x.id)).toEqual([a.id]);
+  expect(await b.c.draftOf(undefined)).toBe("and one more thing");
+  await b.c.undoDelete(a.id);
+  expect(b.c.state.convs.map((x) => x.id)).toEqual([a.id]);
+  expect(await b.c.draftOf(undefined)).toBe("and one more thing");
+});
+
 it("words typed a while ago in a chat deleted elsewhere are kept beside those a new chat already has", async () => {
   const a = await chat();
   const b = await view(a.kv);
