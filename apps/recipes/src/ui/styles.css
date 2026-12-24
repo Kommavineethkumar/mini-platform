@@ -416,3 +416,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pr-step:is([data-does="external"], [data-does="destructive"], [data-does="unknown"], [data-does="missing"]) :is(.pr-head > :first-child, .rf-does) { color: var(--warn-ink); }
 .rf-drop { position: absolute; z-index: 2; /* style-ok: above the gallery, below sheets and popovers */ inset: var(--sp-2); display: flex; align-items: center; justify-content: center; gap: var(--sp-2); border: 2px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ground) 86%, transparent); color: var(--ink); font-weight: var(--fw-medium); pointer-events: none; }
 @media (forced-colors: active) { .rf-drop { border-color: Highlight; background: Canvas; } }
+
+/* Labs: ideas from what you repeat (ui/Ideas.tsx). */
+.ri { display: flex; flex-direction: column; min-width: 0; }
+.ri-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; min-width: 0; }
+.ri-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); }
+.ri-what { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.ri-line { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.ri-about { margin: 0; padding: var(--sp-1) 0; }
+.ri-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.ri-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ri-intro ul { margin: 0; padding-left: var(--sp-4); }
