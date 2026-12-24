@@ -116,7 +116,7 @@ try {
   });
 
   await check("note: saved to Notes without leaving home", async () => {
-    await menu.getByRole("button", { name: "Back" }).click();
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
     await menu.getByRole("radio", { name: "Note" }).click();
     await box().fill("Call the printer");
     await box().press("Enter");
@@ -155,6 +155,26 @@ try {
     await until(async () => /^Paused/.test((await menu.locator(".mb-line").textContent()) ?? ""), "paused");
     assert.equal(await view(), "panel");
     await menu.locator(".mb-tile", { hasText: "Pause work" }).click();
+  });
+
+  await check("pick up: a recent chat goes on in the window, in the same chat", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    if (await menu.locator(".mb-row.is-held").count()) {
+      await menu.locator(".mb-row.is-held").click();
+      await menu.getByRole("button", { name: "New chat" }).click();
+    }
+    const row = menu.locator('[aria-label="Pick up where you left off"] .mb-row').first();
+    await row.waitFor({ timeout: 10000 });
+    await row.click();
+    await menu.locator(".mb-head.is-chat").waitFor({ timeout: 10000 });
+    assert.match(await menu.locator(".mb-chat").textContent(), /Hello there/);
+    await shot("menubar-pick-up");
+    const before = await answers().count();
+    await box().fill("Still with me?");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === before + 1, "an answer in the chat that was picked up", 30000);
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
+    assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });
 
   await check("size: the window asks to be as tall as each view", async () => {
