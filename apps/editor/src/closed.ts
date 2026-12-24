@@ -1,7 +1,8 @@
 // The files closed in this Editor, newest last, so one closed by mistake comes back where it was: its place in the row of
 // tabs, its line, and the edits given up with "Don't save". Kept in this frame's memory only and never stored, so the text
 // goes when the Editor does; another workspace starts with none. Pure.
-import type { Lang } from "./paths";
+import { movedPath } from "./kinMoves";
+import { basename, type Lang } from "./paths";
 
 export interface ClosedFile {
   id: number;
@@ -46,6 +47,11 @@ export class ClosedFiles {
     const file = this.get(id);
     if (file) this.list = this.list.filter((f) => f !== file);
     return file;
+  }
+
+  /** A file or folder was renamed: what was closed in it is reopened from its new place. */
+  moved(from: string, to: string): void {
+    this.list = this.list.map((f) => { const path = movedPath(f.path, from, to); return path === null ? f : { ...f, path, name: basename(path) }; });
   }
 
   clear(): void { this.list = []; }

@@ -568,7 +568,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Find in files and compare with checkpoints through the Files app, and ask the agent about selected code"
+      "reason": "Find in files, rename and compare with checkpoints through the Files app, and ask the agent about selected code"
     },
     {
       "id": "storage.kv",

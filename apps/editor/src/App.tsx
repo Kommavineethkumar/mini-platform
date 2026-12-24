@@ -40,7 +40,9 @@ import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
-import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
+import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
+import { moveKeys, moveSet, renameProblem } from "./rename";
+import { RenameDialog } from "./RenameDialog";
 import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
 import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
@@ -167,6 +169,8 @@ const wholeNumber = (v: unknown): number | undefined => { const n = typeof v ===
 const WALK_TTL_MS = 30_000;
 /** The button on the line that says a file was closed without saving; the shell sends it back as `toast.action`. */
 const BRING_BACK = "Bring back";
+/** The same, on the line that says a file was renamed. */
+const UNDO_RENAME = "Undo";
 /** How many recent files the welcome screen lists. */
 const WELCOME_RECENT = 5;
 /** Selections longer than this (in UTF-16 units) show their length only. */
@@ -288,6 +292,9 @@ export function App() {
   const crlf = useRef(new Set<string>());
   const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
+  /** The file or folder being renamed (RenameDialog.tsx), whether Files is still at it, and the last rename, for Undo. */
+  const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean } | null>(null);
+  const renameBusy = useRef(false), lastRename = useRef<{ from: string; to: string } | null>(null), rowAfter = useRef<string | null>(null);
   /** Files closed here, to bring back (closed.ts), and the one whose edits the last "closed without saving" line offers. */
   const closed = useRef(new ClosedFiles()), dropped = useRef<number | null>(null);
   const activeRef = useRef<string | null>(null);
@@ -825,6 +832,8 @@ export function App() {
     // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
     const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
     if (!p || !t || t.kind !== "text" || !doc) return false;
+    // A write under the old name while Files renames the file would make a second one.
+    if (renameBusy.current) { if (!auto) mini.ui.toast("Wait for the rename to finish, then save"); return false; }
     if (auto) {
       const base = saved.current.get(p);
       const edited = t.dirty || !base || !doc.eq(base);
@@ -1115,6 +1124,111 @@ export function App() {
       }
     }
   };
+
+  /** Start renaming a file (open or not) or a folder. A snippet with no file yet is named by saving it. */
+  const openRename = (path: string, folder = false, fromList = false) => {
+    if (renameBusy.current || path.startsWith("draft:") || tabsRef.current.some((t) => t.path === path && t.unavailable)) return;
+    if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be renamed until access comes back`); return; }
+    setRenaming({ path, folder, fromList });
+  };
+
+  /** Everything the Editor holds for `from`, or for the files in it, goes to the same place under `to`: tabs, edits not saved, Undo, the tree. */
+  const moveOpen = (from: string, to: string) => {
+    stash();
+    const ws = wsRef.current, core = loadedEditorCore();
+    const before = tabsRef.current;
+    const next = before.map((t): Tab => { const path = t.draft ? null : movedPath(t.path, from, to); return path === null ? t : { ...t, path, name: basename(path), lang: langOf(basename(path)) }; });
+    before.forEach((t, i) => {
+      const now = next[i];
+      if (!now || now === t) return;
+      saver.discard(ws, t.path); store.created(ws, now.path);
+      changes.renamed(t.path, now.path); grid.renamed(t.path, now.path); two.renamed(t.path, now.path);
+      seamFollow.current.rename(t.path, now.path); fileRefs.current.rename(t.path, now.path);
+      if (crlf.current.delete(t.path)) crlf.current.add(now.path);
+      if (autoFailed.current.delete(t.path)) autoFailed.current.add(now.path);
+    });
+    moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
+    closed.current.moved(from, to);
+    tabsRef.current = next; setTabs(next);
+    const front = activeRef.current === null ? null : movedPath(activeRef.current, from, to);
+    if (front !== null) {
+      activeRef.current = front; setActive(front); setParts(null); setError(null); setSaveFail(null);
+      if (ghostRef.current) setGhost({ ...ghostRef.current, path: movedPath(ghostRef.current.path, from, to) ?? ghostRef.current.path });
+    }
+    const seq = contextSeq.current;
+    before.forEach((t, i) => {
+      const now = next[i];
+      if (!core || !now || now === t || now.kind !== "text") return;
+      // Another ending can be another language, and prose wraps where code does not.
+      void loadLang(now.lang).then((ext) => {
+        const st = live(seq) ? stateOf(now.path) : undefined;
+        if (!st) return;
+        const effects = [core.langCompartment.reconfigure(ext ?? []), core.wrapCompartment.reconfigure(core.wrapExtension(wrapLinesOn() || wrapsLines(now.path)))];
+        if (activeRef.current === now.path && view.current) view.current.dispatch({ effects });
+        else states.current.set(now.path, st.update({ effects }).state);
+      });
+      if (isEdited(now.path)) { saver.schedule(ws, now.path, () => draftSource(ws, now.path)); if (autosaveOn()) autosaver.touch(now.path); }
+    });
+    expandedRef.current = moveSet(expandedRef.current, from, to); setExpanded(expandedRef.current);
+    setSelectedDir((dir) => movedPath(dir, from, to) ?? dir);
+    setDirs((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => movedPath(dir, from, to) === null)));
+    refreshTree();
+    void recentFiles.moved(ws, from, to);
+    void followMove({ workspace: ws, from, to }).then(() => act.current.refreshPlaces()).catch(() => {});
+  };
+
+  /** Rename through Files, then follow. Answers why it did not work, or null. */
+  const renameTo = async (from: string, typed: string): Promise<string | null> => {
+    const name = typed.trim(), to = join(dirname(from), name), seq = contextSeq.current;
+    const refused = name === basename(from) ? null : renameProblem(typed) ?? nameRefused(to);
+    if (refused) return refused;
+    if (to === from) return null;
+    gridLink.commit();
+    const within = tabsRef.current.filter((t) => movedPath(t.path, from, to) !== null);
+    if (renameBusy.current || savingCopy.current || within.some((t) => saves.current.has(t.path))) return "The Editor is still saving. Try again in a moment.";
+    if (tabsRef.current.some((t) => movedPath(t.path, to, "") !== null)) return `${name} is open in another tab. Close that one first.`;
+    renameBusy.current = true;
+    for (const t of within) autosaver.cancel(t.path);
+    try {
+      const out = await mini.call<{ path?: unknown; from?: unknown }>("files.rename.v1", { path: from, name });
+      if (!live(seq)) return null;
+      if (out?.from !== from || out.path !== to) return "The rename could not be confirmed. Refresh the files before you try again.";
+    } catch (e) {
+      return live(seq) ? `Could not rename ${basename(from)}: ${explain(e)}` : null;
+    } finally {
+      renameBusy.current = false;
+      if (live(seq) && autosaveOn()) for (const t of within) if (isEdited(t.path)) autosaver.touch(t.path);
+    }
+    moveOpen(from, to);
+    return null;
+  };
+  const finishRename = async (from: string, typed: string): Promise<string | null> => {
+    const seq = contextSeq.current, to = join(dirname(from), typed.trim());
+    const why = await renameTo(from, typed);
+    if (why || !live(seq)) return why;
+    setRenaming(null);
+    if (to === from) return null;
+    // The row it was asked from goes away with the old name: the keyboard goes to the new one.
+    if (renaming?.fromList) rowAfter.current = to;
+    lastRename.current = { from, to };
+    mini.ui.toast(`Renamed to ${basename(to)}`, UNDO_RENAME);
+    return null;
+  };
+  const undoRename = async (): Promise<void> => {
+    const last = lastRename.current;
+    lastRename.current = null;
+    if (!last) return;
+    const why = await renameTo(last.to, basename(last.from));
+    if (why) setError(why); else mini.ui.toast(`Renamed back to ${basename(last.from)}`);
+  };
+  useEffect(() => {
+    const row = rowAfter.current && rootRef.current?.querySelector<HTMLElement>(`.trow[data-path="${CSS.escape(rowAfter.current)}"]`);
+    if (!row) return;
+    rowAfter.current = null;
+    // Closing the dialog may have left the keyboard on the page or on a row next to the old one; anywhere else it stays.
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest(".tree")) row.focus();
+  }, [dirs]);
 
   const closeSaveAs = (token: symbol) => {
     if (!savingCopy.current && activeSaveAs.current?.token === token) setSaveAs(null);
@@ -1670,8 +1784,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed });
-  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed };
+  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
+  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -1923,7 +2037,7 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); closed.current.clear(); dropped.current = null; setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); changes.clear(); closed.current.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
@@ -1945,6 +2059,7 @@ export function App() {
     });
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => {
+      if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_RENAME) void act.current.undoRename();
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
       if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args);
     });
@@ -1963,6 +2078,13 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       // Format document: Alt+Shift+F (by the key's place, since Option changes the letter it types on a Mac).
       if (!mod && e.altKey && e.shiftKey && (e.code === "KeyF" || (!e.code && k === "f"))) { e.preventDefault(); formatDocument(); return; }
+      if (e.key === "F2" && !mod && !e.altKey && !e.shiftKey && !document.querySelector('[aria-modal="true"]')) {
+        // The file or folder the keyboard is on in the list or the row of tabs, else the one in front.
+        const row = e.target instanceof Element ? e.target.closest<HTMLElement>(".trow[data-path], .tab[data-tab]") : null;
+        const path = row?.dataset.path ?? row?.dataset.tab ?? activeRef.current;
+        if (path) { e.preventDefault(); act.current.openRename(path, row?.hasAttribute("aria-expanded"), !!row?.dataset.path); }
+        return;
+      }
       if (!mod || e.altKey) return;
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
@@ -2431,7 +2553,7 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
-      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} onOpen={onTreeOpen} onCloseTab={closeTab} onClose={fileMenu.close} />}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} onOpen={onTreeOpen} onRename={openRename} onCloseTab={closeTab} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
@@ -2451,6 +2573,7 @@ export function App() {
           {two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {lastClosed && <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} onClick={() => { setMoreMenu(null); void reopenClosed(lastClosed.id); }}>Reopen {lastClosed.name}</MenuItem>}
+          {tab && !tab.draft && !tab.unavailable && <MenuItem icon="edit" shortcut="F2" onClick={() => { setMoreMenu(null); openRename(tab.path); }}>Rename file</MenuItem>}
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
@@ -2474,6 +2597,7 @@ export function App() {
           {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
+      {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
         <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
