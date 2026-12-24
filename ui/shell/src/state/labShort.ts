@@ -320,7 +320,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
   outline: "See a long note's headings beside it, and jump to any of them.",
   // Files
-  filepreviews: "See pictures and laid-out Markdown pages right in Files.",
+  filepreviews: "Find a picture by how it looks, not by its name.",
   filetables: "Sort and filter a CSV file, and see the total of each column.",
   pickseveral: "Tick several files, then move, copy, rename or remove them together.",
   filespace: "See which folders and files are biggest, and files kept twice.",

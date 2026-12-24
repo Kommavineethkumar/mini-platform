@@ -164,8 +164,8 @@
     {
       "key": "labsPreviews",
       "type": "boolean",
-      "title": "Labs: See files, not just names",
-      "description": "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes. Off by default; also in Settings › Labs.",
+      "title": "Labs: See a folder's pictures as a grid",
+      "description": "A folder that holds pictures can show them as a grid, so you find one by how it looks. Press a picture to see it larger. Nothing in your files changes. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -135,7 +135,6 @@ it("leaves focus in the list when unsaved edits come back with the file it moves
 });
 
 it("lets Tab reach a Markdown page and its text, so the arrow keys can scroll them", async () => {
-  sdk.settings = { labsPreviews: true };
   await mount({ "a.md": "# One\n\nWords" });
   await opened("a.md");
   await vi.waitFor(() => expect(root.querySelector<HTMLElement>(".pv-scroll")?.tabIndex).toBe(0));
@@ -203,8 +202,8 @@ it("moves to the next item in Trash after Put back, and to the list when it was 
 });
 
 it("lets Tab reach the text and tables it previews, so the arrow keys can scroll them", async () => {
-  await mount({ "a.md": "a", "b.csv": "x,y\n1,2" });
-  await opened("a.md");
+  await mount({ "a.txt": "a", "b.csv": "x,y\n1,2" });
+  await opened("a.txt");
   expect(root.querySelector<HTMLElement>(".text-preview")?.tabIndex).toBe(0);
   await press(button("Edit"));
   expect(root.querySelector(".text-preview")?.hasAttribute("tabindex")).toBe(false);
