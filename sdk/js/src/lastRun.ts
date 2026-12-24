@@ -24,6 +24,12 @@ export const LAST_RUN_READ = "read";
 export const LAST_RUN_READ_RANGE = "^1.1.0";
 /** Since 1.3.0: the person has seen the errors of what keeps running (`watching`), and they go until it says them anew. */
 export const LAST_RUN_DISMISS = "dismiss";
+/**
+ * Since 1.3.0, from the Editor: a command it ran itself ended (`{ command, cwd, exit, endedAt }`). After a pass Terminal remembers how
+ * the project's files are; after a failure it answers with what changed since the command last passed there or in a terminal
+ * (`RunSince`, @mini/sdk/since-pass). Nothing is said while "What to do after a command fails" is off in Terminal.
+ */
+export const LAST_RUN_ENDED = "ended";
 export const LAST_RUN_LIMITS = { problems: 40, tests: 40, files: 20, words: 160, command: 300, path: 1000, count: 9999 } as const;
 /** Room for the frame around it, below the link's own limit. */
 const ROOM = LINK_LIMITS.stateChars - 200;

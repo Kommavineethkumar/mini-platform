@@ -188,6 +188,10 @@
       "types": "./src/agentChanges.ts",
       "default": "./src/agentChanges.ts"
     },
+    "./since-pass": {
+      "types": "./src/sincePass.ts",
+      "default": "./src/sincePass.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"

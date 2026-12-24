@@ -62,7 +62,7 @@ export class FootBox {
     while (row > b.cursorY && !b.getLine(b.baseY + row)?.translateToString(true)) row--;
     const at = screen.getBoundingClientRect(), pane = this.host.getBoundingClientRect();
     const written = at.top - pane.top + this.shift + ((row + 1) * at.height) / rows;
-    const high = this.el.querySelector<HTMLElement>(".after-line")?.offsetHeight ?? 0; // the open list lies over the output, the prompt stays in sight
+    const high = [...this.el.querySelectorAll<HTMLElement>(".after-line, .after-since")].reduce((n, el) => n + el.offsetHeight, 0); // the open list lies over the output, the prompt stays in sight
     this.move(Math.ceil(Math.min(high, Math.max(0, written - (pane.height - high)))));
   }
 

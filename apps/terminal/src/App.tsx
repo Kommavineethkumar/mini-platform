@@ -1677,6 +1677,7 @@ export function App() {
     lastRuns.current = lastRunLink({
       sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent, asked: () => servers.current?.look(), dismiss: (id) => servers.current?.dismiss(id),
       show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
+      remembers: () => settingsRef.current.labsAfterFail,
     });
     // "Show" on an alert about a command: back to its session, in this view or, when Terminal is not on screen, in the one the shell opens.
     const offShow = mini.handle("terminal.show.v1", async (input: { sessionId?: string } | undefined, ctx) => {

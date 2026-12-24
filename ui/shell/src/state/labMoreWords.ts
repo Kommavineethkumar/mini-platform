@@ -69,6 +69,8 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "git pull": "lab-afterpull",
   "Install packages after a pull": "lab-afterpull",
   "Missing settings in .env": "lab-afterpull",
+  "It worked before": "lab-afterfail",
+  "What did I change": "lab-afterfail",
   "git checkout": "lab-branchwork",
   "Change branch": "lab-branchwork",
   "Jump to definition": "lab-findnames",

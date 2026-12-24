@@ -62,7 +62,12 @@ export function gitHost(at_?: string) {
     return run("log", `-n${o.limit ?? 50}`, "--format=%H%x1f%s%x1f%at%x1f%P", ...(o.since ? [`${o.since}..${o.ref ?? "HEAD"}`] : []), "--", ...(o.paths ?? [])).split("\n").filter(Boolean).map((l) => l.split("\x1f")).map(([sha = "", subject = "", at, up]) => ({ sha, short: sha.slice(0, 7), author: "t", email: "t@t", at: Number(at) * 1000, parents: up ? up.split(" ") : [], subject }));
   };
 
-  const show = async (o: { path: string; rev?: string }) => { check("show"); try { return { text: run("show", `${o.rev}:${o.path}`) }; } catch { return { text: null }; } };
+  const show = async (o: { path: string; rev?: string; index?: boolean }) => {
+    check(`show ${o.path}`);
+    let text: string | null = null;
+    try { text = run("show", `${o.rev ?? ""}:${o.path}`); } catch { /* not in it */ }
+    return { kind: text === null ? "missing" : "text", text, size: text?.length ?? null, path: o.path, rev: o.rev ?? null, sha: null, index: !!o.index };
+  };
 
   return {
     dir, run, free, put, asked, refused,

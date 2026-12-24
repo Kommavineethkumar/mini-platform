@@ -17,6 +17,10 @@
 /* What went wrong, beside a server that keeps running (serverLine.tsx): as much of it as there is room for. */
 .term .after-said:has(~ .after-why) { flex: none; }
 .term .after-why { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+/* When it passed before, and what changed since: under the line, part of it. */
+.term .after-since { display: flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); background: var(--sheet); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.term .after-since > :is(svg, .btn) { flex: none; }
+.term .after-since > .btn { margin-inline-start: var(--sp-05); }
 .term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 /* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
 @container (max-width: 520px) { .term .after-fold, .term .after-why { display: none; } .term .after-said:has(~ .after-why) { flex: 0 1 auto; } }

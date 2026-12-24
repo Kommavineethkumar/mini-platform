@@ -1,9 +1,9 @@
 // Labs: What to do after a command fails. One line at the foot of the pane a command failed in: how long it ran, the errors it named
-// (each press opens the next one), Ask the Agent, Run again. It goes when the next command starts. afterFail.ts holds the rules.
-// Where it is drawn, and how the prompt stays in sight: footBox.ts.
+// (each press opens the next one), Ask the Agent, Run again; under it, when it passed before and what changed since. It goes when the
+// next command starts. afterFail.ts holds the rules. Where it is drawn, and how the prompt stays in sight: footBox.ts.
 import { Button, Icon, IconButton, useKeepClear } from "@mini/kit";
 import { platformKind } from "@mini/kit/src/platform";
-import type { FolderStat } from "@mini/kit/src/workspacePath";
+import { type FolderStat, WORKSPACE } from "@mini/kit/src/workspacePath";
 import { mini } from "@mini/sdk";
 import type { Terminal } from "@xterm/xterm";
 import { useRef } from "preact/hooks";
@@ -17,6 +17,7 @@ import { flat, type Found } from "./problems";
 import { TELL_WORDS, type Tell } from "./sameChat";
 import { maskedText } from "./secretCover";
 import { projectFiles } from "./projectFiles";
+import type { Since } from "./since/passes";
 import type { Refused } from "./setAside";
 import type { FileLink } from "./shellint";
 import { ServerLine, type ServerNow } from "./serverLine";
@@ -54,6 +55,8 @@ export interface AfterFailDeps {
   moved(): void;
   /** Another line is at the foot, with more to say than that something passes now. */
   other?(): boolean;
+  /** The session, for the Agent's offer to put the command back. */
+  session(): string;
   /** The line came or went: what the tab bar shows of the same errors depends on it. */
   shown(): void;
 }
@@ -101,6 +104,16 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules
   );
 }
 
+/** "Passed 20 minutes ago. 3 files changed since.", under the line, for a command that passed here before (since/passes.ts). */
+function SinceLine({ words, onSee }: { words: string; onSee: (() => void) | null }) {
+  return (
+    <div class="after-since" role="status">
+      <Icon name="history" size={12} /><span class="after-words" title={words}>{words}</span>
+      {onSee && <Button size="sm" title="In the Editor: just those files, each beside how it was when this passed" onClick={onSee}>See what changed</Button>}
+    </div>
+  );
+}
+
 export class AfterFail {
   private readonly foot: FootBox;
   private shown: Shown | null = null;
@@ -114,6 +127,8 @@ export class AfterFail {
   /** The test opened last. */
   private went = -1;
   private readonly runs: Runs = new Map();
+  /** When the command that failed last passed, and what changed since. */
+  private before: { entry: CmdEntry; is: Since; mod: typeof import("./since/passes") } | null = null;
   /** The newest command that was looked at. One from before the lab was on is not news. */
   private seen: number;
   /** The error opened last. */
@@ -150,7 +165,29 @@ export class AfterFail {
     this.seen = e.n;
     // No end time: the screen was replayed. That is news only when the command began while this pane was here, or the shell is its own.
     if (e.endedAt === null && e.startedAt === null && !this.d.openedFor(e.command)) return;
+    void this.remember(e);
     void this.look(e, tookOf(e));
+  }
+
+  /** After a pass: how the project's files are now. After a failure: which are different since the pass. The line does not wait for it. */
+  private async remember(e: CmdEntry): Promise<void> {
+    if (e.command === null || e.exit === null || e.startedAt === null || e.endedAt === null || this.last.usedScreen) return;
+    const mod = await import("./since/passes").catch(() => null);
+    const is = await mod?.endedNow({ command: e.command, cwd: e.cwd, exit: e.exit, endedAt: e.endedAt })?.catch(() => null);
+    if (!mod || !is || this.disposed || this.last.entry !== e) return;
+    this.before = { entry: e, is, mod };
+    this.draw();
+  }
+
+  /** The files that changed, each as it was at the pass, for the Editor; with what failed, for a question to the Agent from there. */
+  private async see(): Promise<void> {
+    const b = this.before;
+    if (!b) return;
+    this.d.went();
+    const e = b.entry, { askLastIntent } = await import("./askLast");
+    const said = askLastIntent({ entry: e, output: this.last.lines(e), title: "Terminal", session: this.d.session() }).data.attachments[0];
+    const since = b.mod.sinceData(e.command ?? "", b.is, said && { title: said.title, text: said.text, ...(said.ran ? { ran: said.ran } : {}) });
+    if (since) await mini.intents.send({ intent: "show.changes", data: { paths: since.files.map((f) => `${WORKSPACE}/${f.path}`), title: "Changed since it passed", since } }).catch(() => mini.ui.toastError("Could not open the Editor. Try again."));
   }
 
   private async look(e: CmdEntry, ms: number | null): Promise<void> {
@@ -210,10 +247,12 @@ export class AfterFail {
     }
     if (!s || !rules) return;
     const list = this.d.list();
+    const b = this.before?.entry === s.entry && s.say.kind === "failed" ? this.before : null;
     const words = s.tests && this.tests?.tryWords(s.tests), rows = this.listProps(s), List = this.tests?.TestList;
     this.foot.show(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
       onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onPut={(command) => { this.d.went(); this.d.put(command, s.entry.cwd); }} onSettle={() => void this.settle()} onClose={() => this.clear()}
-      tests={words ? { words, open: this.listed, toggle: (keys) => { this.listed = !this.listed; this.draw(); if (keys && this.listed && this.foot.el) this.tests?.openRows(this.foot.el)[0]?.focus(); } } : null} /></>);
+      tests={words ? { words, open: this.listed, toggle: (keys) => { this.listed = !this.listed; this.draw(); if (keys && this.listed && this.foot.el) this.tests?.openRows(this.foot.el)[0]?.focus(); } } : null} />
+      {b && <SinceLine words={b.mod.saidOf(b.is, Date.now())} onSee={b.is.changed?.length ? () => void this.see() : null} />}</>);
   }
 
   /** The list goes, and the keyboard is on what opened it. */
@@ -254,7 +293,7 @@ export class AfterFail {
   clear(): void {
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     const was = this.shown;
-    this.shown = null; this.live = null;
+    this.shown = this.before = null; this.live = null;
     if (was) this.d.shown();
     this.foot.clear();
   }

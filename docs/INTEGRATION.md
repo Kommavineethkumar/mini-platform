@@ -356,6 +356,11 @@ uvicorn, Flask, Django, Rails, Go and cargo watch): a run with `watching`, `exit
 command said where it serves. `endedAt - took` is when the program last took in the files, so a file written after that is another text.
 When the errors go, the state is the run told before them, or `null`. The call `dismiss` with `{ id }`, the Editor's alone, says that the
 person has seen them. An older Editor shows such a run as one of a watch mode.
+1.3 also adds the call, `ended` with `{ command, cwd, exit, endedAt }`, from the Editor alone, about a command it ran itself ("Run and fix").
+It runs nothing. While "What to do after a command fails" is on in Terminal, a pass has Terminal remember how the project's files are
+(`apps/terminal/src/since`), and a failure is answered with `{ passedAt, changed, since? }`: when the command last passed, in either
+app, how many files are different since (`null`: not known), and those files as `show.changes` takes them (`@mini/sdk/since-pass`).
+Anything else is answered with `null` (an older Terminal: `{ ok: false }`), and nothing is said.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `editor.front`: a frame link for the file in front in the Editor

@@ -525,6 +525,7 @@ export class LiveSession {
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
       start: () => h.onShowLast?.(this.id),
       other: () => this.afterPull?.says ?? false,
+      session: () => this.id,
       shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
     if (this.errorsNow) this.afterFail.server(this.errorsNow);
