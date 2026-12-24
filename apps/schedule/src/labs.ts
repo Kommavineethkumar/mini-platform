@@ -17,15 +17,17 @@ export interface Labs {
   shareFree: boolean;
   /** "Everyone's day" (everyonesDay.ts). */
   everyonesDay: boolean;
+  /** "To-dos from your notes" (overlays.ts). */
+  noteTodos: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
   return {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
-    shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true,
+    shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true,
   };
 }

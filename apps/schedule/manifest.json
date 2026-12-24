@@ -33,7 +33,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
+      "reason": "Read due dates from the Board, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
     },
     {
       "id": "shell.views",
@@ -534,6 +534,13 @@
       "type": "boolean",
       "title": "Labs: Everyone's day",
       "description": "Adds “Everyone's day” to the More menu in the Day view: one narrow column for each person, yours first, then the people named on this schedule, those with events that day before the others (8 at first, then more on a press). A soft band marks when nobody shown is busy in working hours (weekdays, 8 AM to 6 PM), and pressing it starts a new event at that time with the people shown, in the usual form. Only events on this schedule count; other calendars are not visible to it. Your Only me events appear as “Busy”, in your own column. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteTodos",
+      "type": "boolean",
+      "title": "Labs: To-dos from your notes",
+      "description": "Open checkboxes in your notes whose line names a date, such as “- [ ] Send the photos 12 Jan”, show on that day beside your events, the way Board tasks do. A press opens the note at that line, and ticking it there takes it off the schedule. Only you see them: nothing is added to this schedule or sent to anyone, and Notes is only read. The More menu can hide them. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

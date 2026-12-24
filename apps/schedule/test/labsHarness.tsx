@@ -38,6 +38,11 @@ export const ben = { id: "u3", name: "Ben" };
 export const lab = {
   settings: {} as Record<string, unknown>,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
+  onVisibility: undefined as ((v: boolean) => void) | undefined,
+  /** What other apps answer, and which apps are here. */
+  call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
+  apps: [] as { id: string }[],
+  openView: vi.fn(),
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
@@ -60,6 +65,7 @@ export const sdkMock = (real: object) => ({
     onActive: () => () => {},
     get settings() { return lab.settings; },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
+      if (name === "visibility") { lab.onVisibility = cb as unknown as (v: boolean) => void; return () => { lab.onVisibility = undefined; }; }
       if (name !== "settings") return () => {};
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
@@ -74,11 +80,11 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    ui: { setTitle: () => {}, openView: () => {} },
+    ui: { setTitle: () => {}, openView: lab.openView },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
-    call: async () => ({}),
-    request: async () => [],
+    call: (action: string, input: unknown) => lab.call(action, input),
+    request: async () => lab.apps,
   },
 });
 
@@ -117,6 +123,9 @@ export function setUp(now: number, width = 1200) {
   lab.kv.clear();
   lab.kvFails = false;
   lab.cap.mockClear();
+  lab.call.mockReset().mockResolvedValue({});
+  lab.apps = [];
+  lab.openView.mockReset();
   root = document.createElement("div");
   document.body.append(root);
 }
