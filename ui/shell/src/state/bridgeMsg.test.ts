@@ -447,6 +447,9 @@ describe("collab and announce messages", () => {
     });
     const base = { room: "main", status: "offline", readOnly: true, peers: [] };
     expect(m("collab.status", base)).toMatchObject({ status: "offline", readOnly: true, peers: [] });
+    expect(m("collab.status", { ...base, waiting: 3 })).toMatchObject({ waiting: 3 });
+    expect(m("collab.status", { ...base, waiting: 0 })).not.toHaveProperty("waiting");
+    for (const waiting of [-1, 1.5, "3", null]) expect(m("collab.status", { ...base, waiting })).toBeNull();
     expect(m("collab.status", { ...base, room: undefined })).toBeNull();
     expect(m("collab.status", { ...base, status: "busy" })).toBeNull();
     expect(m("collab.status", { ...base, readOnly: "yes" })).toBeNull();

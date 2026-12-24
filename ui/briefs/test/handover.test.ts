@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, looksGoodBody, outcomeNote, readyBody, readyNote, requestNote, saidLooksGood, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, saidLooksGood, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -39,6 +39,12 @@ describe("a task handed from one person to another", () => {
     rows.push(say(ben, handoverBody(cy.id, {})));
     expect(handoverState(rows, cy.id)).toMatchObject({ answer: "waiting", handover: { by: ben, to: "usr_c" } });
   });
+  it("counts how it is going as an answer, from the one who has it", () => {
+    const gave = say(asha, handoverBody(ben.id, {}));
+    for (const body of [trackBody(asha.id, "Doing"), stuckBody(asha.id, "no paper", "Doing")]) expect(handoverState([gave, say(ben, body)], ben.id).answer).toBe("taken");
+    expect(handoverState([gave, say(asha, trackBody(ben.id, "Doing"))], ben.id).answer).toBe("waiting");
+    expect(handoverState([gave, say(ben, trackBody(asha.id, "Doing")), say(ben, giveBackBody(asha.id))], ben.id).answer).toBe("waiting");
+  });
   it("says why it came back", () => {
     const rows = [say(asha, handoverBody(ben.id, {})), say(ben, giveBackBody(asha.id, "Away until Monday"))];
     expect(handoverState(rows, asha.id)).toMatchObject({ answer: "returned", why: "Away until Monday" });
@@ -70,6 +76,7 @@ describe("a note that work is finished", () => {
     expect(outcomeNote(takeBody("usr_a"), "usr_a")).toEqual({ came: "taken", note: "" });
     expect(outcomeNote(giveBackBody("usr_a", "Away next week"), "usr_a")).toEqual({ came: "returned", note: "Away next week" });
     expect(outcomeNote(finishedBody(["usr_c", "usr_a"], "Sent it"), "usr_a")).toEqual({ came: "finished", note: "Sent it" });
+    expect(outcomeNote(takeBackBody("usr_a"), "usr_a")).toEqual({ came: "retaken", note: "" });
     expect(outcomeNote(looksGoodBody("usr_a"), "usr_a")).toEqual({ came: "looked", note: "" });
     for (const more of ["Looks good. @{usr_a} but the date is wrong", "Looks good to me. @{usr_a}", "Looks good. @{usr_c}"]) expect(outcomeNote(more, "usr_a"), more).toBeUndefined();
     expect(outcomeNote(finishedBody(["usr_c"], "For @{usr_a}"), "usr_a")).toBeUndefined();
@@ -139,5 +146,143 @@ describe("a review that is asked for, and an approval", () => {
     expect(approvalSaid(rows, "pending")?.words).toBe("Now cheaper");
     expect(approvalSaid(rows, "rejected")).toBeUndefined();
     expect(approvalSaid(rows, "approved")).toBeUndefined();
+  });
+});
+
+describe("the giver's answer to finished work", () => {
+  const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Looks good. @{usr_b}", "Not finished yet. @{usr_b}", ""];
+  it("says that it looks good, or what is missing in the words that were typed", () => {
+    expect(looksGoodBody(ben.id)).toBe("Looks good. @{usr_b}");
+    expect(lookedOver(say(asha, looksGoodBody(ben.id)))).toEqual({ word: "good", holder: "usr_b", missing: "" });
+    const c = say(asha, notYetBody(ben.id, " The second image.\nAnd its caption. "));
+    expect(c.body).toBe("Not finished yet. @{usr_b}\nThe second image.\nAnd its caption.");
+    expect(lookedOver(c)).toEqual({ word: "missing", holder: "usr_b", missing: "The second image.\nAnd its caption." });
+  });
+  it("is not any comment that starts with the words, nor one a bot wrote", () => {
+    for (const body of ["Looks good.", "Looks good. Thanks @{usr_b}", "Looks good, @{usr_b}", "Not finished yet. Can you wait?", "Not finished yet"]) expect(lookedOver(say(asha, body))).toBeUndefined();
+    expect(lookedOver(say(asha, looksGoodBody(ben.id), { from: "bot_1" }))).toBeUndefined();
+  });
+  it.each(typed)("never reads as a note of another kind, and no other note as it: %s", (words) => {
+    for (const body of [looksGoodBody(ben.id), notYetBody(ben.id, words)]) {
+      const gave = say(asha, handoverBody(ben.id, {})), c = say(asha, body);
+      expect([handoverOf(c), finishedNote(c), readyNote(c), askedNote(c), sentBackNote(c), outcomeNote(body, asha.id)]).toEqual(Array(6).fill(undefined));
+      // What Mini's Inbox says of it: a look that found nothing to change, whoever asked for it.
+      expect(outcomeNote(body, ben.id)?.came).toBe(lookedOver(c)?.word === "good" ? "looked" : undefined);
+      expect([isHandoverNote(body), wantsBack(c)]).toEqual([false, false]);
+      expect(handoverState([gave, c], ben.id).answer).toBe("waiting");
+      expect(handoverState([gave, say(ben, takeBody(asha.id)), c], ben.id).answer).toBe("taken");
+    }
+    for (const body of [finishedBody([asha.id], words), handoverBody(ben.id, { next: words }), readyBody(ben.id, words), askedBody(words), sentBackBody(ben.id, words), giveBackBody(asha.id, words), takeBody(asha.id), askBackBody(ben.id), takeBackBody(ben.id)])
+      expect(lookedOver(say(asha, body))).toBeUndefined();
+  });
+  it("belongs to the round it answers: a new finished note waits again, a new hand-over starts over", () => {
+    const rows = [say(asha, handoverBody(ben.id, {}))];
+    expect(finishedRound(rows, ben.id, asha.id)).toBeUndefined();
+    const first = say(ben, finishedBody([asha.id], "Two images"));
+    rows.push(first);
+    expect(finishedRound(rows, ben.id, asha.id)).toEqual({ note: { id: first.id, by: ben, what: "Two images", at: first.createdAt } });
+    rows.push(say(asha, notYetBody(ben.id, "The caption")));
+    expect(finishedRound(rows, ben.id, asha.id)?.answer).toMatchObject({ word: "missing", missing: "The caption", by: asha });
+    rows.push(say(ben, finishedBody([asha.id], "With a caption")));
+    expect(finishedRound(rows, ben.id, asha.id)).toMatchObject({ note: { what: "With a caption" } });
+    expect(finishedRound(rows, ben.id, asha.id)?.answer).toBeUndefined();
+    rows.push(say(asha, looksGoodBody(ben.id)));
+    expect(finishedRound(rows, ben.id, asha.id)?.answer?.word).toBe("good");
+    rows.push(say(asha, handoverBody(ben.id, {})));
+    expect(finishedRound(rows, ben.id, asha.id)).toBeUndefined();
+  });
+  it("counts from the giver only, to the one who finished it", () => {
+    const done = say(ben, finishedBody([asha.id]));
+    for (const c of [say(cy, looksGoodBody(ben.id)), say(ben, looksGoodBody(ben.id)), say(asha, looksGoodBody(cy.id))]) expect(finishedRound([done, c], ben.id, asha.id)?.answer).toBeUndefined();
+    expect(finishedRound([say(cy, finishedBody([asha.id]))], ben.id, asha.id)).toBeUndefined();
+  });
+});
+
+describe("how is it going", () => {
+  // Thursday 24 December 2026, at noon.
+  const now = new Date(2026, 11, 24, 12).getTime(), DAY = 86_400_000;
+  const ago = (author: typeof asha, body: string, days: number, more: Partial<HandoverComment> = {}) => say(author, body, { createdAt: now - days * DAY, ...more });
+  const read = (rows: HandoverComment[], o: { changed?: number; due?: string | null } = {}) =>
+    goingWords(goingOf(rows, { giver: asha.id, holder: ben.id, changedAt: now - (o.changed ?? 30) * DAY }), { name: "Ben", due: o.due, now, nameOf: id => (id === cy.id ? "Cy" : undefined) });
+  const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Sent back.", "@{usr_c} On track.\nStatus: Doing", "New due date: 1 May 2027", "@{usr_c} How is this going?", ""];
+
+  it("writes a question and three answers that name who is told", () => {
+    expect(askHowBody(ben.id)).toBe("@{usr_b} How is this going?");
+    expect(trackBody(asha.id, "Doing")).toBe("@{usr_a} On track.\nStatus: Doing");
+    expect(stuckBody(asha.id, " waiting for\nthe printer ", "With @{usr_c}")).toBe("@{usr_a} I'm stuck: waiting for the printer\nStatus: With @\u2060{usr_c}");
+    expect(movedBody(asha.id, "2027-01-04", "2027-01-08", "Doing")).toBe("@{usr_a} Slower than planned: moved to Friday 8 January, was Monday 4\nNew due date: 8 January 2027\nStatus: Doing");
+    expect(asksHow(askHowBody(ben.id))).toBe(ben.id);
+    expect(progressNote(say(ben, trackBody(asha.id)))).toEqual({ kind: "track", to: asha.id, words: "On track" });
+    expect(progressNote(say(ben, stuckBody(asha.id, "waiting for the printer")))?.words).toBe("Stuck: waiting for the printer");
+    expect(progressNote(say(ben, stuckBody(asha.id)))?.words).toBe("Stuck");
+    expect(progressNote(say(ben, movedBody(asha.id, null, "2027-01-08")))).toEqual({ kind: "slow", to: asha.id, words: "Moved to Friday 8 January, had no date before" });
+    // As Board words them, to more than one person, or with a date and no more.
+    expect(progressNote(say(ben, "@{usr_a} @{usr_c} Slower than planned.\nNew due date: 4 March 2027\nStatus: Doing"))).toEqual({ kind: "slow", to: asha.id, words: "Slower than planned, due 4 March 2027 now" });
+  });
+  it.each(typed)("is never read as another note, nor is one of those read as it: %s", (words) => {
+    for (const body of [askHowBody(ben.id), trackBody(asha.id), stuckBody(asha.id, words), movedBody(asha.id, "2027-01-04", "2027-01-08")]) {
+      const gave = say(asha, handoverBody(ben.id, {})), c = say(ben, body);
+      expect([handoverOf(c), finishedNote(c), readyNote(c), askedNote(c), sentBackNote(c), outcomeNote(body, asha.id)]).toEqual(Array(6).fill(undefined));
+      expect([isHandoverNote(body), wantsBack(c)]).toEqual([false, false]);
+      expect(handoverState([gave, c], ben.id).answer).toBe(progressNote(c) ? "taken" : "waiting");
+      expect(handoverState([gave, say(ben, takeBody(asha.id)), c], ben.id).answer).toBe("taken");
+    }
+    expect(progressNote(say(ben, stuckBody(asha.id, words)))?.kind).toBe("stuck");
+    for (const body of [handoverBody(ben.id, { stands: words }), giveBackBody(asha.id, words), finishedBody([asha.id], words), readyBody(asha.id, words), askedBody(words), sentBackBody(asha.id, words), takeBody(asha.id), askBackBody(ben.id), takeBackBody(ben.id)]) {
+      expect(progressNote(say(ben, body))).toBeUndefined();
+      expect(asksHow(body)).toBeUndefined();
+    }
+  });
+  it("is not any comment that starts with the words, nor one a bot wrote", () => {
+    for (const body of ["On track.", "@{usr_a} On track.", "@{usr_a} On track mostly\nStatus: Doing", "Stuck. Ask @{usr_a}", "How is this going?", "@{usr_b} How is this going? Well?", "New due date: 4 March 2027"]) expect([progressNote(say(ben, body)), asksHow(body)]).toEqual([undefined, undefined]);
+    expect(progressNote(say(ben, trackBody(asha.id), { from: "bot_1" }))).toBeUndefined();
+  });
+  it("says the old and the new day with no more than is needed to tell them apart", () => {
+    expect(movedWords("2026-12-28", "2027-01-08")).toBe("Moved to Friday 8 January, was Monday 28 December");
+    expect(movedWords("2026-01-05", "2027-01-08")).toBe("Moved to Friday 8 January 2027, was Monday 5 January 2026");
+    expect([0, 1, 3, 6, 7].map(d => saidDay(now - d * DAY, now))).toEqual(["today", "yesterday", "Monday", "Friday", "17 December"]);
+  });
+
+  it("says that there is no news only after a few working days, or when the task is due soon or late", () => {
+    expect(read([], { changed: 2 })).toEqual({ words: "", ask: false }); // since Tuesday
+    expect(read([], { changed: 3 })).toEqual({ words: "No news since Monday", ask: true });
+    expect(isQuietSince(new Date(2026, 11, 25, 9).getTime(), null, new Date(2026, 11, 28, 9).getTime())).toBe(false); // a weekend is no silence
+    for (const due of ["2026-12-26", "2026-12-24", "2026-12-20"]) expect(read([], { changed: 1, due })).toEqual({ words: "No news since yesterday", ask: true });
+    expect(read([], { changed: 1, due: "2026-12-27" }).ask).toBe(false);
+    expect(read([], { changed: 0, due: "2026-12-20" }).ask).toBe(false);
+  });
+  it("says that it was asked, and offers the question again only once that has gone quiet too", () => {
+    expect(read([ago(asha, askHowBody(ben.id), 0)])).toEqual({ words: "You asked today. No answer yet", ask: false });
+    expect(read([ago(asha, askHowBody(ben.id), 0)], { due: "2026-12-24" }).ask).toBe(false);
+    expect(read([ago(asha, askHowBody(ben.id), 1)])).toEqual({ words: "You asked yesterday. No answer yet", ask: false });
+    expect(read([ago(asha, askHowBody(ben.id), 1)], { due: "2026-12-24" }).ask).toBe(true);
+    expect(read([ago(asha, askHowBody(ben.id), 3)])).toEqual({ words: "You asked on Monday. No answer yet", ask: true });
+  });
+  it("counts a question typed by hand, but not one of Mini's own notes that only names the person", () => {
+    expect(read([ago(asha, "@{usr_b} any news?", 0)]).words).toBe("You asked today. No answer yet");
+    for (const note of [readyBody(ben.id, "Page 2?"), takeBackBody(ben.id), "Not finished yet. @{usr_b}\nCan you add a price?"]) expect(read([ago(asha, note, 0)]).words).not.toContain("You asked");
+    expect(read([ago(cy, askHowBody(ben.id), 0)]).words).not.toContain("You asked");
+  });
+  it("shows the newest answer, and any comment that answers the question", () => {
+    const ask = ago(asha, askHowBody(ben.id), 1);
+    expect(read([ask, ago(ben, trackBody(asha.id), 0)])).toEqual({ words: "Ben, today: On track", ask: false });
+    expect(read([ask, ago(ben, trackBody(asha.id), 1, { createdAt: ask.createdAt + 1 }), ago(ben, stuckBody(asha.id, "waiting for the printer"), 0)]).words).toBe("Ben, today: Stuck: waiting for the printer");
+    expect(read([ask, ago(ben, "@{usr_a} Nearly there, ask @{usr_c}", 0)]).words).toBe("Ben, today: Nearly there, ask Cy");
+    expect(read([ago(ben, "A note to myself", 0)]).words).toBe("");
+    expect(read([ask, ago(ben, takeBody(asha.id), 0)]).words).toBe(""); // "Ben has this" is said elsewhere
+    expect(read([ask, ago(ben, trackBody(asha.id), 0, { from: "bot_1" })]).words).toBe("You asked yesterday. No answer yet");
+    expect(read([ago(ben, trackBody(asha.id), 3)]).words).toBe("No news since Monday, when Ben said: On track");
+    expect(read([ago(ben, trackBody(asha.id), 8)], { changed: 3 }).words).toBe("No news since Monday"); // the task changed after it
+  });
+  it("starts over when the task is handed over again", () => {
+    expect(read([ago(asha, askHowBody(ben.id), 2), ago(ben, trackBody(asha.id), 1), ago(asha, handoverBody(ben.id, {}), 0)], { changed: 0 }).words).toBe("");
+  });
+  it("waits for its holder until they say something other than that they have it", () => {
+    const ask = ago(asha, askHowBody(ben.id), 1);
+    expect(askedOf([ask], ben.id)).toEqual({ id: ask.id, by: asha, at: ask.createdAt });
+    expect(askedOf([ask, ago(ben, takeBody(asha.id), 0)], ben.id)?.id).toBe(ask.id);
+    expect([askedOf([ask, ago(ben, "Yes", 0)], ben.id), askedOf([ask], cy.id), askedOf([{ ...ask, from: "bot_1" }], ben.id)]).toEqual([undefined, undefined, undefined]);
+    expect(toldBy([ask, ago(ben, trackBody(asha.id), 0)], ben.id)).toMatchObject({ to: asha.id, words: "On track" });
+    expect(toldBy([ask], ben.id)).toBeUndefined();
   });
 });

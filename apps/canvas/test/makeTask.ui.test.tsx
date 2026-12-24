@@ -130,7 +130,7 @@ it("makes a task from a sticky with the person who has it named first, and shows
   await tick(80);
   expect(dialog()).toBeNull();
   expect(tasks).toHaveLength(1);
-  expect(mocks.call).toHaveBeenCalledWith(CREATE, { title: "Fix login", notes: "Only on Safari", assignee: "user:usr_ben", due: "2027-01-08" }, expect.objectContaining({ context: CONTEXT }));
+  expect(mocks.call).toHaveBeenCalledWith(CREATE, { title: "Fix login", notes: "Only on Safari", assignee: "user:usr_ben", due: "2027-01-08", work: { from: "canvas", title: "From the canvas Design", back: { go: "s:1" } } }, expect.objectContaining({ context: CONTEXT }));
   await eventually(() => expect(asha.words()).toEqual(["Ben · To do"]));
   // The sticky itself did not change, so a copy of it is no second sight of the task.
   expect(net.entries.get("s:1")?.value).toEqual(sticky(0, "Fix login\nOnly on Safari"));

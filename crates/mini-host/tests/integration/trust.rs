@@ -120,6 +120,7 @@ impl T {
                 pay,
                 action("work.buy.v1", "Buy", "external", json!({ "amount": s })),
                 action("work.run.v1", "Run", "local", json!({ "command": s })),
+                action("work.shell.v1", "Run in a folder", "external", json!({ "command": s, "cwd": s })),
                 action("work.poke.v1", "Poke", "external", json!({})),
                 action("work.read.v1", "Read a page", "none", json!({ "url": s, "page": s })),
             ],
@@ -362,6 +363,17 @@ async fn a_task_yes_binds_to_its_site_path_or_recipient_and_ends_when_struck_or_
     t.runs("work.save.v1", json!({"path": "/w/p/sub/c.txt"}), "run_3").await;
     for outside in ["/w/q", "/w/pp", "/w/p/../q"] {
         t.asked("work.save.v1", json!({"path": outside}), "run_3").await;
+    }
+
+    // a command: that command in that folder, never another one that runs there
+    let id = t.asked("work.shell.v1", json!({"command": "npm test", "cwd": "/w"}), "run_3").await;
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["bind"], json!({"kind": "command", "value": "npm test in /w"}), "{req}");
+    let (st, r) = t.decide(&id, json!({"decision": "allow_task_where"})).await;
+    assert_eq!(st, 200, "{r}");
+    t.runs("work.shell.v1", json!({"command": "npm test", "cwd": "/w"}), "run_3").await;
+    for (command, cwd) in [("rm -rf .", "/w"), ("npm run build", "/w"), ("npm test", "/w/sub"), ("npm test", "/w2")] {
+        t.asked("work.shell.v1", json!({"command": command, "cwd": cwd}), "run_3").await;
     }
 
     // nothing to bind to: refused; high risk, pay: never a task yes

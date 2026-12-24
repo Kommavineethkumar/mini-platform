@@ -231,7 +231,7 @@ export async function finish(ctx: WorkerCtx, end: "done" | "resolve", input: Ite
     if (end === "done" && (e?.with?.at !== held?.at || e?.with?.to.id !== held?.to.id)) throw coded("conflict", "It was handed over again meanwhile. Look at it again first.");
   };
   const said = note ? await send(ctx, at, item, note) : null, via = agentName(ctx.actor);
-  const change: DiscussionChange = end === "resolve" ? { kind: "resolve", at: Date.now(), by: at.me, ...(via ? { via } : {}) } : { kind: "done" };
+  const change: DiscussionChange = { kind: end, at: Date.now(), by: at.me, ...(via ? { via } : {}) };
   try {
     await changeEntry(ctx, at, item, said?.channel.id ?? seen.entry.conversation, [...(said ? [{ kind: "said" as const, seq: said.message.seq, at: said.message.at, by: at.me }] : []), change], still);
   } catch (e) {

@@ -17,8 +17,9 @@ export function choices(recipes: readonly Recipe[], q = ""): Recipe[] {
   return [...fits.filter((r) => !r.builtin), ...fits.filter((r) => r.builtin)];
 }
 
-export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMessage, onMake, onClose, after }: {
+export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMessage, onMake, onClose, after, when }: {
   /** "Then do…": the recipe that what is chosen here will run after. */ after?: Recipe;
+  /** What starts it, when that is known already, after "when": "“Flights” changes". Those that take a page come first then. */ when?: string;
   recipes: Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus;
   onPick: (r: Recipe) => void; /** "Continue a chat on a schedule". */ onMessage: () => void; onMake: () => void; onClose: () => void;
 }) {
@@ -29,9 +30,10 @@ export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMes
   const search = useRef<HTMLDivElement>(null);
   // The button that clears the search goes away with it: typing goes on in the field.
   const clear = () => { setQ(""); search.current?.querySelector("input")?.focus({ preventScroll: true }); };
-  const shown = choices(recipes ?? [], q);
+  const found = choices(recipes ?? [], q), takesPage = (r: Recipe) => r.inputs.some((i) => i.type === "url");
+  const shown = when ? [...found.filter(takesPage), ...found.filter((r) => !takesPage(r))] : found;
   return (
-    <Sheet title={after ? "Then do…" : "New routine"} sub={after ? `Choose what should run after “${after.title}”. You can look it over before you save it.` : "Choose what should run by itself. You set the time next."} label="Choose what to run" width={460} onClose={onClose}
+    <Sheet title={after ? "Then do…" : "New routine"} sub={when ? `Choose what should run when ${when}. You can look it over before you save it.` : after ? `Choose what should run after “${after.title}”. You can look it over before you save it.` : "Choose what should run by itself. You set the time next."} label="Choose what to run" width={460} onClose={onClose}
       footer={after ? undefined : <><Button kind="ghost" icon="plus" onClick={onMake}>New recipe</Button><span style={{ flex: 1 }} /></>}>
       {recipes === null ? (
         <div class="pk" role="status" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2].map((i) => <Skeleton key={i} height={44} radius={8} />)}</div>
@@ -54,7 +56,7 @@ export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMes
         {shown.length === 0 && (q.trim()
           ? <Empty icon="search" title="No matches" sub={`No recipe mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} />
           : <Empty icon="wand" title="No recipes yet" sub="Make one from a task you repeat, and then choose when it runs." />)}
-        {!q.trim() && !after && (
+        {!q.trim() && !after && !when && (
           <button type="button" class="pk-row" onClick={onMessage}>
             <span class="pk-what"><span class="pk-t">Send a message to a chat</span><span class="pk-d">The same words to your agent or a Bot, each time</span></span>
             <Icon name="agent" size={14} />

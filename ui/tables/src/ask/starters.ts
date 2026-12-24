@@ -9,7 +9,7 @@ import { isId, isLevel, isMoneyColumn, isWho, outgoing, single, splitName, sprea
 
 const MOST = 4, MANY = 12, MANY_ROWS = 20;
 
-export const starters = (sheet: Sheet): Question[] => once(sheet, "starters", () => make(sheet)).map((q) => structuredClone(q));
+export const starters = (sheet: Sheet): Question[] => once(sheet, "starters", () => make(sheet)).map((q) => JSON.parse(JSON.stringify(q)) as Question);
 
 function make(sheet: Sheet): Question[] {
   if (sheet.rows < 2) return [];

@@ -13,13 +13,14 @@ import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
 import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
+import { type LineDraft, lineUnsent } from "./looks/line";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { WorkApi } from "./reviewwork/seam";
+import { sortOut } from "./tasks/resolve";
 import type { TasksApi } from "./tasks/ReviewTasks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 const Looks = lazyPanel(() => import("./looks/Looks").then((m) => m.Looks));
-const NextOpen = lazyPanel(() => import("./looks/Looks").then((m) => m.NextOpen));
 
 export interface ActiveReview {
   view: ReviewView;
@@ -75,8 +76,8 @@ export interface ReviewPanelProps {
   marks?: ReviewMarks | null;
   /** Who has looked at this review (Labs; looks/). Only while the review's project is in front. */
   looks?: boolean;
-  /** Tasks made from comments (Labs; tasks/): what stands under each comment. */
-  tasks?: Pick<TasksApi, "row" | "stamp"> | null;
+  /** Tasks made from comments, and which are resolved (Labs; tasks/): what stands under each comment, and which are listed. */
+  tasks?: TasksApi | null;
   /** How much of the review is settled, and going over the rest together (Labs; reviewwork/). */
   work?: Pick<WorkApi, "head" | "more"> | null;
   /** A link led to this comment: its row comes into view and takes the focus, once it is here. */
@@ -104,6 +105,8 @@ type ReplyDrafts = {
   restoreReply: (note: Note) => void;
   removeReply: (note: Note) => void;
 };
+/** A comment among the resolved ones is only in sight with their line open. */
+const unfold = (el: HTMLElement | undefined) => { const line = el?.closest("details"); if (line && !line.open) line.open = true; };
 const NOTHING_NEW: ReadonlySet<string> = new Set();
 /** A number that is another one for another view object, for a dependency written as text. */
 const stamps = new WeakMap<ReviewView, number>();
@@ -133,6 +136,9 @@ function ReviewPane(p: ReviewPanelProps) {
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
   const reviewId = active?.view.review.id ?? "";
+  // Here, not in the thread: that one begins anew with every revision.
+  const [lines, setLines] = useState<Record<string, LineDraft | null>>({});
+  const lineDraft = lines[reviewId] ?? null;
   const getReply = (id: string) => replies.get(replyKey(reviewId, id)) ?? "";
   const editReply = (id: string, body: string) => {
     if (body) hasOpenDraft.current = true;
@@ -279,7 +285,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const currentNavigation = () => !commentsDenied() && currentOpening();
   const earlier = p.earlierRevisions;
   const noPrivateDraft = Object.keys(drafts).length === 0 && replies.size === 0;
-  hasOpenDraft.current = !noPrivateDraft;
+  hasOpenDraft.current = !noPrivateDraft || Object.values(lines).some(lineUnsent);
   const closeOpening = JSON.stringify([openReviewKey, p.page, p.commentRefresh?.key]);
   const visibleCloseOpening = useRef(closeOpening);
   visibleCloseOpening.current = closeOpening;
@@ -729,23 +735,32 @@ function ReviewPane(p: ReviewPanelProps) {
   useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}/${p.tasks?.stamp ?? ""}/${!!p.work?.head}`);
   useSeen(body, fresh, live?.seen);
   // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
-  const { marks } = p;
+  const { marks } = p, progress = p.tasks?.progress;
   const revealId = marks?.reveal?.id;
+  const rowOf = (id: string) => [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === id);
   const showRow = (id: string) => {
-    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === id);
+    const row = rowOf(id);
+    unfold(row);
     row?.scrollIntoView({ block: "center", inline: "nearest" });
     row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
     return !!row;
   };
   useEffect(() => {
     if (!revealId || !marks) return;
+    // Left out by the choice of what to show: that goes back first.
+    if (!rowOf(revealId) && progress && progress.show !== "open") { progress.setShow("open"); return; }
     showRow(revealId);
     marks.revealed();
-  }, [marks?.reveal]);
+  }, [marks?.reveal, progress?.show]);
   // The review a link opened may come after this panel does.
-  useEffect(() => { if (p.reveal && showRow(p.reveal.id)) p.reveal.shown(); }, [p.reveal?.id, active?.view]);
+  useEffect(() => {
+    if (!p.reveal) return;
+    if (showRow(p.reveal.id)) p.reveal.shown();
+    else if (progress && progress.show !== "open" && active?.view.comments.some(n => n.id === p.reveal?.id)) progress.setShow("open");
+  }, [p.reveal?.id, active?.view, progress?.show]);
   const showNew = () => {
     const first = [...body.current?.querySelectorAll<HTMLElement>("[data-news]") ?? []].find(el => fresh.has(el.dataset.news ?? ""));
+    unfold(first);
     first?.scrollIntoView({ block: "center", inline: "nearest" });
     first?.closest("li")?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
   };
@@ -816,6 +831,7 @@ function ReviewPane(p: ReviewPanelProps) {
             retryReplyCleanup={pending => void run(async () => {
               if (visibleKey.current === key && pending.reviewId === reviewId) await clearConfirmedReply(pending);
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
+            lineDraft={lineDraft} setLineDraft={(d) => { historyDraftVisit.current++; setLines((all) => ({ ...all, [reviewId]: d })); }}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
           // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
@@ -898,6 +914,7 @@ function ReviewPane(p: ReviewPanelProps) {
 
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
   reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
+  lineDraft: LineDraft | null; setLineDraft: (draft: LineDraft | null) => void;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void; onDraftPage: NonNullable<ReviewPanelProps["onDraftPage"]>;
   keep?: (draft: OpenDraft, body: string) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
@@ -908,8 +925,28 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   useLayoutEffect(() => { currentDraft.current = draft; }, [draft]);
   const away = !!draft && draft.ref.page !== p.page;
   const pageText = p.active.pages.find((x) => x.page === p.page);
-  const mine = view.comments.filter((n) => n.revision === revision);
-  const older = view.comments.filter((n) => n.revision !== revision);
+  const progress = p.tasks?.progress;
+  const top = useRef<HTMLParagraphElement>(null);
+  const rowOf = (id: string) => [...top.current?.closest(".side-body")?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find((el) => el.dataset.note === id);
+  const focused = top.current?.ownerDocument.activeElement ?? null, inRow = focused?.closest<HTMLElement>("li[data-note]")?.dataset.note;
+  // A comment that a teammate has just resolved stays where it is while this person is writing in it, or has the keyboard there.
+  const kept = (id: string) => {
+    const row = rowOf(id);
+    return !!row && !row.closest("details") && (!!p.getReply(id) || !!row.querySelector(".note-task-form") || (inRow === id && progress?.leaving.current?.id !== id));
+  };
+  const { listed, folded } = progress ? sortOut(view.comments, progress.show, { ...progress, kept }) : { listed: view.comments, folded: [] };
+  const mine = listed.filter((n) => n.revision === revision);
+  const older = listed.filter((n) => n.revision !== revision);
+  // The row that had the keyboard has moved (resolved, open again): the keyboard goes with it, or on to the next one when it was resolved here.
+  const wentOn = progress?.leaving.current;
+  useLayoutEffect(() => {
+    const doc = top.current?.ownerDocument;
+    if (!inRow || !doc || focused?.isConnected || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const next = (wentOn?.id === inRow && wentOn.next ? rowOf(wentOn.next) : undefined) ?? rowOf(inRow);
+    const line = next?.closest("details");
+    (line && !line.open ? line.querySelector<HTMLElement>("summary") : next?.querySelector<HTMLElement>(".note-go"))?.focus({ preventScroll: true });
+    if (wentOn?.id !== inRow) next?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   const linkedRow = useRef<HTMLLIElement>(null);
   const linkedNote = () => {
     const link = p.linkedNote;
@@ -930,15 +967,15 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       linkedRow.current.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   };
-  const [openNote, setOpenNote] = useState<string>();
-  const atOpen = view.comments.find((n) => n.id === openNote);
-  const top = useRef<HTMLParagraphElement>(null);
-  const rowOf = (id: string) => [...top.current?.closest(".side-body")?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find((el) => el.dataset.note === id);
+  const [ownOpen, setOpenNote] = useState<string>();
+  const openNote = progress ? progress.at : ownOpen;
   /** Its page when it is on this revision, and its row here. The keyboard stays where it is unless `focus`. */
   const showNote = (note: Note, focus = false) => {
     setOpenNote(note.id);
+    progress?.setAt(note.id);
     if (note.revision === revision) p.onGoto(note);
     const row = rowOf(note.id);
+    unfold(row);
     row?.scrollIntoView({ block: "center", inline: "nearest" });
     if (focus) row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
   };
@@ -967,7 +1004,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.{" "}
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
-      {p.looks && p.client && <Looks client={p.client} view={view} revision={revision} onNote={(n) => showNote(n, true)} />}
+      {p.looks && p.client && <Looks client={p.client} view={view} revision={revision} open={progress?.open} onNote={(n) => showNote(n, true)} draft={p.lineDraft} onDraft={p.setLineDraft} />}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
@@ -994,20 +1031,25 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           }}>Keep draft on device</LinkButton>}
       </form>
       {p.discussion && <p class="whole-doc"><LinkButton size="inline" onClick={p.discussion.open}>{discussWords(p.discussion)}</LinkButton></p>}
-      {p.looks && <NextOpen view={view} revision={revision} current={atOpen} onNote={showNote} />}
+      {p.tasks?.bar(revision, showNote)}
       <h3 class="notes-h">On this revision{mine.length ? ` (${mine.length})` : ""}</h3>
-      <NoteList notes={mine} {...p} openNote={openNote} linked={linked} linkedRow={linkedRow} />
+      <NoteList notes={mine} {...p} openNote={openNote} linked={linked} linkedRow={linkedRow}
+        empty={!view.comments.some((n) => n.revision === revision) ? undefined : progress?.show === "untasked" ? "Every open comment here has a task." : "No open comments here."} />
       {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} openNote={openNote} /></>}
+      {progress && folded.length > 0 && <details class="notes-done" open={progress.unfolded} onToggle={(e) => progress.setUnfolded(e.currentTarget.open)}>
+        <summary>{folded.length} resolved</summary>
+        <NoteList notes={folded} {...p} openNote={openNote} linked={linked} linkedRow={linkedRow} />
+      </details>}
     </>
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?: string; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; /** What stands there with none to list. */ empty?: string; openNote?: string; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
   // A comment the person adds arrives in its place, and the ones under it make room; so do they for a reply.
   const list = useRef<HTMLUListElement>(null);
   const fresh = p.live?.review.fresh;
   useListMotion(list, p.notes.map((n) => n.id), { view: p.active?.view.review.id ?? "", layout: p.notes.map((n) => n.replies.length).join() });
-  if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
+  if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title={p.empty ?? "No comments yet."} />;
   return (
     <ul class="notes" ref={list}>
       {p.notes.map((n) => {
@@ -1015,9 +1057,9 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
         const saved = p.savedReply(n);
         const message = p.replyMessage(n.id);
         const matchingPage = p.matchingPage?.forNote(n);
-        const mark = p.marks?.index.of(n.id);
+        const mark = p.marks?.index.of(n.id), done = p.tasks?.progress?.resolved(n.id);
         return (
-          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={(mark && mark.key === p.marks?.current) || n.id === p.openNote ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={(mark && mark.key === p.marks?.current) || n.id === p.openNote ? "" : undefined} data-at={n.id === p.openNote ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>
@@ -1034,7 +1076,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
               const field = e.currentTarget.elements.namedItem("reply");
               if (field instanceof HTMLInputElement && field.value.trim()) p.reply(n, field.value);
             }}>
-              <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
+              <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder={done ? "Reply and open it again" : "Reply"} value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
             {pending && p.replyCleanup(pending) ? <section aria-label="Confirmed reply cleanup">
               <p class="note-status" role="status">Your organisation confirmed this reply. Only the check on this device remains.</p>

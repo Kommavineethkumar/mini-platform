@@ -5,6 +5,7 @@ import type { Library, Tell } from "./App";
 import { AskAgent } from "./AskAgent";
 import { capital, counted, dayOf, grouped } from "./days";
 import type { DeckRow } from "./decks";
+import { ExampleLine, isExample, TryCard } from "./FirstDeck";
 import { dayWords } from "./KnowBy";
 import { useChanged } from "./motion";
 import { Dots, More, Words } from "./parts";
@@ -18,11 +19,11 @@ const about = (d: DeckRow, team: TeamDecks | undefined) => {
 };
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, team, tell, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onSample, onLimit, live, children }: {
+export function DecksView({ library, focusDeck, limit, team, tell, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onTried, onRemoveExample, onLimit, live, children }: {
   library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   /** What is known of the shared decks where the person is. */
   team?: TeamDecks;
-  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; onSample: () => void; onLimit: () => void;
+  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; /** The example was added by answering its first card. */ onTried: (deck: string) => Promise<void>; onRemoveExample: (deck: DeckRow) => void; onLimit: () => void;
   /** The live rounds that are on. */
   live?: ComponentChildren;
   /** The decks that others share in the workspace. */
@@ -51,13 +52,14 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
           <Button icon="upload" onClick={onImport}>Import a file</Button>
-          <Button icon="globe" label="Try a sample: countries and capitals" onClick={onSample}><span>Try a sample<span class="wide">: countries and capitals</span></span></Button>
           <AskAgent tell={tell} />
         </div>
+        <TryCard onGoOn={onTried} />
         {children}
       </div>
     );
   }
+  const example = library.decks.find(isExample);
   const readyDecks = library.decks.filter((d) => d.ready).length;
   const nothing = library.ready === 0;
   return (
@@ -91,6 +93,7 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
           </li>
         ))}
       </ul>
+      {example && <ExampleLine onRemove={() => onRemoveExample(example)}>“Countries and capitals” is an example to try.</ExampleLine>}
       {children}
     </div>
   );

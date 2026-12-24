@@ -51,9 +51,9 @@ export interface DoorState {
 }
 
 /** The shares of one team that this device made. */
-export interface Shares { /** Those of the open chat. */ here: readonly string[]; /** The chats whose owner lets teammates see when their agent works, by share. */ tells: Readonly<Record<string, string>> }
+export interface Shares { /** Those of the open chat. */ here: readonly string[]; /** What went of the open chat, by share. */ sent: Readonly<Record<string, Mine>>; /** The chats whose owner lets teammates see when their agent works, by share. */ tells: Readonly<Record<string, string>> }
 const NO_ASKS: Door["asks"] = {};
-const NONE: Shares = { here: [], tells: {} };
+const NONE: Shares = { here: [], sent: {}, tells: {} };
 /** From this device's own notes: no room is opened to find out. */
 export function useShares(c: Controller, door: DoorState, chatId: string | undefined): Shares {
   const [found, setFound] = useState<{ of: string; all: Readonly<Record<string, Mine>> }>();
@@ -68,8 +68,8 @@ export function useShares(c: Controller, door: DoorState, chatId: string | undef
   }, [c, of, chatId, door.sharing, door.notes]);
   return useMemo(() => {
     if (!found || found.of !== of) return NONE;
-    const all = Object.entries(found.all);
-    return { here: all.filter(([, m]) => m.chat === chatId).map(([id]) => id), tells: Object.fromEntries(all.filter(([, m]) => m.tells).map(([id, m]) => [id, m.chat])) };
+    const all = Object.entries(found.all), here = all.filter(([, m]) => m.chat === chatId);
+    return { here: here.map(([id]) => id), sent: Object.fromEntries(here), tells: Object.fromEntries(all.filter(([, m]) => m.tells).map(([id, m]) => [id, m.chat])) };
   }, [found, of, chatId]);
 }
 

@@ -1,12 +1,12 @@
 // The store a built app's page works over (apps/builder/src/core/app/records.ts): its own while records are private, the
 // team's once they are shared, with nothing for the app to do.
 import { describe, expect, it, vi } from "vitest";
-import { pageStore, type PageRecord, type PageStore } from "../src/teamRecordsPage";
+import { pageStore, type Did, type PageRecord, type PageStore } from "../src/teamRecordsPage";
 import type { RecordRow, RecordStore, TeamRecords, TeamState } from "../src/teamRecords";
 import { tick } from "./harness";
 
 const lead = (id: string, name: string, at = 5): PageRecord => ({ id, name, createdAt: 1, updatedAt: at });
-function setup(rows: RecordRow[] = []) {
+function setup(rows: RecordRow[] = [], did?: Did) {
   const kept = new Map<string, PageRecord>([["mine", lead("mine", "Mine")]]);
   const before: PageRecord[] = [];
   let ownTell: (t?: string, id?: string, r?: unknown) => void = () => {};
@@ -22,7 +22,7 @@ function setup(rows: RecordRow[] = []) {
   };
   const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
   const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { page: pageStore(own, team, ["leads"]), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
+  return { page: pageStore(own, team, ["leads"], did), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 
 describe("the page's store", () => {
@@ -124,5 +124,23 @@ describe("the page's store", () => {
     s.change(); s.change();
     await tick();
     expect(look.mock.calls).toEqual([[]]);
+  });
+
+  it("tells what this person did to the shared records, once the Portal has it, and only what they did by hand", async () => {
+    const said: unknown[][] = [];
+    const s = setup([{ id: "t", value: { name: "Team", createdAt: 1 }, at: 7 }], (...a) => { said.push(a); });
+    s.page.put("leads", lead("a", "Private"));
+    s.use("team"); await s.page.load("leads"); await tick();
+    expect(said).toEqual([]);
+    s.page.put("leads", lead("b", "Beta")); s.page.put("leads", lead("t", "Team B", 99)); s.page.put("leads", lead("t", "Team B", 100)); s.page.drop("leads", "b");
+    await tick();
+    expect(said).toEqual([["added", "leads"], ["changed", "leads"], ["removed", "leads"]]);
+    s.refuse("No."); s.page.put("leads", lead("c", "Refused")); await tick();
+    expect(said).toHaveLength(3);
+    s.refuse("");
+    vi.stubGlobal("navigator", { userActivation: { isActive: false, hasBeenActive: true } });
+    s.page.put("leads", lead("d", "By a timer")); await tick();
+    vi.unstubAllGlobals();
+    expect(said).toHaveLength(3);
   });
 });

@@ -2,8 +2,8 @@
 // about six in sight and the rest behind one more press. Pressing one is the whole choice: Done opens it once its apps are in.
 import "./firstGoals.css";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { GOALS_IN_SIGHT, type StartGoal } from "@mini/types";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { GOALS_IN_SIGHT, goalGroups, type StartGoal } from "@mini/types";
 import { Icon, Spinner } from "@mini/kit";
 import { moveChoice } from "./logic";
 
@@ -22,7 +22,10 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
   const [all, setAll] = useState(false);
   const [at, setAt] = useState(0);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const shown = all ? goals : goals.slice(0, GOALS_IN_SIGHT);
+  const id = useId();
+  const groups = goalGroups(goals.slice(GOALS_IN_SIGHT), (g) => g);
+  // In the order they are drawn: the arrow keys walk this.
+  const shown = [...goals.slice(0, GOALS_IN_SIGHT), ...(all ? groups.flatMap((x) => x.goals) : [])];
   const more = goals.length - shown.length;
   const count = shown.length + (more ? 1 : 0);
   // The step gives its focus to the first goal, so the arrow keys and Enter work at once. Never taken from somewhere else.
@@ -41,31 +44,40 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
     e.preventDefault();
     refs.current[n]?.focus();
   };
+  const row = (g: StartGoal, i: number) => {
+    const on = chosen === g.id;
+    return (
+      <li key={g.id}>
+        <button type="button" class={`onb-goal onb-press${on ? " on" : ""}`} ref={(el) => { refs.current[i] = el; }} data-goal={g.id} data-onb-primary={i === at ? "" : undefined} aria-busy={on || undefined}
+          onClick={() => onPick(g)} onFocus={() => look(i)} onPointerEnter={() => onLook(g)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
+          <span class="onb-goal-art" aria-hidden="true" data-n={g.open.length}>{g.open.map((o) => <span key={o.app}>{art(o.app)}</span>)}</span>
+          <span class="onb-goal-tx"><b>{g.title}</b><span>{on && waitingFor ? `Getting ${waitingFor} ready…` : g.sub}</span></span>
+          <span class="onb-goal-go" aria-hidden="true">{on ? <Spinner size={14} /> : <Icon name="right" size={14} />}</span>
+        </button>
+      </li>
+    );
+  };
   return (
-    <ul class="onb-goals" aria-label="What do you want to do first" data-onb-goals>
-      {shown.map((g, i) => {
-        const on = chosen === g.id;
-        return (
-          <li key={g.id}>
-            <button type="button" class={`onb-goal onb-press${on ? " on" : ""}`} ref={(el) => { refs.current[i] = el; }} data-goal={g.id} data-onb-primary={i === at ? "" : undefined} aria-busy={on || undefined}
-              onClick={() => onPick(g)} onFocus={() => look(i)} onPointerEnter={() => onLook(g)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
-              <span class="onb-goal-art" aria-hidden="true" data-n={g.open.length}>{g.open.map((o) => <span key={o.app}>{art(o.app)}</span>)}</span>
-              <span class="onb-goal-tx"><b>{g.title}</b><span>{on && waitingFor ? `Getting ${waitingFor} ready…` : g.sub}</span></span>
-              <span class="onb-goal-go" aria-hidden="true">{on ? <Spinner size={14} /> : <Icon name="right" size={14} />}</span>
+    <div data-onb-goals>
+      <ul class="onb-goals" aria-label="What do you want to do first">
+        {goals.slice(0, GOALS_IN_SIGHT).map(row)}
+        {more > 0 && (
+          <li>
+            <button type="button" class="onb-goal more onb-press" ref={(el) => { refs.current[shown.length] = el; }} data-goals-more onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, shown.length)}
+              onClick={() => { opened.current = true; setAll(true); }}>
+              <span class="onb-goal-art" aria-hidden="true"><Icon name="more" size={16} /></span>
+              <span class="onb-goal-tx"><b>More things to do</b></span>
+              <span class="onb-goal-go" aria-hidden="true"><Icon name="down" size={14} /></span>
             </button>
           </li>
-        );
-      })}
-      {more > 0 && (
-        <li>
-          <button type="button" class="onb-goal more onb-press" ref={(el) => { refs.current[shown.length] = el; }} data-goals-more onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, shown.length)}
-            onClick={() => { opened.current = true; setAll(true); }}>
-            <span class="onb-goal-art" aria-hidden="true"><Icon name="more" size={16} /></span>
-            <span class="onb-goal-tx"><b>More things to do</b></span>
-            <span class="onb-goal-go" aria-hidden="true"><Icon name="down" size={14} /></span>
-          </button>
-        </li>
-      )}
-    </ul>
+        )}
+      </ul>
+      {all && groups.map((x, n) => (
+        <section class="onb-goals-more" key={x.title ?? "all"} aria-labelledby={x.title ? `${id}-${n}` : undefined}>
+          {x.title && <h3 id={`${id}-${n}`}>{x.title}</h3>}
+          <ul class="onb-goals" aria-label={x.title ?? "More things to do"}>{x.goals.map((g) => row(g, shown.indexOf(g)))}</ul>
+        </section>
+      ))}
+    </div>
   );
 }

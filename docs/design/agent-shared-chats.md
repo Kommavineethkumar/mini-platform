@@ -10,10 +10,15 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
 - **Shared chats** in the More menu lists what the team shared, newest first, with who shared it and why. "New" and "Updated" mark what
   arrived since the last visit, and go once the chat is read.
+- **New from \<workspace\>** is on the page a new chat starts on, under the suggestions, when a teammate shared or updated a chat in the last
+  14 days that this person hasn't seen under Shared chats. It names three, each a press away, and says how many more there are. **Put these
+  away** hides them there until they are updated; under Shared chats they keep their "New". Nobody is told what was seen or put away.
 - With four or more on the list there is a **search**. Names, people and notes answer as you type. Chats that hold the words only in their
   messages follow under **In messages**, with the line they are in, and open at that message, marked "Found here". Nothing is read before
   something is typed, a chat found this way keeps its "New", and nobody is told what was looked for. It reads the 60 newest chats, and says
   so when there are more, or when some could not be read.
+- **At the top**: the pin beside a shared chat's name keeps it over the newer ones, for everyone here. Anyone who can write puts one there or takes
+  it off, five at most, and the chat says who did. It changes the order of the list and nothing else: it stays its owner's to update or stop.
 - One shared chat reads like a chat: headings, lists, tables and code are there, and nothing in it can run, open a file or fill a
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
@@ -69,6 +74,10 @@ written is left out.
 A later message is never sent by itself. **Update…** shows the new messages ticked, keeps the ones left out before unticked, and waits for
 the press.
 
+In the sharer's own chat a line stands under the last message that was there when it was shared, once there is a newer one: "Shared with
+Design up to here, without 2 messages", and **Update…**. It reads this device's own note of what went, so a teammate never sees it and
+nothing is asked of a room for it. It is there only while the chat is still shared: an owner or admin who stops it takes it away too.
+
 Reading a shared chat gives a teammate no way to act with the sharer's permissions: there is no run in it, no approval and no way to write
 into the sharer's chat. Going on with it gives the words to the reader's own agent as something to read, marked untrusted like a web page,
 with a line that says nothing in it was done or approved here. What the sharer approved is not in it and does not count.
@@ -118,6 +127,7 @@ the chats it found and who shared them, and none of their messages. Nobody is to
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
 | `chat-next` | the later shared chat's id: `id, after, by, at` |
 | `chat-parts` | the shared chat's id and a mark of the line: `id, by, at, is` (on it or done); never the line's words |
+| `chat-top` | the shared chat's id: `id, by, at` |
 | `chat-asks` | `q<token>`: `id, by, at, text, choices?, many?, closed?`; `r<token>`, one per person and question: `id, ask, by, at, picks?, text?` |
 | `chat-prompts` | one per prompt: `id, by, at, name, text` |
 | `chat-guide` | `guidelines`: `by, at, text`, changed only at the revision its writer had on screen |
@@ -132,17 +142,17 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
   opens there. If the answer to the last step is lost, the app says that it can't tell, and the list settles it.
 - **Opening:** size, piece count and SHA-256 must match, or the chat is not shown. The device's own cache of it is removed afterwards.
 
-The device keeps, per workspace or project: which versions were seen, which of the person's own chats is behind each share with the
+The device keeps, per workspace or project: which versions were seen or put away, which of the person's own chats is behind each share with the
 messages that went and those left out, and which rooms still need clearing. The guidelines a person turned on are kept beside it, as they read them. The chat's id on the device is never sent.
 
 The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
-of what is being worked on also opens while a chat the person chose to show is working. In a new chat, the list opens once a few words of the first message are typed. Any other chat opens no
+of what is being worked on also opens while a chat the person chose to show is working. On the page a new chat starts on, the list opens once the page has stood for a moment, or a few words of the first message are typed. Any other chat opens no
 room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
-What a chat continues goes when either of the two is no longer shared. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+What a chat continues goes when either of the two is no longer shared. So does a place at the top. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion, 5 chats at the top. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps

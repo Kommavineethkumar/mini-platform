@@ -5,6 +5,7 @@
 import { changeLines, summaryOf } from "./app/changes";
 import { commit, keepSource, reviveHeader, reviveNamed, snapshotSha, withApp } from "./app/history";
 import { type Loss, lossesBetween } from "./app/keeps";
+import { newsStart, type Note, reviveNotes } from "./app/news";
 import { lookOf, namingOf, sentTurn, withNaming } from "./naming";
 import { splitPointed } from "./point";
 import type { AppDraft, Draft, SentTo, SentVersion } from "./types";
@@ -17,13 +18,13 @@ const reviveOne = (raw: unknown): SentVersion | undefined => {
   if (!raw || typeof raw !== "object") return undefined;
   const v = raw as Record<string, unknown>;
   if (typeof v.version !== "string" || typeof v.turn !== "string") return undefined;
-  const header = reviveHeader(v.header), naming = reviveNamed(v.naming);
+  const header = reviveHeader(v.header), naming = reviveNamed(v.naming), news = reviveNotes(v.news);
   const out = Array.isArray(v.out) ? [...new Set(v.out.filter((x): x is SentTo => TO.has(x)))] : [];
   return {
     version: v.version, turn: v.turn,
     ...(typeof v.key === "string" ? { key: v.key } : {}), ...(typeof v.look === "string" ? { look: v.look } : {}),
     ...(typeof v.at === "number" && Number.isFinite(v.at) ? { at: v.at } : {}), ...(typeof v.sha === "string" ? { sha: v.sha } : {}),
-    ...(header ? { header } : {}), ...(naming ? { naming } : {}), ...(out.length ? { out } : {}),
+    ...(header ? { header } : {}), ...(naming ? { naming } : {}), ...(out.length ? { out } : {}), ...(news ? { news } : {}),
   };
 };
 /** The sent versions of a stored draft. Drafts kept before there could be several hold one. */
@@ -122,6 +123,19 @@ export function sinceLive(d: Draft, live: SentVersion): Since | null {
 export function lossesIn(d: Draft, live: SentVersion | undefined): Loss[] {
   const before = d.app && live ? pageOf(d.app, live) : undefined;
   return d.app && before !== undefined ? lossesBetween(before, d.app.html) : [];
+}
+
+/**
+ * What to ask before the app on screen goes to people who have `theirs`: what is new in it. `text` is what was written for this
+ * version already, or a first go at it; `asked` is what the maker asked Builder for since. Null when they have this one.
+ */
+export function newsToTell(d: Draft, theirs: SentVersion | undefined): { text: string; asked: string[]; before: readonly Note[] } | null {
+  const app = d.app;
+  if (!app || !theirs || isOnScreen(d, theirs)) return null;
+  const mine = d.sent?.find((x) => x.news && isOnScreen(d, x));
+  const had = pageOf(app, theirs), since = sinceLive(d, theirs);
+  const text = mine ? mine.news?.find((n) => n.version === mine.version)?.text ?? "" : had === undefined ? "" : newsStart(had, app.html);
+  return { text, asked: since?.way === "new" && sentTurn(d, theirs.version) >= 0 ? since.lines : [], before: theirs.news ?? [] };
 }
 
 export interface Earlier { entry: SentVersion; name: string; onScreen: boolean }

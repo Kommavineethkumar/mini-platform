@@ -15,6 +15,14 @@ export interface CostGroup {
   /** The person's own balance, in words. */
   mine: string;
   shared?: { with: string; by: string; mine: boolean; notRead?: boolean };
+  /** What the group wants to spend in all, once somebody set it there. */
+  budget?: { amount: number; left: number; text: string };
+}
+/** The budget in words, with the amounts as this view writes them. */
+export function budgetText({ total, currency, budget }: Pick<CostGroup, "total" | "currency"> & { budget: { amount: number; left: number } }, say = money): string {
+  const all = say(budget.amount, currency), { left } = budget;
+  if (!total) return `The budget is ${all}`;
+  return left > 0 ? `${say(total, currency)} of the ${all} budget spent, ${say(left, currency)} left` : left ? `${say(-left, currency)} over the ${all} budget` : `All of the ${all} budget is spent`;
 }
 export interface CostLine { id: string; kind: string; date: string; what: string; about: string; amount: number; currency: string }
 export interface TripCosts {

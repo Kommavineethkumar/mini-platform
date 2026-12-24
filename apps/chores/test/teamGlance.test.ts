@@ -1,5 +1,6 @@
 // The shared chores in the launcher, the widget and an agent's answer, from the copy on this device.
 import { checkWidgetData } from "@mini/sdk";
+import { type DatesList, parseDatesList } from "@mini/sdk/dates";
 import { createTestHost } from "@mini/sdk/testing";
 import type { WidgetData } from "@mini/types";
 import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, type LauncherItem } from "@mini/types/launcher";
@@ -47,6 +48,18 @@ it("are found by the launcher's own search beside mine, and Return opens either"
   expect(s.sections.map((x) => [x.title, x.items.map((i) => [i.title, i.actions?.[0]?.do])])).toEqual([
     ["Your chores", [["Water the lawn", "open"]]], ["Shared in Studio, as of 23 Dec", [["Water the plants", "open"], ["Take out the bins", "open"]]],
   ]);
+});
+it("give Schedule the next day it is my turn, and never anybody else's", async () => {
+  const dates = async (to = "2027-01-31") => { const out = await run<object>("chores.dates.list.v1", { ...HERE, actor: { kind: "app", appId: "dev.mini.schedule" } }, { from: "2026-12-01", to }); expect(parseDatesList(out)).toEqual(out); return (out as DatesList).dates; };
+  chore("lamp", { name: "Dust the lamp" }); kept("t:lamp:u1", { name: "Asha", since: 1 });
+  expect(await dates()).toEqual([
+    { id: "team:plants", title: "Water the plants", day: "2026-12-24", detail: "Your turn in Studio, due 2 days ago", open: { view: "main", params: { shared: "plants" } } },
+    { id: "team:bins", title: "Take out the bins", day: "2027-01-05", detail: "Your turn in Studio, every week", open: { view: "main", params: { shared: "bins" } } },
+  ]);
+  expect((await dates("2026-12-31")).map((d) => d.id)).toEqual(["team:plants"]);
+  // Asha is on it now, so mine is the time after.
+  kept("o:plants:u1", { name: "Asha", round: "2026-12-15", day: "2026-12-24" });
+  expect((await dates()).find((d) => d.id === "team:plants")?.day).toBe("2026-12-31");
 });
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toMatchObject({

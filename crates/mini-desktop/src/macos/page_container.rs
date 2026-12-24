@@ -48,6 +48,11 @@ impl ChildContainer {
         Self { view: container, slide_held: std::cell::Cell::new(false) }
     }
 
+    #[allow(dead_code)]
+    pub fn view(&self) -> &NSView {
+        &self.view
+    }
+
     pub fn fit(&self, wk: &WKWebView) {
         wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     }

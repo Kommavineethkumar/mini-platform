@@ -33,7 +33,7 @@ export type HitDo =
   }
   /** Close the tab through the Browser's own rows, which keep it in recently closed tabs. */
   | { do: "close" }
-  | { do: "open"; appId: string; params: Input }
+  | { do: "open"; appId: string; params: Input; /** In a view of its own beside what is open. Only Mini's window can. */ beside?: true }
   /** Make a file or folder, as "New…" does (makeRun.ts). */
   | { do: "make"; pick: MakePick }
   /** One more list to choose from. */
@@ -176,6 +176,17 @@ const folder: Rows = (h, c) => [
   ...folderVerbs(h.ref, c),
 ];
 
+/** One matching line of a file or a note: about the line, not about the file it is in. Its number means nothing in a note. */
+const foundLine: Rows = (h, c) => {
+  const to = hitTarget(h, c.installed);
+  return [
+    { id: "copy", title: "Copy the line", icon: "copy", key: COPY, does: { do: "copy", text: h.hay ?? "", said: "Copied the line." } },
+    ...(h.kind === "file" ? [{ id: "where", title: "Copy path and line number", icon: "link", does: { do: "copy" as const, text: `${h.ref}:${h.line ?? 1}`, said: "Copied the path and line number." } }] : []),
+    ...(to ? [{ id: "beside", title: "Open beside", icon: "columns", does: { do: "open" as const, ...to, beside: true as const } }] : []),
+    ...(h.kind === "file" && to?.appId === EDITOR_APP && c.installed(FILES_APP) ? [{ id: "files", title: "Show in Files", icon: "folder", does: { do: "open" as const, appId: FILES_APP, params: { path: h.ref } } }] : []),
+  ];
+};
+
 const chat: Rows = (h, c) => (c.has(CHAT_READ) ? [{ id: "copy", title: "Copy the last answer", icon: "copy", key: COPY, does: { do: "copyFrom", action: CHAT_READ, input: { id: h.ref, turns: true }, pick: lastAnswer, said: "Copied the last answer.", none: "There is no answer to copy in that chat yet." } }] : []);
 
 const recipe: Rows = (h, c) => (h.facts?.runs && c.has(RECIPE_RUN) ? [{
@@ -244,7 +255,7 @@ export function hitVerbs(h: CrossHit, c: HitContext): HitVerb[] {
   const ids = new Set(c.actions.map((a) => a.id));
   const ref = h.ref ?? "";
   if (!ref && h.kind !== "bookmark" && h.kind !== "teampage" && h.kind !== "history") return [];
-  const rows = [...(BY_KIND[h.kind]?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? []), ...remind(h, c)];
+  const rows = [...((h.phrase ? foundLine : BY_KIND[h.kind])?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? []), ...remind(h, c)];
   return [...rows.filter((r) => !r.danger), ...rows.filter((r) => r.danger)];
 }
 

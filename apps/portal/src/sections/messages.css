@@ -144,6 +144,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-input > .msg-people > li > .muted { overflow-wrap: anywhere; }
 
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
+.msg-everyone { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
 .mini-dialog:has(.msg-field) .mini-seg { align-self: flex-start; } /* the kinds are a small choice, not a bar across the dialog */
 .msg-chips[data-error] { outline: var(--bw-strong) solid var(--danger); outline-offset: -1px; } /* the field has no border to colour: .inp draws its edge as a shadow */

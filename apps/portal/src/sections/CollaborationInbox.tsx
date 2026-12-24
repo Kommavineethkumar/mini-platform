@@ -27,9 +27,10 @@ import { canOpenSection } from "../perms";
 import type { MeWorkspace, OrgTask } from "../types";
 import { openBoard } from "./Projects";
 import { BlockedEscalation, type DecisionSummary } from "./BlockedEscalation";
-import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, OfferRow, TalkLine, TaskRow, UnreadRow } from "./WhatNeedsMe";
+import { ApprovalsRow, DocRow, DueLine, NEEDS_TITLE, NeedsEmpty, OfferRow, TalkLine, TaskRow, UnreadRow } from "./WhatNeedsMe";
 import { moreWords } from "../unreadTalk";
 import { useTalkRows, useWaiting } from "../waiting";
+import { useDocNeeds } from "../docNeeds";
 import { Rows } from "../moves";
 import { readable } from "../answerHere";
 import { asRead } from "../sendTo";
@@ -103,10 +104,10 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
   const expandFrom = useRef<{ button: HTMLButtonElement; key: string; filter: NeedFilter }>();
   const [decisions, setDecisions] = useState<DecisionSummary>({ count: 0, check: "checking" });
   const today = extra?.today ?? isoDay();
-  const { offers, talkFailed, sawAnswer, lookAtOffers } = useWaiting(), talks = useTalkRows();
+  const { offers, talkFailed, sawAnswer, lookAtOffers } = useWaiting(), talks = useTalkRows(), docs = useDocNeeds(s);
   useEffect(() => lookAtOffers(), []);
-  const merged = useMemo(() => whatNeedsMe({ tasks: extra?.tasks ?? [], meId: s.me.user.id, today, notifications: rows.data ?? [], approvals: extra?.approvals, talks, offers, conversations: chats.data }),
-    [extra?.tasks, extra?.approvals, rows.data, chats.data, s.me.user.id, today, talks.map((t) => `${t.id}:${t.head}:${t.count}`).join(), offers]);
+  const merged = useMemo(() => whatNeedsMe({ tasks: extra?.tasks ?? [], meId: s.me.user.id, today, notifications: rows.data ?? [], approvals: extra?.approvals, talks, offers, docs: docs.items, conversations: chats.data }),
+    [extra?.tasks, extra?.approvals, rows.data, chats.data, s.me.user.id, today, talks.map((t) => `${t.id}:${t.head}:${t.count}`).join(), offers, docs.items]);
   // NTF-11: a mention that arrives while the inbox is open is announced once, with a way to open it. The rows waiting
   // when the inbox first loads are not announced.
   const seen = useRef<Set<string> | null>(null);
@@ -288,7 +289,8 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
           : extra?.dueTaskCheck === "unavailable" ? <p class="muted pt-need-empty" role="status">Could not check for due tasks.</p>
           : decisions.check === "checking" ? <p class="muted pt-need-empty" role="status">Checking for decisions…</p>
           : decisions.check !== "settled" ? null
-          : talkFailed ? <p class="muted pt-need-empty" role="status">Could not check your messages. Open Messages to try again.</p> : <NeedsEmpty />)}
+          : talkFailed ? <p class="muted pt-need-empty" role="status">Could not check your messages. Open Messages to try again.</p>
+          : docs.failed ? <p class="muted pt-need-empty" role="status">Could not check for documents to review. Open the project to see them.</p> : <NeedsEmpty />)}
       {chips.length > 0 && (
         <ChipGroup label="Show" class="pt-inbox-filters">
           {chips.map((f) => <Chip key={f} pressed={filter === f} count={counts[f] || undefined} onClick={() => setFilter(previous => f === "all" ? { ...previous, filter: f } : { filter: f, lastFilter: f })}>{NEED_FILTER_LABEL[f]}</Chip>)}
@@ -305,6 +307,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
             : it.type === "unread" ? <UnreadRow key={it.key} unread={it.unread} onOpen={() => s.go("messages", it.unread.conversation ? { conversation: it.unread.conversation } : {})} />
             : it.type === "task" ? <TaskRow key={it.key} item={it} onOpen={() => openTask(it.task)} />
             : it.type === "talk" ? <TalkLine key={it.key} item={it} onOpen={() => s.go("messages", { conversation: it.talk.id })} />
+            : it.type === "doc" ? <DocRow key={it.key} item={it} place={placeOf(it.doc.project)} onOpen={() => s.go("projects", { project: it.doc.project, review: it.doc.id })} />
             : it.type === "offer" ? <OfferRow key={it.key} item={it} place={placeOf(it.offer.projectId)} onSeen={() => sawAnswer(it.offer.id)}
               onOpen={() => { if (it.answered) sawAnswer(it.offer.id); s.go("requests", { tab: "handoffs", handoff: it.offer.id }); }} />
             : noticeRow(it))}

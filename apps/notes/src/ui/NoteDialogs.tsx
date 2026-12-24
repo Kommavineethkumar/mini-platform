@@ -7,7 +7,9 @@ import type { Surface } from "../labs/useSurface";
 import { deleteWords } from "../surface";
 import type { LinkReview, PurgeChoice } from "./types";
 
-export function NoteDialogs({ deleteShown, current, setConfirmDelete, remove, room, team, personalCopy, scope, openLink, confirmPurge, setConfirmPurge, purge, createLink, cancelLinked, createLinked }: {
+export function NoteDialogs({ deleteShown, current, setConfirmDelete, remove, room, team, personalCopy, scope, openLink, confirmPurge, setConfirmPurge, purge, createLink, cancelLinked, createLinked, keeps }: {
+  /** A copy of the team's note is kept, to bring it back. */
+  keeps: boolean;
   /** The delete question is up, still about the note open, and may be answered. */
   deleteShown: boolean; current: NoteView | undefined; setConfirmDelete: (review: null) => void; remove: () => Promise<void>;
   room: NotesRoom | null; team: boolean; personalCopy: boolean; scope: CollabScope | null; openLink: Surface["openLink"];
@@ -19,7 +21,7 @@ export function NoteDialogs({ deleteShown, current, setConfirmDelete, remove, ro
       {deleteShown && current && (
         <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(null)}
           footer={<><Button onClick={() => setConfirmDelete(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
-          <span class="muted">{room ? (team && !personalCopy && scope ? `It will be removed for everyone in ${scopeName(scope)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
+          <span class="muted">{room ? (team && !personalCopy && scope ? `It will be removed for everyone in ${scopeName(scope)}${keeps ? ". For 30 days it can be brought back from Recently deleted." : " and cannot be recovered."}` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
           {openLink && openLink.elsewhere.length > 0 && <p class="muted surface-delete">{deleteWords(openLink.elsewhere.map((e) => e.where))}</p>}
         </Dialog>
       )}

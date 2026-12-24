@@ -73,6 +73,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["platform.web.fetch.v1", "browser.*"],
     build: '{"id":"net.fetch","hosts":["api.example.com"],"reason":"…"}; ctx.cap("net.fetch","request",{method,url,headers?,body?}) gives {status,headers,body}. List exact hosts; "*" is flagged at review.',
   },
+  "net.listen": {
+    id: "net.listen", title: "Answer other programs", does: "Gives saved answers to programs on this computer at http://127.0.0.1:PORT, while the app's window is open.",
+    when: "Never from an agent: only a person can start it, in the app. To call something that already runs on this computer, use Network instead.",
+    tools: [],
+    build: '{"id":"net.listen","reason":"…"}; in a view, for await (const e of mini.capStream("net.listen","serve",{port?,answers})) gives {type:"listening",id,url} and then each call. See developer/capabilities.md.',
+  },
   "host.webview": {
     id: "host.webview", title: "Web pages", does: "Shows and drives real web pages inside Mini.",
     when: "Open, read, click and type in web pages. Agents do this through Browser.",
@@ -105,7 +111,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     build: '{"id":"web.pdf","reason":"…"}; in a view mini.capStream("web.pdf","get",{url},{signal}) gives {type:"progress",received,total?} then {type:"done",path,name,size,reused,url} or {type:"error",error}; mini.cap("web.pdf","keep",{path}) takes a PDF from Downloads. Needs host.fs to read it.',
   },
   "actions.invoke": {
-    id: "actions.invoke", title: "Other apps' actions", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
+    id: "actions.invoke", title: "Other apps", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
     when: "This is how every tool call you make runs. Prefer an app's own action (Notes, Files, Browser) over a raw platform tool when both fit.",
     tools: ["*"],
     build: '{"id":"actions.invoke","reason":"…","actions":["notes.create.v1"]}; ctx.invoke(actionId,input) or mini.invoke in a view.',
@@ -119,7 +125,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   "portal.api": {
     id: "portal.api", title: "Portal", does: "Talks to the organisation's portal as the person.",
     when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items (also of one item by its mini://open? link), who is here now and what they say of themselves (Out today, Back on Monday), what the team's own words mean and who to ask about what, what it did while the person was away, where it said or decided something, which questions it asks, who waits for whom (also what is open with the people of a meeting), and the person's own messages; and to wait for a teammate's answer. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
-    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.question.answer.v1", "platform.team.question.close.v1", "platform.team.waiting.v1", "platform.team.task.ask.v1", "platform.team.messages.v1", "platform.team.message.send.v1", "platform.team.message.correct.v1", "platform.team.message.takeback.v1", "platform.team.wait.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.words.read.v1", "platform.team.words.explain.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "teamboard.*", "checkin.*", "portal.*"],
+    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.question.answer.v1", "platform.team.question.close.v1", "platform.team.waiting.v1", "platform.team.task.ask.v1", "platform.team.messages.v1", "platform.team.message.send.v1", "platform.team.message.correct.v1", "platform.team.message.takeback.v1", "platform.team.wait.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.words.read.v1", "platform.team.words.explain.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "platform.team.cover.note.v1", "platform.team.times.v1", "platform.team.meeting.invite.v1", "teamboard.*", "checkin.*", "portal.*"],
     build: '{"id":"portal.api","reason":"…"}; ctx.cap("portal.api","request",{method,path,body?}).',
   },
   "shell.views": {

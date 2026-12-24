@@ -4,9 +4,10 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } 
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
-import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
+import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, tooltips, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { codeSlot } from "./code/codeSlot";
 import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
@@ -18,6 +19,7 @@ import { problemsSlot } from "./problems/problemsField";
 import { runErrorsSlot } from "./runerrors/runErrorsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 import { type TextMark, toggleMark } from "./textMarks";
+import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
 
 export const langCompartment = new Compartment();
@@ -82,6 +84,8 @@ const theme = EditorView.theme({
   ".cm-searchMatch": { backgroundColor: "var(--warn-wash)", outline: "1px solid color-mix(in srgb, var(--warn) 40%, transparent)" },
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--warn) 45%, var(--ground-solid))", outlineColor: "var(--warn)" },
   ".cm-tooltip": { backgroundColor: "var(--pop)", color: "var(--ink)", border: "none", borderRadius: "10px", boxShadow: "var(--pop-shadow)", overflow: "hidden" },
+  // The list has a panel of its own beside it for what the chosen one is.
+  ".cm-tooltip.cm-tooltip-autocomplete": { overflow: "visible" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: mono, fontSize: "calc(12.5px * var(--text-scale))", padding: "var(--sp-1)" },
   // Named like CodeMirror's own rule for these rows, or that one (tighter, square) wins.
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "var(--sp-05) var(--sp-2)", lineHeight: "1.55", borderRadius: "var(--r-sm)" },
@@ -90,7 +94,7 @@ const theme = EditorView.theme({
   ".cm-completionDetail": { color: "var(--muted)" },
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--agent-ink)" },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--link)" },
   { tag: [t.string, t.special(t.string), t.regexp], color: "var(--ok-ink)" },
@@ -195,6 +199,10 @@ const sideScrolled = ViewPlugin.define((view) => {
 
 const mark = (cb: EditorCallbacks, which: TextMark) => (view: EditorView): boolean => { if (!cb.marks?.()) return false; toggleMark(which)(view); return true; };
 
+/** Cards keep a little off the pane's edges. */
+const EDGE = 8;
+const roomForCards = (view: EditorView) => { const { clientWidth, clientHeight } = view.dom.ownerDocument.documentElement; return { top: 0, left: EDGE, right: clientWidth - EDGE, bottom: clientHeight - EDGE }; };
+
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
@@ -202,16 +210,18 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
-    theme, sideScrolled,
+    theme, sideScrolled, tooltips({ tooltipSpace: roomForCards }),
     EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    codeSlot.of([]),
     runErrorsSlot.of([]),
     guidesSlot.of([]),
     conflictsSlot.of([]),
     runSlot.of([]),
+    runMarksSlot.of([]),
     namesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),

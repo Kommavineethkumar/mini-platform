@@ -2,7 +2,7 @@
 // so `host.webview` is answered here by a second page of the same Chrome: its scripts, presses and pictures are real, the site is made up.
 // `--binary <mini>` or MINI_E2E_BINARY; pictures go to MINI_SHOTS.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
 const APP = "dev.mini.browser", URL_ = "https://hall.example/?session=abc";
@@ -31,7 +31,7 @@ try {
     return v;
   };
   const record = async (frame) => {
-    await frame.getByRole("menuitem", { name: "Make a how-to guide…" }).click();
+    await (await browserMenuRow(frame, "Make a how-to guide…")).click();
     await frame.getByRole("region", { name: "Making a how-to guide" }).waitFor(); await site.waitForTimeout(900);
     await site.getByRole("link", { name: "Book" }).first().click(); await site.waitForTimeout(900);
     await site.getByLabel("Your name").pressSequentially("Rosa Marsh"); await site.waitForTimeout(700);
@@ -41,8 +41,8 @@ try {
 
   await check("switch off: no row in the menu", async () => {
     const { page, frame } = await open({ settings: {} });
-    await frame.getByRole("menuitem", { name: "Select part of the page…" }).waitFor();
-    assert.equal(await frame.getByRole("menuitem", { name: "Make a how-to guide…" }).count(), 0);
+    assert.ok(await browserMenuRow(frame, "Select part of the page…"));
+    assert.equal(await browserMenuRow(frame, "Make a how-to guide…"), undefined);
     await page.close();
   });
 

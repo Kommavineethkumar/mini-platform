@@ -178,9 +178,11 @@ export async function undoHand(scope: CollabScope, g: Gave): Promise<void> {
   for (const t of g.talks) {
     const now = indexOf(scope)?.entries.get(t.entry.id)?.with, was = t.entry.with;
     // Handed on by them since: that is theirs to say.
+    let theirs = false;
+    const no = (e: DiscussionEntry | null): string | null => { theirs = !!e?.with && e.with.to.id !== g.to.id; return theirs ? "Someone else has it now." : null; };
     if (now && now.to.id !== g.to.id) { left.push(t.item.title); continue; }
-    try { await changeEntry(t.item, t.entry.conversation, was ? { kind: "hand", seq: 0, at: was.at, by: was.by, to: was.to, ...(was.via ? { via: was.via } : {}) } : { kind: "done" }); }
-    catch { left.push(t.item.title); lost = true; }
+    try { await changeEntry(t.item, t.entry.conversation, was ? { kind: "hand", seq: 0, at: was.at, by: was.by, to: was.to, ...(was.via ? { via: was.via } : {}) } : { kind: "done" }, no); }
+    catch { left.push(t.item.title); lost ||= !theirs; }
   }
   if (g.topics) await undoAsk(scope, g.topics.kept, true).then((ok) => { if (!ok) left.push(...(g.topics?.titles ?? [])); });
   if (g.told) {

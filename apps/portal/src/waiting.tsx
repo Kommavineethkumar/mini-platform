@@ -47,7 +47,7 @@ function client(s: Session): MiniMessages | undefined {
   try { return mini.messages?.at({ account: s.account, org: bare(s.org.id) }); } catch { return undefined; }
 }
 /** Runs `back` when the window or this view is looked at again. */
-function useReturn(back: () => void): void {
+export function useReturn(back: () => void): void {
   const ref = useRef(back);
   ref.current = back;
   useEffect(() => {
