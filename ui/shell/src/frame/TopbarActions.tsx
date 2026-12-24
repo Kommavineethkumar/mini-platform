@@ -107,9 +107,9 @@ export function TopbarActions() {
         onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
         <Icon name="more" size={BAND_ICON} />
       </button>
-      {/* How many wait behind More actions: a quiet number beside it, not a badge on it. Drawn for the eye only; the same news
+      {/* How many wait behind More actions: quiet words beside it ("2 more", as beside the widgets' own overflow), not a badge on it. Drawn for the eye only; the same news
           reaches assistive tech as the button's description. */}
-      {overflow > 0 && <span class="quiet-n" aria-hidden="true">{overflow}</span>}
+      {overflow > 0 && <span class="quiet-n" aria-hidden="true">{`${overflow} more`}</span>}
       {overflow > 0 && <span id={moreNote} hidden>{`${overflow} action${overflow === 1 ? "" : "s"} in this menu`}</span>}
       {more.element}
       {target && targetLine && targetEl && <CallChip line={targetLine} anchor={targetEl.getBoundingClientRect()} id={chipId} title={target.title} />}
