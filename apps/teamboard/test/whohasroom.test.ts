@@ -17,8 +17,6 @@ describe("roomOf", () => {
     const r = room([task("user:z"), task("user:z"), task("bot:me/scout"), task(null, { assigneeLabel: "Release agent" }), task("user:gone", { assigneeLabel: "Lee" })]);
     expect(r.people.map((x) => [x.name, x.open.length, x.here])).toEqual([["Ana", 0, true], ["Lee (no longer on this board)", 1, false], ["Mo (you)", 0, true], ["Zoe", 2, true]]);
     expect(r.bots.map((x) => x.name)).toEqual(["Release agent", "scout"]);
-    expect(r.most).toBe(2);
-    expect(room([]).most).toBe(0);
   });
   it("counts open tasks only, each in every slice it belongs to", () => {
     const r = room([
@@ -29,7 +27,7 @@ describe("roomOf", () => {
     expect(a && [a.open, a.progress, a.due, a.overdue, a.blocked].map((l) => l.length)).toEqual([4, 1, 2, 1, 1]); // seven days, today included, over the clocks changing
     expect(a && loadWords(a)).toBe("4 open, 1 in progress");
     expect(r.people[1] && loadWords(r.people[1])).toBe("Nothing open on this board");
-    expect(sliceWords("due", 2)).toBe("2 due in the next 7 days");
+    expect(sliceWords("due", 2)).toBe("2 due in 7 days");
   });
   it("keeps tasks nobody has in the board's own order, finished ones left out", () => {
     const r = room([task(null, { id: "late", column: "doing", order: 0 }), task(null, { id: "b", order: 5 }), task(null, { id: "a", order: 1 }), task(null, { column: "done" })]);

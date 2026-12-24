@@ -7,7 +7,7 @@ import { type Bill, isCancelled, problem } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { dateText, localDay } from "./days";
 import { billEvents, billsCsv, CSV_CHARS_MAX, type Field, type FileChoices, type FileRead, planBills, readBillsFile, REASONS, ROWS_MAX } from "./files";
-import { type Cash, plainMoney } from "./money";
+import { type Cash, plainMoney } from "@mini/sdk/money";
 import { billOut, billsWord, byWhen } from "./outlook";
 import type { Undo } from "./worker";
 

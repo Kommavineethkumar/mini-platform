@@ -1,6 +1,7 @@
 // The article: site and date, title, byline, the text at a comfortable measure, and a way on to the next post.
 import { BusyButton, Button, ErrorNote, formatShortcut, Icon, MenuItem, MenuSep, useDelayed, useMakeApp } from "@mini/kit";
 import { MAKE_APP_LABEL, makeAppRequest, mini } from "@mini/sdk";
+import { MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain, noConnection, openAddress, readSpeed } from "../api";
 import { readingMinutes } from "../core/cadence";
@@ -15,7 +16,7 @@ import { FindBar, useFinding } from "./FindBar";
 import { ListenBar, ListenLight } from "./ListenBar";
 import { canListen, Listener, passagesOf, useListening } from "./listening";
 import { makeAppFrom } from "./makeAppFrom";
-import { askForCards, MAKE_CARDS_LABEL, makeCardsFrom } from "./makeCards";
+import { askForCards, makeCardsFrom } from "./makeCards";
 import { Sun } from "./marks";
 import { MoreMenu, MoreRows } from "./Menu";
 import { growTitle, type From } from "./motion";

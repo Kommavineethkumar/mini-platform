@@ -21,6 +21,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   worktreeseed: "Links or copies a project's setup files into a chat's own folder. Linked folders are shared.",
   genui: "The Agent can ask with buttons and small forms, and your press is the answer.",
   comparesources: "Answers your questions about several sources in one table, with quotes Mini has checked.",
+  livecards: "Puts your real task list or calendar under an answer about it, ready to tick.",
   timesplit: "Shows how long a run spent thinking, using tools and waiting for you.",
   planactual: "Shows how long each planned step took and what was added on the way.",
   costsplit: "Shows what each part of a run cost, and why.",

@@ -1139,7 +1139,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   }
   commandRef.current = runCommand;
   shortcutRef.current = shortcut;
-  const toastErr = (e: unknown) => setNote((e as Error).message);
+  /** A page that did not open says so in its own place (FailedNote), so the same words are not put below it as well. */
+  const toastErr = (e: unknown) => { const { message } = e as Error; if (!message || pages.value[activeTab.value?.id ?? ""]?.failed !== message) setNote(message); };
   /** History's "Reopen" on a closed group: says what came back, or why nothing did. */
   const reopenGroupFromHistory = async (id: string) => {
     try {
