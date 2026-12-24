@@ -27,6 +27,8 @@ export interface Column {
   timed?: boolean;
   /** A column of a new table that was given no name yet: `name` is then only what it is called meanwhile. */
   unnamed?: boolean;
+  /** How the column works itself out, by the places of the sheet's columns (-1: one that was taken out). Its cells cannot be typed over. */
+  work?: Work;
 }
 
 /** One table: named columns over rows of cells. Cheap to read cell by cell, never changed in place. */
@@ -57,7 +59,15 @@ export interface FileSheet extends Sheet {
   readonly notes: readonly string[];
   /** False when `notes` says that rows or columns were left out: totals then cover only what is open. */
   readonly whole: boolean;
+  /**
+   * What the file holds in a cell, as a formula of a workbook would see it: a day is a number, 12% is 0.12. Null for nothing, and
+   * undefined for an error or a formula without a result. Left out: the file keeps only text.
+   */
+  raw?(row: number, col: number): Raw;
+  /** Whether some of `formulas` are not of the kind that Tables works out again by itself (`Column.work`). Left out: as `formulas`. */
+  readonly foreign?: boolean;
 }
+export type Raw = number | string | boolean | null | undefined;
 
 export interface TableFile {
   readonly kind: FileKind;
@@ -91,8 +101,11 @@ export interface SheetChanges {
   cells: readonly { row: number; col: number; text: string }[];
   /** The rows there are now, from the top. Rows of the file are never put in another order. Left out: all of the file's, then the new ones. */
   rows?: readonly RowRun[];
-  /** The columns there are now, from the left, new ones last, with the names they have now. Left out: as in the file. */
-  columns?: readonly { col: number; name: string }[];
+  /**
+   * The columns there are now, from the left, new ones last, with the names they have now. Left out: as in the file. `work`: the
+   * column works itself out, from columns called by the numbers they keep, one that is no longer in the list among them.
+   */
+  columns?: readonly { col: number; name: string; work?: Work }[];
 }
 
 /** Something went wrong, in one plain sentence for the person (docs/dev/CONVENTIONS.md, Copy and UX writing). */
@@ -212,6 +225,35 @@ export interface Change {
   /** All of it as one sentence: "Apr 2026 is $98.60 less than Mar 2026 (34% less)." */
   words: string;
 }
+
+// ---------------------------------------------------------------------------------------------- a column that works itself out
+
+/** A number: that of another column in the same row, or one the person gave. `percent`: 18 for "18%". */
+export type Term = { col: number } | { n: number; percent?: boolean };
+/** What a cell is held against, for "when". A cell with nothing to go by gives no result, but where the test is about just that. */
+export type Test =
+  /** Words, whatever the case; "yes" and "no" in a yes/no column. "" is an empty cell. */
+  | { is: "any" | "none"; values: string[] }
+  | { is: "has"; text: string }
+  /** Numbers as they are read (12 for "12%"), or ms of a date. Both ends are included, but for those that are `over` and `under`. */
+  | { is: "between" | "outside"; from?: number; to?: number; over?: boolean; under?: boolean }
+  | { is: "weekday"; days: number[] }
+  | { is: "empty" | "filled" };
+/**
+ * How a column works itself out, as data. The person presses its words together or types them plainly; the counting is code
+ * (work/reckon.ts), the same whether it is shown, written as values, or as a formula of Excel (work/formula.ts).
+ */
+export type Work =
+  /** `a` op `b`. "of" is a percentage of a column. A percentage put on or taken off is one of `a`: 100 plus 18% is 118. */
+  | { do: "math"; op: "plus" | "minus" | "times" | "by" | "of"; a: Term; b: Term; /** Rounded to so many digits after the point. */ digits: number }
+  /** What part of the column's whole each row has, as a percentage. */
+  | { do: "share"; col: number; digits: number }
+  /** Whole days from one date to another. */
+  | { do: "days"; from: number; to: number }
+  | { do: "part"; part: "month" | "monthyear" | "year" | "weekday"; col: number }
+  | { do: "join"; a: number; b: number; between: string }
+  | { do: "word"; which: "first" | "last"; col: number }
+  | { do: "when"; col: number; test: Test; then: string; other: string };
 
 /** An order for the rows on screen. */
 export interface RowSort { column: number; down: boolean }

@@ -8,6 +8,7 @@ import { decimalsOf, type Format, toMs, toSerial } from "./formats";
 import type { Peek } from "./heading";
 import { peekText } from "./heading";
 import { MAX_ROWS } from "./limits";
+import type { Raw } from "../types";
 import type { Made, Source } from "./sheet";
 import { readClock, readNumber, readWhen, readYesNo } from "./values";
 import { colOf, lettersOf } from "./xml";
@@ -150,6 +151,11 @@ export class XlsxCells implements Source {
     return keyOf(this.cells.words(r, col), how);
   }
 
+  raw(row: number, col: number): Raw {
+    const r = row + this.base, type = this.cells.type(r, col);
+    return type === NONE ? null : type === NUMBER ? this.cells.value(r, col) : type === YESNO ? this.cells.value(r, col) === 1 : type === ERROR || type === UNKNOWN ? undefined : this.cells.words(r, col);
+  }
+
   /** The style a cell gets: its own, else the one above it in the table, else the one below, else its column's. */
   styleFor(row: number, col: number): number {
     const own = row < this.rows ? this.cells.style(row + this.base, col) : 0;
@@ -192,9 +198,9 @@ export class XlsxCells implements Source {
   made(row: number, col: number, typed: string, t: Tally): Made {
     const s = this.store(row, col, typed, t), f = this.cells.formats[this.styleFor(row, col)] ?? this.cells.formats[0], since = this.since1904;
     if (s.is === "nothing") return { text: "", tally: () => undefined, key: () => null };
-    if (s.is === "yesno") return { text: s.value ? "TRUE" : "FALSE", tally: (n, way) => n.yesNo(way), key: (how) => (how.kind === "yesno" ? s.value : null) };
-    if (s.is === "number") return { text: f.show(s.value), tally: (n, way) => tallyNumber(n, s.value, f, way), key: (how) => keyNumber(s.value, f, how, since) };
-    return { text: f.words(s.value), tally: (n, way) => n.text(s.value, way), key: (how) => keyOf(s.value, how) };
+    if (s.is === "yesno") return { text: s.value ? "TRUE" : "FALSE", tally: (n, way) => n.yesNo(way), key: (how) => (how.kind === "yesno" ? s.value : null), raw: s.value === 1 };
+    if (s.is === "number") return { text: f.show(s.value), tally: (n, way) => tallyNumber(n, s.value, f, way), key: (how) => keyNumber(s.value, f, how, since), raw: s.value };
+    return { text: f.words(s.value), tally: (n, way) => n.text(s.value, way), key: (how) => keyOf(s.value, how), raw: s.value };
   }
 }
 

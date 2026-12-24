@@ -2,13 +2,16 @@
 // Two counts of columns are in play: `Source` counts them as the file does, a sheet as the person sees them (columns with
 // nothing in them are left out).
 
-import type { Column, FileSheet, RowRun, SheetChanges } from "../types";
+import type { Column, FileSheet, Raw, RowRun, SheetChanges } from "../types";
+import { workWords } from "../work/say";
+import { usesOf, workTo } from "../work/terms";
 import { EMPTY_TALLY, type Habits, type How, keyOf, sameHow, settle, Tally } from "./column";
 import { rowsIn, without } from "./runs";
 import type { Work } from "./work";
+import { type Around, type Worked, worked } from "./worked";
 
 /** A typed cell as the file will hold it, so it reads now as it will read when the file is opened again. */
-export interface Made { text: string; tally(t: Tally, way: 1 | -1): void; key(how: How): number | null }
+export interface Made { text: string; tally(t: Tally, way: 1 | -1): void; key(how: How): number | null; /** As FileSheet.raw. */ raw?: Raw }
 
 /** Cells as a file keeps them. Rows count from 0 under the heading. */
 export interface Source {
@@ -22,6 +25,8 @@ export interface Source {
   formula(row: number, col: number): string | null;
   hasFormula(col: number): boolean;
   made(row: number, col: number, text: string, t: Tally): Made;
+  /** As FileSheet.raw: only of a workbook. */
+  raw?(row: number, col: number): Raw;
   /** A table that is only being made: its columns stay when there is nothing in them, and say so when they have no name. */
   readonly fresh?: boolean;
 }
@@ -49,7 +54,7 @@ class Keys {
   }
 }
 
-interface Part { col: number; column: Column; tally: Tally; keys: Keys; runs: boolean }
+export interface Part { col: number; column: Column; tally: Tally; keys: Keys; runs: boolean }
 const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim();
 const nameOf = (source: Source, col: number, shown: number): string => oneLine(source.heading(col)) || `Column ${shown + 1}`;
 
@@ -57,14 +62,23 @@ export class OpenSheet implements FileSheet {
   readonly columns: readonly Column[];
   readonly rows: number;
   readonly formulas: boolean;
+  readonly foreign: boolean;
+  readonly raw?: FileSheet["raw"];
   constructor(readonly source: Source, readonly name: string, readonly parts: readonly Part[], readonly habits: Habits, readonly notes: readonly string[], readonly whole: boolean) {
     this.columns = parts.map((p) => p.column);
     this.rows = source.rows;
     this.formulas = parts.some((p) => source.hasFormula(p.col));
+    this.foreign = parts.some((p) => source.hasFormula(p.col) && !p.column.work);
+    if (source.raw) this.raw = (row, col) => { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? source.raw?.(row, p.col) : null; };
   }
+  /** The same sheet, with these columns known to work themselves out. */
+  with(works: ReadonlyMap<number, NonNullable<Column["work"]>>): OpenSheet { return new OpenSheet(this.source, this.name, this.parts.map((p, i) => (works.has(i) ? { ...p, column: { ...p.column, work: works.get(i) } } : p)), this.habits, this.notes, this.whole); }
   text(row: number, col: number): string { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? this.source.text(row, p.col) : ""; }
   key(row: number, col: number): number | null { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? p.keys.at(row) : null; }
-  formula(row: number, col: number): string | null { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? this.source.formula(row, p.col) : null; }
+  formula(row: number, col: number): string | null {
+    const p = this.parts[col], f = p && row >= 0 && row < this.rows ? this.source.formula(row, p.col) : null;
+    return f !== null && p.column.work ? workWords(p.column.work, (c) => this.columns[c]) : f;
+  }
 }
 
 /** Whether the numbers of a column go up one by one, give or take a gap: then they number the rows, whatever the column is called. */
@@ -128,11 +142,16 @@ function tallyOf(base: OpenSheet, part: Part, rows: readonly RowRun[] | undefine
   return t;
 }
 
+function* upTo(n: number): Iterable<number> { for (let i = 0; i < n; i++) yield i; }
+type Laid = Part & { typed?: Map<number, Made>; worked?: Worked };
 /** What the person changed, over the sheet as it was opened. Inside, rows and columns go by the numbers they keep. */
-class TypedSheet implements FileSheet {
+export class TypedSheet implements FileSheet {
   readonly columns: readonly Column[];
   readonly rows: number;
-  private readonly parts: readonly (Part & { typed?: Map<number, Made> })[];
+  private readonly parts: readonly Laid[];
+  /** The number each column keeps. */
+  readonly ids: readonly number[];
+  readonly raw?: FileSheet["raw"];
   /** The row of the file, or the new one, behind each row shown. Null: they are the same. */
   private readonly order: Int32Array | null;
   constructor(readonly base: OpenSheet, readonly changed: Changed) {
@@ -153,8 +172,8 @@ class TypedSheet implements FileSheet {
       column.set(row, text.includes("\r") ? text.replace(/\r\n?/g, "\n") : text);
     }
     this.rows = this.order ? this.order.length : rows;
-    const names: readonly { col: number; name?: string }[] = changed.columns ?? base.parts.map((_, col) => ({ col }));
-    this.parts = names.map(({ col: c, name: called }, shown) => {
+    const names: readonly { col: number; name?: string; work?: Column["work"] }[] = changed.columns ?? base.parts.map((p, col) => ({ col, ...(p.column.work ? { work: p.column.work } : {}) }));
+    const lay = ({ col: c, name: called }: { col: number; name?: string }, shown: number): Laid => {
       const had = base.parts[c], given = called === undefined ? undefined : oneLine(called);
       // A new column stands right of everything the file has.
       const part: Part = had ?? { col: source.width + c - base.parts.length, column: { name: "", kind: "text", adds: false, look: { prefix: "", suffix: "", decimals: 0, percent: false } }, tally: EMPTY_TALLY, keys: new Keys(source, source.width, settle("", EMPTY_TALLY, base.habits, false).how), runs: false };
@@ -171,24 +190,58 @@ class TypedSheet implements FileSheet {
       }
       const { column, how } = settle(name, tally, base.habits, part.runs);
       return { ...part, column: unnamed ? { ...column, unnamed: true } : column, tally, typed: made, keys: sameHow(how, part.keys.how) ? part.keys : new Keys(source, part.col, how) };
-    });
-    this.columns = this.parts.map((p) => p.column);
+    };
+    const parts = names.map(lay), ids = names.map((n) => n.col);
+    this.ids = ids;
+    this.parts = parts;
+    if (names.some((n) => n.work)) {
+      // By the numbers columns keep, one that was taken out among them: what was worked out from it stays as it was.
+      const byId = new Map(parts.map((p, i) => [ids[i], p])), works = new Map(names.flatMap((n) => (n.work ? [[n.col, n.work] as const] : []))), place = (id: number): number => ids.indexOf(id), all = this.order;
+      const partOf = (id: number): Laid | undefined => { let p = byId.get(id); if (!p && (base.parts[id] || typed.has(id))) { p = lay({ col: id }, id); byId.set(id, p); } return p; };
+      const around: Around = {
+        column: (id) => (done.has(id) ? done.get(id)?.column : partOf(id)?.column), text: (r, id) => done.get(id)?.text(r) ?? this.textIn(partOf(id), r), key: (r, id) => { const w = done.get(id); return w ? w.key(r) : this.keyIn(partOf(id), r); },
+        rows: () => all ?? upTo(this.rows), comma: (id) => partOf(id)?.keys.how.comma || base.habits.comma, workbook: !!source.raw,
+      };
+      const done = new Map<number, Worked>();
+      for (let left = works.size; left > 0; left--) for (const [id, w] of works) {
+        if (done.has(id) || usesOf(w).some((c) => works.has(c) && !done.has(c))) continue;
+        const i = place(id), laid = parts[i], made = worked(w, around, laid.column.name);
+        done.set(id, made);
+        parts[i] = { ...laid, worked: made, column: { ...made.column, ...(laid.column.unnamed ? { unnamed: true } : {}), work: workTo(w, place) } };
+      }
+    }
+    this.columns = parts.map((p) => p.column);
+    if (source.raw) this.raw = (row, col) => this.rawIn(parts[col], this.at(row));
   }
   get name(): string { return this.base.name; }
-  get formulas(): boolean { return this.base.formulas; }
+  get formulas(): boolean { return this.base.formulas || this.parts.some((p) => p.worked); }
+  get foreign(): boolean { return this.base.foreign; }
   get notes(): readonly string[] { return this.base.notes; }
   get whole(): boolean { return this.base.whole; }
-  private at(row: number): number { return this.order ? this.order[row] ?? -1 : row; }
-  text(row: number, col: number): string {
-    const p = this.parts[col], r = this.at(row);
-    return p ? p.typed?.get(r)?.text ?? (r >= 0 && r < this.base.rows ? this.base.source.text(r, p.col) : "") : "";
-  }
-  key(row: number, col: number): number | null {
-    const p = this.parts[col], r = this.at(row), m = p?.typed?.get(r);
-    if (m) return m.key(p.keys.how);
+  /** The number that the row at this place keeps. */
+  at(row: number): number { return this.order ? this.order[row] ?? -1 : row; }
+  private textIn(p: Laid | undefined, r: number): string { return p ? p.worked?.text(r) ?? p.typed?.get(r)?.text ?? (r >= 0 && r < this.base.rows ? this.base.source.text(r, p.col) : "") : ""; }
+  private keyIn(p: Laid | undefined, r: number): number | null {
+    if (p?.worked) return p.worked.key(r);
+    const m = p?.typed?.get(r);
+    if (m) return m.key((p as Laid).keys.how);
     return p && r >= 0 && r < this.base.rows ? p.keys.at(r) : null;
   }
-  formula(row: number, col: number): string | null { const p = this.parts[col], r = this.at(row); return p && r >= 0 && r < this.base.rows ? this.base.source.formula(r, p.col) : null; }
+  private rawIn(p: Laid | undefined, r: number): Raw {
+    if (p?.worked) return p.worked.value(r);
+    const m = p?.typed?.get(r);
+    return m ? m.raw ?? null : p && r >= 0 && r < this.base.rows ? this.base.source.raw?.(r, p.col) : null;
+  }
+  text(row: number, col: number): string { return this.textIn(this.parts[col], this.at(row)); }
+  key(row: number, col: number): number | null { return this.keyIn(this.parts[col], this.at(row)); }
+  /** What a worked-out column gives there, as a number or words. */
+  value(row: number, col: number): number | string | null { return this.parts[col]?.worked?.value(this.at(row)) ?? null; }
+  code(col: number): string { return this.parts[col]?.worked?.code ?? "General"; }
+  formula(row: number, col: number): string | null {
+    const p = this.parts[col], r = this.at(row), { work } = p?.column ?? {};
+    if (work) return workWords(work, (c) => this.columns[c]);
+    return p && r >= 0 && r < this.base.rows ? this.base.source.formula(r, p.col) : null;
+  }
 }
 
 /** A sheet from elsewhere (a test's, say), taken as text. */
@@ -221,3 +274,14 @@ export function withChanges(sheet: FileSheet, changed: Changed): FileSheet {
 }
 /** The cells of a change as `withChanges` takes them. */
 export const cellsOf = (change: SheetChanges): Map<string, string> => new Map(change.cells.map((c) => [`${c.row}:${c.col}`, c.text]));
+
+/** New rows with something typed in them: only these are written, for an empty one is no row when the file is opened again. */
+export const filledRows = (change: SheetChanges): Set<number> => new Set(change.cells.filter((c) => c.text.trim() && !change.columns?.some((x) => x.work && x.col === c.col)).map((c) => c.row));
+
+/** The change with every result of its worked-out columns as a cell of its own: for a file that keeps no formulas. */
+export function withResults(sheet: FileSheet, change: SheetChanges): SheetChanges {
+  if (!change.columns?.some((c) => c.work)) return change;
+  const now = withChanges(sheet, { ...change, cells: cellsOf(change) }) as TypedSheet, works = new Set(change.columns.filter((c) => c.work).map((c) => c.col)), filled = filledRows(change), cells = change.cells.filter((c) => !works.has(c.col));
+  for (const [i, col] of now.ids.entries()) if (works.has(col)) for (let r = 0; r < now.rows; r++) { const row = now.at(r); if (row < sheet.rows || filled.has(row)) cells.push({ row, col, text: now.text(r, i) }); }
+  return { ...change, cells, columns: change.columns.map(({ col, name }) => ({ col, name })) };
+}

@@ -6,7 +6,7 @@ import { findHeading, LOOKED_AT, peekText } from "./heading";
 import { keyOf, type Tally } from "./column";
 import { cannotSave, damaged, leftOut, MAX_COLS, MAX_ROWS, passedOver } from "./limits";
 import { without } from "./runs";
-import { openSheet, plainMade, type OpenSheet, type Source } from "./sheet";
+import { openSheet, plainMade, type OpenSheet, type Source, withResults } from "./sheet";
 import type { Work } from "./work";
 
 const QUOTE = 34, LF = 10, CR = 13, SPACE = 32;
@@ -367,7 +367,7 @@ export async function openCsv(bytes: Uint8Array, work: Work, dayFirst: boolean):
       if (changes.some((c) => c.sheet !== 0)) throw cannotSave("This file has no such sheet.");
       const no = refuses(change);
       if (no) throw cannotSave(no);
-      const edits = splices(source, sheet, delim, change).sort((a, b) => a.from - b.from || a.to - b.to);
+      const edits = splices(source, sheet, delim, withResults(sheet, change)).sort((a, b) => a.from - b.from || a.to - b.to);
       const parts: Uint8Array[] = [], step = 1 << 22, quiet = work.quiet();
       const keep = async (a: number, b: number): Promise<void> => {
         for (let i = a; i < b;) {
