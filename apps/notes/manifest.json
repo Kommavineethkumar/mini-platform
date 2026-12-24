@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.47.0",
+  "version": "1.49.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -57,13 +57,16 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "Note text (markdown-ish plain text)"
+            "description": "What the note says. Its first line becomes the title. Plain text or Markdown"
           },
           "pinned": {
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Pin it",
+            "description": "Keeps the note at the top of the list"
           },
           "kind": {
             "type": "string",
+            "title": "Kind of note",
             "enum": [
               "note",
               "clip",
@@ -72,7 +75,7 @@
               "recipe",
               "notebook"
             ],
-            "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
+            "description": "note, clip, bookmark, transcript, recipe or notebook. Left out, a text with a web url or from a Browser tab is a clip, and anything else a plain note"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -80,15 +83,18 @@
           },
           "url": {
             "type": "string",
-            "description": "Where the captured text came from (http or https)"
+            "title": "Where it came from",
+            "description": "The web address (http or https) of the page the text is from, shown under the note"
           },
           "sourceTitle": {
             "type": "string",
-            "description": "Title of the page or document it came from"
+            "title": "Name of the page it came from",
+            "description": "The title of the page or document the text is from"
           },
           "app": {
             "type": "string",
-            "description": "App the capture was sent from"
+            "title": "App it came from",
+            "description": "The app the text was sent from"
           },
           "kinFrom": {
             "type": "string",
@@ -148,10 +154,12 @@
         "properties": {
           "pinned": {
             "type": "boolean",
+            "title": "Only pinned notes",
             "description": "Only pinned notes"
           },
           "kind": {
             "type": "string",
+            "title": "Only this kind of note",
             "enum": [
               "note",
               "clip",
@@ -164,11 +172,14 @@
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
+            "description": "The most notes to list, the newest ones",
             "minimum": 1,
             "maximum": 2000
           },
           "total": {
             "type": "boolean",
+            "title": "Say how many there are",
             "description": "Also say how many notes there are in all"
           }
         }
@@ -208,10 +219,13 @@
         "type": "object",
         "properties": {
           "query": {
-            "type": "string"
+            "type": "string",
+            "title": "Words to look for",
+            "description": "The words to look for in the title and the text"
           },
           "kind": {
             "type": "string",
+            "title": "Only this kind of note",
             "enum": [
               "note",
               "clip",
@@ -224,6 +238,8 @@
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
+            "description": "The most notes to find",
             "minimum": 1,
             "maximum": 200
           }
@@ -314,15 +330,18 @@
         "properties": {
           "from": {
             "type": "string",
-            "description": "First day, YYYY-MM-DD"
+            "title": "From this day",
+            "description": "The first day, like 2026-12-24 (YYYY-MM-DD)"
           },
           "to": {
             "type": "string",
-            "description": "Last day, YYYY-MM-DD, included"
+            "title": "Until this day",
+            "description": "The last day, like 2026-12-31 (YYYY-MM-DD). It counts too"
           },
           "today": {
             "type": "string",
-            "description": "Optional. The person's day today, YYYY-MM-DD: a date written without a year is the nearest one to it"
+            "title": "Today’s date",
+            "description": "The day today, YYYY-MM-DD: a date written without a year is the nearest one to it. Without it, the date where Mini runs. Leave it out"
           }
         },
         "required": [
@@ -580,7 +599,8 @@
         "properties": {
           "since": {
             "type": "number",
-            "description": "The moment to look from, in milliseconds since 1 January 1970"
+            "title": "Finished since",
+            "description": "The to-dos ticked from this moment until now, in milliseconds since 1 January 1970"
           }
         },
         "required": [
@@ -936,22 +956,26 @@
         "properties": {
           "olderThanDays": {
             "type": "integer",
+            "title": "Not changed for this many days",
             "minimum": 0,
             "description": "Only to-dos in notes nobody has changed for this many days"
           },
           "query": {
             "type": "string",
-            "description": "Only to-dos whose words or note title hold every word of this"
+            "title": "Only with these words",
+            "description": "Only to-dos that have every one of these words, in the to-do or in the title of its note"
           },
           "noteId": {
             "type": "string",
-            "description": "Only to-dos in this note"
+            "title": "Only in this note",
+            "description": "Only to-dos in this note, by its id"
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
             "minimum": 1,
             "maximum": 500,
-            "description": "How many to-dos to answer, 200 unless you say"
+            "description": "The most to-dos to find. 200 when left out"
           }
         }
       },
@@ -1013,7 +1037,7 @@
     {
       "id": "notes.todos.about.v1",
       "title": "List to-dos for the people you meet",
-      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides, or name them with an @ anywhere, like Send the slides to @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -1069,33 +1093,39 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "What to add, as Markdown"
+            "title": "What to add",
+            "description": "What to add, as plain text or Markdown"
           },
           "id": {
             "type": "string",
-            "description": "The note's id. Give this or title"
+            "title": "The note, by its id",
+            "description": "The note to add to, by its id. Give this or the title"
           },
           "title": {
             "type": "string",
+            "title": "Title of the note",
             "maxLength": 200,
-            "description": "The note's title, on one line. Capitals and extra spaces do not matter"
+            "description": "The title of the note to add to. Capitals and extra spaces do not matter"
           },
           "heading": {
             "type": "string",
+            "title": "Under which heading",
             "maxLength": 200,
-            "description": "The heading to put the text under, without its # marks"
+            "description": "The heading in the note to put the text under, without its # marks."
           },
           "at": {
             "type": "string",
+            "title": "Where in the note",
             "enum": [
               "end",
               "top"
             ],
-            "description": "end (the default) adds after what is there. top adds under the title, or first under the heading; a heading it makes goes before the others"
+            "description": "end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others"
           },
           "replace": {
             "type": "boolean",
-            "description": "Only with heading. true puts the text in place of all that is under that heading, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+            "title": "Replace what is under the heading",
+            "description": "Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -1122,7 +1152,7 @@
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1146,6 +1176,124 @@
       "preview": {
         "kind": "text",
         "template": "Adds to a note: “{text}”"
+      }
+    },
+    {
+      "id": "notes.append.undo.v1",
+      "title": "Take back what was added to a note",
+      "description": "Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. When those lines were edited, taken out or are there twice, or the note is in Trash, nothing changes and it says why.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many lines were added"
+          },
+          "chars": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Their characters in all"
+          },
+          "mark": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "A mark made from the lines, to know them by. It does not hold their words"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Where the first one was put, counted from 0"
+          },
+          "above": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines above them then"
+          },
+          "below": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines below them then"
+          },
+          "gap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines there before them"
+          },
+          "last": {
+            "type": "boolean",
+            "description": "true when nothing came after them"
+          },
+          "head": {
+            "type": "boolean",
+            "description": "true when the first one is a heading made for the others"
+          },
+          "twice": {
+            "type": "boolean",
+            "description": "true when the same lines were in the note already"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When the note was saved with them"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "lines",
+          "chars",
+          "mark",
+          "line",
+          "above",
+          "below",
+          "gap",
+          "updatedAt"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "true when the lines were taken out"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "note",
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes back out of note {id} the lines that were added to it, if they are still as they were added"
       }
     },
     {
@@ -1224,14 +1372,16 @@
         "properties": {
           "olderThanDays": {
             "type": "integer",
+            "title": "Not changed for this many days",
             "minimum": 1,
-            "description": "Not changed for this many days, 90 unless you say"
+            "description": "Notes nobody has changed for this many days. 90 when left out"
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
             "minimum": 1,
             "maximum": 200,
-            "description": "How many notes to list, 50 unless you say"
+            "description": "The most notes to list. 50 when left out"
           }
         }
       },
@@ -1453,6 +1603,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "Leave the note alone if it changed after this time (an undo's guard)"
+          },
+          "expectedMark": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned"
           }
         },
         "required": [
@@ -1894,6 +2049,35 @@
         },
         "required": [
           "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.page.links.v1",
+      "title": "Pages your notes link to",
+      "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",
@@ -3055,6 +3239,13 @@
     "server"
   ],
   "minHost": "0.1.1-beta.2",
+  "provides": [
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
+    }
+  ],
   "consumes": [
     {
       "id": "kept.items",

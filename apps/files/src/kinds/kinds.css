@@ -1,7 +1,7 @@
 /* See Word, Excel, sound and video (Labs, labsKinds). The page, its tables and its lists are drawn as a Markdown page is (previews.css). */
 .kd > .preview-meta { flex: none; }
-.kd-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
-.kd-foot { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.kd-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.kd-foot { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .kd-quiet { color: var(--muted); }
 
 .kd-slide li { margin: var(--sp-05) 0; }
@@ -48,13 +48,13 @@
 .kd-slide h3 { margin: 0; min-width: 0; font-family: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); white-space: pre-wrap; }
 .kd-slide h3.kd-quiet { font-weight: var(--fw-regular, 400); }
 .kd-slide-n { flex: none; min-width: var(--sp-5); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
-.kd-slide-body, .kd-said { padding-inline: calc(var(--sp-4) + var(--sp-3) + var(--sp-5)) var(--sp-4); line-height: 1.55; }
+.kd-slide-body, .kd-said { padding-inline: calc(var(--sp-4) + var(--sp-3) + var(--sp-5)) var(--sp-4); line-height: var(--lh-loose); }
 .kd-slide-body { padding-bottom: var(--sp-3); }
 .kd-slide :is(p, ul, .pv-table) { margin: 0 0 var(--sp-2); }
 .kd-slide :is(p, li, td) { white-space: pre-wrap; }
 .kd-slide ul { padding-inline-start: var(--sp-4); list-style-type: disc; }
 .kd-said { padding-block: var(--sp-25) var(--sp-1); border-top: 1px solid var(--hair-0); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); }
-.kd-said h4 { margin: 0 0 var(--sp-05); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); letter-spacing: inherit; color: var(--muted); }
+.kd-said h4 { margin: 0 0 var(--sp-05); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: inherit; color: var(--muted); }
 
 /* Sound and video. */
 .kd-sound { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6) var(--sp-4); }

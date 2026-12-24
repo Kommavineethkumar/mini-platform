@@ -13,7 +13,7 @@ import { waitForScreen } from "./joinAction";
 import { planTarget } from "./river";
 import { clean } from "./reminders";
 import { TypedLine, eventFromLine } from "./typedAsk";
-import type { Asker } from "./about";
+import { projectIn, type Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 import { undoIs, undoOffered } from "./whoseUndo";
 
@@ -58,7 +58,7 @@ const NOT_ABOUT = "Only an app can say which of its own tasks an event is for.";
 function askedAbout(input: Record<string, unknown>): EventAbout | null | undefined {
   if (input.about === undefined || input.about === null) return undefined;
   if (!isRecord(input.about)) return null;
-  const about = { app: input.about.app, task: input.about.task, title: clean(input.about.title, LIMITS.title) };
+  const about = { app: input.about.app, task: input.about.task, title: clean(input.about.title, LIMITS.title), ...projectIn(input.about.project) };
   return isAbout(about) ? about : null;
 }
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -43,6 +43,15 @@
       "description": "What is on your canvas (shapes, frames and when it last changed), as a widget.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.page.links.v1",
+      "title": "Pages your boards link to",
+      "description": "Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "more": { "type": "boolean" } }, "required": ["items"] },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -871,7 +880,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

@@ -2,7 +2,7 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago, useTeamWords } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
@@ -29,7 +29,7 @@ import { ProjectSearch } from "./ProjectSearch";
 import { useLinkOnce } from "./linkOnce";
 import { Progress, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
-import { StartLike } from "./StartLike";
+import { StartProject } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
@@ -115,7 +115,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
-      {starting && row.projectId && <StartLike row={row} projectId={row.projectId} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
+      {starting && <StartProject like={row} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
@@ -150,7 +150,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       ]} />
       {row.latestUpdate && (
         <Section title="Latest check-in" sub={ago(row.latestUpdate.createdAt)}>
-          <UpdateBody u={row.latestUpdate} />
+          <UpdateBody u={row.latestUpdate} at={row.workspaceId} />
         </Section>
       )}
 
@@ -275,7 +275,10 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 
 // ---------------------------------------------------------------- check-ins
 
-function UpdateBody({ u }: { u: ProjectUpdate }) {
+const inFront = (workspace: string): boolean => { try { return bare(mini.context?.workspace) === bare(workspace); } catch { return false; /* not hosted yet */ } };
+
+function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: the words marked are those of the one in front, and another may mean something else by them. */ at: string }) {
+  const mark = useTeamWords(mini.words);
   const h = isHealth(u.health) ? u.health : "on_track";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -283,7 +286,7 @@ function UpdateBody({ u }: { u: ProjectUpdate }) {
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
         {u.title && <b style={{ fontWeight: "var(--fw-semibold)" }} class="ell">{u.title}</b>}
       </div>
-      <p class="portal-prose">{u.body}</p>
+      <p class="portal-prose">{inFront(at) ? mark(u.body) : u.body}</p>
     </div>
   );
 }
@@ -348,7 +351,7 @@ function CheckIns({ row, tasks, today, start, ready, onStarted, onChanged }: Che
             {list.map((u) => (
               <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                  <UpdateBody u={u} />
+                  <UpdateBody u={u} at={row.workspaceId} />
                   <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{u.author?.name ?? s.nameOf(u.authorId)} · <time dateTime={new Date(u.createdAt).toISOString()}>{fmtTime(u.createdAt)}</time></span>
                   {own.includes(u.id) && <SeenByLine update={u.id} atOnce={own.indexOf(u.id) < SEEN_AT_ONCE} />}
                 </div>
@@ -530,7 +533,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
         {confirmation.recent && (confirmation.recent.length ? <>
           <p>These are recent posts, not a receipt. Posting again could create a duplicate.</p>
           <ul aria-label="Recent check-ins">{confirmation.recent.map((update) =>
-            <li key={update.id}><UpdateBody u={update} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
+            <li key={update.id}><UpdateBody u={update} at={row.workspaceId} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
         </> : <p>No recent check-ins were returned. That doesn't prove this post wasn't recorded.</p>)}
       </div>}
       <fieldset class="portal-fieldset" disabled={busy}>

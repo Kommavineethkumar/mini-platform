@@ -31,6 +31,8 @@ const asha = { id: "me", name: "Asha" }, ben = { id: "u2", name: "Ben" };
 const card = (text: string): Item => ({ t: "card", text, lane: "ideas", by: asha, at: 1 });
 const link = (over: object = {}): Item => ({ t: "task", card: "c1", title: "Fix login", by: ben, at: 1, state: "made", task: "tsk_1", ...over }) as Item;
 
+const fromBoard = (task = "tsk_9"): Item => ({ ...card("Fix login"), source: { app: "dev.mini.teamboard", title: "Fix login", back: { view: "main", params: { task } } } }) as Item;
+
 let root: HTMLDivElement, shared: ReturnType<typeof sharedRoom>, clock: number, installed: boolean, tasks: Record<string, unknown>[], refuse: Error | null;
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
@@ -196,4 +198,63 @@ it("uses this device's own Board on a personal workspace, with nobody to give it
     work: { from: "creative", title: "A card in Offsite ideas", back: { session: "s-offsite", title: "Offsite ideas", kind: "brainstorm", card: "c2" } } }, { timeoutMs: expect.any(Number) }]]);
   expect(calls(WHO)).toHaveLength(0);
   expect(chip("c2")?.textContent).toBe("To do");
+});
+
+const source = (id = "c1") => cardEl(id)?.querySelector<HTMLButtonElement>(".card-source") ?? null;
+const chips = (id = "c1") => [source(id)?.textContent, chip(id)?.textContent];
+const key = async (id: string, k: string) => { await act(async () => { cardEl(id)?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); }); await flush(); };
+
+it("shows where the Board task a card was made from stands, in one chip, and makes no second one", async () => {
+  await shared.write([{ op: "set", id: "c1", value: fromBoard() }]);
+  tasks = [{ id: "tsk_9", title: "Fix login", columnId: "doing", assignee: "Priya" }];
+  // Until the Board has answered, the chip that was always there.
+  const answer = fx.call.getMockImplementation();
+  let go = () => {};
+  const wait = new Promise<void>((r) => { go = r; });
+  fx.call.mockImplementation(async (...a: unknown[]) => { await wait; return answer?.(...a); });
+  await open();
+  expect(chips()).toEqual(["Board", undefined]);
+  await act(async () => go());
+  await flush();
+  expect([chips(), chips("c2"), calls(LIST).length]).toEqual([[undefined, "Priya · In progress"], [undefined, undefined], 1]);
+  expect(chip()?.getAttribute("aria-label")).toBe("Task: Fix login. Priya has it, in In progress. Open it on the Board");
+  await press(chip());
+  await key("c1", "t");
+  await key("c1", "o");
+  expect(fx.openView.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_9" } }]));
+  expect(dialog()).toBeNull();
+  expect(await menu("c1")).toContain("Open its task");
+  expect(rows().map(words)).not.toContain("Make a task");
+  tasks = [{ ...tasks[0], columnId: "done" }];
+  await back();
+  expect([chips(), chip()?.dataset.done]).toEqual([[undefined, "Done"], ""]);
+  // Read off the card: the room was written nothing.
+  expect(shared.ids()).toEqual(["c1", "c2"]);
+});
+
+it("says only where a card came from without the Board, or when it does not answer", async () => {
+  await shared.write([{ op: "set", id: "c1", value: fromBoard() }]);
+  installed = false;
+  await open();
+  await key("c1", "t");
+  expect([chips(), calls(LIST).length, dialog(), fx.openView.mock.calls.length]).toEqual([["Board", undefined], 0, null, 0]);
+  installed = true;
+  fx.call.mockRejectedValue(new Error("no"));
+  await back();
+  expect([chips(), calls(LIST).length]).toEqual([["Board", undefined], 1]);
+  // It has a task, though nobody knows where it stands.
+  await key("c1", "t");
+  expect([dialog(), fx.openView.mock.calls.length]).toEqual([null, 1]);
+});
+
+it("can make a task again once the one a card came from was deleted, and then shows both", async () => {
+  await shared.write([{ op: "set", id: "c1", value: fromBoard("tsk_gone") }]);
+  await open();
+  expect(chips()).toEqual(["Board", undefined]);
+  await menu("c1");
+  await press(row("Make a task"));
+  await press(button("Create task"));
+  await flush();
+  expect(shared.value(cardTaskId("c1"))).toMatchObject({ state: "made", task: "tsk_1" });
+  expect(chips()).toEqual(["Board", "To do"]);
 });

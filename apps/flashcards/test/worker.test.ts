@@ -403,3 +403,23 @@ describe("on Notes' shelf", () => {
     expect((await list()).latest).toBe(a.deck.id);
   });
 });
+
+describe("cards read from a note", () => {
+  const read = (text: string, title = "") => run("flashcards.cards.read.v1", { text, title });
+  it("takes the lines with two sides, whatever marks the note puts before them, and adds nothing", async () => {
+    const got = await read("Spanish words\n\n## Food\n- [ ] el pan - bread\n* la leche – milk\n1. el agua - water\n---\nAsk Ana about these.", "Spanish words");
+    expect(got).toEqual({ deck: "Spanish words", count: 3, left: 1, cards: [{ front: "el pan", back: "bread" }, { front: "la leche", back: "milk" }, { front: "el agua", back: "water" }] });
+    expect(kvWrites()).toEqual([]);
+    expect((await read("Trip: Rome\nCapital: Rome\nRiver: Tiber", "Trip: Rome")).cards).toHaveLength(2);
+  });
+  it("finds no cards in a page of prose, and at most what one press adds", async () => {
+    expect(await read("Notes\nWe met on Monday.\nTodo: call Ann.\nThe plan is fine.\nIt rained.", "Notes")).toMatchObject({ count: 0, left: 4 });
+    expect(await read(pairs(230).map((p) => `${p.front} - ${p.back}`).join("\n"))).toMatchObject({ count: 200, left: 30, deck: "My cards" });
+  });
+  it("names a deck that fits, and never one that others would get", async () => {
+    expect((await read("a - b", `${"word ".repeat(20)}`)).deck.length).toBeLessThanOrEqual(60);
+    const shared = await add("Spanish", 1);
+    await run("flashcards.team.link.v1", { name: "Spanish", place: "w:1", where: "Studio", id: "abc123", deck: shared.deck.id });
+    expect((await read("a - b", "spanish")).deck).toBe("spanish (mine)");
+  });
+});
