@@ -16,7 +16,7 @@ import type { NotesPort } from "../beside/port";
 import { askReader } from "../sources/askReader";
 import { inHome, type TableRecord } from "./index";
 import { keepTable, readTables } from "./keep";
-import { LIMITS, STARTERS, addColumn, addRows, answerFrom, columnsOf, fillCell, newTableText, readingTableIn, rowOf, sourceCell } from "./model";
+import { LIMITS, STARTERS, addColumn, addRows, answerFrom, columnsOf, fillCell, nameRow, newTableText, readingTableIn, rowOf, sourceCell } from "./model";
 import "../capture/capture.css";
 import "./readtable.css";
 
@@ -164,6 +164,9 @@ function Add({ asked, port, onDone }: { asked: Extract<TableAsked, { is: "add" }
       (out) => say(out ? `Taken back out of “${u.title}”` : `“${u.title}” was changed since, so the answer stays in it`), (e) => say(explain(e)));
   }), []);
 
+  // By now the Reader has opened the PDF, and may know more of it than its file's name.
+  const about = useRef<CiteDetails | undefined>(undefined);
+  useEffect(() => { const { path } = reading; if (path) void askReader([path]).then((m) => { about.current = { ...(reading.title ? { title: reading.title } : {}), ...m.get(path) }; }); }, []);
   const table = useMemo(() => (text ? readingTableIn(text) : null), [text]), title = text ? titleOf(text) : "";
   const named = tables.find((t) => t.noteId === noteId)?.rows.find((r) => r.key === reading.key)?.cell, row = table ? rowOf(table, reading.key, named) : -1;
   const act = async (fn: () => Promise<void>) => {
@@ -174,9 +177,9 @@ function Add({ asked, port, onDone }: { asked: Extract<TableAsked, { is: "add" }
   const put = (into: string, make = false) => act(async () => {
     let landed: Landed | null = null;
     const ok = await port.change(noteId, (now) => {
-      const base = make ? addColumn(now, into) ?? now : now, out = fillCell(base, { key: reading.key, named, column: into, answer, words: asked.words, reading, shared: !!port.home.team });
+      const row = about.current ? nameRow(now, reading.key, about.current) : now, base = make ? addColumn(row, into) ?? row : row, out = fillCell(base, { key: reading.key, named, column: into, answer, words: asked.words, reading, shared: !!port.home.team });
       // A question made for these words goes with them when the add is taken back.
-      if (out) landed = make ? landedIn(now, out.text) : out.landed;
+      if (out) landed = landedIn(now, out.text);
       return out?.text ?? null;
     });
     if (!ok || !landed) { say(`These words are under “${into}” already`); onDone(); return; }
@@ -186,14 +189,17 @@ function Add({ asked, port, onDone }: { asked: Extract<TableAsked, { is: "add" }
     // The strip goes, and stays mounted a while for the toast's Undo.
     setDone(true);
   });
+  // The person came here with a press: the keyboard is at the answer.
+  const box = useRef<HTMLElement>(null), ready = !!table && row >= 0;
+  useEffect(() => { if (ready) box.current?.querySelector("textarea")?.focus({ preventScroll: true }); }, [ready]);
   if (done) return null;
 
   const fresh = column === null ? "" : columnsOf([column])[0] ?? "";
   return (
-    <section class="beside-strip rt-add" aria-label="Add to the table" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onDone(); } }}>
+    <section ref={box} class="beside-strip rt-add" aria-label="Add to the table" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onDone(); } }}>
       <div class="rt-head">
         <div class="beside-what">
-          <div class="beside-title" title={reading.title}>{(row >= 0 && table?.rows[row]?.source.title) || reading.title}</div>
+          <div class="beside-title" title={reading.title}>{reading.title}</div>
           {port.home.team && <span class="beside-team"><Icon name="users" size={12} />Shared with everyone in {port.home.team}</span>}
         </div>
         <IconButton icon="x" label="Do not add these words" onClick={onDone} />
@@ -204,14 +210,14 @@ function Add({ asked, port, onDone }: { asked: Extract<TableAsked, { is: "add" }
         : !table || row < 0 ? <p class="capture-fine" role="alert">{table ? "This table has no row for what you are reading any more." : "This note has no reading table any more."}</p>
         : <>
           <TextArea label="Answer" rows={2} value={answer} maxLength={LIMITS.answer} disabled={busy} onInput={setAnswer} />
-          <fieldset class="rt-pick">
-            <legend class="lbl">Add it under</legend>
+          <div class="rt-pick" role="group" aria-labelledby="rt-under">
+            <span class="lbl" id="rt-under">Add it under</span>
             {table.columns.map((c, i) => {
               const has = !!table.rows[row]?.cells[i]?.trim();
               return <Button key={c} size="sm" icon={has ? "check" : undefined} disabled={busy || !answer.trim()} label={has ? `${c}, has an answer. Adds after it` : c} title={has ? "Has an answer. This goes after it" : undefined} onClick={() => void put(c)}>{c || "Untitled"}</Button>;
             })}
             {column === null && table.columns.length < LIMITS.columns && <Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => setColumn("")}>New column</Button>}
-          </fieldset>
+          </div>
           {column !== null && <Field ariaLabel="Name of the new column" placeholder="What does it answer?" value={column} autoFocus onInput={setColumn} disabled={busy} onEnter={() => { if (fresh && answer.trim()) void put(fresh, true); }}
             trailing={<Button size="sm" kind="ghost" disabled={busy || !fresh || !answer.trim()} onClick={() => void put(fresh, true)}>Add</Button>} />}
         </>}

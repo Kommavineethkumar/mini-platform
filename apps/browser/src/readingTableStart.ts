@@ -1,4 +1,4 @@
-// "Compare in a reading table" for the pages of a collection (@mini/sdk/readingTable): their addresses and titles become the rows of a
+// "Compare in a table" for the pages of a collection (@mini/sdk/readingTable): their addresses and titles become the rows of a
 // table in Notes, on the person's press. A collection never holds a page of a private tab (collectCard.ts), and each address goes
 // without what can carry a session. Notes is asked, with nothing of a page, only whether it makes such tables.
 import { useEffect, useState } from "preact/hooks";

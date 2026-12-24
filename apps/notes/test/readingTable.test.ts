@@ -8,7 +8,7 @@ import { authorsAndYear } from "@mini/sdk/cite";
 import { takeOut, type Reading } from "../src/beside/model";
 import { citesOf } from "../src/sources/parse";
 import { TABLES_KEY, rowsNow, tableFor, tablesOf, withTable } from "../src/readtable/index";
-import { addColumn, addRows, answerFrom, columnsOf, countCells, fillCell, newTableText, partsOf, readingTableIn, rowSource, sheetRows, sourceCell } from "../src/readtable/model";
+import { addColumn, addRows, answerFrom, columnsOf, countCells, fillCell, nameRow, newTableText, partsOf, readingTableIn, rowSource, sheetRows, sourceCell } from "../src/readtable/model";
 
 const PDF: Reading = { key: "document:papers/attention.pdf", title: "Attention", path: "papers/attention.pdf", page: 2 };
 const PAGE: Reading = { key: "page:example.org/rings(1)", title: "Rings | buffers", url: "https://example.org/rings(1)" };
@@ -106,6 +106,13 @@ describe("rows, columns and the list on this device", () => {
     expect(addRows(more, [{ key: "document:b.pdf", cell: "B · b.pdf" }])).toBeNull();
     expect(readingTableIn(addColumn(text, "Price") ?? "")?.rows[0]?.cells).toEqual(["", "", ""]);
     expect(addColumn(text, "method")).toBeNull();
+  });
+  it("names a row that has only its file's name, and leaves a name the person wrote", () => {
+    const d = { title: "Bee | flight", authors: ["Ada Byron"], year: "1843" }, key = "document:x/b.pdf", bare = newTableText("T", ["Method"], [sourceCell({ kind: "document", path: "x/b.pdf" }, undefined, false)]);
+    expect(bare).toContain("| b · x/b.pdf |");
+    expect(nameRow(bare, key, d)).toContain("| Bee \\| flight · Byron, 1843 · x/b.pdf |  |");
+    expect(nameRow(bare.replace("| b ·", "| Mine ·"), key, d)).toContain("| Mine · x/b.pdf |");
+    expect(nameRow(bare, "document:other.pdf", d)).toBe(bare);
   });
   it("offers the table used last, and follows the note", () => {
     const t = readingTableIn(text);

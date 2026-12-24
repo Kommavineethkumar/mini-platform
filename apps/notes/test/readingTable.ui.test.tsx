@@ -116,7 +116,7 @@ describe("adding words", () => {
   it("puts the shortened words under the column pressed, says so, and takes them out again", async () => {
     has();
     await mount(add("t"));
-    expect(host.querySelector(".beside-title")?.textContent).toBe("Attention");
+    expect(host.querySelector(".beside-title")?.textContent).toBe("a");
     const field = host.querySelector("textarea");
     expect(field?.value).toBe("Words from the page");
     await type(field, "Short");

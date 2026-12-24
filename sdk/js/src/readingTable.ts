@@ -8,7 +8,7 @@
 import { parseSource, sourceKey, type DocumentSource, type PageSource, type SourceRef } from "./source";
 
 /** The row or button that starts one. */
-export const START_TABLE = "Compare in a reading table";
+export const START_TABLE = "Compare in a table";
 /** The most rows one hand-off starts with. */
 export const TABLE_ROWS = 40;
 const FIND = "notes.beside.find.v1";

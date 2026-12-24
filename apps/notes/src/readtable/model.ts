@@ -84,7 +84,7 @@ export function rowSource(cell: string): RowSource {
 
 /** The first cell for a page or PDF. `shared`: other people read the note, so a PDF's path stays out of it. */
 export function sourceCell(p: TablePlace, d: CiteDetails | undefined, shared: boolean): string {
-  const said = oneLine(d?.title || p.title || (p.kind === "document" ? (p.path.split(/[\\/]/).pop() ?? "").replace(/\.pdf$/i, "") : p.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")));
+  const said = oneLine(d?.title || p.title || (p.kind === "document" ? fileName(p.path) : p.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")));
   // " · " parts the cell, and a bracket would end the link.
   const title = cut(said.replace(/\s·\s/g, ", ").replace(/\[/g, "(").replace(/\]/g, ")"), 200), by = d ? authorsAndYear(d).replace(/\s·\s/g, ", ") : "";
   if (p.kind === "page") return toCell([`[${title}](${p.url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\|/g, "%7C")})`, by].filter(Boolean).join(" · "));
@@ -193,6 +193,18 @@ const fits = (text: string): string => { if (text.length > MAX_TEXT) throw new E
 export function rowOf(t: ReadingTable, key: string, named?: string): number {
   const at = t.rows.findIndex((r) => r.key === key);
   return at >= 0 || !named ? at : t.rows.findIndex((r) => r.key === null && r.cell === fromCell(named));
+}
+
+const fileName = (path: string): string => (path.split(/[\\/]/).pop() ?? path).replace(/\.pdf$/i, "");
+/**
+ * The note with a PDF's row named by its title, authors and year, where it has only the file's name: a PDF nobody opened yet has no more
+ * to go by when the table is made. A name the person wrote stays.
+ */
+export function nameRow(text: string, key: string, d: CiteDetails): string {
+  const t = readingTableIn(text), at = t?.rows.findIndex((r) => r.key === key) ?? -1, r = t?.rows[at], place = r?.source.place;
+  if (!t || !r || place?.kind !== "document" || r.source.by || r.source.title !== fileName(place.path)) return text;
+  const span = t.table.lines[at + 2]?.cells[0], cell = sourceCell(place, { ...d, title: d.title || r.source.title }, false);
+  return span && cell !== toCell(r.cell) ? fits(text.slice(0, span.from) + cell + text.slice(span.to)) : text;
 }
 
 export interface Filled { text: string; landed: Landed }

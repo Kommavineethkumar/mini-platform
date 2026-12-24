@@ -1,4 +1,4 @@
-// "Compare in a reading table" (@mini/sdk/readingTable): the PDFs of this workspace as the rows of a table in Notes, from the start
+// "Compare in a table" (@mini/sdk/readingTable): the PDFs of this workspace as the rows of a table in Notes, from the start
 // screen and from the excerpts picked in Study. Offered only where Notes makes such tables (its switch in Labs), which is asked with
 // nothing of a PDF in the question. On the press Notes gets the paths and titles, and the person ticks the ones to compare there.
 import { useEffect, useState } from "preact/hooks";

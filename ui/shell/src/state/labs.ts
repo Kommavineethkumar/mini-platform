@@ -2832,7 +2832,7 @@ export const LABS: readonly Lab[] = [
     id: "readingtable",
     name: "Compare papers and pages in a table",
     sentence: "A note with a row for each PDF or page and a column for each question. Words you select while reading go in a cell with one press, and their number there opens them where you found them. No model is asked.",
-    where: "Reader's start screen, a Browser collection's More, or a note's Sources: \"Compare in a reading table\"",
+    where: "Reader's start screen, a Browser collection's More, or a note's Sources: \"Compare in a table\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsReadingTable" },
   },
   {
