@@ -172,3 +172,69 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team links: one list on everyone's Dash
     await until("the list again", () => again.titles().startsWith("Good, Named while gone"));
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it and says Got it, she sees his name, and taken down it is gone for him", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const box = () => p.root.querySelector<HTMLElement>('[data-testid="notices"]');
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    // The page loads its notices on its own; the next page's modules must not take over before that.
+    const { notices } = await import("../src/noticesState");
+    await until(`${who}'s notices`, () => notices(p.store).rows.value);
+    if (who === "Asha") { await press("More for Team today"); await press("Put up a notice…", '[role="menuitem"]'); await until("the sheet", () => p.root.querySelector("textarea")); }
+    return { m, p, box, by, press, text: () => box()?.textContent ?? "" };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), v = await open("Vic");
+    for (const x of [a, b, v]) expect(x.box()).toBeNull(); // no notice, nothing there
+
+    const area = await until("the box", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    area.value = "Freeze starts Tuesday 6 PM"; area.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    await a.press("Put it up");
+    await until("Ben sees it", () => b.text().includes("Freeze starts Tuesday 6 PMAsha put this up"));
+    await until("Vic sees it", () => v.text().includes("Freeze starts Tuesday 6 PM"));
+    expect(b.text()).toContain("If you press Got it, Asha sees that you have seen this.");
+    expect(v.by("Got it")).toBeUndefined();
+    await until("Asha's own", () => a.text().includes("You put this up") && a.text().includes("The names of people who press Got it show here."));
+
+    // Ben tells her, Vic only hides it: Asha reads Ben's name, and nothing anywhere of Vic.
+    await v.press("Hide");
+    await until("folded for Vic", () => v.text().includes("1 notice folded away"));
+    await b.press("Got it");
+    await until("folded for Ben", () => b.text().includes("1 notice folded away"));
+    await until("Asha sees Ben", () => a.text().includes("Got it: Ben"));
+    expect(a.text()).not.toContain("Vic");
+    const raw = await b.m.collab.room<Record<string, unknown>>("notices", { presenceMs: 0 }), look = await v.m.collab.room("notices", { presenceMs: 0 });
+    expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["notice", "seen"]);
+    expect(raw.presence()).toEqual([]);
+
+    // Ben's page written over hers, or saying Got it for Vic, shows nowhere as hers or his; a viewer can write nothing.
+    const mine = raw.entries().find((e) => e.id.startsWith("notice."));
+    if (!mine) throw new Error("no notice");
+    const key = mine.id.split(".")[1];
+    await raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" });
+    await raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" });
+    await until("it reaches Asha's host", async () => (await a.m.collab.room("notices", { presenceMs: 0 })).get(`notice.fake.${mine.by}`));
+    for (const x of [a, b, v]) expect(x.text()).not.toMatch(/Not from Asha|Got it:.*Vic/);
+    await expect(look.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+
+    // Changed: it is back for Ben, and asks anew.
+    await a.press("More for your notice"); await a.press("Edit…", '[role="menuitem"]');
+    const again = await until("the box again", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    expect(again.value).toBe("Freeze starts Tuesday 6 PM");
+    again.value = "Freeze starts Wednesday"; again.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    await a.press("Save");
+    await until("Ben is asked again", () => b.text().includes("Freeze starts Wednesday") && b.by("Got it"));
+    await until("nobody has seen this one", () => !a.text().includes("Got it: Ben"));
+
+    // Taken down: gone for everyone.
+    await a.press("More for your notice"); await a.press("Take down for everyone", '[role="menuitem"]');
+    await until("gone everywhere", () => [a, b, v].every((x) => x.box() === null));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);

@@ -4,39 +4,15 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { NEW_WIDGETS_KEY } from "../src/core/newWidgets";
-import { LINKS_LAST_KEY, type LinksValue } from "../src/core/teamLinks";
+import { LINKS_LAST_KEY } from "../src/core/teamLinks";
 import { TEAM_HIDDEN_KEY } from "../src/core/teamToday";
 import type { Instance } from "../src/core/types";
 import { Store } from "../src/store";
 import { catalogOpen } from "../src/ui/App";
 import { editing, modal } from "../src/ui/ctx";
+import { FakeRoom, fail } from "./fakeRoom";
 import { button, key, labHost, mountLab, press, settle } from "./labKit";
 
-type Entry = { id: string; value: unknown; seq: number; by: string; at: number; pending?: true };
-const fail = (code: string) => Object.assign(new Error(code), { collabCode: code });
-class FakeRoom {
-  rows = new Map<string, Entry>(); readOnly = false; status = "live"; closed = false; seq = 1;
-  refuse: string[] = []; writes: { id: string; value: LinksValue }[] = []; kept: unknown[] = []; dropped = 0;
-  private subs = new Map<string, Set<(e: unknown) => void>>();
-  constructor(readonly scope: Record<string, unknown>) {}
-  entries() { return [...this.rows.values()]; }
-  get(id: string) { return this.rows.get(id); }
-  presence() { return []; }
-  unsent() { return this.kept; }
-  async discardUnsent() { this.kept = []; this.dropped++; }
-  subscribe(t: string, f: (e: unknown) => void) { const s = this.subs.get(t) ?? new Set(); this.subs.set(t, s); s.add(f); return () => { s.delete(f); }; }
-  say(t: string, e: unknown = {}) { for (const f of this.subs.get(t) ?? []) f(e); }
-  put(id: string, value: unknown, by = "ben", at = Date.now()) { this.rows.set(id, { id, value, by, at, seq: ++this.seq }); this.say("change"); }
-  drop(id: string) { this.rows.delete(id); this.say("change"); }
-  private check(id: string, ifSeq?: number) {
-    const no = this.refuse.shift(); if (no) throw fail(no);
-    if (ifSeq !== undefined && ifSeq !== (this.rows.get(id)?.seq ?? 0)) { this.say("conflict", { id, theirs: this.rows.get(id) }); throw fail("collab_conflict"); }
-  }
-  async update(id: string, value: LinksValue, o?: { ifSeq?: number }) { this.check(id, o?.ifSeq); this.writes.push({ id, value }); this.put(id, structuredClone(value), "me"); return this.rows.get(id); }
-  async remove(id: string, o?: { ifSeq?: number }) { this.check(id, o?.ifSeq); this.drop(id); }
-  async batch(ops: { id: string }[]) { for (const o of ops) this.drop(o.id); }
-  close() { this.closed = true; this.status = "closed"; }
-}
 const H = vi.hoisted(() => ({ collab: undefined as unknown, sent: [] as unknown[] }));
 vi.mock("@mini/sdk", async () => {
   const { redactWidgetOutput } = await import("@mini/types/redaction");
@@ -321,7 +297,7 @@ it("off screen the room is closed; back on it, it opens again with the list stil
   expect(room.closed).toBe(false);
   await now(() => { must(store).editing.value = true; }); await press("Remove Team links");
   expect(room.closed).toBe(true);
-  expect(heard.size).toBe(0);
+  expect(heard.size).toBe(1); // the notices at the top of the page still listen; the tile does not
 });
 
 it("the last known list shows at once, for the same person in the same team only", async () => {
