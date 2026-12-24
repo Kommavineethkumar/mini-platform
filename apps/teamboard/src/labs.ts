@@ -14,6 +14,8 @@ export const LIST_LAB = "labsTasksFromList";
 export const COLUMN_LAB = "labsColumnRoom";
 /** Change several tasks: one change for the selected tasks (severalTasks.ts, SelectBar.tsx). */
 export const SEVERAL_LAB = "labsSeveralTasks";
+/** Due dates ahead: open tasks by day, the next two weeks (dueAhead.ts, DueStrip.tsx). */
+export const DUE_LAB = "labsDueAhead";
 
 /** Whether one Labs switch is on in Board's settings. Anything but a plain `true` reads as off. */
 export function boardLab(settings: unknown, key: string): boolean {

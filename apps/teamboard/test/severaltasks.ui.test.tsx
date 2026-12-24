@@ -4,14 +4,15 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Task } from "../src/core";
+import type { Ctx, Task } from "../src/core";
+import { personalKey } from "../src/personal";
 
 type Body = Record<string, unknown> & { base?: Task; column?: string };
 const h = vi.hoisted(() => ({ request: vi.fn(), toast: vi.fn(), toastError: vi.fn(), settings: {} as Record<string, unknown>, on: new Map<string, Set<(v: unknown) => void>>(), kv: new Map<string, unknown>(), set: vi.fn() }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
   get settings() { return h.settings; },
-  kv: { get: async (k: string) => h.kv.get(k), set: h.set }, ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: h.set, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),
 } }));
@@ -35,7 +36,7 @@ const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
-  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; saves.length = 0; boardReads = 0; h.set.mockResolvedValue(undefined);
+  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); });
   tasks = [task("a"), task("b", { order: 1 }), task("c", { order: 2 }), task("d", { column: "doing" }), task("e", { column: "review" })];
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Body) => {
     if (method === "GET" && path.endsWith("/board")) {
@@ -73,8 +74,9 @@ beforeEach(() => {
 afterEach(async () => { await act(() => render(null, root)); for (const m of [h.request, h.toast, h.toastError, h.set]) m.mockReset(); h.on.clear(); });
 
 const settle = async () => { for (let i = 0; i < 14; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const mount = async () => {
-  await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+const SHARED = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
+const mount = async (ctx: Ctx = SHARED) => {
+  await act(async () => render(<Board ctx={ctx} />, root));
   await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle();
 };
 const press = async (el: Element | null | undefined, o: MouseEventInit = {}) => { if (!(el instanceof HTMLElement)) throw new Error("nothing to press"); await act(async () => { el.focus(); el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...o })); }); await settle(); };
@@ -220,4 +222,16 @@ it("counts only what is in sight, and goes at once when it is turned off, also i
   await setSettings({ labsSeveralTasks: true });
   expect([picked(), bar()]).toEqual(["", null]);
   expect(h.set.mock.calls.filter(([k]) => /several|select/i.test(String(k)))).toEqual([]);
+});
+
+it("moves and dates tasks on the personal board, where there is nobody to hand them to", async () => {
+  const WS = "local:w", own = (id: string, o: Partial<Task> = {}) => task(id, { boardId: personalKey(WS), workspaceId: WS, projectId: null, createdBy: { id: "me", name: "You" }, ...o });
+  h.kv.set(personalKey(WS), { v: 1, seq: 9, createdAt: 1, tasks: [own("a"), own("b", { order: 1 }), own("c", { column: "doing" })], comments: [], deps: [{ taskId: "b", dependsOn: "c" }] });
+  await mount({ workspace: WS });
+  await press(box("a")); await press(box("b"));
+  expect(byText("Hand to…")).toBeUndefined();
+  await moveTo("Doing");
+  expect([column("To do"), column("Doing"), words()[0], notes()]).toEqual(["b", "ca", "1 task moved to Doing. 1 was not.", ["“Task b” waits for “Task c”."]]);
+  await press(byText("Undo", root));
+  expect([column("To do"), column("Doing"), words()[0]]).toEqual(["ab", "c", "1 task put back."]);
 });

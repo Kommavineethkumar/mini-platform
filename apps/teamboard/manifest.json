@@ -827,6 +827,13 @@
       "title": "Labs: Change several tasks",
       "description": "Select more than one card or table row, then move them, hand them to someone or change their due date in one go. A small box shows on a card or row when you point at it or reach it with the keyboard; Shift with a click selects everything in between, X selects the card you are on, and Select tasks in the More menu is there for touch. The tasks are changed one after another with the board's own saves. A task that needs its own review, or that waits for unfinished work and would move further along, is left as it is and named, and so is one that someone changed meanwhile. Undo puts back only the tasks it changed that nobody has changed since. It never deletes anything, and nothing about the selection is kept. It is for people who can change the board. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsDueAhead",
+      "type": "boolean",
+      "title": "Labs: Due dates ahead",
+      "description": "A slim strip above the board shows today and the next 13 days with how many open tasks are due on each, after the tasks past their date. Press a day to see only its tasks, and press it again to see every task. A sentence points out a day that has at least three tasks and twice as many as any other. The numbers follow the search and the filters that are on, and done tasks are not counted. A task added while one day is shown is due that day. The days are those of this device's clock. The strip is hidden when nothing is due in that time. It counts tasks and does not know how big they are. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "orgSettings": [

@@ -1,5 +1,7 @@
 // Sharing the board as it is on screen: the payload for `POST /orgs/{org}/snapshots` (docs/PORTAL_API.md § Shared snapshots). Pure.
 import { explain } from "./core";
+import { dueWords } from "./dueAhead";
+import type { DueOn } from "./dueAhead";
 import type { Board, Filter, Milestone, Task } from "./core";
 import type { KindFilter } from "./decisions";
 import { QUICK_FILTERS } from "./triage";
@@ -19,6 +21,8 @@ export interface SnapshotFilter {
   quiet?: number;
   /** Since you last looked (Labs) is on: tasks that changed since the sharer's last visit. */
   since?: true;
+  /** A day pressed on Due dates ahead (Labs): that day, or "past" for tasks past their date. */
+  due?: DueOn;
   milestone?: "none" | Pick<Milestone, "id" | "title">;
 }
 export interface SnapshotInput {
@@ -52,6 +56,7 @@ export function describeFilter(f: SnapshotFilter): string {
   for (const q of QUICK_FILTERS) if (f.quick.includes(q.id)) parts.push(q.label);
   if (f.quiet) parts.push(`Gone quiet for ${f.quiet} days`);
   if (f.since) parts.push("Changed since the last visit");
+  if (f.due) parts.push(dueWords(f.due));
   if (f.field?.value) parts.push(`${f.field.name}: ${f.field.value}`);
   if (f.query.trim()) parts.push(`“${f.query.trim()}”`);
   return parts.join(", ");
@@ -92,6 +97,7 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
       ...(i.filter.kind ? { kind: i.filter.kind } : {}),
       ...(i.filter.quiet ? { quiet: i.filter.quiet } : {}),
       ...(i.filter.since ? { since: true } : {}),
+      ...(i.filter.due ? { due: i.filter.due } : {}),
       ...(i.filter.milestone ? { milestone: i.filter.milestone } : {}),
     },
     counts: { shown: i.shown.length, total: i.total },
