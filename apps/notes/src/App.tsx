@@ -5,7 +5,7 @@ import { Banner, useCollabRoom, useListMotion, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
-import { KEY_PREFIX, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { APP_ID, KEY_PREFIX, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -30,6 +30,7 @@ import { useNoteHistory } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
+import { useSideRows, type SideRows } from "./ui/useSideRows";
 import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
 import { NoteDialogs } from "./ui/NoteDialogs";
@@ -158,6 +159,8 @@ export function App() {
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
+  /** The rows of Mini's sidebar: a press and Rename… (ui/useSideRows.ts), and keeping the spot of a note pinned from its row. */
+  const sideRows = useRef<SideRows & { keepSpot: (id: string) => Promise<unknown> }>({ press: async () => ({ opened: false }), rename: async () => {}, keepSpot: async () => null });
   const compact = width < 560 || mini.view.slot === "sidebar-panel";
   /** The sources rail beside the list where there is room; a menu button above the list where there is not. */
   const railOn = !compact && width >= 760;
@@ -587,12 +590,12 @@ export function App() {
       if (name === "view.params") applyParams(args);
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
     });
-    // Pinned and recent notes in Mini's sidebar: clicking one opens it here; "Unpin" from a pinned one's menu unpins it.
+    // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
     // workspace and by a note id, and then only as a row's press would: from the live notes here (or, older than the newest
     // listed, by its id from this workspace's storage), as it is, not pinned again.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id, kin }) => {
-      if (kin !== true) return { opened: await openNote(id) };
+      if (kin !== true) return sideRows.current.press(id);
       const s = scopeRef.current;
       const no = kinOpenRefusal({ id, personal: store.current === api && !connecting.current && (!s || s.kind === "personal") });
       if (no) { setError(KIN_OPEN_WORDS[no]); return { opened: false }; }
@@ -612,18 +615,23 @@ export function App() {
         return { done: true, there, trash };
       }
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
-      if (action !== "unpin") return { done: false };
+      // Asked of the shell, not done here: this view may be hidden, or mounted for this one call with Notes closed.
+      if (action === "rename") { mini.ui.openView({ app: APP_ID, view: "main", params: { noteId: id, rename: true } }); return { done: true }; }
+      if (action !== "unpin" && action !== "pin") return { done: false };
+      const pinned = action === "pin";
       if (readOnlyRef.current) { denied(); return { done: false }; }
       const source = store.current, ws = workspace.current, account = mini.context?.account, generation = connectGen.current;
       const current = () => !connecting.current && source === store.current && generation === connectGen.current &&
         ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
       if (!current()) return { done: false };
       try {
-        const saved = await source.update(id, { pinned: false }, ws);
+        // A pin is a place: pinning the note open here keeps where the person is in it, as the editor's Pin does.
+        if (pinned) { await sideRows.current.keepSpot(id); if (!current()) return { done: false }; }
+        const saved = await source.update(id, { pinned }, ws);
         if (source === api) {
           if (!current()) return { done: false };
-          if (saved?.id !== id || saved.pinned !== false) {
-            setError("Notes could not confirm the unpin. Check the note before trying again.");
+          if (saved?.id !== id || saved.pinned !== pinned) {
+            setError(`Notes could not confirm the ${action}. Check the note before trying again.`);
             return { done: false };
           }
         }
@@ -644,10 +652,10 @@ export function App() {
     return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -664,7 +672,7 @@ export function App() {
     if (a.trash === true) void acts.current.openTrash();
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void openNote(a.noteId); }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openNote(a.noteId)); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
@@ -868,6 +876,19 @@ export function App() {
   const keepsSpots = () => store.current === api;
   const remarkPlaces = useGravity(current, draft, keepsSpots(), { notes, workspace: workspace.current, read: (key) => mini.kv.get(key, workspace.current) });
   const place = usePlace(refs, { placeActs, keepsSpots, openNote, announce, remarkPlaces });
+  const showAll = async () => {
+    if (!await back()) return false;
+    shelf.leave(); setViewScope("notes"); setTag(null); setKind(null); setQuick(null); setQuery("");
+    return true;
+  };
+  // A team space's notes have no rows, so an open one has none either.
+  const personal = !room && !team;
+  const side = useSideRows(refs, {
+    shown: personal && sel.kind === "note" ? { id: sel.id, title: current?.title ?? titleOf(draft), pinned: current?.pinned === true } : null, workspace: ctx?.workspace,
+    composing: composingNote, flush, startNew,
+    openNote, showAll, back, denied, write: () => setMode((m) => (m === "preview" ? "write" : m)),
+  });
+  sideRows.current = { ...side, keepSpot: place.keepSpot };
   const isDeleteReviewCurrent = (review: DeleteReview) =>
     deleteReview.current === review && selRef.current.kind === "note" && selRef.current.id === review.id &&
     workspace.current === review.workspace && mini.context?.workspace === review.workspace &&
