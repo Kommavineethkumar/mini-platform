@@ -249,6 +249,10 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
+"Plan today" (Labs, `labsPlanDay`, `apps/schedule/src/planDay.ts` `planEvent`) writes the same `about` on the block it makes for one Board
+task, so Board says when that task is planned too. It leaves out every task that has a coming event with `about` for it
+(`about.ts` `plannedTasks`), whichever app planned it. A block of a few quick things has no `about`: it is not for one task.
+
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
 

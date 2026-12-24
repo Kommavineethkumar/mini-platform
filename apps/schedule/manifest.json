@@ -784,7 +784,7 @@
       "key": "labsPlanDay",
       "type": "boolean",
       "title": "Labs: Plan today in one pass",
-      "description": "One line above the calendar says how many things wait for today and how much time is free: your own Board tasks that are due or under way, and to-dos in your notes with a date up to today. A press shows them already laid between your meetings in working hours (8 AM to 6 PM), with some time left open. Leave things out, change how long they take or move them, then add them as Only me events, with one undo. When the day is over it plans the next working day. A planned block offers to start Focus. Board and Notes are only read, nobody is told, and the plan is kept on this device. Off by default; also in Settings › Labs.",
+      "description": "One line above the calendar says how many things wait for today and how much time is free: your own Board tasks that are due or under way, and to-dos in your notes with a date up to today. A press shows them already laid between your meetings in working hours (8 AM to 6 PM), with some time left open. Leave things out, change how long they take or move them, then add them as Only me events, with one undo. When the day is over it plans the next working day. A planned block offers to start Focus, and Board shows when a planned task has its time. Board and Notes are only read, nobody is told, and the plan is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
