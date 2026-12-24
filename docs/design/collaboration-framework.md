@@ -244,6 +244,17 @@ Added 2026-12-24 with Terminal's team runbooks (`apps/terminal/src/runbook.ts`, 
 - **Each person's app clears that person's own marks** that no longer count, with their next tick. Nobody else's are touched.
 - **A command in a list is text.** It goes to the reader's own prompt when they press for it, as one line, and never runs by that. What a terminal prints is not part of a runbook and is not read for it.
 
+### Something said to the team
+
+Added 2026-12-24 with Voice 2.11.0 (`apps/voice/src/core/teamSay.ts`, `session/sayTeam.ts`, `ui/Said.tsx`). A person speaks or types a message, reads it, and sends it to everyone in the workspace or project; teammates read it or have it read aloud.
+
+- **Words only.** A recording is turned into text on the way every talk with Voice takes, and never reaches the room. The words come back to the box that asked for them, not to the Agent or to Recent, and go only on "Send to the team". What looks like a secret, a number or a contact detail is held back.
+- **A room of its own**, `messages` under Voice, beside `handoffs`, so an older Voice goes on reading its handoffs. `t~<writer>~<id>` is `{ v: 1, by, text, to? }` (2,000 characters), `r~<writer>~<id>~<person>` is that person's one answer. Each counts only when the Portal's `by` is the person its key names, and is drawn as text.
+- **`to` is a name somebody typed**, for "For you" on the screen of whoever has that name. It hides nothing: everyone there can read the message, and the dialog says so.
+- **At most 20 for each person.** Sending one more takes that person's oldest away, which the dialog says first, by name. Only the writer takes a message back, with its answers.
+- **What was heard stays on the device.** Nobody is told. A message is new for seven days, so someone who joins is not asked to listen to all there was.
+- **Answers are entries**, as in a handoff: an app can name an item for Mini's discussion but cannot post to it. The open message is named with `mini.shared.show`, so its discussion, who has it open and handing it on work as everywhere.
+
 ### What comes of a discussion
 
 Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with the keyboard, always on a touch screen). It can mark the comment as decided, or make a task of it (`ui/shell/src/frame/ItemOutcomes.tsx`, `state/itemThread.ts`, `state/itemTask.ts`). Someone who may not write has no menu.

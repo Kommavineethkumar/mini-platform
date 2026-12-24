@@ -161,7 +161,7 @@ describe("listening", () => {
   it("stops when Stop is pressed somewhere else in Mini", async () => {
     const kim = await teammate(); await kim.send("a", { text: "The room moved.", to: "" });
     await show(); await press("Debrief"); await press("Listen to the message from Kim");
-    const { id } = h.calls.filter(([n]) => n === "reading").at(-1)?.[1] as { id: string };
+    const { id } = must(h.calls.filter(([n]) => n === "reading").at(-1))[1] as { id: string };
     await session({ reading: id }); expect(voice.now).not.toBe("");
     await session({ reading: "" }); expect(voice.now).toBe("");
   });
