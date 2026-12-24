@@ -8,8 +8,11 @@ import { act } from "preact/test-utils";
 const { clearData, forgetSiteAnswers } = vi.hoisted(() => ({ clearData: vi.fn(), forgetSiteAnswers: vi.fn() }));
 vi.mock("../webview", () => ({ wv: { clearData } }));
 vi.mock("../live", () => ({ forgetSiteAnswers }));
+vi.mock("../myDetails", () => ({ loadDetails: async () => ({ sets: savedDetails.sets }) }));
+const savedDetails: { sets: unknown[] } = { sets: [] };
 
 import { ClearDataPanel, ForgetSite } from "./ClearData";
+import { detailsDialog } from "../detailsDialog";
 import { currentEngine } from "../engines/registry";
 import { clearSummary } from "./clearSummary";
 
@@ -46,6 +49,20 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Clear browsing data", () => {
+  it("says that the details saved for forms stay, and opens them, only when there are any", async () => {
+    savedDetails.sets = [];
+    await show(<ClearDataPanel onClose={() => {}} />);
+    await flush();
+    expect(root.textContent).not.toContain("filling in forms");
+    render(null, root);
+    savedDetails.sets = [{}];
+    await show(<ClearDataPanel onClose={() => {}} />);
+    await vi.waitFor(() => expect(root.textContent).toContain("The details you saved for filling in forms stay too."));
+    await press("Edit or delete them");
+    expect(detailsDialog.value).toEqual({ tabId: null });
+    expect(clearData).not.toHaveBeenCalled();
+    detailsDialog.value = null; savedDetails.sets = [];
+  });
   it("clears nothing until Clear is pressed, then asks for exactly what was chosen", async () => {
     vi.setSystemTime(new Date(2026, 11, 16, 15, 30));
     await show(<ClearDataPanel onClose={() => {}} />);

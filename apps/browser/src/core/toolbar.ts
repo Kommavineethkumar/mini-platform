@@ -23,6 +23,11 @@ export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Fill in with my details (myDetails.ts): the same row in the band's menu and the Browser's own, only on a page with a form for them. */
+export const FILL_DETAILS_ITEM = "menu:fillDetails";
+export const FILL_DETAILS_LABEL = "Fill in with my details…";
+/** What the band sends as its More menu opens, so rows that depend on the page (its form) can be right without watching it. */
+export const MENU_OPENED_ITEM = "menuOpened";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
 
@@ -69,6 +74,8 @@ export interface ToolbarInput {
   lassoRegion?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The tab's page has a form for the person's saved details (myDetailsOffer.ts `offersFill`): the menu offers Fill in with my details. */
+  fillDetails?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -121,6 +128,7 @@ const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice 
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_FILL_DETAILS: ToolbarMenuEntry = { id: FILL_DETAILS_ITEM, label: FILL_DETAILS_LABEL, icon: "edit" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
@@ -236,6 +244,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
+  if (i.web && i.fillDetails) m.push(MENU_FILL_DETAILS);
   if (i.web && i.tables) m.push(MENU_TABLES);
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) m.push(entry);

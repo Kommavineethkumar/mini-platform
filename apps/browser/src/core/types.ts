@@ -217,6 +217,8 @@ export const KV = {
   loginSaveNever: "browser.loginSave.never",
   /** Offer to save a login: per site, the sign-in names Vault said it holds. Never a password, never from a private tab. */
   loginSaveKnown: "browser.loginSave.known",
+  /** Fill in with my details (myDetails.ts): the names and addresses the person saved for web forms. No agent action or worker reads it. */
+  myDetails: "browser.myDetails",
   readerPrefs: "browser.readerPrefs",
   /** Labs, Gathered highlights (core/highlights.ts): passages marked in Reader, by page. Never from private tabs. */
   highlights: "browser.highlights",

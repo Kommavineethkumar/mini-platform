@@ -1,0 +1,21 @@
+/* Fill in with my details: the fields about to be filled, and the form the details are saved in. Tokens only. */
+.md-rows { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; margin: 0; padding: 0; border: 0; }
+.md-rows + .md-rows { margin-top: var(--sp-3); }
+.md-head { padding: 0; color: var(--muted); font-size: var(--fs-sm); }
+.md-row { min-width: 0; }
+.md-row .mini-check > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.md-sets { margin-bottom: var(--sp-4); }
+.md-notes { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-3) 0 0; padding: 0; color: var(--muted); font-size: var(--fs-sm); list-style: none; }
+.md-notes li { overflow-wrap: anywhere; }
+.md-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.md-said { flex: 1 1 100%; min-width: 0; margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.md-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.md-form > .wide, .md-form > details { grid-column: 1 / -1; }
+.md-form summary { width: fit-content; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.md-form summary:hover { color: var(--ink); }
+.md-form details > .md-form { margin-top: var(--sp-2); }
+.md-about { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.md-bar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
+.md-gap { flex: 1; }
+.md-dialog .df { flex-wrap: wrap; }
+@media (max-width: 460px) { .md-form { grid-template-columns: minmax(0, 1fr); } }

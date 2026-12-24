@@ -6,13 +6,14 @@
 //   browses with. The answer is one plain line: what was cleared, or why nothing was (core/clearData.ts `clearProblem`).
 // * ForgetSite (Site information, "Forget this site"): this tab's site, in this tab's profile and engine: its cookies and site
 //   data, and the permission answers Mini kept for it. A confirm names the site first. History stays.
-import { useId, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Radio } from "@mini/kit";
 import { HISTORY_RANGES, type HistoryRange } from "../core/history";
 import { DATA_KINDS, KIND_LABELS, clearArgs, clearStart, clearDone, clearProblem, siteOrigins, type DataKind } from "../core/clearData";
 import { identityOf, storeOf } from "../core/identity";
 import { hostOf } from "../core/url";
 import { forgetSiteAnswers } from "../live";
+import { detailsDialog } from "../detailsDialog";
 import { currentEngine } from "../engines/registry";
 import { wv } from "../webview";
 import { clearSummary } from "./clearSummary";
@@ -50,6 +51,7 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
     <section aria-label="Clear browsing data" class="clear-data">
       <h2 class="clear-data-title">Clear browsing data</h2>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In your personal profile, in the engine Mini browses with. History stays: Clear history deletes it.</div>
+      <SavedDetailsNote />
       {/* The group names are plain lines, not legends: in a column like this one WebKit counts a legend's height twice, which left an
           empty band under the buttons. */}
       <fieldset aria-labelledby={`${name}-time`} style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-1) var(--sp-25)", flexWrap: "wrap" }}>
@@ -77,6 +79,23 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
       <div role="status" aria-live="polite" style={{ fontSize: "var(--fs-sm)" }}>{busy ? "Clearing…" : outcome?.ok ? outcome.text : ""}</div>
       {outcome && !outcome.ok && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{outcome.text}</div>}
     </section>
+  );
+}
+
+/** The details saved for web forms (myDetails.ts) are the person's own, not a site's: this panel never clears them, and says so when there are any. */
+function SavedDetailsNote() {
+  const [saved, setSaved] = useState(false);
+  const open = detailsDialog.value;
+  useEffect(() => {
+    let live = true;
+    void import("../myDetails").then((m) => m.loadDetails()).then((d) => { if (live) setSaved(d.sets.length > 0); }, () => {});
+    return () => { live = false; };
+  }, [open]);
+  if (!saved) return null;
+  return (
+    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+      The details you saved for filling in forms stay too. <Button size="sm" kind="ghost" onClick={() => { detailsDialog.value = { tabId: null }; }}>Edit or delete them</Button>
+    </div>
   );
 }
 
