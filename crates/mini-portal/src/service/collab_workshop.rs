@@ -177,7 +177,7 @@ fn changed() -> MiniError {
 }
 
 pub fn close_workshop(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     p: &RoomPath,
     input: WorkshopCloseIn,
@@ -260,7 +260,7 @@ pub fn close_workshop(
 
 /// Scope and caller come from current authentication; queries have no subject or roster field.
 pub fn workshop_ballot_receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: &User,
     p: &RoomPath,
     workshop: &str,

@@ -157,6 +157,7 @@
 }
 
 .mb-ask-in {
+  min-height: 1lh;
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -183,6 +184,11 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
+}
+
+.mb-held {
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
 .mb-ask-gap {
@@ -344,6 +350,8 @@ button.mb-stat:hover {
 .mb-body.is-chat {
   display: flex;
   flex-direction: column;
+  /* Turns that scroll up fade under the head instead of being cut by it. */
+  mask-image: linear-gradient(transparent, var(--ink) var(--sp-3));
 }
 
 .mb-body.is-chat .mb-flow {
@@ -352,7 +360,7 @@ button.mb-stat:hover {
   min-height: 96px;
   box-sizing: border-box;
   justify-content: flex-end;
-  padding: var(--sp-1) 0;
+  padding: var(--sp-3) 0 var(--sp-1);
 }
 
 .mb-sec {
@@ -666,6 +674,19 @@ button.mb-stat:hover {
   overflow-x: auto;
 }
 
+/* What can be done with the last answer: quiet until the pointer or the keyboard is near. */
+.mb-after {
+  flex-basis: 100%;
+  margin: calc(-1 * var(--sp-1)) 0 0 calc(-1 * var(--sp-1));
+  opacity: var(--op-dim);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.mb-mini:hover .mb-after,
+.mb-after:focus-within {
+  opacity: 1;
+}
+
 .mb-going {
   display: flex;
   align-items: center;
@@ -930,16 +951,15 @@ button.mb-stat:hover {
 
 /* ---------------------------------------------------------------- the control panel */
 .mb-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 
-.mb-tiles.is-switches {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
 .mb-tile {
+  flex: 1 0 calc((100% - (var(--cols, 3) - 1) * var(--sp-2)) / var(--cols, 3) - .5px);
+  min-width: 0;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;

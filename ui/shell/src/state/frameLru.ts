@@ -94,11 +94,12 @@ export function planDiscard(parked: readonly Parked[], limit: number, keepAlive:
   ];
 }
 
-/** A parked frame showing the same app view, most recently used first, that can take a new open. */
-export function reusable(parked: readonly Parked[], appId: string, viewId: string, discarding: ReadonlySet<string> = new Set()): string | undefined {
+/** A parked frame showing the same app view that can take a new open: `want` when it is one, else the most recently used. */
+export function reusable(parked: readonly Parked[], appId: string, viewId: string, discarding: ReadonlySet<string> = new Set(), want?: string): string | undefined {
   let best: Parked | undefined;
   for (const p of parked) {
     if (p.item.appId !== appId || p.item.viewId !== viewId || discarding.has(p.item.id) || !canReuse(p.item)) continue;
+    if (p.item.id === want) return want;
     if (!best || p.lastActive >= best.lastActive) best = p;
   }
   return best?.item.id;

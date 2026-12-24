@@ -11,6 +11,7 @@
 // here: it must be declared with a reason and called (core/app/uses.ts), and the person is asked first.
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
+import { jobScripts } from "./jobs";
 import { PLATFORM } from "./platform";
 import { scriptType } from "./sanitize";
 import { fetchUse } from "./reach";
@@ -33,13 +34,14 @@ const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 /** `type` values the browser runs as script. Anything else is a data block and cannot use anything. */
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
-/** The bodies of the page's runnable inline scripts, joined. */
+/** The bodies of the page's runnable inline scripts and of its scheduled jobs (jobs.ts), joined. */
 function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
     const type = scriptType(m[1] ?? "");
     if (JS_TYPES.has(type)) bodies.push(m[2] ?? "");
   }
+  bodies.push(...jobScripts(html).map((j) => j.body));
   return bodies.join("\n");
 }
 
