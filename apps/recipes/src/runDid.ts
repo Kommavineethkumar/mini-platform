@@ -60,7 +60,7 @@ function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: 
   if (old && waysBack(s).length) return "it ran more than 30 days ago";
   if (COMMANDS.has(s.action)) return "the command has already run";
   if (s.action === BOT_TRIGGER) return "the bot has already started";
-  if (rootOf(s.action) === "teamboard" && side === "external") return "it was shared with your team";
+  if (rootOf(s.action) === "teamboard" && side === "external") return "your team may have seen it";
   if (side === "external") return "it reached something outside Mini";
   return `${app} has no way to undo it`;
 }
@@ -118,7 +118,7 @@ export const undoDeleting = (did: RunDid): DidStep[] => canUndo(did).filter((c) 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Names in a sentence: "A", "A and B", "A, B and C". */
 export const namesOf = (list: readonly string[]): string => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
-const called = (c: DidStep): string => (c.name ? `“${c.name}”` : c.label);
+const called = (c: DidStep): string => `“${c.name ?? c.label}”`;
 
 /** "Changed 2 things, 1 undone": the fold's own line in a routine's history. */
 export function didLine(did: RunDid): string {
@@ -141,7 +141,7 @@ export function undoBack(did: RunDid): string {
   return [...back.map((c) => willDo(c.undo ?? "")), ...(kinds.length ? [`A ${kinds.join(" or ")} edited since the run is left as it is.`] : [])].join(" ");
 }
 
-/** What no undo takes back, and why: "“Fix login” stays: it was shared with your team." Empty when there is none. */
+/** What no undo takes back, and why: "“Fix login” stays: your team may have seen it." Empty when there is none. */
 export function undoStays(did: RunDid): string {
   const stay = new Map<string, string[]>();
   for (const c of did.changed) if (c.undo === undefined && !c.undone && !c.left) stay.set(c.stays, [...(stay.get(c.stays) ?? []), called(c)]);

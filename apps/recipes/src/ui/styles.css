@@ -589,6 +589,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-undo { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .rdid-plan { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .rdid-stays { overflow-wrap: anywhere; }
+.rdid > .rc-ask { margin-top: var(--sp-1); }
 .rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }

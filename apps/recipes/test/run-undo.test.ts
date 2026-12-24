@@ -101,14 +101,14 @@ describe("what is said about it", () => {
     expect(readLine(did)).toBe("Read 1 thing");
     expect(didLine(did)).toBe("Changed 3 things");
     expect(canUndo(did).map((c) => [c.step, !!c.deletes])).toEqual([[3, false], [1, true]]);
-    expect(undoPlan(did)).toBe("Puts “today.md” back as it was before the write. Moves “Standup” to Trash. A note or file edited since the run is left as it is. “Fix login” stays: it was shared with your team.");
+    expect(undoPlan(did)).toBe("Puts “today.md” back as it was before the write. Moves “Standup” to Trash. A note or file edited since the run is left as it is. “Fix login” stays: your team may have seen it.");
     expect(didOf(run, [], NOW)).toBeNull();
     expect(canUndo(must(didOf({ ...run, at: NOW - 31 * 86_400_000 }, ACTIONS as never, NOW)))).toEqual([]);
   });
 
   it("says several that stay together, and that the agent's part stays", async () => {
     const run = { ...(await kept([step("files.write.v1", fileOut), step("teamboard.task.create.v1", taskOut), step("teamboard.task.create.v1", { task: { id: "t_2", title: "Fix logout" } })])), text: "Done." };
-    expect(undoPlan(must(didOf(run, ACTIONS as never, NOW)))).toBe("Puts “today.md” back as it was before the write. A file edited since the run is left as it is. “Fix login” and “Fix logout” stay: they were shared with your team. What Mini’s agent did after these steps stays too.");
+    expect(undoPlan(must(didOf(run, ACTIONS as never, NOW)))).toBe("Puts “today.md” back as it was before the write. A file edited since the run is left as it is. “Fix login” and “Fix logout” stay: your team may have seen them. What Mini’s agent did after these steps stays too.");
   });
 
   it("says why a command, a mail and an old run stay as they are", async () => {
@@ -117,7 +117,7 @@ describe("what is said about it", () => {
     const did = must(didOf(run, listed as never, NOW));
     expect(canUndo(did)).toEqual([]);
     expect(undoBack(did)).toBe("");
-    expect(undoStays(did)).toBe("Build and Test stay: the commands have already run. Send it stays: it reached something outside Mini.");
+    expect(undoStays(did)).toBe("“Build” and “Test” stay: the commands have already run. “Send it” stays: it reached something outside Mini.");
     const old = must(didOf({ ...(await kept([step("notes.create.v1", noteOut)])), at: NOW - 31 * 86_400_000 }, ACTIONS as never, NOW));
     expect(undoStays(old)).toBe("“Standup” stays: it ran more than 30 days ago.");
   });

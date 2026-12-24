@@ -137,6 +137,8 @@ export function undoText(revs: readonly Revision[], before: string, after: Pick<
 
 /** Thrown when an undo finds the note changed since the change it would take back. */
 export const CHANGED_SINCE = "That note changed since, so it was left as it is.";
+/** Another try with the same input can't help: the caller reads that from the code. */
+export const changedSince = (): Error => Object.assign(new Error(CHANGED_SINCE), { code: "conflict" });
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
 export interface PinnedWidget {
