@@ -119,6 +119,13 @@
       "title": "Approve and deny on the dashboard",
       "description": "Show Approve and Deny on each request in Needs you. Turn off to decide in Requests only. Your organization may decide this for you.",
       "default": true
+    },
+    {
+      "key": "labsWrapup",
+      "type": "boolean",
+      "title": "Labs: Wrap up the day",
+      "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what is first tomorrow, with one line you can write for tomorrow. You can change the hour on the card. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "orgSettings": [

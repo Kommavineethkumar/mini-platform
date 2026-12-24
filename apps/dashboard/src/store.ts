@@ -63,7 +63,7 @@ export class Store {
 
   readonly host: HostApi;
   readonly scheduler: Scheduler;
-  private kv: Kv;
+  readonly kv: Kv;
   private states = new Map<string, Signal<WState>>();
   private runtime: "unknown" | "absent" = "unknown";
   private lastHost = new Map<string, { status: string; reason?: string; updatedAt?: number | null }>();
@@ -111,7 +111,7 @@ export class Store {
     return promise;
   }
 
-  private cachedRequests(): Promise<RequestsResult> {
+  cachedRequests(): Promise<RequestsResult> {
     return this.deduped("requests", () => this.host.requests());
   }
 
@@ -128,7 +128,7 @@ export class Store {
     return this.deduped(`activity:${limit}`, () => this.host.activity(limit));
   }
 
-  private cachedAgentRuns(limit = 20): Promise<unknown> {
+  cachedAgentRuns(limit = 20): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
     if (stop) return Promise.reject(stop);
     return this.deduped(`agent.runs.list.v1:${limit}`, () => this.host.invokeRead("agent.runs.list.v1", { limit }));
@@ -771,7 +771,7 @@ export class Store {
   }
 
   /** Another app's read-only action, unless other apps' actions were taken back. */
-  private readOther(action: string, input: unknown): Promise<unknown> {
+  readOther(action: string, input: unknown): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
     return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
   }

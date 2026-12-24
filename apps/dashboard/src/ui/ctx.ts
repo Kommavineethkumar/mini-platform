@@ -21,6 +21,9 @@ export const catalogDrag = signal<{ over: "grid" | "sidebar" | null; ok: boolean
 /** The grid's controller, for the catalog's drags (one grid per page). */
 export const gridRef: { current: import("./gridctl").GridCtl | null } = { current: null };
 
+/** The wrap-up card (Labs, `labsWrapup`) is open: the suggestion shelves wait behind one button meanwhile. */
+export const wrapOpen = signal(false);
+
 /** Re-render only when a prop changed (props are immutable here, so identity is enough). */
 export function pure<P extends object>(C: FunctionComponent<P>, name = "Pure"): FunctionComponent<P> {
   class P2 extends Component<P> {
