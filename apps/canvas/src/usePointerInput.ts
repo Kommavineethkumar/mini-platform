@@ -32,6 +32,7 @@ import { turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
+import { restAtActual } from "./wheelZoom";
 
 /** A teammate sees my cursor move at most this often. */
 export const CURSOR_THROTTLE_MS = 60;
@@ -657,7 +658,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const a = touches.current.get(p.ids[0]), b = touches.current.get(p.ids[1]);
     if (!a || !b) return true;
     const { mid, dist } = between(a, b), v = p.start;
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist));
+    const zoom = restAtActual(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist)), v.zoom);
     const wx = v.x + p.mid.x / v.zoom, wy = v.y + p.mid.y / v.zoom;
     hostRef.current.setViewport({ zoom, x: wx - mid.x / zoom, y: wy - mid.y / zoom });
     return true;
