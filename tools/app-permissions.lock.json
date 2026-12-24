@@ -348,7 +348,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -650,7 +650,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.31.0",
+    "version": "1.32.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

@@ -52369,14 +52369,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -85745,14 +85745,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.30.0",
+    "version": "1.32.0",
     "sha256": "026d440dd8bc4bd622facf2494c0f0170171743a914df4bdd002333f08d1bb98",
     "size": 629214,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.30.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -86185,6 +86185,29 @@
             "kind": "text",
             "template": "Opens the list of this project's scripts; nothing runs until you pick one"
           }
+        },
+        {
+          "id": "terminal.steps.ready.v1",
+          "title": "Whether a note can be opened as steps",
+          "description": "Tells Notes whether the experiment “Work through a note's commands” is on, so that it offers a note's commands to Terminal only then. For the Notes app; it answers nothing to an agent.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         },
         {
           "id": "terminal.view.v1",
