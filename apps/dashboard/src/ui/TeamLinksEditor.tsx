@@ -122,7 +122,7 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
   );
   const rows = links.map((l, i) => (
     <li class="te-row" key={l.key} data-link={l.key} data-flip-key={l.key}>
-      <span class="lk-ic te-ic"><Icon name={teamIcon(l)} size={15} /></span>
+      <span class="lk-ic te-ic"><Icon name={teamIcon(l)} size={14} /></span>
       {naming?.key === l.key && writes ? (
         <form class="te-name" onSubmit={(e) => { e.preventDefault(); void saveName(); }}
           onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); next.current = { key: l.key, act: "edit" }; setNaming(null); }}>
