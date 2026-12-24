@@ -1,6 +1,9 @@
 /* The discussion sheet (frame/ItemDiscussion.tsx): the kit's Sheet, narrower, with a message list and a composer at its foot.
    Its place, its movement and what it does on a phone are the kit's (`.mini-sheet`). */
 .idisc { width: 360px; }
+/* What the sheet shows now. It is a box of its own, so it can settle while the sheet stays. */
+.idisc-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.idisc-end { display: contents; }
 .idisc .dh { gap: var(--sp-1); }
 .idisc .dh > .ib { flex: none; }
 .idisc-name { flex: 1; min-width: 0; }
@@ -9,6 +12,8 @@
 .idisc-with svg { flex: none; }
 .idisc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
 .idisc-acts:empty { display: none; }
+/* Under the title and its Close button there is the sheet's whole width, and two buttons fit in it side by side. */
+.idisc-name > .idisc-acts { margin-inline-end: calc(-1 * (var(--hit-sm) + var(--sp-1))); }
 .idisc-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .idisc-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idisc-note { flex: none; padding: var(--sp-2) var(--sp-3) 0; }

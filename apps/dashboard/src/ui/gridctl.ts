@@ -1,6 +1,6 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
-import { reducedMotion } from "@mini/kit";
+import { reducedMotion, arrive } from "@mini/kit";
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
@@ -125,6 +125,9 @@ export class GridCtl {
 
   /** One row is enough: nothing in it but a line. */
   private oneRow(i: Instance): boolean { return this.rest.has(i.id); }
+  /** A tile a press brought back: it fades in where it stands. */
+  arrive(id: string) { const el = this.els.get(id); if (el) arrive(el); }
+
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 
   /** Where everything goes for an order (ids) and size overrides. Writes transforms; `skip` is the card being dragged. */

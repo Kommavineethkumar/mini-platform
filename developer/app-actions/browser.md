@@ -43,6 +43,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Fill in a form](#fill-in-a-form) | Types text into several fields of one form in one step, after one approval. | Sends |
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
+| [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
 | [Watch a page](#watch-a-page) | Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
 | [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
@@ -1243,6 +1244,36 @@ const out = await ctx.invoke("browser.select.v1", { values: [ "…" ] });
 | `tabId` | string |  |
 | `url` | string |  |
 | `title` | string |  |
+
+## See a page as anyone would
+
+`browser.team.watch.look.v1`
+
+Looks at one page signed in nowhere, before it is watched for a team. Keeps nothing. For the Browser itself only.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://example.com" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | At most 4096 characters. |
+| `ask` | string | At most 300 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ok` | boolean |  |
+| `problem` | string |  |
+| `means` | string |  |
+| `title` | string |  |
+| `says` | string |  |
+| `already` | boolean |  |
 
 ## Watch a page
 

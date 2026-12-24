@@ -3,10 +3,12 @@
 // that follows an attachment and not its place in the row.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { useRef } from "preact/hooks";
+import { applyMotion, markActed } from "@mini/kit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TodoItem } from "../src/core/types";
 import { TodoList } from "../src/ui/common";
-import { JUST_SENT_MS, justSent, keyOf, newlyDone } from "../src/ui/motion";
+import { JUST_SENT_MS, justSent, keyOf, newlyDone, useArrive, useSwapRoom, useWordsLand } from "../src/ui/motion";
 
 const el = document.createElement("div");
 afterEach(() => { render(null, el); });
@@ -48,5 +50,89 @@ describe("the key of an attachment", () => {
     const [ka, kb] = [keyOf(a), keyOf(b)];
     expect(ka).not.toBe(kb);
     expect([b].map(keyOf)).toEqual([kb]);
+  });
+});
+
+describe("what a press opens, replaces or puts in the message box", () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  let moved: string[] = [];
+  /** A key in a text field: whatever changes next was not pressed for. */
+  const typed = () => {
+    const box = document.createElement("input");
+    document.body.append(box);
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+    box.remove();
+  };
+  beforeEach(() => {
+    moved = [];
+    proto.animate = function (this: HTMLElement, frames: Keyframe[]) { moved.push(`${this.id}:${frames[0]?.opacity ?? "slides"}`); return { cancel() {}, finish() {}, addEventListener() {}, removeEventListener() {} }; };
+    // Layout stand-in: a line of 20 px each, and the box to edit in is three.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      let y = 0;
+      for (const x of document.querySelectorAll<HTMLElement>("[data-line]")) { if (x === this) break; y += 20 * Number(x.dataset.line); }
+      const height = 20 * Number(this.dataset.line ?? 1);
+      return { left: 0, top: y, right: 100, bottom: y + height, width: 100, height, x: 0, y, toJSON: () => ({}) } as DOMRect;
+    });
+    document.body.append(el);
+    applyMotion("full");
+    typed();
+  });
+  afterEach(() => { render(null, el); el.remove(); delete proto.animate; vi.restoreAllMocks(); });
+
+  function Message({ editing }: { editing: boolean }) {
+    const said = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null);
+    useSwapRoom(() => form.current ?? said.current, editing ? "edit" : "said");
+    return editing ? <form ref={form} id="form" data-line="3" /> : <div ref={said} id="said" data-line="1" />;
+  }
+  const thread = (editing: boolean) => act(() => { render(<div><div><Message editing={editing} /></div><p id="answer" data-line="1">Answer</p></div>, el); });
+
+  it("slides the answer under a message that becomes a box to edit, and back", () => {
+    thread(false);
+    markActed();
+    thread(true);
+    expect(moved).toEqual(["answer:slides", "form:0"]);
+    moved = [];
+    markActed();
+    thread(false);
+    expect(moved).toEqual(["answer:slides", "said:0"]);
+  });
+
+  it("leaves everything where it is when a run that started closed the box", () => {
+    markActed();
+    thread(true);
+    typed();
+    moved = [];
+    thread(false);
+    expect(moved).toEqual([]);
+  });
+
+  function Panel() {
+    const ref = useRef<HTMLDivElement>(null);
+    useArrive(ref);
+    return <div ref={ref} id="panel" data-line="1" />;
+  }
+  it("settles a panel that a press brought up, and not one that was there from the start", () => {
+    act(() => { render(<Panel />, el); });
+    expect(moved).toEqual([]);
+    act(() => { render(null, el); });
+    markActed();
+    act(() => { render(<Panel />, el); });
+    expect(moved).toEqual(["panel:0"]);
+  });
+
+  function Box({ words, beside }: { words: number; beside: boolean }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useWordsLand(ref, words, beside);
+    return <div ref={ref} id="box" data-line="1" />;
+  }
+  it("shows where a quote went, and only dims a box that held words already", () => {
+    act(() => { render(<Box words={0} beside={false} />, el); });
+    markActed();
+    act(() => { render(<Box words={1} beside={false} />, el); });
+    act(() => { render(<Box words={2} beside={true} />, el); });
+    expect(moved).toEqual(["box:0", "box:0.4"]);
+    typed();
+    act(() => { render(<Box words={3} beside={false} />, el); });
+    expect(moved).toHaveLength(2);
   });
 });
