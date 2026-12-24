@@ -183,13 +183,13 @@ it("draws a teammate's names as text, and tells two of the same name apart", asy
 it("asks before Escape drops a name that was typed", async () => {
   await show();
   expect(root.querySelector('[placeholder="Search projects"]')).not.toBeNull();
-  const escape = async () => { await act(async () => { (field("Name") ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+  const pressEscape = async () => { await act(async () => { (field("Name") ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
   await press("New project");
-  await escape();
+  await pressEscape();
   expect(dialog()).toBeNull();
   await press("New project");
   await set("Name", "Autumn launch");
-  await escape();
+  await pressEscape();
   expect(document.body.textContent).toContain("Leave without saving?");
   await press("Keep editing");
   expect(field<HTMLInputElement>("Name")?.value).toBe("Autumn launch");

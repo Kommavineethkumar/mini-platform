@@ -584,12 +584,9 @@ export function Messages() {
   } });
   /** The conversation just started, until its message box has taken the keyboard. */
   const writeIn = useRef<string | null>(null);
-  // The keyboard waits in the conversation while that is read: left on nothing, it would be given to what stands nearest.
+  // The keyboard waits on the messages while that is read: left on nothing, it would be given to what stands nearest.
   useLayoutEffect(() => {
-    const el = writeIn.current === openId ? pane.current : null;
-    if (!el) return;
-    if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
-    el.focus({ preventScroll: true });
+    if (writeIn.current && writeIn.current === openId) pane.current?.querySelector<HTMLElement>(".msg-log")?.focus({ preventScroll: true });
   }, [openId]);
   const opened = (c: Conversation) => {
     learn(c.names);
@@ -1483,7 +1480,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
     writeIn.current = null;
     const box = input.current, at = box?.ownerDocument.activeElement;
     // Not when the person has gone elsewhere since.
-    if (box && (!at || at.contains(box))) box.focus();
+    if (box && (!at || at.contains(box) || at === box.closest(".msg-thread")?.querySelector(".msg-log"))) box.focus();
   }, []);
   const pendingCaret = useRef<{ field: HTMLTextAreaElement; owner: typeof owner; draft: typeof draftState; at: number }>();
   useLayoutEffect(() => {

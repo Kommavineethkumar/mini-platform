@@ -136,13 +136,13 @@ it.each(["name", "slug"] as const)("waits for the finished workspace %s before c
 it("asks before Escape drops a name that was typed, and Discard retires the review", async () => {
   const submit = vi.fn(async () => true);
   const { name, onClose } = await mount(submit);
-  const escape = () => act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true })); });
-  await escape();
+  const pressEscape = () => act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true })); });
+  await pressEscape();
   expect(onClose).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("Leave without saving?");
   await act(() => button("Keep editing").click());
   expect(name.value).toBe("Design team");
-  await escape();
+  await pressEscape();
   await act(() => button("Discard").click());
   await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   await act(() => button("Create workspace").click());

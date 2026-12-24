@@ -6,6 +6,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFocusKeeper } from "./focusKeeper";
 import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
@@ -1179,6 +1180,31 @@ describe("new conversations", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     // Not on New, which a typed space would press again.
     await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+  });
+
+  it("keeps the keyboard in the new conversation while it is read, not in the page search", async () => {
+    const stop = installFocusKeeper(document.body);
+    const outside = document.createElement("input");
+    document.body.prepend(outside);
+    try {
+      await mount();
+      button(/^New$/).focus();
+      await newOne();
+      const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+      await type(to, "ca");
+      await key(to, "Enter");
+      const went: Element[] = [];
+      const note = (e: FocusEvent) => { went.push(e.target as Element); };
+      document.addEventListener("focusin", note);
+      await key(to, "Enter");
+      await settle();
+      await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+      document.removeEventListener("focusin", note);
+      const inside = root.querySelector(".msg-thread");
+      expect(went.length).toBeGreaterThan(1);
+      expect(went.every((el) => inside?.contains(el))).toBe(true);
+      expect(inside?.hasAttribute("tabindex")).toBe(false); // the conversation as a whole takes no focus ring
+    } finally { stop(); outside.remove(); }
   });
 
   it("asks before Escape drops a channel's title, and not for a name alone", async () => {
