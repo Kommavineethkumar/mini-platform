@@ -108,6 +108,10 @@ import { rowOf } from "../core/sideRows";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
+import { KIND_WORD, originFor, originOf, seedOffers, senderOf, type AppSeed, type Origin } from "../core/seed";
+import { MAKE_APP_INTENT, readAppSeed } from "@mini/sdk";
+import { SeedCard } from "./SeedCard";
+import { OriginRow, useOrigins, type OriginStore } from "./origins";
 import { appPlace, backArrived, promptArrived, promptBox, workScreen } from "./trailArrive";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { useReviewLive, useTellReviewMade } from "./reviewHome";
@@ -337,6 +341,10 @@ export interface Host extends TeamHost {
   inProject?: boolean;
   /** The view params Builder is opened with, now and later (`mini.onViewParams`): hand-offs and `{ project }`. Absent outside Mini. */
   onViewParams?: (f: (params: unknown) => void | Promise<void>) => () => void;
+  /** Make an app from this (Labs, core/seed.ts): what another app hands over (`make.app`), now and later. Absent outside Mini. */
+  onHanded?: (f: (i: { intent: string; data: unknown; from?: string }) => void) => () => void;
+  /** What each app was made from, kept on this device. Absent outside Mini. */
+  origins?: OriginStore;
   /** The ids of hand-offs already offered on this device (core/handoff.ts), kept so a reload does not offer one again. */
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
@@ -377,7 +385,10 @@ export interface Host extends TeamHost {
 const COPIES_LOOKED_AT = 30;
 /** Someone else's app, or one's own from somewhere else. */
 const NOT_HERE = "That app isn't among your apps here. A teammate made it, or you did in another workspace or on another computer.";
-type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[] };
+type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team" | "seed"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[];
+  /** Make an app from this (core/seed.ts): what came, and the app Mini says it came from. Only with `from` "seed". */
+  seed?: { seed: AppSeed; app: string; appName?: string };
+};
 
 export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
   const [draft, setDraft] = useState<Draft>(initial);
@@ -631,6 +642,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const pendingTrail = useRef<TrailStop[] | null>(null);
   // Make an app from a sketch (Labs, Trail; core/arrivedSketch.ts): the sketch a prompt came with waits for Make it, then is kept.
   const sketches = useSketchBook(trailLab, host.feedback?.sketches);
+  // Make an app from this (Labs, core/seed.ts): what the next app is made from, and what each kept one was.
+  const pendingSeed = useRef<Arrival["seed"] | null>(null);
+  const origins = useOrigins(host.origins);
   /** The team's ask that the app being started is for (core/teamAsks.ts), until the app has a project. */
   const pendingAsked = useRef<string | null>(null);
   /** The team, for a build that outlives the render it started in. */
@@ -1008,6 +1022,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     declined.current = false;
     const engine = await loadEngine();
     const catalog = readCatalog(loadedActions, base.id);
+    // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
+    const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
     // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
     clearTimeout(watchDone.current);
     if (watchLab) showWatch([], "running");
@@ -1056,6 +1072,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ask,
         // The person's own lines for this app (App notes, Labs) and their team's rules for all of its apps go below the ask.
         ...(minded(base) ? { appNotes: minded(base) } : {}),
+        ...(material ? { material } : {}),
         ...(!base.app && base.projectId && backgrounds.current.has(base.projectId) ? { background: backgrounds.current.get(base.projectId) } : {}),
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
@@ -1141,6 +1158,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
+        if (material && base.projectId) origins.built(base.projectId);
         if (base.projectId) backgrounds.current.delete(base.projectId);
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
@@ -1239,6 +1257,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const id = fresh.projectId;
         setTrailBook((b) => { const next = keepTrail(b, { key: id, trail }); void host.trails?.set(next).catch(() => {}); return next; });
       }
+      const seed = pendingSeed.current;
+      pendingSeed.current = null;
+      if (seed && fresh.projectId) origins.keep(originOf(fresh.projectId, seed.seed, seed.app, seed.appName ?? "", Date.now()));
       // The team hears who makes what it asked for; the app is made either way.
       const asked = pendingAsked.current;
       pendingAsked.current = null;
@@ -1491,6 +1512,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "about") { setAboutOpen(true); return; }
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
+    if (to === "origin") { if (madeFrom) openOrigin(madeFrom)?.(); return; }
     if (to === "send") return;
     if (to === "carry") { if (currentDraft.current) void carryApp(currentDraft.current); return; }
     // A build goes on where it is: a new app starts in another view of Builder.
@@ -1888,6 +1910,33 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setAtStart(true);
   };
   useEffect(() => host.onViewParams?.((params) => onParams.current(params)), [host]);
+  // Make an app from this (Labs, core/seed.ts): another app hands over one thing. Start opens with it, and words that suit it in the
+  // box; nothing is made until the person presses Make it. Offered once, as a hand-off is.
+  const onHanded = useRef<(i: { intent: string; data: unknown; from?: string }) => Promise<void>>(async () => {});
+  onHanded.current = async ({ intent, data, from }) => {
+    if (intent !== MAKE_APP_INTENT || !host.model) return;
+    if (runCtl.current && host.another) { host.another({ intent, data, ...(from ? { from } : {}) }); return; }
+    const app = from ?? "";
+    const seed = readAppSeed(data);
+    if (!seed || seed === "old") {
+      // A layout put back with an old hand-off in it says nothing; one that cannot be read was pressed just now.
+      if (!seed) { setArrival(null); setArrivalProblem(`Builder could not read what was sent. Try again from ${senderOf(app).name}.`); setWorking(false); setAtStart(true); }
+      return;
+    }
+    if (handedIn.current.has(seed.id)) return;
+    handedIn.current.add(seed.id);
+    let seen: string[] = [];
+    try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+    if (seen.includes(seed.id)) return;
+    void host.handoffsSeen?.set(addSeen(seen, seed.id)).catch(() => {});
+    const appName = (await host.installed?.().catch(() => []))?.find((a) => a.id === app)?.name;
+    setArrivalProblem(undefined);
+    setArrival({ id: seed.id, from: "seed", title: seed.title, prefill: seedOffers(seed)[0]?.words ?? "", seed: { seed, app, ...(appName ? { appName } : {}) } });
+    setWorking(false);
+    setAtStart(true);
+  };
+  useEffect(() => host.onHanded?.((i) => { void onHanded.current(i); }), [host]);
+  const openOrigin = (o: Pick<Origin, "app" | "back">) => (o.back && host.openView ? () => { if (o.back) host.openView?.({ app: o.app, view: o.back.view, params: o.back.params }); } : undefined);
   // Build together (Labs, core/together.ts): a Creative session on this device sends what the group chose, after the bench
   // person pressed Build it there. It is built like an ask typed in the chat: in a new app, or in the app the session built
   // last (kept on this device) when that app is still here. The answer comes as soon as the build has started; the stage then
@@ -2065,6 +2114,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
     refreshApps();
   };
+  const deletedOrigin = useRef<Origin | null>(null);
   const deleteApp = async (id: string) => {
     setAppsNotice(undefined);
     let kept: Draft | null = null;
@@ -2074,6 +2124,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     else try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
     try {
       await host.store.remove(id);
+      deletedOrigin.current = origins.drop(id);
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
       setDeleted(kept && { drafts: [kept], text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
@@ -2100,10 +2151,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     refreshApps();
   };
   const undoDelete = async () => {
-    const back = deleted;
+    const back = deleted, from = deletedOrigin.current;
+    deletedOrigin.current = null;
     setDeleted(null);
     if (!back) return;
-    try { for (const d of back.drafts) await host.store.save(d); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
+    try { for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
   /** Mini's own "Connect a model" sheet over Builder; an older Mini opens Settings › Models. */
@@ -2222,6 +2274,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // arrival) have a place of their own, so what was typed before they came is there again once they are used.
   const startTyped = useRef(new Map<string, string>());
   const startKey = arrival?.id ?? "start";
+  const madeFrom = originFor(origins.book, draft.projectId);
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
   // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
@@ -2302,7 +2355,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       <div ref={onScreen} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
           words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); } }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
-          origin={arrival && !arrival.quiet ? {
+          {...(arrival?.seed && !arrival.quiet ? { seed: {
+            offers: seedOffers(arrival.seed.seed),
+            // Left out, the words stay in the box, and what is made from them then is a new app like any other.
+            card: <SeedCard key={arrival.id} {...arrival.seed} onDismiss={() => setArrival((a) => a && { ...a, quiet: true, seed: undefined })}
+              {...(openOrigin({ app: arrival.seed.app, back: arrival.seed.seed.back }) ? { onOpen: openOrigin({ app: arrival.seed.app, back: arrival.seed.seed.back }) } : {})} />,
+          } } : {})}
+          origin={arrival && arrival.from !== "seed" && !arrival.quiet ? {
             text: arrival.from === "agent" ? "An agent wrote this for you. Change what you like, then press Make it." : arrival.from === "team" ? `${arrival.title} asked the team for this. Change what you like, then press Make it.` : `From ${APP_NAME[arrival.from]}: ${arrival.title}`,
             icon: arrival.from === "agent" ? "sparkles" : arrival.from === "canvas" ? "note" : "users",
             ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app", shownHere) } : {}),
@@ -2325,6 +2384,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             }
             if (arrival) startTyped.current.delete(startKey);
             else startTyped.current.set(startKey, "");
+            pendingSeed.current = arrival?.seed ?? null;
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
               at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),
@@ -2352,7 +2412,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
-        <TrailArrive arrival={!arrival || arrival.from === "agent" || arrival.from === "team" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
+        <TrailArrive arrival={!arrival || arrival.from === "agent" || arrival.from === "team" || arrival.from === "seed" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {naming.view}
         {rulesWindow}
         {deleted && (
@@ -2389,7 +2449,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
+          scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
@@ -2449,7 +2509,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {screensShown && (
             <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={() => askFor("Add a screen that shows ")} />
           )}
-          <Thread key={chatKey} docked={docked} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={chatKey} docked={docked} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -2571,7 +2631,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
-          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
+          <AppDetails {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {

@@ -1,0 +1,6 @@
+.cap-imp { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cap-imp p { margin: 0; }
+.cap-imp-some { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.cap-imp-some li { display: flex; gap: var(--sp-2); min-width: 0; }
+.cap-imp-some li > :first-child { flex: none; max-width: 60%; }
+.cap-imp-some li > :last-child { min-width: 0; overflow-wrap: anywhere; }

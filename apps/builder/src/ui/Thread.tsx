@@ -110,6 +110,8 @@ export interface ThreadProps {
   onFilled?: (key: number) => void;
   /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. */
   words?: { get: () => string; set: (text: string) => void };
+  /** What the app was made from, with the way back (ui/origins.tsx): the first line of the chat. Absent: it was made from words alone. */
+  origin?: ComponentChildren;
   /** Shown above the chat (Versions in pictures, Labs). */
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
@@ -444,7 +446,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -632,6 +634,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       onKeyDown={docked ? (e) => { if (e.key === "Escape" && !e.defaultPrevented && !held) { e.preventDefault(); close(); } } : undefined}>
       <div class="bd-thread-card">
       {top}
+      {!docked && origin}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {docked ? dockLog : <>
           {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
