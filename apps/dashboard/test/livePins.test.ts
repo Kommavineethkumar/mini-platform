@@ -112,3 +112,18 @@ it("a chat says it works, waits or stopped, and is quiet when its last run is do
   expect(readChat({ runs: [run("done", 3), run("error", 1)] }, "c1")).toEqual({ k: "chat", s: "ok" });
   expect(readChat({}, "c1").s).toBe("away");
 });
+
+describe("a pinned file", () => {
+  it("says what it is, with its first words, and takes no picture but the four kinds Files gives", async () => {
+    const { fileIsGone, fileWords, pictureUrl, readFile } = await import("../src/core/livePins");
+    expect(readFile({ size: 2048, preview: { kind: "markdown", content: "# Plan\r\nBook the hall\n" } })).toEqual({ k: "file", s: "ok", kind: "markdown", size: 2048, text: "# Plan\nBook the hall" });
+    expect(readFile({ size: 9, preview: { kind: "csv", rows: [["a", "b"], ["1", "2"]] } })).toMatchObject({ text: "a  ·  b\n1  ·  2" });
+    expect(readFile({ size: 5e6, preview: { kind: "pdf" } })).toEqual({ k: "file", s: "ok", kind: "pdf", size: 5e6 });
+    for (const bad of [null, {}, { preview: 3 }]) expect(readFile(bad)).toEqual({ k: "file", s: "away" });
+    expect(pictureUrl({ mediaType: "image/png", data: "AAAA" })).toBe("data:image/png;base64,AAAA");
+    for (const bad of [{ mediaType: "image/svg+xml", data: "AAAA" }, { mediaType: "image/png", data: "\"><script>" }, null]) expect(pictureUrl(bad)).toBeUndefined();
+    expect([fileWords("Lease.pdf", "pdf", 245_760), fileWords("a.png", "image", 3 * 1024 * 1024), fileWords("Makefile", "text", 12)]).toEqual(["PDF file, 240 KB", "Picture, 3.0 MB", "File, 12 bytes"]);
+    expect([fileIsGone("not_found", true), fileIsGone("not_found", false), fileIsGone("timeout", true)]).toEqual([true, false, false]);
+  });
+});
+

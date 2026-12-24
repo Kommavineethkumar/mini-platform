@@ -29,6 +29,11 @@ export const editorSend = (path: string, line?: number): Sent => ({
 /** A terminal at its prompt in the folder of a file, or in the folder itself. No command goes with it. */
 export const terminalSend = (path: string, kind: string): Sent => ({ intent: "open.terminal", data: { cwd: sentPath(kind === "dir" ? path : parentPath(path)) } });
 
+/** A file that is no words (a picture, a PDF) for an app the person picks: where it is and the way back to it, none of what is in it. */
+export const fileSend = (path: string): Sent & { choose: true } => ({
+  intent: "share.file", choose: true, data: { path: sentPath(path), back: { view: "main", params: { path } } },
+});
+
 /** The most a file may weigh when it goes with what is in it: 2 MB, the host's limit for `share.file`, as base64. */
 export const MAX_SENT_BASE64 = Math.ceil((2 * 1024 * 1024) / 3) * 4;
 const CONTACT_TYPES: Record<string, string> = { vcf: "text/vcard", vcard: "text/vcard", csv: "text/csv" };

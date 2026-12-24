@@ -19,8 +19,10 @@ export interface LiveTask { k: "task"; s: "ok"; id: string; title: string; colum
 export interface LiveEvent { k: "event"; s: "ok"; /** Absent when Schedule keeps the words to itself: the pin's own title stands. */ title?: string; start: number; end: number; repeats?: boolean }
 export interface LiveNote { k: "note"; s: "ok"; title?: string; text: string; cut?: boolean; updatedAt: number }
 export interface LiveChat { k: "chat"; s: "ok"; run?: "running" | "waiting" | "error" }
+/** `text`: the start of a file that is words; `picture`: one that is shown, as an address made from it here; neither: only what it is and how large. */
+export interface LiveFile { k: "file"; s: "ok"; kind: string; size: number; text?: string; picture?: string }
 /** `gone`: its app says it is not there. `away`: the app could not be asked now, so the copy stands. */
-export type Live = LiveTask | LiveEvent | LiveNote | LiveChat | { k: LiveKind; s: "gone" } | { k: LiveKind; s: "away" };
+export type Live = LiveTask | LiveEvent | LiveNote | LiveChat | LiveFile | { k: LiveKind; s: "gone" } | { k: LiveKind; s: "away" };
 export const isLive = (v: unknown): v is Live => isObj(v) && typeof v.k === "string" && typeof v.s === "string";
 
 // ---------------------------------------------------------------- what the apps answer (never trusted)
@@ -67,6 +69,31 @@ export function readChat(out: unknown, conversationId: string): Live {
   const last = runs.sort((a, b) => Number(b.startedAt ?? 0) - Number(a.startedAt ?? 0))[0]?.status;
   const run = last === "running" || last === "waiting" ? last : last === "error" || last === "interrupted" ? "error" : undefined;
   return { k: "chat", s: "ok", ...(run ? { run } : {}) };
+}
+
+/** The most a picture may weigh to be shown on a tile: it goes through as text, and a tile is small. */
+export const PICTURE_MAX = 6 * 1024 * 1024;
+const FILE_TEXT_MAX = 4_000;
+/** `files.read.v1`: what kind of file it is, how large, and its first lines when it is words. */
+export function readFile(out: unknown): Live {
+  const p = isObj(out) && isObj(out.preview) ? out.preview : null;
+  if (!isObj(out) || !p || typeof p.kind !== "string") return { k: "file", s: "away" };
+  const size = typeof out.size === "number" && out.size >= 0 ? out.size : 0, words = typeof p.content === "string" ? p.content : typeof p.source === "string" ? p.source : undefined;
+  const rows = Array.isArray(p.rows) ? p.rows.slice(0, 20).filter(Array.isArray).map((r) => r.map(String).join("  ·  ")).join("\n") : undefined, t = (words ?? rows)?.replace(/\r\n?/g, "\n").trimEnd();
+  return { k: "file", s: "ok", kind: p.kind, size, ...(t ? { text: t.length > FILE_TEXT_MAX ? cutAtLine(t, FILE_TEXT_MAX) : t } : {}) };
+}
+const PICTURES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+/** `files.picture.read.v1` as an address an `<img>` takes. Only the four kinds Files hands over, and only letters of base64. */
+export const pictureUrl = (out: unknown): string | undefined =>
+  isObj(out) && typeof out.mediaType === "string" && PICTURES.has(out.mediaType) && typeof out.data === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(out.data) ? `data:${out.mediaType};base64,${out.data}` : undefined;
+/** Files answered that there is no such file. A Mini without Files answers the same of the action, so it has to be here (`filesHere`). */
+export const fileIsGone = (code: string, filesHere: boolean): boolean => filesHere && code === "not_found";
+
+/** "PDF, 240 KB". */
+export function fileWords(path: string, kind: string, size: number): string {
+  const end = /\.([a-z0-9]{1,5})$/i.exec(path)?.[1]?.toUpperCase(), what = kind === "image" ? "Picture" : end ? `${end} file` : "File";
+  const weight = size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(size >= 10 * 1024 * 1024 ? 0 : 1)} MB` : size >= 1024 ? `${Math.round(size / 1024)} KB` : size ? `${size} bytes` : "";
+  return [what, weight].filter(Boolean).join(", ");
 }
 
 // ---------------------------------------------------------------- a pinned note

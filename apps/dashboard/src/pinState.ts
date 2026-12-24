@@ -8,8 +8,8 @@
 import { signal } from "@preact/signals";
 import { asDashError } from "./client";
 import { MAX_ITEMS } from "./core/doc";
-import { TASKS_MAX, isLive, isPart, noteIsGone, readChat, readEvent, readNote, readTask, tickNote, type Live, type LiveNote } from "./core/livePins";
-import { arrivalMark, isPin, liveRef, pinFromIntent, pinOf, pinTile, pinTitle, samePin, setCheck, type LiveRef, type Pin } from "./core/pins";
+import { PICTURE_MAX, TASKS_MAX, fileIsGone, isLive, isPart, pictureUrl, readFile, noteIsGone, readChat, readEvent, readNote, readTask, tickNote, type Live, type LiveNote } from "./core/livePins";
+import { FILES_APP, arrivalMark, isPin, liveRef, pinFromIntent, pinOf, pinTile, pinTitle, samePin, setCheck, type LiveRef, type Pin } from "./core/pins";
 import type { Instance } from "./core/types";
 import type { Store } from "./store";
 
@@ -100,6 +100,15 @@ export class Pins {
         case "task": return readTask(await s.sharedRead("teamboard.tasks.list.v1", { limit: TASKS_MAX }), ref.id);
         case "event": return readEvent(await s.readOther("schedule.event.when.v1", { id: ref.id, day: ref.day }));
         case "chat": return readChat(await s.cachedAgentRuns(20), ref.id);
+        case "file": {
+          // Files says what it is first, and that alone is asked every minute: a picture is read again only when its size changed.
+          const now = readFile(await s.readOther("files.read.v1", { path: ref.id, maxBytes: 20_000, trackRecent: false }));
+          if (now.s !== "ok" || now.k !== "file" || now.kind !== "image" || now.size > PICTURE_MAX) return now;
+          const had = this.now(inst);
+          if (had?.s === "ok" && had.k === "file" && had.picture && had.size === now.size) return { ...now, picture: had.picture };
+          const picture = pictureUrl(await s.readOther("files.picture.read.v1", { path: ref.id }).catch(() => null));
+          return picture ? { ...now, picture } : now;
+        }
         case "note": {
           const now = readNote(await s.readOther("notes.get.v1", { id: ref.id }));
           const pin = pinOf(inst);
@@ -109,7 +118,7 @@ export class Pins {
       }
     } catch (e) {
       const err = asDashError(e);
-      return { k: ref.k, s: ref.k === "note" && noteIsGone(err.message) ? "gone" : "away" };
+      return { k: ref.k, s: (ref.k === "note" && noteIsGone(err.message)) || (ref.k === "file" && fileIsGone(err.code, s.decls.peek().some((d) => d.appId === FILES_APP))) ? "gone" : "away" };
     }
   }
   /** What was read last for this tile. Subscribes, so what draws it follows. */
@@ -121,7 +130,7 @@ export class Pins {
   /** The pin with the words it has now: a live note's own text, a renamed task's title. */
   current(inst: Instance): Pin | null {
     const pin = pinOf(inst), now = pin?.kind === "note" ? this.now(inst) : undefined;
-    if (pin?.kind !== "note" || now?.s !== "ok" || now.k === "chat") return pin;
+    if (pin?.kind !== "note" || now?.s !== "ok" || now.k === "chat" || now.k === "file") return pin;
     if (now.k !== "note") return now.title ? { ...pin, title: now.title } : pin;
     const { cut: _cut, ...rest } = pin;
     return { ...rest, text: now.text, ...(now.title ? { title: now.title } : {}), ...(now.cut ? { cut: true } : {}) };
@@ -165,6 +174,23 @@ export class Pins {
     if (!from || this.asked || this.appName(from)) return;
     this.asked = true;
     void this.store.host.summary().then((s) => { this.names.value = Object.fromEntries(s.apps.filter((a) => a.name !== a.id).map((a) => [a.id, a.name])); }).catch(() => { this.asked = false; });
+  }
+
+  /**
+   * Pages the person let go of over this view, or sent from a tab's menu: Browser tabs, by the shell's word (`mini.pages`). One goes
+   * through `take`, which says what became of it; of several the last one is shown. The answer is for a Dashboard that takes none.
+   */
+  async drop(pages: readonly { url: string; title?: string }[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (this.store.fixed.peek()) return { ok: false, reason: "Your organization sets this dashboard, so nothing can be pinned here." };
+    for (const { url, title } of pages) await this.receive({ intent: "share.url", data: { url, ...(title ? { title } : {}) }, from: "dev.mini.browser" });
+    return { ok: true };
+  }
+
+  /** A pinned file, opened where it reads best: a PDF at the page Reader kept, the rest in Files, which shows it. */
+  openFile(pin: Extract<Pin, { kind: "file" }>): void {
+    const open = () => this.openSource(pin);
+    if (!/\.pdf$/i.test(pin.path) || !this.store.host.sendIntent) { open(); return; }
+    void this.store.host.sendIntent("open.file", { path: `\${workspace}/${pin.path}`, mime: "application/pdf" }).then((r) => { if (!r.ok && r.status !== "cancelled") open(); }, open);
   }
 
   /** "From Notes": the thing itself, in the app Mini named as its sender. */

@@ -113,7 +113,8 @@
   ],
   "intents": [
     { "intent": "share.url", "title": "Pin to Dashboard", "view": "main" },
-    { "intent": "share.text", "title": "Pin to Dashboard", "view": "main" }
+    { "intent": "share.text", "title": "Pin to Dashboard", "view": "main" },
+    { "intent": "share.file", "title": "Pin to Dashboard", "view": "main" }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },

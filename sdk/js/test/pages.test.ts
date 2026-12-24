@@ -25,7 +25,7 @@ describe("the checks (shared with the shell)", () => {
     expect(parsePagesAnswer(undefined)).toEqual({ ok: false, reason: "" });
   });
   it("knows three places a page can go", () => {
-    expect(["board", "note", "chat", "file", null, 1].map(parsePagesInto)).toEqual(["board", "note", "chat", null, null, null]);
+    expect(["board", "note", "chat", "dashboard", "file", null, 1].map(parsePagesInto)).toEqual(["board", "note", "chat", "dashboard", null, null, null]);
   });
 });
 

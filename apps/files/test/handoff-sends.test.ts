@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseLaunch, MAX_ATTACHMENT_TEXT } from "../../agent/src/core/launch";
-import { askSend, editorSend, MAX_ASK_TEXT, opensAsText, terminalSend } from "../src/handoff/sends";
+import { askSend, editorSend, fileSend, MAX_ASK_TEXT, opensAsText, terminalSend } from "../src/handoff/sends";
 import { firstInView, lineAt } from "../src/handoff/lineInView";
 import { previewOf } from "../src/core";
 import { WORKSPACE } from "../src/policy";
@@ -81,5 +81,13 @@ describe("the line in sight", () => {
     expect(firstInView(6, (l) => tops[l], 90)).toBeGreaterThanOrEqual(4);
     expect(firstInView(6, (l) => tops[l], 999)).toBe(6);
     expect(firstInView(1, () => undefined, 5)).toBe(1);
+  });
+});
+
+describe("a file with no words, to an app the person picks", () => {
+  it("goes as where it is and the way back, with nothing of what is in it", () => {
+    expect(fileSend("Pictures/Floor plan.png")).toEqual({
+      intent: "share.file", choose: true, data: { path: `${"$"}{workspace}/Pictures/Floor plan.png`, back: { view: "main", params: { path: "Pictures/Floor plan.png" } } },
+    });
   });
 });

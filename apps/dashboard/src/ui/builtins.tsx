@@ -25,7 +25,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
   switch (id) {
     case "today": return <Today state={state} />;
     case "capture": return <Capture inst={inst} preview={preview} />;
-    case "note": case "page": return <PinTile inst={inst} />;
+    case "note": case "page": case "file": return <PinTile inst={inst} />;
     case "greeting": return <Greeting inst={inst} preview={preview} />;
     case "needs-you": return <NeedsYou inst={inst} state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;

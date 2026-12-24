@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_ITEMS, sanitizeDoc } from "../src/core/doc";
 import { dashboardPartOf, docFromPart } from "../src/core/layoutPart";
 import { parseWidgetKey } from "../src/core/orgPolicy";
-import { NOTE_MAX, arrivalMark, noteBody, noteLines, pinFromIntent, pinOf, pinTile, pinTitle, progressOf, samePin, setCheck, type NotePin } from "../src/core/pins";
+import { NOTE_MAX, arrivalMark, filePath, noteBody, noteLines, pinFromIntent, pinOf, pinTile, pinTitle, progressOf, samePin, setCheck, type NotePin } from "../src/core/pins";
 import { tileSend, widgetText } from "../src/core/tileText";
 import type { Doc, Instance } from "../src/core/types";
 
@@ -119,5 +119,29 @@ describe("sending a tile on", () => {
     expect(tileSend(links, undefined, "Quick links")?.data.text).toBe("- [Docs](https://example.com/docs)");
     expect(tileSend({ ...links, input: { links: [] } }, undefined, "Quick links")).toBeNull();
     expect(tileSend({ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }, { ok: true }, "Needs you")).toBeNull();
+  });
+});
+
+describe("a file from Files", () => {
+  const file = (path: unknown, intent = "share.file", from = "dev.mini.files") => pinFromIntent({ intent, data: { path: "ignored", text: "its words", title: "x", back: { view: "main", params: { path } } }, from });
+  it("is kept as its path alone, whether its words or where it is were sent", () => {
+    const pin = need(file("Pictures/Floor plan.png"));
+    expect(pin).toEqual({ kind: "file", path: "Pictures/Floor plan.png", from: "dev.mini.files", back: { view: "main", params: { path: "Pictures/Floor plan.png" } } });
+    expect(file("notes/plan.md", "share.text")).toMatchObject({ kind: "file", path: "notes/plan.md" });
+    expect(pinTitle(pin)).toBe("Floor plan.png");
+    const tile = pinTile(pin);
+    expect(tile).toMatchObject({ ref: { t: "builtin", id: "file" }, size: "l" });
+    expect(pinOf(tile)).toEqual(pin);
+    const doc = need(sanitizeDoc({ v: 1, items: [{ id: "f", ...tile }], customs: {}, edited: true, seeded: [] }));
+    expect(doc.items[0]).toMatchObject({ ref: { id: "file" }, input: { path: "Pictures/Floor plan.png" } });
+    expect(samePin(doc as Doc, need(file("Pictures/Floor plan.png", "share.text")))?.id).toBe("f");
+    expect(samePin(doc as Doc, need(file("Pictures/Other.png")))).toBeUndefined();
+  });
+  it("is a path inside the workspace and nothing else, and only Files names one", () => {
+    for (const bad of ["../secret", "a/../../b", "/etc/passwd", "a//b", "a\\b", "a\nb", "", 4, null, "x".repeat(1025)]) expect(filePath(bad)).toBeUndefined();
+    expect(file("../secret")).toBeNull();
+    expect(file("a.png", "share.file", "com.other")).toBeNull();
+    expect(pinFromIntent({ intent: "share.text", data: { text: "words", back: { view: "main", params: { path: "a.md" } } }, from: "com.other" })).toMatchObject({ kind: "note" });
+    expect(pinFromIntent({ intent: "share.file", data: { name: "a.vcf", mime: "text/vcard", base64: "AAAA" }, from: "dev.mini.files" })).toBeNull();
   });
 });

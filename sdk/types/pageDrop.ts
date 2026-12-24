@@ -3,9 +3,9 @@
 // one view the pages. Shared by `@mini/sdk` (`mini.pages`) and the shell. The checks of the pages themselves need the address
 // rules, so they are in sdk/js/src/pages.ts.
 
-/** What the pages would go into, which picks the words of the drop area: "Add to this board", "Add to this note", "Attach to this chat". */
-export type PagesInto = "board" | "note" | "chat";
-export const PAGES_INTO: readonly PagesInto[] = ["board", "note", "chat"];
+/** What the pages would go into, which picks the words of the drop area: "Add to this board", "Add to this note", "Attach to this chat", "Pin to Dashboard". */
+export type PagesInto = "board" | "note" | "chat" | "dashboard";
+export const PAGES_INTO: readonly PagesInto[] = ["board", "note", "chat", "dashboard"];
 
 /** Shell → app command name. No manifest declares it, so only the shell sends it. */
 export const PAGES_TAKE = "pages.take";
@@ -28,5 +28,5 @@ export interface PagesTaken {
 
 export type PagesAnswer = { ok: true } | { ok: false; reason: string };
 
-/** What a view says it takes, or null when it is not one of the three. */
+/** What a view says it takes, or null when it is not one of these. */
 export const parsePagesInto = (raw: unknown): PagesInto | null => PAGES_INTO.find((k) => k === raw) ?? null;

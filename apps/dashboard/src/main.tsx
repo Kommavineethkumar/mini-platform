@@ -1,5 +1,6 @@
 import "@mini/kit";
 import { render } from "preact";
+import { effect } from "@preact/signals";
 import { mini } from "@mini/sdk";
 import { wireAudience } from "./ui/Redacted";
 import { createBridge, watchPortal } from "./bridge";
@@ -82,6 +83,9 @@ mini.ready().then(async () => {
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 
   wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });
+  // A Browser tab let go of over this pane, or sent from its menu: a tile (CONTRACT § 5, "Pages dropped on a view").
+  mini.pages?.onTake(({ pages }) => store.pins.drop(pages));
+  effect(() => { mini.pages?.into(store.doc.value && !store.fixed.value ? "dashboard" : null); });
 
   // Another view of this Dashboard wrote it. The event names the key, never a value; a hidden one reads when it is shown.
   mini.on("storage.changed", (e) => { const c = e as { appId?: string; key?: string }; if (c.appId === "dev.mini.dashboard" && c.key === DOC_KEY) { if (store.hidden) store.docOwed = true; else void store.adopt(); } });

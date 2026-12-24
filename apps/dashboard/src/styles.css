@@ -291,6 +291,13 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pin-check[data-done] .mini-check > span:last-child { text-decoration: line-through; text-decoration-color: var(--faint); }
 .pin-note .md p:last-child { margin-bottom: var(--sp-15); }
 .pin-cut { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
+/* A pinned file: its picture fills the tile, words fade out at the end, anything else is a mark and what it is. */
+.pin-file > .pin-open { flex: 1; min-height: 0; padding: 0; overflow: hidden; border-radius: var(--r-md); }
+.pin-pic { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--fill); }
+.pin-text { display: block; height: 100%; overflow: hidden; padding: var(--sp-05) var(--sp-15); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.45; -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--sp-8)), transparent); }
+.pin-text[data-code] { font-family: var(--mono); font-size: var(--fs-sm); }
+.pin-text .md { white-space: normal; }
+.pin-blank { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .pin-foot { box-sizing: content-box; min-height: 24px; margin-top: var(--sp-1); padding-top: var(--sp-1); gap: var(--sp-2); }
 .pin-ticks { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .pin-count { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: inherit; white-space: nowrap; }
@@ -340,7 +347,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .pin-what { display: flex; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); margin-bottom: var(--sp-3); border-radius: var(--c-group-r, var(--r-md)); background: var(--c-group-c, var(--fill)); box-shadow: var(--c-group-sh, none); }
 .pin-what-t { min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
 /* A finger cannot point at a tile first, so what came from another app keeps its menu button in sight. */
-@media (hover: none) { .w:is([data-kind="note"], [data-kind="page"]) .wh-r { opacity: 1; } }
+@media (hover: none) { .w:is([data-kind="note"], [data-kind="page"], [data-kind="file"]) .wh-r { opacity: 1; } }
 
 /* One row across the grid holds the box with its suggestions on one line: the third waits for a wider one. */
 @container (max-width: 900px) { .w[data-size="xl"] .greet .chips > :nth-child(n+3) { display: none; } }

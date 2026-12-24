@@ -17,7 +17,7 @@ import { FolderPicker } from "./FolderPicker";
 import { isTableFile, TableView, useTablesLab } from "./tables/TableView";
 import { TrashSheet } from "./TrashSheet";
 import { followFolder } from "./followFolder";
-import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
+import { pathSafety, joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
 import { useBarFill } from "./barFill";
@@ -32,6 +32,7 @@ import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
+import { fileSend } from "./handoff/sends";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
 import { toTaskRows } from "./toTask";
@@ -1792,12 +1793,13 @@ export function App() {
   const pathCopyPreview = previewRequest.current, pathCopyWorkspace = mini.context?.workspace;
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
-  /** "Send to…": the open file's words (prose as written, code as a block) to an app the person picks. Not while it is being
-   *  edited here, and not for a file with no text to show: a picture or a PDF is opened or copied, not read out. */
-  const sendable = !edit && !!rawText(preview)?.trim();
+  /** "Send to…": the open file's words (prose as written, code as a block) to an app the person picks; of a picture, a PDF or
+   *  another file with no text to show, where it is (`fileSend`). Not while it is being edited here, nor an empty one. */
+  const wordless = !!preview && ["image", "pdf", "binary", "oversize"].includes(preview.kind) && !!selection && !pathSafety(selection).blocked;
+  const sendable = !edit && (wordless || !!rawText(preview)?.trim());
   const sendFile = async (file: string) => {
     const name = basename(file), focused = document.activeElement;
-    const req = sendTextRequest({ text: sendFileText(rawText(preview) ?? "", /[^.]\.([^.]+)$/.exec(name)?.[1] ?? ""), title: name, back: { view: "main", params: { path: file } } });
+    const req = wordless ? fileSend(file) : sendTextRequest({ text: sendFileText(rawText(preview) ?? "", /[^.]\.([^.]+)$/.exec(name)?.[1] ?? ""), title: name, back: { view: "main", params: { path: file } } });
     if (req) await sendTo(mini, req, () => { if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true }); });
   };
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);

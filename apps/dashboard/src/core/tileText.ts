@@ -5,7 +5,7 @@ import { fmtNumber, fmtX } from "./format";
 import { pinOf, pinTitle, webUrl } from "./pins";
 import type { Instance, WidgetData, WidgetItem } from "./types";
 
-export interface TileSend { intent: "share.url" | "share.text"; data: Record<string, unknown> }
+export interface TileSend { intent: "share.url" | "share.text" | "share.file"; data: Record<string, unknown> }
 
 const MAX_TEXT = 60_000;
 const one = (s: string | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
@@ -60,6 +60,7 @@ export const tileBack = (id: string): { view: string; params: { tile: string } }
 export function tileSend(inst: Instance, data: unknown, title: string): TileSend | null {
   const back = tileBack(inst.id);
   const pin = pinOf(inst);
+  if (pin?.kind === "file") return null; // it is sent from Files, where it is
   if (pin?.kind === "page") return { intent: "share.url", data: { url: pin.url, title: inst.title ?? pinTitle(pin), ...(pin.excerpt ? { excerpt: pin.excerpt } : {}), back } };
   if (pin?.kind === "note") return { intent: "share.text", data: { text: pin.text, title, back } };
   if (inst.ref.t === "builtin" && inst.ref.id === "links") {

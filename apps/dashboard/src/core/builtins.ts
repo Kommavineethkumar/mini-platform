@@ -28,6 +28,7 @@ export const BUILTINS: BuiltinSpec[] = [
   { id: "summary", title: "Workspace summary", description: "Installed apps, widgets and what happened today.", icon: "layers", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60 },
   { id: "today", title: "Today", description: "Your daily briefing: waiting requests, agent runs, the bot fleet, focus, due tasks and next routines.", icon: "cal", sizes: ["m", "l", "xl"], defaultSize: "xl", refreshSec: 60 },
   { id: "note", title: "Note", description: "Words you sent here from another app.", icon: "note", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },
+  { id: "file", title: "File", description: "A file or a picture you sent here from Files.", icon: "file", sizes: ["s", "m", "l", "xl"], defaultSize: "l", refreshSec: 0, pinned: true },
   { id: "page", title: "Page", description: "A page you sent here from another app.", icon: "globe", sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 0, pinned: true },
 ];
 

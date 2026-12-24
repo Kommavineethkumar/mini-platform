@@ -1,5 +1,5 @@
 // Which views take a Browser tab dropped on them, and handing the pages over (CONTRACT § 5, "Pages dropped on a view"). An app
-// says it with `pages.into` ("board", "note" or "chat"; null: nothing). While the person drags a tab, the shell draws one drop
+// says it with `pages.into` ("board", "note", "chat" or "dashboard"; null: nothing). While the person drags a tab, the shell draws one drop
 // area over such a pane (frame/Panes.tsx), because app frames see no drag themselves; the tab's menu has the same as a row.
 //
 // Only the drop or the press sends anything, and only to that one view: `command pages.take { pages: [{ url, title?, tabId? }], at? }`.
@@ -34,10 +34,10 @@ export function takesPages(itemId: string, into: PagesInto | null): void {
 handleCentrally("pages.into", (ctx, msg) => { if (ctx.appId !== BROWSER_APP) takesPages(ctx.itemId, msg.into); });
 
 /** The words of the drop area over a pane. */
-export const TAKE_WORDS: Record<PagesInto, string> = { board: "Add to this board", note: "Add to this note", chat: "Attach to this chat" };
+export const TAKE_WORDS: Record<PagesInto, string> = { board: "Add to this board", note: "Add to this note", chat: "Attach to this chat", dashboard: "Pin to Dashboard" };
 /** The words of the row in a tab's menu, read away from the pane it names. */
-export const TAKE_MENU_WORDS: Record<PagesInto, string> = { board: "Add to the open board", note: "Add to the open note", chat: "Attach to the open chat" };
-export const TAKE_ICON: Record<PagesInto, IconName> = { board: "present", note: "note", chat: "chat" };
+export const TAKE_MENU_WORDS: Record<PagesInto, string> = { board: "Add to the open board", note: "Add to the open note", chat: "Attach to the open chat", dashboard: "Pin to the open Dashboard" };
+export const TAKE_ICON: Record<PagesInto, IconName> = { board: "present", note: "note", chat: "chat", dashboard: "pin" };
 
 // ---------------------------------------------------------------- the pages
 

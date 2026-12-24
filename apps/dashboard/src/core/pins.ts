@@ -1,7 +1,9 @@
-// Pin to Dashboard: a page or some text another app sent here (`share.url`, `share.text`) as a tile. Pure: what is read from the
+// Pin to Dashboard: a page, some text or a file another app sent here (`share.url`, `share.text`, `share.file`) as a tile. Pure: what is read from the
 // sender's data and from the stored tile (never trusted, both ways), what a note's lines are, and which tile already holds it.
 //
-// A pinned tile is a built-in (`page`, `note`) whose `input` holds what was sent. It is a copy: ticking a line on the tile changes
+// A pinned file is only its path in the workspace: what it shows is read from Files each time (core/livePins.ts), never kept.
+//
+// A pinned tile is a built-in (`page`, `note`, `file`) whose `input` holds what was sent. It is a copy: ticking a line on the tile changes
 // the tile, never the note it came from. `from` is the app Mini named as the sender, never one named in the data, and `back` the
 // sender's own view params that open the thing again in that app.
 import type { Doc, Instance, Size } from "./types";
@@ -14,7 +16,9 @@ export interface Back { view: string; params: Record<string, unknown> }
 export interface Origin { /** The sending app's id, as Mini told it. */ from?: string; back?: Back; /** When it was pinned, in ms. Absent on a tile from before this was kept. */ at?: number }
 export interface NotePin extends Origin { kind: "note"; text: string; title?: string; /** The text was longer than the tile keeps. */ cut?: boolean; /** Only some of the words of the thing it came from: it stays a copy. */ part?: boolean }
 export interface PagePin extends Origin { kind: "page"; url: string; title?: string; excerpt?: string }
-export type Pin = NotePin | PagePin;
+/** A file of the workspace, by its path as Files names it. */
+export interface FilePin extends Origin { kind: "file"; path: string; title?: string }
+export type Pin = NotePin | PagePin | FilePin;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const line = (v: unknown, max: number): string | undefined => {
@@ -63,6 +67,24 @@ function pageOf(v: Record<string, unknown>, from: unknown): PagePin | null {
   const title = line(v.title, TITLE_MAX), excerpt = line(v.excerpt, EXCERPT_MAX);
   return { kind: "page", url, ...(title ? { title } : {}), ...(excerpt && excerpt !== title ? { excerpt } : {}), ...origin(from, v.back) };
 }
+const PATH_MAX = 1_024;
+/** A path inside the workspace as Files writes one, or nothing: no way out of it, and nothing that is not a plain name. */
+export function filePath(v: unknown): string | undefined {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: a path with control characters is refused
+  if (typeof v !== "string" || !v || v.length > PATH_MAX || /[\u0000-\u001f\\]/.test(v)) return undefined;
+  const parts = v.split("/");
+  return parts.some((p) => p === "" || p === "." || p === "..") ? undefined : v;
+}
+export const nameOfPath = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+function fileOf(v: Record<string, unknown>, from: unknown): FilePin | null {
+  const path = filePath(v.path);
+  return path && appId(from) ? { kind: "file", path, ...origin(from, { view: "main", params: { path } }) } : null;
+}
+/** Files sends an open file's words, or a picture by its path, with the way back to it: on the Dashboard both are the file itself. */
+const sentFile = (d: { data: unknown; from?: string }): FilePin | null => {
+  const way = d.from === FILES_APP && isObj(d.data) ? readBack(d.data.back) : undefined;
+  return way ? fileOf({ path: way.params.path }, d.from) : null;
+};
 /** The end of the last whole line within `max`, so a list is never cut through a row. */
 export function cutAtLine(text: string, max: number): string {
   const at = text.lastIndexOf("\n", max);
@@ -72,18 +94,19 @@ export function cutAtLine(text: string, max: number): string {
 /** What another app sent, as something to pin; null when there is nothing here the Dashboard can keep. */
 export function pinFromIntent(d: { intent: string; data: unknown; from?: string }): Pin | null {
   if (!isObj(d.data)) return null;
-  if (d.intent === "share.text") return noteOf(d.data, d.from);
+  if (d.intent === "share.text") return sentFile(d) ?? noteOf(d.data, d.from);
+  if (d.intent === "share.file") return sentFile(d);
   if (d.intent === "share.url") return pageOf(d.data, d.from);
   return null;
 }
 
 /** The built-ins that hold a pin. They come from other apps, so the widget lists never offer them. */
-export const isPin = (ref: Instance["ref"]): boolean => ref.t === "builtin" && (ref.id === "note" || ref.id === "page");
+export const isPin = (ref: Instance["ref"]): boolean => ref.t === "builtin" && (ref.id === "note" || ref.id === "page" || ref.id === "file");
 
 /** The pin a stored tile holds, read again from scratch, or null for another tile or a broken one. */
 export function pinOf(inst: Pick<Instance, "ref" | "input">): Pin | null {
   if (!isPin(inst.ref) || !inst.input) return null;
-  const pin = (inst.ref as { id: string }).id === "note" ? noteOf(inst.input, inst.input.from) : pageOf(inst.input, inst.input.from);
+  const id = (inst.ref as { id: string }).id, pin = (id === "note" ? noteOf : id === "file" ? fileOf : pageOf)(inst.input, inst.input.from);
   return pin && { ...pin, ...taken(inst.input.at) };
 }
 
@@ -93,7 +116,7 @@ export function pinTile(p: Pin): Omit<Instance, "id"> {
   return { ref: { t: "builtin", id: kind }, size: pinSize(p), input: { ...input } };
 }
 function pinSize(p: Pin): Size {
-  if (p.kind === "page") return "m";
+  if (p.kind !== "note") return p.kind === "file" ? "l" : "m";
   const rows = noteLines(noteBody(p)).flatMap((b) => b.text.split("\n")).reduce((n, t) => n + (t.trim() ? Math.ceil(t.length / 48) : 0), 0);
   return rows > 3 ? "l" : "m";
 }
@@ -102,6 +125,7 @@ function pinSize(p: Pin): Size {
 export function pinTitle(p: Pin): string {
   if (p.title) return p.title;
   if (p.kind === "page") return siteOf(p.url);
+  if (p.kind === "file") return nameOfPath(p.path);
   const first = noteLines(p.text).find((b) => b.text)?.text ?? "";
   return line(plain(first), 60) ?? "Note";
 }
@@ -116,12 +140,13 @@ export function noteBody(p: NotePin): string {
 const plain = (s: string): string => s.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
 
 // ---------------------------------------------------------------- what a pin is about
-export const BOARD_APP = "dev.mini.teamboard", SCHEDULE_APP = "dev.mini.schedule", NOTES_APP = "dev.mini.notes", AGENT_APP = "dev.mini.agent";
+export const BOARD_APP = "dev.mini.teamboard", SCHEDULE_APP = "dev.mini.schedule", NOTES_APP = "dev.mini.notes", AGENT_APP = "dev.mini.agent", FILES_APP = "dev.mini.files";
 export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const idOf = (v: unknown): string | undefined => (typeof v === "string" && v !== "" && v.length <= 200 ? v : undefined);
-export type LiveRef = { k: "task"; id: string } | { k: "event"; id: string; day: string } | { k: "note"; id: string } | { k: "chat"; id: string };
+export type LiveRef = { k: "task"; id: string } | { k: "event"; id: string; day: string } | { k: "note"; id: string } | { k: "chat"; id: string } | { k: "file"; id: string };
 /** The thing a pin is about, by the way back its own app gave; null for a plain copy (a page, a selection, words from any other app). */
 export function liveRef(pin: Pin | null): LiveRef | null {
+  if (pin?.kind === "file") return { k: "file", id: pin.path };
   return pin?.kind === "note" && !pin.part && pin.back ? aboutRef(pin.from, pin.back) : null;
 }
 /** What an app's own view params are about, where the Dashboard can ask that app about it. */
@@ -144,6 +169,7 @@ export function samePin(doc: Pick<Doc, "items">, p: Pin): Instance | undefined {
     const q = pinOf(i);
     if (!q || q.kind !== p.kind) return false;
     if (mine && about(q) === mine) return true;
+    if (p.kind === "file") return false; // told by its path, above
     return p.kind === "page" ? (q as PagePin).url === p.url : words((q as NotePin).text) === words(p.text) && q.from === p.from;
   });
 }

@@ -7,6 +7,7 @@ import { sendOn } from "./TileMenu";
 
 const again = (pin: Pin) => (pin.kind === "page"
   ? { intent: "share.url" as const, data: { url: pin.url, title: pinTitle(pin), ...(pin.excerpt ? { excerpt: pin.excerpt } : {}) } }
+  : pin.kind === "file" ? { intent: "share.file" as const, data: { path: `\${workspace}/${pin.path}`, ...(pin.back ? { back: pin.back } : {}) } }
   : { intent: "share.text" as const, data: { text: pin.text, title: pinTitle(pin) } });
 
 export function PinAsk() {
@@ -17,8 +18,8 @@ export function PinAsk() {
   const { pin } = a, app = store.pins.appName(pin.from), title = pinTitle(pin);
   const what = (
     <div class="pin-what">
-      <Icon name={pin.kind === "page" ? "globe" : "note"} size={15} />
-      <span class="pin-what-t"><b>{title}</b><span class="muted">{pin.kind === "page" ? siteOf(pin.url) : noteBody(pin).replace(/\s+/g, " ").slice(0, 140)}</span></span>
+      <Icon name={pin.kind === "page" ? "globe" : pin.kind === "file" ? "file" : "note"} size={15} />
+      <span class="pin-what-t"><b>{title}</b><span class="muted">{pin.kind === "page" ? siteOf(pin.url) : pin.kind === "file" ? pin.path : noteBody(pin).replace(/\s+/g, " ").slice(0, 140)}</span></span>
     </div>
   );
   if (a.why === "fixed") return (

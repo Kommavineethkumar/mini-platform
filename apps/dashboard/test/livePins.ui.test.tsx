@@ -19,7 +19,7 @@ let root: HTMLElement;
 beforeEach(() => { aud = {}; audience.value = {}; vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
-const DECLS = [decl("dev.mini.notes", "pinned", { appName: "Notes" }), decl("dev.mini.schedule", "next", { appName: "Schedule" }), decl("dev.mini.teamboard", "due", { appName: "Board" })];
+const DECLS = [decl("dev.mini.notes", "pinned", { appName: "Notes" }), decl("dev.mini.schedule", "next", { appName: "Schedule" }), decl("dev.mini.teamboard", "due", { appName: "Board" }), decl("dev.mini.files", "recent-files", { appName: "Files" })];
 const pinned = (from: string, title: string, params: Record<string, unknown>, text = "sent"): Instance => ({ id: "p1", ref: { t: "builtin", id: "note" }, size: "m", input: { text, title, from, back: { view: "main", params }, at: Date.now() - 86_400_000 } });
 const TASK = pinned("dev.mini.teamboard", "Poster", { task: "tsk_1" });
 const NOTE = pinned("dev.mini.notes", "Shopping", { noteId: "n1" }, "Shopping\n- [ ] milk");
@@ -115,5 +115,50 @@ it("a countdown added from the catalog asks for its day at once", async () => {
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"] input[type="date"]')).not.toBeNull());
   expect(store.doc.value?.items).toHaveLength(2);
   await act(async () => { modal.value = null; });
+  store.dispose();
+});
+
+const FILE = (path: string): Instance => ({ id: "f1", ref: { t: "builtin", id: "file" }, size: "l", input: { path, from: "dev.mini.files" } });
+const fileTile = () => root.querySelector<HTMLElement>('section.w[data-kind="file"]');
+
+it("a picture shows itself, opens in Files, and is read again only when its size changed", async () => {
+  const { h, store } = await mount(FILE("Pictures/Floor plan.png"), { "files.read.v1": { size: 2048, preview: { kind: "image" } }, "files.picture.read.v1": { mediaType: "image/png", data: "AAAA" } });
+  expect(fileTile()?.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+  expect(fileTile()?.textContent).toContain("Floor plan.png");
+  await press("Open Floor plan.png, Picture, 2 KB");
+  expect(h.opened).toEqual([{ app: "dev.mini.files", view: "main", params: { path: "Pictures/Floor plan.png" } }]);
+  const reads = () => h.reads.filter((r) => r.action === "files.picture.read.v1").length;
+  await act(async () => { store.refresh("f1"); });
+  await settle();
+  expect(reads()).toBe(1);
+  h.answers["files.read.v1"] = { size: 4096, preview: { kind: "image" } };
+  await act(async () => { store.refresh("f1"); });
+  await settle();
+  expect(reads()).toBe(2);
+  store.dispose();
+});
+
+it("a PDF opens where it was read last, a file that is gone says so, and nothing shows while presenting", async () => {
+  const sent: unknown[] = [];
+  const { store } = await mount(FILE("Lease.pdf"), { "files.read.v1": { size: 2048, preview: { kind: "pdf" } } }, { sendIntent: async (i, d) => { sent.push([i, d]); return { ok: true, status: "opened" }; } });
+  expect(fileTile()?.textContent).toContain("PDF file, 2 KB");
+  await press("Open Lease.pdf, PDF file, 2 KB");
+  expect(sent).toEqual([["open.file", { path: `\${workspace}/Lease.pdf`, mime: "application/pdf" }]]);
+  await act(async () => { aud = { presenting: true }; audience.value = { presenting: true } as never; });
+  expect(fileTile()?.textContent).not.toContain("Lease");
+  store.dispose();
+  render(null, root); aud = {}; audience.value = {};
+  const gone = await mount(FILE("Lease.pdf"), { "files.read.v1": Object.assign(new Error("Lease.pdf no longer exists."), { code: "not_found" }) });
+  expect(fileTile()?.textContent).toContain("It was moved, renamed or deleted.");
+  gone.store.dispose();
+});
+
+it("Browser tabs let go of over the Dashboard become tiles, unless the organization set it", async () => {
+  const { store } = await mount(NOTE, {});
+  expect(await store.pins.drop([{ url: "https://example.com/a", title: "Fair rules" }, { url: "https://example.com/b" }])).toEqual({ ok: true });
+  await settle();
+  expect(store.doc.value?.items.map((i) => i.input?.url).filter(Boolean)).toEqual(["https://example.com/a", "https://example.com/b"]);
+  await act(async () => { store.fixed.value = true; });
+  expect(await store.pins.drop([{ url: "https://example.com/c" }])).toMatchObject({ ok: false });
   store.dispose();
 });
