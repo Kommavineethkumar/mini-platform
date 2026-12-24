@@ -3,13 +3,13 @@
 import * as MINI from "@mini/types/appIds";
 import { useState } from "preact/hooks";
 import { AppIcon } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { BUILDER_APP, builderInstalled, startInBuilder } from "../../state/builderHook";
 import { AGENT_APP } from "../../state/labs";
 import { categoryIcon, launcherApps } from "../../state/launcher";
 import { appsOf, projectColor, type Project } from "../../state/projects";
 import { expectMade, onlyYou, ownProject } from "../../state/projectsStore";
+import { newLabel } from "../../state/teamWrites";
 import { MORE_LABEL } from "../menuFold";
 import { sidebarCreate } from "./commands";
 import { canAskAboutProject, startChat } from "./projectAsk";
@@ -47,7 +47,7 @@ export function makesFor(p: Project): Make[] {
   const inside = appsOf(p);
   const place = (id: string) => { const a = inside.indexOf(id), b = USUAL.indexOf(id); return a >= 0 ? a : inside.length + (b >= 0 ? b : USUAL.length); };
   return launcherApps.value.flatMap((app) => {
-    const label = app.enabled ? sidebarCreateLabel(app.manifest) ?? BY_PALETTE[app.id]?.label : undefined;
+    const label = app.enabled ? newLabel(app) ?? BY_PALETTE[app.id]?.label : undefined;
     return label ? [{ app, label }] : [];
   }).sort((a, b) => place(a.app.id) - place(b.app.id));
 }

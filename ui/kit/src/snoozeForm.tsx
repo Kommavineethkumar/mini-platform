@@ -8,7 +8,7 @@ import { useState } from "preact/hooks";
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { Button, Checkbox, Segmented, Select } from "./components";
 import { DateField, TimeField } from "./controls";
-import { changeDraftOf, checkChange, checkDraft, dateValue, draftOf, pickAhead, pickWords, repeatOptions, repeatWords, zoneName, type ChangeDraft, type RepeatKind, type SnoozeDraft } from "./snoozePick";
+import { changeDraftOf, checkChange, checkDraft, dateValue, draftOf, pickSaid, pickWords, repeatOptions, type ChangeDraft, type RepeatKind, type SnoozeDraft } from "./snoozePick";
 import "./snoozeForm.css";
 
 export const SNOOZE_FORM_WIDTH = 288;
@@ -17,12 +17,14 @@ export const SNOOZE_FORM_WIDTH = 288;
 const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
 
 /**
- * The fields of a time to come back at: a date, a time, how it repeats, and the choice said back. `always`: it repeats, so "Never" is not
+ * The fields of a time to come back at: a date, a time, how it repeats, and under them only what they don't show: which day that is, and
+ * how far off. `always`: it repeats, so "Never" is not
  * offered. The caller holds the draft and has the buttons.
  */
-export function WhenFields({ draft, onChange, now, tried, canRepeat, always }: {
+export function WhenFields({ draft, onChange, now, tried, canRepeat, always, still }: {
   draft: SnoozeDraft; onChange: (d: Partial<SnoozeDraft>) => void; now: number;
   /** What is wrong is said only once the person has tried to go on. */ tried?: boolean; canRepeat?: boolean; always?: boolean;
+  /** The caller says the next time itself, so it is not said here a second time. */ still?: boolean;
 }) {
   const check = checkDraft(draft, now);
   const err = tried && !check.ok ? check : undefined;
@@ -47,9 +49,7 @@ export function WhenFields({ draft, onChange, now, tried, canRepeat, always }: {
       )}
       {err
         ? <div class="snz-line err" role="alert">{err.line}</div>
-        : check.ok && <div class="snz-line" aria-live="polite">
-            {check.repeat && <><strong>{repeatWords(check.repeat)}</strong><br />First: </>}{pickWords(check.until)}, {pickAhead(check.until, now)}
-          </div>}
+        : check.ok && !still && <div class="snz-line" aria-live="polite">{check.repeat && "First: "}{pickSaid(check.until, now)}</div>}
     </>
   );
 }
@@ -121,14 +121,10 @@ function TimeForm({ from, canRepeat, now, onSnooze, onClose, onBack }: SnoozeFor
     onSnooze(c.until, canRepeat ? c.repeat : undefined);
   };
   const repeats = draft.kind !== "once";
-  const zone = zoneName();
   return (
     <form class="snz" noValidate onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
-      <div class="cap">{repeats ? "Come back" : "Snooze until"}</div>
       <WhenFields draft={draft} onChange={change} now={t} tried={tried} canRepeat={canRepeat} />
-      {repeats
-        ? <div class="snz-note">Close the page when you’re done. It comes back next time.</div>
-        : zone && <div class="snz-note">Your time zone: {zone}</div>}
+      {repeats && <div class="snz-note">Close the page when you’re done. It comes back next time.</div>}
       <Acts onClose={onClose} onBack={onBack} />
     </form>
   );
