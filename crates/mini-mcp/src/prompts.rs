@@ -48,16 +48,32 @@ const PROMPTS: &[Prompt] = &[
         text: "Tell me what teammates handed to me in Mini. Call {0} with {\"show\": \"with_me\"}, then {1} for each item that has a discussion. For each: its name, who handed it over and when, and what they ask, in a line or two. Oldest first. Do not reply or resolve anything for me; offer it instead.",
     },
     Prompt {
+        name: "with_teammate",
+        title: "What is with a teammate?",
+        description: "What one teammate has on their plate in Mini, and what they did lately.",
+        args: &[Arg { name: "person", title: "Who", description: "A teammate's name or email address.", required: true }],
+        actions: &["platform.team.items.v1", "platform.team.recap.v1"],
+        text: "Tell me what a teammate has on their plate in Mini.\nWho: {person}\nCall {0} with that person, then {1} with that person and {\"hours\": 168}. Start with what was handed to them and is still open, with who gave it and when, then what they did in the last week in a few lines. Name the item or task behind each thing, and pass on what `gaps` says is not known: little here does not mean that they did little. Do not write to them for me; offer it instead.",
+    },
+    Prompt {
+        name: "my_update",
+        title: "Write my update",
+        description: "Drafts a short update for your team from what you did in Mini. Nothing is sent.",
+        args: &[Arg { name: "since", title: "Since when", description: "For example: yesterday morning, or Monday. The last day when you leave it out.", required: false }],
+        actions: &["platform.team.recap.v1", "platform.team.items.v1"],
+        text: "Draft an update for my team from what I did in Mini{since}. Call {0} with {\"person\": \"me\"}, then {1} with {\"show\": \"with_me\"} for what is still with me. Write it as I would say it, in the first person: what is done, what comes next, and what I wait for, a few lines in all, each naming its item or task. Put in only what the tools gave; ask me about the rest, and tell me what `gaps` says is missing. Show me the draft and send it nowhere.",
+    },
+    Prompt {
         name: "hand_over",
         title: "Hand something over",
         description: "Give an item to a teammate, with a note. Mini asks you before they see anything.",
         args: &[
-            Arg { name: "item", title: "Item", description: "Its name, as the team knows it: a board, a file, a list.", required: true },
+            Arg { name: "item", title: "Item", description: "Its name (a board, a file, a list), or \"this\" for what is open in Mini.", required: true },
             Arg { name: "to", title: "To", description: "A teammate's name or email address.", required: true },
             Arg { name: "note", title: "Note", description: "What is left to do, in your words.", required: false },
         ],
         actions: &["platform.team.items.v1", "platform.team.item.handover.v1"],
-        text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
+        text: "Hand an item over to a teammate for me in Mini.\nItem: {item}\nTo: {to}\nNote: {note}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. Then call {1} with its app, key and title as given there, the person, and my note word for word if I gave one. Mini asks me before anyone sees it.",
     },
 ];
 

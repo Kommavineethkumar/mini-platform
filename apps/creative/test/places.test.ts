@@ -1,7 +1,7 @@
 // The order people give a lane's cards by hand (places.ts).
 import { describe, expect, it } from "vitest";
 import { boardOf, keepViews, laneText, veil, type CardView, type Item } from "../src/model";
-import { arranged, byPlace, NO_PLACES, placeAt, placeIn, placesOf, PLACE_STEP } from "../src/places";
+import { arranged, byPlace, NO_PLACES, placeAt, placeIn, placesAt, placesOf, PLACE_STEP } from "../src/places";
 
 const by = { id: "me", name: "Rico" };
 const row = (id: string, at: number, lane = "ideas") => ({ id, value: { t: "card", text: id, lane, by, at } as Item });
@@ -46,6 +46,17 @@ describe("places", () => {
     expect(place(cards, "c", 1)).toEqual(["a", "c", "b"]);
     expect(place(cards, "a", 2)).toEqual(["b", "c", "a"]);
     expect(placeAt([], "a", 0)).toEqual({});
+  });
+
+  it("put several cards side by side, in the order they come", () => {
+    const at = (id: string, n: number): CardView => ({ id, card: { t: "card", text: id, lane: "ideas", by: { id: "me", name: "Rico" }, at: n }, votes: 0, mine: false, voters: [] });
+    const others = [at("a", 100), at("b", 400)];
+    expect(placesAt(others, ["x", "y"], 1)).toEqual({ x: 200, y: 300 });
+    expect(placesAt(others, ["x", "y"], 0)).toEqual({ x: 100 - 2 * PLACE_STEP, y: 100 - PLACE_STEP });
+    expect(placesAt(others, ["x", "y"], 2)).toEqual({ x: 401, y: 402 });
+    expect(placesAt([], ["x"], 0)).toEqual({});
+    const tight = placesAt([at("a", 1), at("b", 1)], ["x", "y"], 1);
+    expect(Object.keys(tight)).toEqual(["a", "x", "y", "b"]);
   });
 
   it("lay the lane out afresh when no number is left between two cards, none after its last card", () => {

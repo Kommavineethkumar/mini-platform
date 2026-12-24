@@ -19,13 +19,13 @@ import { must } from "../testSupport";
 import { handlePaletteDispatch } from "./commands";
 import { Palette } from "./Palette";
 
-const CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", GONE = "dev.mini.gone";
+const CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", GONE = "dev.mini.gone", BOOKS = "dev.t.books";
 const team = { account: "acc", org: "org", workspace: "acc/ws" }, mine = { workspace: "personal" };
 const HOUR = 3_600_000;
 
 type Entry = { value: Record<string, unknown>; seq: number; by: string; at: number };
 const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, unknown>>, asked: [] as string[], down: false }));
-const ACTIONS = [{ id: "teamboard.tasks.list.v1", appId: "dev.mini.teamboard", appName: "Board", title: "List tasks", sideEffect: "none", input: { type: "object", properties: {} } }, { id: "teamboard.task.update.v1", appId: "dev.mini.teamboard", appName: "Board", title: "Update a task", sideEffect: "external", input: { type: "object", properties: {} } }];
+const ACTIONS = [{ id: "teamboard.tasks.list.v1", appId: "dev.mini.teamboard", appName: "Board", title: "List tasks", sideEffect: "none", input: { type: "object", properties: {} } }, { id: "teamboard.task.update.v1", appId: "dev.mini.teamboard", appName: "Board", title: "Update a task", sideEffect: "external", input: { type: "object", properties: {} } }, { id: "books.find.v1", appId: "dev.t.books", appName: "Books", title: "Find books", sideEffect: "none", input: { type: "object", properties: {} } }];
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string) => {
@@ -36,7 +36,8 @@ vi.mock("../api/client", async (orig) => {
     return JSON.parse(JSON.stringify({ head: 9, entries: portal.rooms[room[1] ?? ""] ?? {} }));
   };
   return { ...m, req, api: { ...m.api, portal: async () => ({}), actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({ recorded: true }), iconUrl: () => "",
-    invoke: async () => ({ status: "ok", invocation: "i", output: { board: { columns: [{ id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: ["checklist", "party"].map((t, i) => ({ id: String(42 + i), title: `Launch ${t}`, column: "Doing", columnId: "doing", due: null })) } }) } };
+    invoke: async (r: { action: string }) => (r.action === "books.find.v1" ? { status: "ok", invocation: "i", output: { screen: "list", search: "app", items: [
+      { id: "a", title: "Launch reader" }, { id: "team:b", title: "Launch atlas" }, { id: "c", title: "Launch diary" }] } } : { status: "ok", invocation: "i", output: { board: { columns: [{ id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: ["checklist", "party"].map((t, i) => ({ id: String(42 + i), title: `Launch ${t}`, column: "Doing", columnId: "doing", due: null })) } }) } };
 });
 
 const put = (room: string, id: string, value: Record<string, unknown>, at = Date.now()) => { portal.rooms[room] = { ...portal.rooms[room], [id]: { value: { v: 1, ...value }, seq: 1, by: String(value.by ?? "u_priya"), at } satisfies Entry }; };
@@ -73,7 +74,7 @@ const only = (title: string) => { const rows = called(title); expect(rows.map((r
 const pick = async (title: string) => { const o = only(title); act(() => { o.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); }); field().focus(); };
 const menu = () => [...root.querySelectorAll<HTMLElement>('.lp-actions [role="option"]')].map((o) => (o.textContent ?? "").replace(/↵.*$/, ""));
 const choose = async (what: string) => { await key("k", { ctrlKey: true }); await type(what, document.activeElement as HTMLInputElement); await key("Enter"); await flush(20); };
-const opened = () => layout.value.items.map((i) => [i.appId, i.params?.[SHARED_PARAM]]);
+const opened = () => layout.value.items.map((i) => [i.appId, (i.params as Record<string, unknown> | undefined)?.[SHARED_PARAM]]);
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "content-type": "application/json" } })));
@@ -177,6 +178,16 @@ describe("its place in the list", () => {
     expect(menu().join()).toContain("Mark");
     // A task the team's lists do not have is the Board's own row, as before.
     await key("Escape"); expect(words(only("Launch party")).all).not.toContain("With your team");
+  });
+
+  it("is one row when an app that lists its own things found it too", async () => {
+    const actions = [{ id: "books.find.v1", title: "Find books", sideEffect: "none", handler: "worker" }];
+    apps.value = [...apps.value, { ...app(BOOKS, "Books"), firstParty: true, manifest: { id: BOOKS, name: "Books", version: "1.0.0", capabilities: [], actions, views: [{ id: "main", title: "Books", slots: ["pane"] }], launcher: { search: { action: "books.find.v1" } } } }] as never;
+    onShelf("a", "Launch reader", BOOKS); onShelf("b", "Launch atlas", BOOKS);
+    await show(); await search("launch");
+    expect(words(only("Launch reader")).all).toContain("Books · on the team shelf");
+    expect(words(only("Launch atlas")).all).toContain("Books · on the team shelf");
+    expect(words(only("Launch diary")).all).toContain("Item");
   });
 
   it("is the open view when it is open here already, which keeps Discuss and Copy link", async () => {

@@ -29,6 +29,7 @@ export * from "./topbar";
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
 export * from "./launcherSettings"; // what a person changed about it
+export * from "./launcherList"; // a list an app or an agent shows in it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -68,6 +69,7 @@ import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
+export * from "./startGoals"; // "Start by goal": what a person wants to get done, and the apps that open for it
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -278,6 +280,8 @@ export interface WidgetItem {
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */
   action?: WidgetAction;
+  /** Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. */
+  more?: WidgetAction[];
   /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
   private?: boolean;
 }
@@ -285,6 +289,12 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
+  /**
+   * When what this widget counts down to comes (ms): the end of what is running, or the start of what is next. Mini then keeps the time
+   * left in `subtitle`, `value`, `progress` and `glance.text` right by itself, from the clock, without running your action again. Still
+   * write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused.
+   */
+  endsAt?: number;
   /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */

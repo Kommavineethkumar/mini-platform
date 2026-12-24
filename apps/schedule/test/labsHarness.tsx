@@ -73,7 +73,7 @@ export const lab = {
   onParams: undefined as ((p: unknown) => void) | undefined,
   /** What other apps answer, and which apps are here. */
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
-  apps: [] as { id: string }[],
+  apps: [] as { id: string; name?: string; enabled?: boolean }[],
   /** What the installed apps can do. */
   actions: [] as { id: string }[],
   openView: vi.fn(),
@@ -83,7 +83,9 @@ export const lab = {
   toast: undefined as ((text: string, action?: string) => void) | undefined,
   onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
   /** Whoever listens for what the view is opened with. */
-  onViewParams: new Set<(p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => void>(),
+  onViewParams: new Set<(p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => unknown>(),
+  /** The pane the view is in. */
+  instance: "pane-1",
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
@@ -102,6 +104,8 @@ export const lab = {
   repliesError: undefined as Error | undefined,
   /** The rooms the page opened, by name. */
   opened: [] as string[],
+  /** What each of them was opened with. */
+  openedWith: {} as Record<string, { notifySetConfirmation?: boolean } | undefined>,
   /** Set to refuse the Only me room, as when it cannot be opened. */
   privateError: undefined as Error | undefined,
   /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
@@ -137,6 +141,7 @@ export const sdkMock = (real: object) => ({
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
     },
+    view: { get instance() { return lab.instance; } },
     // Every reader hears the params, as in the host.
     onViewParams: (cb: (p: unknown, h?: unknown) => void) => {
       const was = lab.onParams;
@@ -146,8 +151,9 @@ export const sdkMock = (real: object) => ({
     },
     intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
-      room: async (name: string) => {
+      room: async (name: string, options?: { notifySetConfirmation?: boolean }) => {
         lab.opened.push(name);
+        lab.openedWith[name] = options;
         if (name === "schedule") return lab.shared;
         if (name === "schedule-replies") {
           if (lab.repliesError) throw lab.repliesError;
@@ -172,7 +178,7 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast } : {}) }; },
+    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
     shared: {
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
@@ -226,6 +232,7 @@ export function setUp(now: number, width = 1200) {
   lab.whichError = undefined;
   lab.busyError = undefined;
   lab.opened = [];
+  lab.openedWith = {};
   lab.privateError = undefined;
   lab.sharedItems = [];
   lab.onShared = undefined;
@@ -236,6 +243,7 @@ export function setUp(now: number, width = 1200) {
   lab.apps = [];
   lab.actions = [];
   lab.openView.mockReset();
+  lab.instance = "pane-1";
   lab.sendIntent.mockReset().mockResolvedValue({ ok: true, handler: null });
   lab.toast = undefined;
   root = document.createElement("div");
@@ -251,7 +259,7 @@ export const buttons = (within: ParentNode = document) => [...within.querySelect
 export const button = (text: string, within: ParentNode = document) => buttons(within).find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
 /** Mini hands the view its params, as when the launcher opens it at something. */
 export const handOver = (params: Record<string, unknown>, handoff: { initial?: boolean; resume?: boolean } = {}) =>
-  act(async () => { for (const fn of lab.onViewParams) fn(params, { initial: false, resume: false, ...handoff }); await new Promise((r) => setTimeout(r, 0)); });
+  act(async () => { await Promise.all([...lab.onViewParams].map((fn) => fn(params, { initial: false, resume: false, ...handoff }))); await new Promise((r) => setTimeout(r, 0)); });
 /** Click, then let what the press started (a write and its answer) settle. */
 export const click = async (el: HTMLElement | null | undefined, what: string) => {
   await act(async () => { need(el, what).click(); await new Promise((r) => setTimeout(r, 0)); });

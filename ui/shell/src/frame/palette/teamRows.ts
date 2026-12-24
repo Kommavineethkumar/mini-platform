@@ -4,6 +4,7 @@ import type { PaletteItem } from "../../state/rank";
 import { teamOf, type TeamItem, type TeamRowData } from "../../state/teamFind";
 import { canDiscuss, canLink, copyTeamLink } from "../../state/teamFindLive";
 import type { RowAction } from "../picker/Actions";
+import { thingOf } from "../picker/appThings";
 import { SHELF_OPEN } from "../shelfCommands";
 import { TEAM_DISCUSS, TEAM_OPEN } from "../teamFindCommands";
 import { teamBehind } from "./openNow";
@@ -14,6 +15,11 @@ export const shelfRowOf = (i: Pick<TeamItem, "id">): string => `command:${SHELF_
 export function withoutShelfRows(items: readonly PaletteItem[], team: readonly PaletteItem[]): PaletteItem[] {
   const said = new Set(team.flatMap((r) => { const d = teamOf(r); return d ? [shelfRowOf(d.team)] : []; }));
   return items.filter((i) => !said.has(i.id));
+}
+/** What apps found, less what a team's row shows already. An app that lists what is shared beside the person's own puts "team:" before the key. */
+export function withoutThings(things: readonly PaletteItem[], team: readonly PaletteItem[]): PaletteItem[] {
+  const said = new Set(team.flatMap((r) => { const i = teamOf(r)?.team; return i ? [`${i.appId} ${i.key}`, `${i.appId} team:${i.key}`] : []; }));
+  return said.size ? things.filter((r) => { const t = thingOf(r); return !t || !said.has(`${t.search.appId} ${t.item.id}`); }) : [...things];
 }
 
 export const teamCommand = (d: TeamRowData): string => `${d.decision ? TEAM_DISCUSS : TEAM_OPEN}${d.team.id}`;

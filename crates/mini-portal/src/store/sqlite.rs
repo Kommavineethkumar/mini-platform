@@ -1845,6 +1845,12 @@ const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work", "
 /// cannot flood an inbox.
 const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_requested','assigned_plan_changes','assigned_plan_revision_ready','assigned_plan_revision_decided','assigned_plan_successor_ready','assigned_plan_successor_decided')";
 
+/// `state` of an assignment or a hand-over note that waits on nobody any more.
+const SETTLED: &str = "settled";
+/// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
+const HANDED: &str = "(kind = 'mention' AND comment_id IS NOT NULL AND (instr(body, 'Handed over to @{' || recipient_id || '}') = 1 \
+    OR instr(body, 'Handed over to @{user:' || recipient_id || '}') = 1 OR instr(body, 'Giving this back. @{' || recipient_id || '}') = 1))";
+
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
     format!(
@@ -5526,7 +5532,9 @@ impl SqliteTx<'_> {
     pub fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
-             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state \
+             n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
+             CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5536,8 +5544,11 @@ impl SqliteTx<'_> {
                     let kind = r.get::<_, String>(16)?;
                     if kind == "task_assigned" || kind == "task_work" {
                         v["assignee"] = r.get::<_, Option<String>>(17)?.into();
+                        let state = r.get::<_, Option<String>>(18)?;
                         if kind == "task_work" {
-                            v["state"] = r.get::<_, Option<String>>(18)?.into();
+                            v["state"] = state.into();
+                        } else if state.as_deref() == Some(SETTLED) {
+                            v["settled"] = true.into();
                         }
                         v["kind"] = kind.into();
                     } else if matches!(kind.as_str(), "review_requested" | "assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
@@ -5549,6 +5560,9 @@ impl SqliteTx<'_> {
                     } else {
                         v["kind"] = "task".into();
                         v["commentId"] = r.get::<_, Option<String>>(2)?.into();
+                        if r.get::<_, Option<String>>(18)?.as_deref() == Some(SETTLED) {
+                            v["settled"] = true.into();
+                        }
                     }
                     v["taskId"] = task.into();
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
@@ -5560,6 +5574,9 @@ impl SqliteTx<'_> {
                     v["kind"] = "message".into();
                     v["conversationId"] = r.get::<_, Option<String>>(10)?.into();
                     v["messageId"] = r.get::<_, Option<String>>(11)?.into();
+                    if let Some(why) = r.get::<_, Option<String>>(19)? {
+                        v["why"] = why.into();
+                    }
                     v["workspaceId"] = match scope_kind.as_deref() {
                         Some("workspace") => scope_id.clone().into(),
                         Some("project") => r.get::<_, Option<String>>(14)?.into(),
@@ -5575,6 +5592,27 @@ impl SqliteTx<'_> {
     pub fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
         self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
         self.exec("UPDATE listing_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
+        Ok(())
+    }
+    /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
+    /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
+    pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
+        self.exec(
+            &format!(
+                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
+                 (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
+                 ({HANDED} AND (?3 OR 'user:' || recipient_id IS NOT ?2)))"
+            ),
+            params![task, assignee.map(Address::to_string), done, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` said "I have this": what gave them the task is read.
+    pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {HANDED})"),
+            params![task, user, mini_contract::now_ms()],
+        )?;
         Ok(())
     }
     pub fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>> {
@@ -8005,6 +8043,18 @@ impl SqliteTx<'_> {
             "UPDATE conversation_members SET read_seq = MAX(read_seq, ?3) WHERE conversation_id = ?1 AND address = ?2",
             params![id, address.to_string(), seq],
         )?;
+        // The inbox's rows about those messages are read with them. A bot reading its mail reads nothing for its owner.
+        if let Address::User { id: reader, host: None } = address {
+            self.exec(
+                "UPDATE org_notifications SET read_at = ?4 WHERE conversation_id = ?1 AND recipient_id = ?2 AND read_at IS NULL \
+                 AND message_id IN (SELECT id FROM messages WHERE conversation_id = ?1 AND seq <= ?3)",
+                params![id, reader, seq, mini_contract::now_ms()],
+            )?;
+        }
+        Ok(())
+    }
+    pub fn notifications_drop_conversation(&mut self, conversation: &str, recipient: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM org_notifications WHERE conversation_id = ?1 AND recipient_id = ?2", params![conversation, recipient])?;
         Ok(())
     }
     pub fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()> {

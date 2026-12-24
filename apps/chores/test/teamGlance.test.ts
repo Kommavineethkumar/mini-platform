@@ -1,0 +1,81 @@
+// The shared chores in the launcher, the widget and an agent's answer, from the copy on this device.
+import { checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import type { WidgetData } from "@mini/types";
+import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { misfit, type Schema } from "./schema";
+
+const SCOPE = "w:acc/org/ws", AT = `collab/v1/t/${SCOPE}/chores`, HERE = { context: { account: "acc", org: "org", workspace: "ws" } }, HOME = { context: { workspace: "ws" } };
+let host: ReturnType<typeof createTestHost>, restore: () => void, kv: Map<string, unknown>;
+const kept = (id: string, value: unknown, by = "u1") => kv.set(`${AT}/e/${id}`, { value, seq: 1, by, at: Date.parse("2026-12-23T09:00:00") });
+const chore = (id: string, x: object) => kept(`c:${id}`, { v: 1, name: "Water the plants", every: 1, unit: "week", log: [], ...x });
+const run = <T,>(action: string, caller: object = HERE, input = {}) => host.run<T>(worker, action, input, caller);
+const screen = async (caller?: object) => { const s = await run<{ sections: { title: string; items: LauncherItem[] }[] }>("chores.launcher.done.v1", caller); expect(checkLauncherScreen(s)).toBeNull(); return s.sections; };
+const ask = async (caller?: object) => { const s = await run<object>("chores.team.v1", caller); expect(misfit(s, (manifest.actions.find((a) => a.id === "chores.team.v1")?.output ?? {}) as Schema)).toBeNull(); return s; };
+const widget = async (caller?: object) => { const w = await run<WidgetData>("chores.widget.due.v1", caller); expect(checkWidgetData(w)).toBeNull(); return w; };
+
+beforeEach(() => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); kv = host.kvFor("ws");
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/meta`, { head: 1 });
+  chore("plants", { place: "Office", notes: "Not the cactus" }); kept("d:plants:2026-12-15:u1", { name: "Asha" });
+  kept("t:plants:u1", { name: "Asha", since: 1 }); kept("t:plants:u2", { name: "Ben", since: 2 }, "u2");
+  chore("bins", { name: "Take out the bins" }); kept("d:bins:2026-12-22:u2", { name: "Ben" }, "u2");
+  kept("t:bins:u1", { name: "Asha", since: 1 }); kept("t:bins:u2", { name: "Ben", since: 2 }, "u2"); kept("t:bins:u3", { name: "Vic", since: 3 }, "u3");
+  kept("a:u3", { name: "Vic", times: [{ from: "2026-12-20", until: "2027-01-04" }] }, "u3");
+  chore("oldone", { name: "Feed the fish", gone: "2026-12-20" });
+});
+afterEach(() => restore());
+
+it("stand under my own in the launcher, with whose turn each is, and open in Chores", async () => {
+  await run("chores.add.v1", HERE, { name: "Wash the car", rhythm: "1 month", lastDone: "today" });
+  const all = await screen();
+  expect(all.map((s) => s.title)).toEqual(["Later", "Shared in Studio, as of 23 Dec"]);
+  expect(all[1]?.items).toMatchObject([
+    { title: "Water the plants", subtitle: "Due 2 days ago · Your turn", icon: "bell", tags: [{ text: "Office" }], detail: { text: "Not the cactus" }, actions: [{ do: "open", params: { shared: "plants" } }] },
+    { title: "Take out the bins", icon: "users", subtitle: expect.stringContaining("Asha's turn") },
+  ]);
+  expect(all[1]?.items[1]?.detail?.facts).toEqual(expect.arrayContaining([{ label: "Whose turn", value: "Asha" }, { label: "Last done", value: "22 Dec by you" }, { label: "Away", value: "Vic, back 4 Jan" }]));
+  for (const a of all.flatMap((s) => s.items).flatMap((i): LauncherAction[] => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+});
+it("are found by the launcher's own search beside mine, and Return opens either", async () => {
+  await run("chores.add.v1", HERE, { name: "Water the lawn", rhythm: "1 month" });
+  const s = await run<{ sections: { title: string; items: LauncherItem[] }[] }>("chores.launcher.find.v1", HERE, { query: "water" });
+  expect(checkLauncherScreen(s)).toBeNull();
+  expect(s.sections.map((x) => [x.title, x.items.map((i) => [i.title, i.actions?.[0]?.do])])).toEqual([
+    ["Your chores", [["Water the lawn", "open"]]], ["Shared in Studio, as of 23 Dec", [["Water the plants", "open"], ["Take out the bins", "open"]]],
+  ]);
+});
+it("are told to an agent as words of teammates, with the day they were read", async () => {
+  expect(await ask()).toMatchObject({
+    summary: "1 due. 1 waits for the person, whose turn it is. This is the list as it was read here on 23 December 2026.", place: "Studio", readOn: "2026-12-23", count: 2, untrusted: { source: "teammates" },
+    chores: [
+      { key: "plants", name: "Water the plants", status: "due", when: "due 2 days ago", howOften: "every week", due: "2026-12-22", lastDone: "2026-12-15", lastDoneBy: ["Asha"], turn: "You", takeTurns: ["You", "Asha"], place: "Office", notes: "Not the cactus" },
+      { name: "Take out the bins", lastDoneBy: ["You"], turn: "Asha", away: [{ name: "Vic", back: "2027-01-04" }] },
+    ],
+  });
+});
+it("are in the widget when they are due and it is my turn, before my own and in its count", async () => {
+  expect(await widget()).toMatchObject({ kind: "list", subtitle: "due", glance: { text: "1 due" }, items: [{ title: "Water the plants", subtitle: "Your turn · due 2 days ago", open: { params: { shared: "plants" } } }] });
+  for (let n = 0; n < 14; n++) await run("chores.add.v1", HERE, { name: `Chore ${n}`, rhythm: "1 month" });
+  const full = await widget();
+  expect(full).toMatchObject({ glance: { text: "15 due" }, footer: { text: "3 more" } });
+  expect(full.items?.map((i) => i.title).slice(0, 2)).toEqual(["Water the plants", "Chore 0"]);
+  kept("d:plants:2026-12-24:u1", { name: "Asha" });
+  expect(await widget()).toMatchObject({ glance: { text: "14 due" } });
+});
+it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
+  expect(await screen(HOME)).toEqual([]);
+  expect(await widget(HOME)).toMatchObject({ kind: "empty" });
+  expect(await ask(HOME)).toMatchObject({ summary: expect.stringContaining("no team in a personal workspace"), count: 0 });
+  expect(await ask({ context: { account: "acc", org: "org", workspace: "ws2" } })).toMatchObject({ summary: expect.stringContaining("Open Chores here once"), count: 0 });
+  kv.set(`${AT}/access-removed`, true);
+  expect(await screen()).toEqual([]); expect(await widget()).toMatchObject({ kind: "empty" });
+});
+it("say so when the team has shared none yet", async () => {
+  for (const key of [...kv.keys()]) if (key.startsWith(`${AT}/e/`)) kv.delete(key);
+  expect(await ask()).toMatchObject({ summary: "No chores are shared in Studio yet. This is the list as it was read here on 20 December 2026.", count: 0 });
+  expect(await screen()).toEqual([]);
+});

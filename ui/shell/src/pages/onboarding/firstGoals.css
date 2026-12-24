@@ -1,0 +1,51 @@
+/* The goals on the last step of setup: the same list with hairlines as every other choice on this page, a row each. */
+.onb-goals { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
+.onb-goals > li { border-bottom: 1px solid var(--hair); }
+.onb-goal { position: relative; display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 52px; padding: var(--sp-15) 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; } /* style-ok: a two-line row's height */
+.onb-goal::before { content: ""; position: absolute; inset: 0 -8px; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--dur-fast) var(--ease); } /* style-ok: the page's 8px gutter */
+.onb-goal:is(:hover, .on)::before { background: var(--hover); }
+.onb-goal:focus-visible { outline: none; }
+.onb-goal:focus-visible::before { inset: 1px -7px; box-shadow: inset 0 0 0 2px var(--focus-ring); } /* style-ok: just inside the page's 8px gutter */
+.onb-goal-art { position: relative; flex: none; box-sizing: border-box; display: flex; align-items: center; width: 42px; height: 32px; color: var(--muted); } /* style-ok: room for one app picture, or two that overlap */
+.onb-goal-art > span { display: block; width: 30px; height: 30px; } /* style-ok: the pictures' size */
+.onb-goal-art[data-n="2"] > span { position: absolute; width: 25px; height: 25px; inset-block-start: 0; inset-inline-start: 0; } /* style-ok: the pair's size */
+.onb-goal-art[data-n="2"] > span:last-child { inset-block-start: 7px; inset-inline-start: 17px; } /* style-ok: the second stands half behind the first */
+.onb-goal-art[data-n="2"] > span:first-child { z-index: 1; } /* style-ok: the first app over the second, inside one row */
+.onb-goal-art > span > * { width: 100% !important; height: 100% !important; }
+.onb-goal-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } /* style-ok: two lines of one row */
+.onb-goal-tx > b { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.onb-goal-tx > span { font-size: var(--fs-body); color: var(--muted); }
+.onb-goal-go { flex: none; display: flex; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
+.onb-goal:not(.on, .more):is(:hover, :focus-visible) .onb-goal-go { color: var(--ink); transform: translateX(2px); } /* style-ok: a nudge the way it goes */
+:root[dir="rtl"] .onb-goal:not(.more) .onb-goal-go { transform: scaleX(-1); }
+.onb-goal.more { min-height: 44px; } /* style-ok: one line */
+.onb-goal.more .onb-goal-art { padding-inline-start: 7px; } /* style-ok: under the middle of the pictures */
+.onb-goal.more b { font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
+
+/* How far the starter apps are. It keeps its line when it is done, so the goals never move under the pointer. */
+.onb-goals-progress { margin-bottom: calc(-1 * var(--sp-1)); }
+.onb-goals-progress[data-done] { visibility: hidden; }
+
+/* What setup did, and what can wait: small, under the list, in a space it holds from the start. */
+.onb-later { min-height: 60px; align-content: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); } /* style-ok: two rows of small words */
+.onb-later .onb-pills { gap: var(--sp-1) var(--sp-4); }
+.onb-later :is(.onb-pill, .onb-pills > .btn, summary) { min-height: 28px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); } /* style-ok: words to press, not buttons that compete with the goals */
+.onb-later :is(.onb-pill, .onb-pills > .btn):hover { color: var(--ink); background-image: none; }
+.onb-later .onb-pill .muted { display: none; }
+.onb-setup > summary { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; list-style: none; cursor: pointer; }
+.onb-setup > summary::-webkit-details-marker { display: none; }
+.onb-setup > summary:hover { color: var(--ink); }
+.onb-setup > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.onb-setup > summary > svg { transition: transform var(--dur-fast) var(--ease); }
+.onb-setup[open] > summary > svg { transform: rotate(180deg); }
+.onb-setup[open] { flex-basis: 100%; }
+.onb-setup > .onb-sum { padding-block: var(--sp-2); }
+
+/* The picture's two panes: what the goal in hand will open. */
+.onb-win-panes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 100%; margin-right: 13em; } /* style-ok: the drawing, in em; clear of the picture's edge, where the window is cut */
+.onb-win-panes > div { display: flex; flex-direction: column; gap: 1.1em; padding: 1.6em 1.7em; } /* style-ok: the drawing, in em */
+.onb-win-panes > div + div { border-left: 1px solid var(--w-line); }
+.onb-win-panes b { display: flex; align-items: center; gap: .6em; font-weight: 650; margin-bottom: 1.2em; } /* style-ok: the drawing, in em */
+.onb-win-panes b > .onb-win-art { width: 1.9em; height: 1.9em; } /* style-ok: the drawing, in em */
+.onb-win-panes i { height: .8em; border-radius: .4em; background: var(--w-line); } .onb-win-panes i.short { width: 58%; } .onb-win-panes i.head { height: 1.5em; width: 70%; background: var(--w-ink); opacity: .82; } /* style-ok: the drawing, in em */
+.onb-scene[data-view="goal"] .onb-win-main { padding: 0; }

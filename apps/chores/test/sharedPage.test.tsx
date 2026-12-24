@@ -14,14 +14,14 @@ type Listener = (v: unknown) => void;
 const team = createTeam();
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown,
-  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), setTitle: vi.fn(),
+  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), setTitle: vi.fn(),
   settings: {} as Record<string, unknown>, view: { params: {} as Record<string, unknown> }, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.chores" }, context: { workspace: "acc/ws" }, view: shell.view, get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), ui: { setTitle: shell.setTitle }, get collab() { return shell.collab; },
-    shared: { show: shell.show, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { show: shell.show, did: shell.did, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
     typed: () => ({ call }), call, activeInterval: () => () => {},
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
   } };
@@ -62,7 +62,7 @@ beforeEach(() => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   team.reset(); team.say(team.scope()); shell.collab = team.collab;
-  shell.listeners.clear(); shell.show.mockClear();
+  shell.listeners.clear(); shell.show.mockClear(); shell.did.mockClear();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
 });
@@ -137,6 +137,19 @@ describe("while the shared list is in front", () => {
     expect(text()).not.toContain("Take out the bins");
     await send("params", { side: "shared" });
     expect(text()).toContain("Take out the bins");
+  });
+  it("opens the shared chore that the widget or the launcher names, in a new window too", async () => {
+    await put("asha", factsId("bins1"), bins());
+    shell.view.params = { shared: "bins1" };
+    await mount("Yours");
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Take out the bins");
+    await press("Close"); await press("Yours");
+    await send("params", { shared: "bins1" });
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Take out the bins");
+    await press("Close");
+    await send("params", { shared: "gone1" });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).toContain("That chore is not on the shared list any more.");
   });
   it("keeps who I am here, for the reminder that runs without the page", async () => {
     await mount();
@@ -355,6 +368,45 @@ describe("a shared chore", () => {
     await act(async () => { shell.open?.("lost1"); });
     await settle();
     expect(text()).toContain("That chore is not on the shared list any more.");
+  });
+  it("names the list when no chore is open, and opens it again from a teammate's link", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
+    await press("Yours");
+    expect(shell.show).toHaveBeenLastCalledWith(null);
+    await act(async () => { shell.open?.("chores"); });
+    await settle();
+    expect(row("bins1")).toContain("Take out the bins");
+    expect(text()).not.toContain("any more");
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
+  });
+  it("tells teammates what was done by hand and never to which chore, and leaves out Undo and what others did", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const said = () => shell.did.mock.calls.map(([words]) => words);
+    await press("Mark Take out the bins done");
+    expect(said()).toEqual(["did a chore"]);
+    await press("Undo");
+    await put("ben", doneId("bins1", "2026-12-24", "ben"), { name: "Ben" });
+    expect(said()).toEqual(["did a chore"]);
+    await press("Take out the bins");
+    await press("Take turns");
+    expect(said()).toEqual(["did a chore", "takes turns now"]);
+    await press("More for Take out the bins");
+    await press("Take off the shared list");
+    // Said of the list: nothing is left of the chore for anybody to open.
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
+    expect(said()).toEqual(["did a chore", "takes turns now", "took a chore off the list"]);
+    expect(said().join(" ")).not.toMatch(/bins/i);
+  });
+  it("tells nobody of a change the team refused", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    team.state.refuse = Object.assign(new Error("conflict on c:bins1"), { code: "conflict", collabCode: "collab_conflict" });
+    await press("Mark Take out the bins done");
+    expect(document.body.textContent).toContain("Someone else just changed this");
+    expect(shell.did).not.toHaveBeenCalled();
   });
 });
 
