@@ -67,8 +67,8 @@ export async function settle(o: { room: DoneRoom; id: string; note: Pick<Note, "
   try {
     if (resolve) {
       const kept = await room.update(id, { v: 1, state: "resolved", name: shownName(o.name), replies: o.note.replies.length }, { ifSeq: before?.seq ?? 0 });
-      // Kept on this device only. It would go out later, over what somebody else may say meanwhile.
-      if (kept?.pending) { await room.remove(id).catch(() => {}); return no(away(false)); }
+      // Kept on this device only. It would go out later, over what somebody else may say meanwhile, and so would taking it back.
+      if (kept?.pending) { await room.remove(id, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return no(away(false)); }
     } else if (before && room.writeNow) await room.writeNow({ op: "del", id, ifSeq: before.seq }, () => room.status !== "closed");
     else {
       await room.remove(id, { ifSeq: before?.seq ?? 0 });

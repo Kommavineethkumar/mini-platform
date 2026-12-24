@@ -220,6 +220,8 @@ export interface Connector {
   text?: string;
   /** How far along the line its label stands, from 0 at `from` to 1 at `to`. Absent: halfway. A build that does not know it keeps it and draws the label halfway. */
   labelAt?: number;
+  /** How large its label is drawn, as on a box (`BoxShape`). */
+  textSize?: TextSize;
   /**
    * Set on a connector between two cards (Live board, Labs; cards.ts): drawn as a thick cable of this kind that runs round the cards
    * in its way. A build that does not know the field keeps it and draws the plain connector.

@@ -1087,8 +1087,9 @@ it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable thro
       reader.observe(151);
     });
     expect(view()).toBe(start);
-    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view (reflow)"]');
-    expect(toggle?.disabled).toBe(start === "page");
+    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view"]');
+    // Not offered from the pages of a scan; from the reading view it is still the way back.
+    expect(!!toggle).toBe(start === "reflow");
     await pressAll("r");
     expect(view()).toBe("page");
     expect(reader.state.page).toBe(151);
