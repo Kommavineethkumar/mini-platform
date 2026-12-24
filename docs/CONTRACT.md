@@ -1806,7 +1806,7 @@ Rules the shell enforces:
 * One recording at a time, in the whole shell. A second `mic.start` gets `NotReadableError`.
 * Audio and levels go only to the frame that started the recording. `mic.stop`/`mic.cancel` from any other frame, or with another `id`, are ignored.
 * While recording the island shows a red "Mic in use" indicator (press it to stop; the app receives `mic.clip` with `reason: "user"`).
-* The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). A hidden frame (mounted only to answer a UI action) cannot start a recording.
+* The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). While the person talks in the menu bar window, that window records instead and this rule is about it: the app sees the same messages. A hidden frame (mounted only to answer a UI action) cannot start a recording.
 * The recording is WebM/Opus where the browser supports it (`mime` says what it is).
 
 ### Island takeover (`topbar-island`, the Island app)
