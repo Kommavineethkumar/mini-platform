@@ -2,7 +2,7 @@
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
 import { COLLAB_LIMITS } from "@mini/types";
 import { DEFAULT_SIZE } from "./kinds";
-import { dragGroup, isCorner, keepGroup, type GroupStart } from "./groupResize";
+import { dragGroup, keepGroup, type GroupStart } from "./groupResize";
 import type { BoxKind, Rect, ShapeId, ShapeKind, Side } from "./model";
 import { centreOf, turnTo } from "./turn";
 
@@ -43,7 +43,7 @@ export type Mode =
    * `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre
    * (`Turned`). `keep` (Shift held) keeps the shape's proportions: `rect` is then `free`, the box as dragged, made to
    * match `start`'s. `middle` (Alt held) resizes both ways from the shape's middle, which stays where it is. `at` is where the
-   * pointer is. `group`: several shapes resized together by a corner of the box round them (groupResize.ts); `id` is then
+   * pointer is. `group`: several shapes resized together by a corner or side of the box round them (groupResize.ts); `id` is then
    * the first of them, and the boxes here are the one round them all.
    */
   | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; middle?: boolean; at?: Pt; group?: GroupStart }
@@ -265,7 +265,7 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
       return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });
     }
   }
-  if (e.handle && isCorner(e.handle) && c.selection.length > 1 && !c.readOnly) {
+  if (e.handle && c.selection.length > 1 && !c.readOnly) {
     const group = c.group?.(c.selection), id = c.selection[0];
     if (group && id !== undefined) return none({ kind: "resizing", id, handle: e.handle, from: e.at, start: group.box, rot: 0, rect: group.box, written: group.box, writtenAt: c.now, group });
   }

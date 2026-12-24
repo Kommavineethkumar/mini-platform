@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -26,8 +26,8 @@
     }
   ],
   "intents": [
-    { "intent": "share.text", "title": "Start a session about this", "view": "main" },
-    { "intent": "share.url", "title": "Start a session about this", "view": "main" }
+    { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
+    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" }
   ],
   "capabilities": [
     {
@@ -36,7 +36,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
+      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from, or the page, PDF, note or task a card came from"
     },
     {
       "id": "shell.sidebar",

@@ -8,7 +8,7 @@ const world = vi.hoisted(() => ({ next: null as string | null }));
 const people = ["Ada", "Ben", "Cleo"].map((name) => ({ userId: name, name, email: `${name.toLowerCase()}@x.test`, role: "member", status: "active" }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  memberPage: async (_org: string, f: { q?: string }) => ({ rows: people.filter((p) => p.email.includes(f.q ?? "")), nextCursor: world.next }),
+  memberPage: async (_org: string, f: { q?: string; role?: string }) => ({ rows: people.filter((p) => p.email.includes(f.q ?? "") && (!f.role || p.role === f.role)), nextCursor: world.next }),
   invites: async () => ({ rows: [], countKnown: true }),
 }));
 vi.mock("./session", () => ({ useSession: () => session, useLive: () => {} }));
@@ -57,4 +57,17 @@ it("claims only its own page when the portal has more", async () => {
   await act(async () => { render(<Members />, root); });
   await vi.waitFor(() => expect(line()).toBe("3 people on this page"));
   expect(membersLine(50, { filtered: true, paged: true })).toBe("50 matching people on this page");
+});
+
+it("says the role as a sentence beside the count, and Clear puts it back", async () => {
+  await act(async () => { render(<Members />, root); });
+  await vi.waitFor(() => expect(line()).toBe("3 people"));
+  const sentence = () => root.querySelector(".portal-sentence");
+  const role = () => sentence()?.querySelector<HTMLSelectElement>('select[aria-label="Role"]');
+  expect(sentence()?.querySelector("[aria-hidden]")?.textContent).toBe("With any role");
+  await act(async () => { const el = role(); if (!el) throw new Error("no role"); el.value = "admin"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Nobody matches"));
+  expect(sentence()?.querySelector("[aria-hidden]")?.textContent).toBe("With the role Admin");
+  await act(async () => { [...(sentence()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Clear")?.click(); });
+  await vi.waitFor(() => expect(line()).toBe("3 people"));
 });
