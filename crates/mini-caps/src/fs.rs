@@ -13,6 +13,7 @@ pub const MAX_WRITE: usize = 10 * 1024 * 1024;
 
 pub struct FsCap;
 
+mod db;
 mod watch;
 pub use watch::{folder_files, FolderFile, FolderWatch, Listing, MAX_FOLDER_ENTRIES};
 
@@ -56,6 +57,8 @@ impl Capability for FsCap {
     fn ops(&self) -> &'static [&'static str] {
         &[
             "read", "write", "create", "list", "stat", "mkdir", "remove", "rename", "watch", "unwatch",
+            // Looking inside a SQLite database file, read only and never for an agent: see `db`.
+            "dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges", "dbUnmark",
         ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
@@ -66,6 +69,9 @@ impl Capability for FsCap {
         }
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        if db::is_op(&call.op) {
+            return Box::pin(async move { json(db::call(call).await?) });
+        }
         Box::pin(async move { json(blocking(move || run(call)).await?) })
     }
 }

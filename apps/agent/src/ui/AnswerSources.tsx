@@ -18,7 +18,7 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", note: "note", chat: "chat" } as const;
+const ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
 
 /** Tables at the answer, with the rows behind it marked. It checks the question against the file as it is now. */
 const tableView = ({ path, sheet, ask }: NonNullable<Source["table"]>) => ({ app: TABLES_APP, view: "main", slot: "pane", params: { path, ...(sheet ? { sheet } : {}), ...(ask ? { ask } : {}) } });

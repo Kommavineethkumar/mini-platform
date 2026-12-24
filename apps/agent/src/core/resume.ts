@@ -1,3 +1,4 @@
+import { dropPictures } from "./liveboard/pictures";
 import { AgentStore, K, unsupportedAtomic, type BotClaim } from "./store";
 import { admitDeadLetterRetry, admitTriggerIdempotency, callerTextBlock, ensureDeadLetter, evaluateBotHandoffs, getDeadLetter, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { appendBotRunLedger, ledgerEntryFromRun } from "./bot-ledger";
@@ -5,7 +6,7 @@ import { stricterMode } from "./guard";
 import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
 import { verifiedResumeSkills } from "./skillUse";
-import { BOARD_TOOLS, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
+import { BOARD_TOOLS, CHECK_PLAN, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
 import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
@@ -186,7 +187,7 @@ export class ExecutionCheckpoint {
 }
 
 /** What only sets down how things stand is simply called again: at a stop point of the board the person gets its own question. */
-const SET_DOWN = new Set([...BOARD_TOOLS, TODO_TOOL, PLAN_STEP_UPDATE]);
+const SET_DOWN = new Set([...BOARD_TOOLS, TODO_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN]);
 function readOnly(tool: ResumeTool, actions: readonly ActionInfo[]): boolean {
   return SET_DOWN.has(tool.name) || tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
 }
@@ -518,6 +519,7 @@ export async function discardInterruptedRun(store: AgentStore, runId: string): P
   });
   const next: Run = { ...run, steps, status: "stopped", reason: "discarded", endedAt, resume: { ...run.resume, generation: run.resume.generation + 1 } };
   if (!await cas(K.run(runId), run, next)) throw new Error("This run changed before it could be discarded.");
+  await dropPictures(store.kv, runId).catch(() => undefined);
   await publishStatus(store, next);
   return next;
 }

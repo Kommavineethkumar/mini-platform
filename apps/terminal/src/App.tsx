@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -42,6 +42,8 @@ import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { placeElsewhere } from "./linkPlace";
+import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
@@ -464,6 +466,7 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),
@@ -893,8 +896,8 @@ export function App() {
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
-  const openLink = (uri: string) => {
-    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
+  const openLink = (uri: string, beside = false) => {
+    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current), ...(beside ? { beside } : {}) })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {});
   };
 
@@ -903,7 +906,7 @@ export function App() {
     // A place in a file means text, whatever its name says (Makefile, an extension nobody knows).
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     const mime = page || /(?:^|[\\/])[^\\/.]+$/.test(path) ? { mime: "text/plain" } : {};
-    void mini.intents.send({ intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } })
+    void (async () => mini.intents.send((l.line && await placeElsewhere(l, path, cwd, ((p) => mini.fs.stat(p)) as FolderStat)) || { intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } }))()
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -1759,7 +1762,7 @@ export function App() {
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
   const serving = useServers({
-    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });
   servers.current = serving;
   const lists = useCommandLabs({
@@ -2031,7 +2034,7 @@ export function App() {
                 </button>
               );
             })}
-            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
+            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "var(--fs-sm)" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}
@@ -2106,9 +2109,9 @@ export function App() {
           </>}
           <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
           <Rare n={3}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
-          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {ended.size > 1 && <>
-            <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
+            <MenuItem icon="play" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
             <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${ended.size} stopped shells`}</MenuItem>
           </>}
           {(activeId || broadcastable || closedName() || ended.size > 1) && <MenuSep />}
@@ -2136,7 +2139,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
-          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
 

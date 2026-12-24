@@ -1,6 +1,6 @@
 // The way back on a card's foot (cardSource.ts): one quiet button with the icon of the app and a few words, that opens the page, PDF,
 // note or task the card came from. It changes nothing on the board, so it is there for people who can only look too, and O on a
-// card does the same.
+// card does the same. A card made from a Board task shows where that task stands instead, once that is known (CardTask.tsx).
 //
 // This is also where the sources that may not go on a shared session's cards are kept on this device: what a new card had taken off
 // it is known here at once and written after, one write at a time.
@@ -8,6 +8,7 @@ import { createContext } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
+import { useSaysSource } from "./CardTask";
 import type { Card } from "./model";
 import { HELD_KEY, heldIn, heldRoom, keepHeld, openCardSource, readHeld, sourceIcon, sourceName, sourceOn, sourceWords, teamSource, type CardSource, type HeldRow } from "./cardSource";
 import type { SendHost } from "./handoff";
@@ -94,8 +95,8 @@ export function useCardSources(host: {
 }
 
 export function SourceChip({ id, card }: { id: string; card: Card }) {
-  const sources = useSources(), from = sources.of(id, card);
-  if (!from) return null;
+  const sources = useSources(), from = sources.of(id, card), said = useSaysSource(id);
+  if (!from || said) return null;
   const name = sourceName(from);
   return (
     <button type="button" class="card-source" aria-label={name} title={name} aria-keyshortcuts="O" onClick={() => sources.open(from)}>
@@ -104,9 +105,9 @@ export function SourceChip({ id, card }: { id: string; card: Card }) {
   );
 }
 
-/** O in the card keys: opens where this card came from. False when it says nothing of that. */
+/** O in the card keys: opens where this card came from, by whichever chip says so. False when it says nothing of that. */
 export function openSourceOf(card: Element): boolean {
-  const go = card.querySelector<HTMLButtonElement>("button.card-source");
+  const go = card.querySelector<HTMLButtonElement>("button.card-source, button.card-task[data-from]");
   go?.click();
   return !!go;
 }

@@ -2,6 +2,7 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
@@ -47,7 +48,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
     runHealthSetting: () => runHealthSettingOf(ctx.settings?.runHealth, platform.store, Date.now),
     selfReportScope: async () => reportScopeOf({ runHealth: ctx.settings?.runHealth !== false, reportIssueChats: ctx.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => bounded(ctx.cap("host.process", "run", { ...input, context: scope })),
-    bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
+    bgStart: (start, scope) => { const { op, input } = bgOperation(start); return ctx.cap("host.process", op, { ...input, context: scope }); },
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => ctx.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => ctx.cap("host.process", "kill", { taskId }),

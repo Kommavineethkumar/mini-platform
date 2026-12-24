@@ -52,7 +52,7 @@
 .ag-panel .pn-earlier { display: flex; flex-direction: column; gap: var(--sp-1); }
 .ag-panel .pn-earlier > .btn { align-self: flex-start; }
 .ag-panel .pn-past-list { display: flex; flex-direction: column; }
-.ag-panel .pn-past-at { flex: none; font-size: var(--fs-meta); color: var(--faint); }
+.ag-panel .pn-past-at { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .ag-panel .pn-past-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-25); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
 .ag-panel .pn-past-row .ag-face-stack { flex: none; }
@@ -139,7 +139,7 @@
 
 /* What the task was allowed: a line, not a card. */
 .ag-panel .pn-allowed { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.ag-panel .pn-allowed-n { flex: none; font-size: var(--fs-meta); color: var(--faint); }
+.ag-panel .pn-allowed-n { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .ag-panel .pn-allowed-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-1) calc(var(--sp-4) + var(--sp-15)); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
 /* Handoff: the task is paused on the person. One surface only: the head (who needs you, and why) is plain text on the

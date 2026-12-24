@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const host = vi.hoisted(() => ({
   store: new Map<string, unknown>(), settings: {} as Record<string, unknown>, context: { workspace: "local:one" } as Record<string, unknown>,
-  actions: [] as string[], board: {} as Record<string, unknown>, asked: [] as { name: string; input: unknown }[], failAt: "",
+  actions: [] as string[], board: {} as Record<string, unknown>, asked: [] as { name: string; input: unknown }[], failAt: "", hours: null as unknown,
   on: {} as Record<string, (arg?: unknown) => void>,
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -32,6 +32,7 @@ vi.mock("@mini/sdk", async (orig) => {
     cap: async () => ({ actions: host.actions.map(id => ({ id })) }),
     call: async (name: string, input: Record<string, unknown> = {}) => {
       host.asked.push({ name, input });
+      if (name === "schedule.hours.read.v1") { if (host.hours instanceof Error) throw host.hours; return host.hours; }
       if (name.startsWith("teamboard.")) { const a = host.board[name]; if (a instanceof Error) throw a; return a; }
       if (host.failAt && JSON.stringify(input).includes(host.failAt)) throw new Error("This device is full.");
       return (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<unknown>>)[name]?.(input, ctx);
@@ -63,7 +64,7 @@ const toast = () => plain(root.querySelector(".mini-toasts")?.textContent);
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(at(10, 13)); });
 afterEach(() => {
   act(() => render(null, root)); vi.useRealTimers();
-  host.store.clear(); host.actions = []; host.board = {}; host.asked = []; host.failAt = ""; host.context = { workspace: "local:one" };
+  host.store.clear(); host.actions = []; host.board = {}; host.asked = []; host.failAt = ""; host.hours = null; host.context = { workspace: "local:one" };
 });
 
 it("warns by name about a start time that is taken, and still keeps both", async () => {
@@ -232,4 +233,26 @@ it("says so when the working day has no hour left, or there is nothing to pick f
   await open({ labsPlanDayHours: true });
   await press("Plan the day");
   expect(plain(root.querySelector(".plan-day")?.textContent)).toContain("No free hour is left today before 6:00 PM.");
+});
+
+it("goes by the person's own working hours from Schedule, in the free time and in Plan the day, and by the common ones without them", async () => {
+  host.actions = ["schedule.hours.read.v1"];
+  const own = (hours: [string, string][]) => ({ own: true, days: [{ day: TODAY, off: hours.length === 0, hours: hours.map(([a, b]) => ({ start: `${TODAY}T${a}`, end: `${TODAY}T${b}` })) }] });
+  host.hours = own([["10:00", "13:00"], ["14:00", "19:00"]]);
+  seed("b", TODAY, "15:00", "Review");
+  await open({ labsPlanDayHours: true });
+  expect(host.asked.filter(a => a.name === "schedule.hours.read.v1")).toEqual([{ name: "schedule.hours.read.v1", input: { from: TODAY, to: TODAY } }]);
+  expect(day()).toEqual(["11:00 AM – 1:00 PM · 2 free hours", "2:00 PM – 3:00 PM · 1 free hour", "3:00 PM · Review", "4:00 PM – 7:00 PM · 3 free hours"]);
+  act(() => render(null, root));
+  host.hours = own([]);
+  await open({ labsPlanDayHours: true });
+  await press("Plan the day");
+  expect(root.querySelector(".plan-day")?.textContent).toContain("Today is a day off in your working hours.");
+  act(() => render(null, root));
+  for (const hours of [new Error("no"), { ...own([]), own: false }]) {
+    host.hours = hours;
+    await open();
+    expect(day()).toContain("4:00 PM – 6:00 PM · 2 free hours");
+    act(() => render(null, root));
+  }
 });

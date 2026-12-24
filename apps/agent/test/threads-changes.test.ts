@@ -125,7 +125,7 @@ describe("the chat timeline", () => {
     expect(ev.find((e) => e.kind === "run")).toMatchObject({ label: "Waiting for you: Fix login", detail: "4 steps", live: true, itemId: "i1" });
     expect(ev.find((e) => e.kind === "approval")).toMatchObject({ label: "Needs your OK: Send mail", live: true, runId: "r1" });
     expect(ev.find((e) => e.kind === "error")).toMatchObject({ label: "Failed: Run tests", detail: "exit 1" });
-    expect(ev.find((e) => e.kind === "checkpoint")).toMatchObject({ itemId: "i1", detail: "1 file" });
+    expect(ev.find((e) => e.kind === "checkpoint")).toMatchObject({ itemId: "i1", label: expect.stringMatching(/^Changed files: /) });
     expect(waitingEvents(ev).map((e) => e.kind)).toEqual(["approval"]);
   });
   it("keeps interrupted requests in history without counting them as needing action now", () => {
@@ -178,7 +178,6 @@ describe("workspace shortcuts", () => {
     expect(k("ArrowUp", { alt: true })).toBe("chat-prev");
     expect(k("ArrowDown", { alt: true })).toBe("chat-next");
     expect(k("O", { shift: true })).toBe("chat-new");
-    expect(k("X", { shift: true })).toBe("worktree");
     expect(k("D", { shift: true })).toBe("changes");
     expect(k("L", { shift: true })).toBe("timeline");
     expect(k("Enter", { shift: true })).toBe("review");
