@@ -62,8 +62,9 @@ export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, c
   return !bringRefusal(c, currentId) && !(lastRun && !runMayShare(lastRun));
 }
 
+export interface BroughtTurn { who: "you" | "mini"; text: string }
 export type Brought =
-  | { ok: true; label: string; text: string; /** The words were cut to fit `max`. */ cut: boolean; /** How long they were before any cut. */ length: number }
+  | { ok: true; label: string; text: string; /** The same turns one by one, for an app that draws them. */ turns: BroughtTurn[]; /** The words were cut to fit `max`. */ cut: boolean; /** How long they were before any cut. */ length: number }
   | { ok: false; why: BringWhy; message: string };
 
 const refuse = (why: BringWhy): Brought => ({ ok: false, why, message: BRING_WORDS[why] });
@@ -128,13 +129,14 @@ export function bringChat(
   if (early) return refuse(early);
 
   const all: string[] = [];
+  const turns: BroughtTurn[] = [];
   for (const item of conv.items ?? []) {
     if (item.kind === "user") {
       const said = String(item.text ?? "").trim();
-      if (said) all.push(`You: ${said}`);
+      if (said) { all.push(`You: ${said}`); turns.push({ who: "you", text: said }); }
     } else if (item.kind === "run") {
       const answer = (runs.get(item.runId)?.segments ?? []).flatMap((s) => (s.type === "text" ? [s.text] : [])).join("\n\n").trim();
-      if (answer) all.push(`Mini: ${answer}`);
+      if (answer) { all.push(`Mini: ${answer}`); turns.push({ who: "mini", text: answer }); }
     }
   }
   if (!all.length) return refuse("empty");
@@ -164,5 +166,5 @@ export function bringChat(
   }
   const leftOut = cut || recent.length < all.length;
   const text = `${header}\n${leftOut ? `${LEFT_OUT}\n` : ""}\n${kept.join("\n\n")}`.slice(0, Math.max(0, opts.max));
-  return { ok: true, label: title ? cardLine(conv.title, 40) : "Earlier chat", text, cut, length };
+  return { ok: true, label: title ? cardLine(conv.title, 40) : "Earlier chat", text, turns: kept.length ? turns.slice(-kept.length).map((t, i) => (i ? t : { ...t, text: (kept[0] ?? "").slice(t.who === "you" ? 5 : 6) })) : [], cut, length };
 }

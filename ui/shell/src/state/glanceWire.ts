@@ -60,6 +60,8 @@ export interface GlanceEnv {
   ask?(to: GlanceAskTo, text: string): void;
   chat?(op: "stop" | "clear"): void;
   clearMade?(): void;
+  /** Rejects with words the person can read when the chat has to stay in the Agent. */
+  resume?(key: string): Promise<void>;
   /** Stop a run listed under Working now, with its own row's Stop. False when the run has gone. */
   stopWork?(key: string): Promise<boolean>;
   /** Do Not Disturb and Presenting, from the menu bar's control panel. */
@@ -72,7 +74,7 @@ export interface GlanceResult { ok: boolean; message?: string }
 export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
-  if ((act.kind === "ask" || act.kind === "switch") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
+  if ((act.kind === "ask" || act.kind === "switch" || act.kind === "resume") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
   try {
     switch (act.kind) {
       case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
@@ -82,6 +84,7 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
       case "ask": env.ask?.(act.to, act.text); break;
       case "chat": env.chat?.(act.op); break;
       case "made": env.clearMade?.(); break;
+      case "resume": await env.resume?.(act.key); break;
       case "switch": env.setSwitch?.(act.name, act.on); break;
       case "stop": if (!(await env.stopWork?.(act.key))) return { ok: false, message: GONE }; break;
     }
