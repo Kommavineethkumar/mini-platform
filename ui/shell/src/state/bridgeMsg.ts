@@ -2,6 +2,7 @@
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
 import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, ROOM_PASTE_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
+import { parseAddTo, type SelectionAddTo } from "@mini/sdk/selection";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
@@ -176,7 +177,7 @@ export type AppMessage =
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
-  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace; whereFrom?: boolean }
+  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace; whereFrom?: boolean; addTo?: SelectionAddTo }
   /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
   | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
@@ -606,7 +607,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseHandDoneMessage(d);
     case "selection": { // what the person has selected in the app (CONTRACT § 5, "Selection report")
       if (typeof d.text !== "string") return null;
-      const isPrivate = d.private === true;
+      const isPrivate = d.private === true, addTo = parseAddTo(d.addTo);
       const r = isObj(d.rect) ? d.rect : undefined;
       const [x, y, w, h] = [num(r?.x), num(r?.y), num(r?.w), num(r?.h)];
       const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
@@ -625,6 +626,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(place ? { place } : {}),
         // The app can show where these words come from (an answer of the Agent that read something).
         ...(d.whereFrom === true && !isPrivate && d.text ? { whereFrom: true } : {}),
+        // The note these words can go into with one press (state/addTo.ts): a name and whether others read it.
+        ...(addTo && !isPrivate && d.text ? { addTo } : {}),
       };
     }
     case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names

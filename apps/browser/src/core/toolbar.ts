@@ -29,6 +29,7 @@ export const DETAILS_ROW = "menu:details";
 export const PAGE_LINKS_ITEM = "pageLinks";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
+export const TAKE_NOTES_ITEM = "menu:takeNotes";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
 export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Voice reads the article in front (src/readAloud.ts). */
@@ -203,6 +204,7 @@ export const REFRESH_SUB = "Files you save in the Editor";
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
   { id: "page:notePage", label: "Save page to Notes", icon: "note" },
+  { id: TAKE_NOTES_ITEM, label: "Take notes beside this", icon: "beside" },
   { id: READ_ALOUD_ITEM, label: "Read this page aloud", icon: "speaker" },
   { id: "page:recipe", label: "Run a recipe on this page…", icon: "wand" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).

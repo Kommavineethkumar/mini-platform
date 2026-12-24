@@ -507,6 +507,12 @@ describe("selection", () => {
     expect(sel({ editable: true })).toMatchObject({ editable: true });
     expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
   });
+  it("keeps the note words can go into as one short line, with words that are not private", () => {
+    expect(sel({ addTo: { name: "Harbour\u202e notes", shared: true, id: "n_1" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "Harbour notes", shared: true } });
+    expect(sel({ addTo: { name: "x".repeat(500), shared: "yes" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "x".repeat(80) } });
+    for (const bad of ["Harbour", { name: "" }, { name: 3 }, null]) expect(sel({ addTo: bad })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ addTo: { name: "Harbour" }, private: true })).toEqual({ type: "selection", text: "", private: true });
+  });
   it("keeps whereFrom only as true, with words that are not private", () => {
     expect(sel({ whereFrom: true })).toEqual({ type: "selection", text: "hi", whereFrom: true });
     expect(sel({ whereFrom: "yes" })).toEqual({ type: "selection", text: "hi" });

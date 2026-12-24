@@ -9,7 +9,7 @@
 //   ## Title / https://… / > (colour mark) words             (the Browser's highlights from several pages)
 // The words a source belongs to are the quotes right above its line. A line that names no place (`Source: Voice`, a chat, a PDF
 // picked from the computer) is not a source: it stays the plain text it is. Lines are numbered from 0, as the preview does.
-import { parseSource, type SourceRef } from "@mini/sdk";
+import { parseSource, type SourceRef } from "@mini/sdk/source";
 
 /** One quote of a note: the lines it is on, both included, and its words as they were on the page. */
 export interface Quote { from: number; to: number; text: string }

@@ -570,6 +570,25 @@
       "handler": "ui"
     },
     {
+      "id": "reader.notes.beside.v1",
+      "title": "Take notes beside this PDF",
+      "description": "Opens Notes beside the open PDF, on the note the words selected in it are added to. Needs the Reader view with a PDF from the workspace open.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
       "id": "reader.reflow.toggle.v1",
       "title": "Toggle the reading view",
       "input": {
@@ -955,12 +974,15 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes",
+      "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes. Not a Lab: when you press Add, the words you select go into the note you take beside the PDF, in Notes, with its title, page and where it is in your workspace, and Undo add takes them back",
       "actions": [
         "files.pdf.keep.v1",
         "files.picture.keep.v1",
         "files.create.v1",
         "files.folder.create.v1",
+        "notes.beside.find.v1",
+        "notes.beside.add.v1",
+        "notes.beside.undo.v1",
         "teamboard.task.create.v1",
         "teamboard.tasks.list.v1",
         "schedule.event.create.v1",
@@ -992,7 +1014,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, or save references there, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose to open a web page or to search the web for a paper a PDF refers to, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Take notes beside this, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, or save references there, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose to open a web page or to search the web for a paper a PDF refers to, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
     },
     {
       "id": "shell.sidebar",

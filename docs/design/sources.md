@@ -70,6 +70,29 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   passages in its margin. `apps/notes/src/about/echoes.ts` reads the same source lines back and answers the Reader alone
   ([cross-app-flow.md](cross-app-flow.md), "What the Reader sends out").
 
+## The note beside what you read
+
+"Take notes beside this" (under More… in the page's menus and in the Reader's More menu; "Take notes beside this page" or "this PDF" in
+the command bar) opens Notes beside the page or PDF, view `beside`. Words selected there then go into that note with one press, "Add to
+“Harbour notes”": in the right-click menu on a page and in Reader mode, on Mini's selection card and in More for a PDF. No sheet
+opens. A toast says which note they went to, with Undo add and Open note.
+
+* **Which note.** With no note that quotes the place yet, one named after it is made at once. When some do, they are offered first,
+  then a new note, then any other. "Change note" chooses again and "Stop" forgets the choice; a note that was made for it and is
+  still empty goes to Trash. The choice is one record for each page or PDF in Notes' own storage on this device
+  (`beside:notes`, `apps/notes/src/beside/model.ts`), so it is there after a restart, also with the pane closed.
+* **Notes does the writing**, with the rules of "Save to Notes" (`capture/add.ts`): the same quote and source line, and a quote from
+  the same place joins the one before it over one source line. The same words from the same place are added once. Undo takes out
+  exactly what was put in, also when the note went on, and leaves words that were changed.
+* **The apps only hand over** (`@mini/sdk/readingNote`). They ask Notes which places have a note, and ask for one by its key only when it
+  is among them, so Notes does not hear of the other pages someone selects words in. `notes.beside.find.v1`, `.add.v1` and
+  `.undo.v1` answer the person, the Browser (pages) and the Reader (PDFs); an agent's run and any other app hear that nothing is chosen.
+* **A team's note** lives in the team's room, which only a view of Notes can write. The worker answers `view`, and the words are added by
+  the pane beside, which opens for it. The strip and the choice say "Shared with everyone in …", the row says "(shared)", and a
+  PDF is named by its title and page, never its path. Someone who may only view the notes is offered nothing.
+* A note marked so that other apps only read it is left alone, and the toast says so. A private tab and a PDF picked from the
+  computer are never offered.
+
 ## Where you used it
 
 "Where you used this page" (the page's menus in the Browser) and "Where you used this PDF" (More in the Reader) open Notes' panel
