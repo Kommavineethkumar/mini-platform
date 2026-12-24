@@ -8,6 +8,7 @@ import { FLOW_HUSH } from "./flow";
 import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
+import { isLocked } from "./layerFlags";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { TALLY_BAR, TALLY_BAR_GAP, TALLY_GAP, TALLY_SIZE, tallyWidth, type ShownTally } from "./tallies";
@@ -24,13 +25,17 @@ import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
-import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
-import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
+import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
-  ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
+  /** The board's ground as a colour that hides what is under it: behind a connector's words, inside a handle, words on a dark pill. */
+  ground: string;
+  /** What the board itself is painted with when it is not `ground`: nothing at all under Liquid Glass, where the glass shows through. */
+  stage?: string;
+  ink: string; muted: string; accent: string; sel: string; font: string;
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
@@ -338,8 +343,8 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
 }
 
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
-function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
-  const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
+function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number) {
+  const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = size * LINE;
   const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
@@ -460,12 +465,20 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   // Loops (Labs): a line that goes back is quieter, dashed and soft-cornered, so the forward path reads first.
   if (loop) g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * LOOP_ALPHA;
   g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
+  // The line stops at its words on both sides: on a see-through frame (Liquid Glass) a patch of ground alone let it strike them out.
+  const words = c.text && !editing;
+  if (words) {
+    g.font = `${TEXT_SIZE}px ${pal.font}`;
+    const b = labelBox(g, c.text!, line.mid), r = line.bounds, out = 8 / zoom + ARROW;
+    g.save(); g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
+  }
   g.beginPath();
   const shaft = shaftOf(pts, c.fromHead === "arrow", c.toHead === "arrow");
   if (loop) traceRound(g, shaft, LOOP_ROUND / zoom); else trace(g, shaft);
   const dashed = c.line === "dashed" || loop;
   if (dashed) g.setLineDash(LINE_DASH.map((n) => n * width));
   g.stroke();
+  if (words) g.restore();
   if (dashed) g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
     const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
@@ -541,7 +554,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
       g.save();
       castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
-      g.fillStyle = pal.ground;
+      g.fillStyle = pal.stage ?? pal.ground;
       g.beginPath();
       g.roundRect(0, 0, s.w, s.h, card ? 18 : Math.min(THING_ROUND, s.h / 3));
       g.fill();
@@ -575,7 +588,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     // itself, as a see-through wash would otherwise show its own shadow through it. A shape in hand casts it longer.
     g.save();
     castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
-    g.fillStyle = pal.ground; g.fill();
+    g.fillStyle = pal.stage ?? pal.ground; g.fill();
     g.restore();
   } else if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
     // Without depth (a picture, an export, or a theme with no shade), a sticky note still sits a little above the
@@ -584,7 +597,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     // cast by the see-through fill, the note was painted twice and stood out twice as strong as on the board.
     g.save();
     g.shadowColor = pal.hair; g.shadowBlur = 8 * dpr; g.shadowOffsetY = 2 * dpr;
-    g.fillStyle = pal.ground; g.fill();
+    g.fillStyle = pal.stage ?? pal.ground; g.fill();
     g.restore();
   }
   else if (px && s.fill !== "none" && s.fill !== "neutral") {
@@ -595,11 +608,12 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
     g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
+    const size = textPx(s);
+    g.font = `${size}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
+    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * size * LINE));
     g.restore();
   }
   // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
@@ -636,8 +650,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     }
     g.restore();
   } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    label(g, s.text, box, pal);
+    g.font = `${textPx(s)}px ${pal.font}`;
+    label(g, s.text, box, pal, textPx(s));
   }
   if (!plain) g.restore();
 }
@@ -900,6 +914,18 @@ function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: numbe
     g.lineWidth = width; g.strokeStyle = pal.accent; g.strokeRect(b.x, b.y, b.w, b.h);
     if (faded) g.restore();
   }
+}
+
+/** On a selected shape that is locked, in the place of its handles: a small lock on its outline, the same size at any zoom. */
+function lockMark(g: CanvasRenderingContext2D, at: Pt, pal: Palette, zoom: number) {
+  const k = 1 / zoom;
+  g.save();
+  g.beginPath(); g.arc(at.x, at.y, 9 * k, 0, Math.PI * 2);
+  g.fillStyle = pal.ground; g.fill();
+  g.lineWidth = 1.5 * k; g.strokeStyle = pal.accent; g.stroke();
+  g.fillStyle = pal.accent; g.fillRect(at.x - 4 * k, at.y - 0.5 * k, 8 * k, 5 * k);
+  g.beginPath(); g.arc(at.x, at.y - 1.5 * k, 2.5 * k, Math.PI, 0); g.stroke();
+  g.restore();
 }
 
 function grip(g: CanvasRenderingContext2D, p: Pt, pal: Palette, zoom: number) {
@@ -1182,7 +1208,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.resetTransform();
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-  g.fillStyle = pal.ground;
+  g.fillStyle = pal.stage ?? pal.ground;
   g.fillRect(0, 0, size.w, size.h);
   if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns, scene.crisp ? dpr : 1);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
@@ -1258,7 +1284,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   /** What a shape, or a connector's words, stand on: the frame that holds it, else the board's ground. */
   const patchOf = (c: BoxShape | Connector): string => {
     const f = c.parent.id !== "root" ? doc.get(c.parent.id) : undefined;
-    return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.ground;
+    return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.stage ?? pal.ground;
   };
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) {
@@ -1386,6 +1412,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = fading?.get(id);
     if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
     drawSelected(id, b, line, alpha ?? 1);
+    const own = moved.get(id)?.shape ?? doc.get(id), at = moved.get(id)?.m ?? layout.transform(id), sized = boxed(own);
+    // Not on a shape so small on the screen that the lock would hide it.
+    if (isLocked(own) && Math.max(b.w, b.h) * zoom >= 24) lockMark(g, line ? line.from.p : sized && at ? apply(at, { x: sized.w, y: 0 }) : { x: b.x + b.w, y: b.y }, pal, zoom);
     if (alpha !== undefined) g.restore();
   }
   // Several shapes selected: one dashed box around them all, so they read as one selection.

@@ -47,10 +47,12 @@ export function cameSeen(scope: CollabScope): void {
 /** Take an item back, to whoever it was with before. The line in its discussion stays: it was said. Null when done, else why not. */
 export async function takeBack(scope: CollabScope, g: Gone): Promise<string | null> {
   const e = untracked(() => entryIn(scope)(g)), item: DiscussedItem = { appId: g.app, ...(g.view ? { viewId: g.view } : {}), key: g.key, title: e?.title ?? g.title, scope };
-  // Finished or passed on since: that is theirs to say.
-  if (!e || e.resolved || e.with?.to.id !== g.to.id) return e?.with && !e.resolved ? `${e.with.to.name} has it now.` : `It is no longer with ${g.to.name}.`;
+  // Finished or passed on since: that is theirs to say. Asked again on every try, since they may do it while this is on its way.
+  const no = (now: DiscussionEntry | null | undefined): string | null => !now || now.resolved || now.with?.to.id !== g.to.id ? now?.with && !now.resolved ? `${now.with.to.name} has it now.` : `It is no longer with ${g.to.name}.` : null;
+  const why = no(e);
+  if (!e || why) return why;
   try {
-    await changeEntry(item, e.conversation, g.was ? { kind: "hand", seq: 0, at: g.was.at, by: g.was.by, to: g.was.to, ...(g.was.via ? { via: g.was.via } : {}) } : { kind: "done" });
+    await changeEntry(item, e.conversation, g.was ? { kind: "hand", seq: 0, at: g.was.at, by: g.was.by, to: g.was.to, ...(g.was.via ? { via: g.was.via } : {}) } : { kind: "done" }, no);
     forgetHanded(item);
     return null;
   } catch (err) { return explain(err); }

@@ -12,7 +12,7 @@ import { readRows } from "./lineup";
 import { edgePos, isConnector, MAX_TEXT, textOf, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { quoteStickyHeight } from "./seams";
 import type { Layout } from "./spatial";
-import { TEXT_SIZE } from "./textLayout";
+import { textPx, type TextSize } from "./textLayout";
 
 /** The Canvas app's own Labs switch (manifest setting `labsListNotes`): only an explicit `true` turns it on. */
 export const listNotesLab = (settings: unknown): boolean =>
@@ -142,7 +142,7 @@ export interface ListTarget {
   /** The colour a new sticky has on this device. */
   base?: Fill;
   /** How wide and at least how tall each note is; absent, the size of a new sticky. */
-  size?: { w: number; h: number };
+  size?: { w: number; h: number; /** How large its words are, when not the usual size. */ textSize?: TextSize };
 }
 
 export interface ListPlaced {
@@ -165,7 +165,7 @@ export function listNotesOps(read: ListRead, t: ListTarget): ListPlaced {
   let x = 0, tallest = 0;
   read.groups.forEach((g, gi) => {
     const cols = gridCols(g.items.length, alone);
-    const hs = g.items.map((s) => quoteStickyHeight(s, nw, nh, TEXT_SIZE));
+    const hs = g.items.map((s) => quoteStickyHeight(s, nw, nh, textPx(t.size)));
     const rows: number[] = [];
     hs.forEach((h, i) => { const r = Math.floor(i / cols); rows[r] = Math.max(rows[r] ?? 0, h); });
     const pad = g.title ? LIST_GAP : 0;
@@ -208,7 +208,7 @@ export function listNotesOps(read: ListRead, t: ListTarget): ListPlaced {
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : p.x + dx, y: inside ? p.y : p.y + dy, w: p.w, h: p.h, rot: 0,
-      fill: look.fill, stroke: look.stroke, text: p.text,
+      fill: look.fill, stroke: look.stroke, text: p.text, ...(p.kind === "sticky" && t.size?.textSize ? { textSize: t.size.textSize } : {}),
     };
     ops.push({ op: "create", id, shape });
     if (!inside) top.push(id);

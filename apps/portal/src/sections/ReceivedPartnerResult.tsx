@@ -263,8 +263,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     setDeciding(true); setProblem(""); setDismissibleRevision(undefined);
     try {
       if (dismiss) {
-        const ok = await confirmDialog({ title: "Dismiss this local version approval check?", confirmLabel: "Confirm local version dismissal",
-          body: "Mini will check Portal again first. This only clears the check on this device. It does not cancel an approval or send one again.", danger: false });
+        const ok = await confirmDialog({ title: "Stop checking the approval of version 2?", confirmLabel: "Stop checking version 2",
+          body: "Mini looks once more first, then stops on this device. The approval is not cancelled, and none is sent again.", danger: false });
         if (!here()) return;
         if (!ok) { setDismissibleRevision(marker?.nonce); return; }
       }
@@ -298,12 +298,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         if (cleared) {
           setRevisionPending(undefined);
           setRevisedOpen(undefined);
-          setProblem("Local version approval check dismissed. No approval was sent again.");
+          setProblem("Mini stopped checking the approval of version 2. None was sent again.");
         } else {
           const latest = await revisionReceipt.read();
           if (!here()) return;
           setRevisionPending(latest ?? "unavailable");
-          setProblem("The local version approval check changed. Check Portal again.");
+          setProblem("The saved check of version 2 changed. Check Portal again.");
         }
         return;
       }
@@ -385,8 +385,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     setDeciding(true); setProblem(""); setCanDismiss(false);
     try {
       if (dismiss) {
-        const confirmed = await confirmDialog({ title: "Dismiss this local approval check?", confirmLabel: "Confirm local dismissal",
-          body: "Mini will check Portal again first. Dismissing does not cancel an approval that may still arrive or send a new one.", danger: false });
+        const confirmed = await confirmDialog({ title: "Stop checking this approval?", confirmLabel: "Stop checking",
+          body: "Mini looks once more first. An approval that is still on its way is not cancelled, and none is sent again.", danger: false });
         if (!confirmed || !here() || !sameWorkspace()) {
           if (here()) setCanDismiss(true);
           return;
@@ -401,12 +401,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         if (await receipt.clear(stored)) {
           if (!here()) return;
           setPending(undefined); setOpened(undefined);
-          setProblem("Local approval check dismissed. No approval was sent.");
+          setProblem("Mini stopped checking this approval. None was sent.");
         } else if (here()) {
           const latest = await receipt.read();
           if (here()) {
             setPending(latest ?? "unavailable");
-            setProblem("The local approval check changed. Check the recorded approval again.");
+            setProblem("The saved check changed. Check the recorded approval again.");
           }
         }
       } else {
@@ -508,8 +508,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     actionLock.current = true; setDeciding(true); setProblem(""); setDismissibleChange(undefined);
     try {
       if (dismiss) {
-        const ok = await confirmDialog({ title: "Dismiss this local change check?", confirmLabel: "Confirm local change dismissal",
-          body: "Mini will check Portal again first. Dismissing clears only this device’s check. It does not cancel the request or send it again.", danger: false });
+        const ok = await confirmDialog({ title: "Stop checking this change request?", confirmLabel: "Stop checking the request",
+          body: "Mini looks once more first, then stops on this device. The request is not cancelled, and it is not sent again.", danger: false });
         if (!here()) return;
         if (!ok) { setDismissibleChange(pendingChanges?.nonce); return; }
       }
@@ -531,13 +531,13 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
             if (!here()) return;
             if (cleared) {
               setPending(undefined); setOpened(undefined); setChangeNote(undefined);
-              setProblem("Local check dismissed. No change request was sent again.");
+              setProblem("Mini stopped checking this change request. None was sent again.");
               return;
             }
             const latest = await receipt.read();
             if (!here()) return;
             setPending(latest ?? "unavailable");
-            setProblem("The local change check changed. Check Portal again.");
+            setProblem("The saved check changed. Check Portal again.");
           } else {
             setDismissibleChange(pendingChanges.nonce);
             setProblem("No change request is recorded. Mini kept the check and did not send it again.");
@@ -567,7 +567,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {(pendingChanges || opened && !stored && !changes) && <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges()}>{seenRevision.current ? "Check changes to original result" : "Check recorded changes"}</Button>}
     {pendingChanges && !changes && !decision && <p role="status">A previous change request is unconfirmed. Check what Portal recorded before deciding again.</p>}
     {pendingChanges && dismissibleChange === pendingChanges.nonce && !changes && !decision &&
-      <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges(true)}>Dismiss local change check</Button>}
+      <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges(true)}>Stop checking this change request</Button>}
     {shownFeedback && <Section title={seenRevision.current ? "Original feedback · Version 1" : "Change request recorded"} sub={fmtTime(shownFeedback.requestedAt)}>
       <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shownFeedback.note}</p>
     </Section>}
@@ -578,7 +578,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       The private approval check is unavailable.{" "}
       <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryOriginal.current?.()}>Retry saved result check</Button>
     </div>}
-    {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Dismiss local approval check</Button>}
+    {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Stop checking this approval</Button>}
     {problem && <p role="status">{problem}</p>}
     {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement version {decision.agreement.revision}. No work started.</p>}
     {revisionPending === "unavailable" && <div role="status">
@@ -589,7 +589,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <p role="status">A previous approval for version 2 is unconfirmed.</p>
       <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision(reviewed)}>Check revised result approval</Button>
       {dismissibleRevision === revisionPending.nonce && <Button size="sm" disabled={deciding || busy || opening}
-        onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local version approval check</Button>}
+        onClick={() => void decideRevision(reviewed, undefined, true)}>Stop checking the approval of version 2</Button>}
     </>}
     {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
     {revised && <Section title={`Revised result · Version 2 · Agreement version ${revised.agreement.revision}`}

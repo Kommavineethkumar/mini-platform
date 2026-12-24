@@ -61,10 +61,19 @@ it("with the lab off, a failed save keeps today's one line", async () => {
   expect(card()).toBeNull();
 });
 
-it("a full disk: the card says the file may be incomplete, keeps a copy on this device, and tries again only on a press", async () => {
+it("a full disk: the card says the last saved version is still there when the file is as it was", async () => {
+  act(() => premended.setPremended(true));
+  await editA();
+  mocks.write.mockRejectedValueOnce(host("internal", "file: No space left on device (os error 28)"));
+  await pressSave();
+  expect(fact(1)).toBe("This computer's disk is full, so a.txt could not be written.");
+  expect(fact(2)).toContain("The last saved version of a.txt is still on the disk.");
+});
+
+it("a full disk that left the file changed: the card says it may be incomplete, keeps a copy on this device, and tries again only on a press", async () => {
   act(() => premended.setPremended(true));
   const view = await editA();
-  mocks.write.mockRejectedValueOnce(host("internal", "file: No space left on device (os error 28)"));
+  mocks.write.mockImplementationOnce(async () => { mocks.read.mockResolvedValueOnce("a e"); throw host("internal", "file: No space left on device (os error 28)"); });
   await pressSave();
   expect(card()?.dataset.failure).toBe("full");
   expect(card()?.textContent).toContain("Editor could not save a.txt");

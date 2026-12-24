@@ -14,6 +14,9 @@ import { TopbarList, alertCount } from "./Topbar";
 
 // ---------------------------------------------------------------- shared launchers
 
+/** Said in the bar while Mini has no other app with something to press. */
+const NO_APP = "Add another app to Mini, and its buttons appear here.";
+
 export interface LaunchOpts { action?: RemoteActionSchema; preset?: Record<string, unknown>; confirm?: string; title?: string; key?: string }
 
 /** Press an action: run it at once, or open the sheet when it needs input or a confirmation. */
@@ -210,7 +213,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const showAlerts = alerts > 0 || dnd.enabled || presenting;
   const paired = (ctl.pairing?.devices.length ?? 0) > 0;
   // With room and no phone yet, the button says in words what it is for; once one is paired it is a quiet mark.
-  const named = layout === "deck" && !!ctl.pairing && !paired;
+  const named = layout !== "mobile" && !!ctl.pairing && !paired;
 
   // More: the actions the scrubber has no room for (destructive ones last), then the top-bar panel when its pill is
   // hidden, and how this Remote is shown.
@@ -295,7 +298,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={12} />
           </button>
-          <FollowToggle ctl={ctl} />
+          {app && <FollowToggle ctl={ctl} />}
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
               <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
@@ -352,7 +355,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const live = liveStatus(ctl.snapshot, app, ctl.target.source);
   const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const fb = (k: string) => ctl.feedback[k];
-  if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
+  if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title={NO_APP} /></div>;
   const { shown } = splitScrub(ctl.layout);
   return (
     // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.

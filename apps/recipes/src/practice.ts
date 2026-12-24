@@ -22,6 +22,7 @@ import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords }
 import { isQuestion } from "./question";
 import { gateStep } from "./stepGate";
 import { fitInput, schemaOf } from "./fitInput";
+import { STARTED_BY_PERSON } from "./privateReads";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
 import { type EventAnswers, type Happened, hideEvent } from "./whenFire";
 
@@ -106,6 +107,7 @@ const SIDES: readonly SideEffect[] = ["none", "local", "external", "destructive"
  * first board, move schedules), and Recipes' routine lists (keep the schedule in step).
  */
 const READS: ReadonlySet<string> = new Set([
+  "articles.recipes.highlights.v1", "articles.recipes.unread.v1",
   "belongings.coming.v1", "belongings.insurance.v1", "bills.list.v1", "bills.upcoming.v1",
   "browser.bookmarks.list.v1", "browser.history.search.v1", "browser.tabs.export.v1", "browser.tabs.list.v1",
   "capital.analytics.weekly.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "capital.task.list.v1",
@@ -127,9 +129,9 @@ const READS: ReadonlySet<string> = new Set([
 ]);
 /**
  * What a practice adds to a reading step's input so that it leaves no trace: Files puts a file it reads in Recent unless told
- * not to, and Focus ends a block that ran out before it adds up.
+ * not to, and Focus ends a block that ran out before it adds up. And who asks: a practice is always the person's own press.
  */
-const QUIET: Readonly<Record<string, Record<string, unknown>>> = { "files.read.v1": { trackRecent: false }, "focus.session.digest.v1": { asIs: true } };
+const QUIET: Readonly<Record<string, Record<string, unknown>>> = { "files.read.v1": { trackRecent: false }, "focus.session.digest.v1": { asIs: true }, "articles.recipes.highlights.v1": STARTED_BY_PERSON, "articles.recipes.unread.v1": STARTED_BY_PERSON };
 /** Agent actions that start a Bot or the agent, whatever they are listed as. */
 const STARTS_AGENT = /^agent\.(?:ask|bot\.(?:trigger|test))(?:\.|$)/;
 /** Listed as reading because they keep nothing, but they move, open or close what is on screen. */

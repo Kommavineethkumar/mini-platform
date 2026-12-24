@@ -1,6 +1,7 @@
 // What "Keep this" sends for each kind of text, and that its way back reads only what it should.
 import { describe, expect, it } from "vitest";
 import { dayNamed, keepRequest, listenBack, readListen, sourceOf } from "../src/core/keepThis";
+import { parseSource, sourceView, type SourceRef } from "@mini/sdk/source";
 import type { ToRead } from "../src/core/readAloud";
 import { citesOf } from "../../notes/src/sources/parse";
 
@@ -39,6 +40,21 @@ describe("the way back", () => {
     const { params } = listenBack(pdf, 7);
     expect(readListen(params)).toEqual({ id: expect.stringMatching(/^[a-z0-9]+$/), at: 7, source: { kind: "document", path: "papers/vents.pdf", page: 3 } });
     expect(JSON.stringify(params)).not.toContain("Deep-sea");
+  });
+  it.each<[string, ToRead, SourceRef]>([
+    ["a page", from("dev.mini.browser", { url: "https://a.example/tea" }), { kind: "page", url: "https://a.example/tea" }],
+    ["a page known by its title", { title: "Tea", text: "", from: "dev.mini.focus", page: { url: "https://a.example/tea", host: "a.example", excerpt: false } }, { kind: "page", url: "https://a.example/tea" }],
+    ["a PDF", pdf, { kind: "document", path: "papers/vents.pdf", page: 3 }],
+    ["a PDF without its page", from("dev.mini.reader", { path: "papers/vents.pdf" }), { kind: "document", path: "papers/vents.pdf" }],
+    ["a note", from("dev.mini.notes", { noteId: "n1" }), { kind: "note", id: "n1" }],
+    ["a chat", from("dev.mini.agent", { conversationId: "c1" }), { kind: "chat", id: "c1" }],
+  ])("leads to %s", (_, what, place) => {
+    expect(readListen(listenBack(what, 1).params)?.source).toEqual(place);
+    expect(readListen(keepRequest("task", "Vents are hot.", what, "Vents", 1, NOW).data.back && (keepRequest("task", "Vents are hot.", what, "Vents", 1, NOW).data.back as { params: unknown }).params)?.source).toEqual(place);
+  });
+  it("takes every kind of place that Mini has, and each opens somewhere", () => {
+    const all: { [K in SourceRef["kind"]]: SourceRef } = { page: { kind: "page", url: "https://a.example/" }, document: { kind: "document", path: "a.pdf", page: 2 }, file: { kind: "file", path: "talks/a.txt" }, note: { kind: "note", id: "n1" }, chat: { kind: "chat", id: "c1" } };
+    for (const place of Object.values(all)) { expect(readListen({ listen: { id: "abcd1", at: 0, source: place } })?.source).toEqual(place); expect(parseSource(place)).toEqual(place); expect(sourceView(place).app).toMatch(/^dev\.mini\./); }
   });
   it("is nothing, or has no source, when it is not one", () => {
     for (const p of [null, {}, { listen: 1 }, { listen: { id: "../x", at: 0 } }, { listen: { id: "", at: 0 } }]) expect(readListen(p)).toBeNull();

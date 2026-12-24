@@ -65,6 +65,28 @@ export function reaches(declared, action, readsOnly) {
   return Array.isArray(declared.actions) && declared.actions.some((p) => (typeof p === "string" && p.startsWith("*.") ? readsOnly && action.endsWith(p.slice(1)) : p === action));
 }
 
+const WHERE_KEYS = ["url", "href", "path", "cwd", "domain", "host"];
+const TYPES = { string: (v) => typeof v === "string", number: (v) => typeof v === "number", integer: (v) => Number.isInteger(v), boolean: (v) => typeof v === "boolean", array: Array.isArray, object: isMap };
+/**
+ * What is wrong with an action's input, in the words of crates/mini-host/src/dispatch.rs (`validate_input`, `check_undeclared`),
+ * or null. As there, only the outermost fields are looked at: enums, limits and what is inside a list are the worker's to check.
+ * A person may send a field the action does not list; an app may too, unless it names a place (a `url`, a `path`).
+ */
+export function inputProblem(def, input, fromApp) {
+  const schema = def.input ?? {};
+  if (schema.type === "object") {
+    if (input !== null && input !== undefined && !isMap(input)) return `${def.id} expects an object as input.`;
+    const given = input ?? {};
+    for (const k of Array.isArray(schema.required) ? schema.required : []) if (!Object.hasOwn(given, k)) return `${def.id} needs ${k}.`;
+    for (const [k, v] of Object.entries(given)) {
+      const t = isMap(schema.properties) && Object.hasOwn(schema.properties, k) ? schema.properties[k]?.type : undefined;
+      if (typeof t === "string" && v !== null && TYPES[t] && !TYPES[t](v)) return `${k} must be a ${t}.`;
+    }
+  }
+  const place = fromApp && isMap(input) && Object.keys(input).find((k) => WHERE_KEYS.includes(k) && !Object.hasOwn(schema.properties ?? {}, k));
+  return place ? `${def.id} does not take ${place}.` : null;
+}
+
 let bundled;
 /** The page's script and styles, built from the kit in this working tree the first time they are asked for. */
 export function workbenchFiles() {

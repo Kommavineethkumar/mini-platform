@@ -141,7 +141,8 @@ it("Copy summary and Make a note say when the follow-up others can see is, once"
   await press(root.querySelector('header.bar button[aria-label="More"]'));
   await press(row("Copy summary"));
   expect(fx.copied.split(`Next: ${planTime(START)}`)).toHaveLength(2);
-  await next();
+  await press(root.querySelector(".recap-toggle"));
+  await press([...root.querySelectorAll(".recap-foot button")].find((b) => b.textContent === "Send or save"));
   await press(row("Make a note"));
   expect(fx.openView.mock.calls[0]?.[0].params.capture.text).toContain(` · Next: ${planTime(START)}\n`);
 });

@@ -647,8 +647,8 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
       {direction === "received" && canReceive && !opened.decision && receiptReady && (unknown
         ? <div>
           <Button disabled={busy} onClick={() => check()}>Check exact rehearsal</Button>
-          {canDismiss && <p>Dismissing only removes this device’s check. It does not withdraw the original decision.</p>}
-          {canDismiss && <Button disabled={busy} onClick={() => check(true)}>Dismiss local decision check</Button>}
+          {canDismiss && <p>This stops the check on this device. It does not withdraw the original decision.</p>}
+          {canDismiss && <Button disabled={busy} onClick={() => check(true)}>Stop checking this decision</Button>}
         </div>
         : choice ? <fieldset class="portal-fieldset" aria-label="Confirm reviewer decision">
           <p>{choices[choice]} for comparison <code>{opened.publication.comparisonDigest.slice(0, 12)}</code>

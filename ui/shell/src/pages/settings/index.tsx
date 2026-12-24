@@ -41,6 +41,7 @@ import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
 import { markRange, nearSettings, noSettingFor, searchSettings, stepIndex, type SearchableSection, type SettingsHit } from "./search";
+import { useKeepKeyboard } from "./keepKeyboard";
 import { hitName } from "./rowNames";
 import { labRowId } from "./labsGroups";
 import { forgetRecent, readRecent, recentHits, rememberPick } from "./settingsRecent";
@@ -208,6 +209,7 @@ export function SettingsPage(props: PageProps) {
   useNavScrollCue(body);
   const sectionBox = useRef<HTMLDivElement>(null);
   useSettleSm(sectionBox, section);
+  useKeepKeyboard(sectionBox);
   /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings".
    *  `focus` (a search pick) then moves the keyboard on to the row's first control once the row is there. */
   const go = (s: string, row?: string, { fromTab = false, focus = false }: { fromTab?: boolean; focus?: boolean } = {}) => {
@@ -232,6 +234,12 @@ export function SettingsPage(props: PageProps) {
     if (to === "page") back.current?.focus({ preventScroll: true });
     else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
     else if (to === "search") { search.current?.focus(); search.current?.select(); }
+    else {
+      // Another section opened by a link or a search while the keyboard was on the tab strip: it goes on to the tab that is now
+      // chosen, so the ring is never drawn round one tab while another is open.
+      const at = document.activeElement;
+      if (at?.matches('.set-tabs [role="tab"][aria-selected="false"]') && scope?.contains(at)) scope.querySelector<HTMLElement>('.set-tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
   }, [drill, section]);
   // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
   const toListRef = useRef(toList);

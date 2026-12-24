@@ -122,6 +122,7 @@ const USES: Record<string, RegExp> = {
   "channels.send": /["']channels\.send["']|\bmini\.channels\.send\b/,
   "skills.write": /["']skills\.write["']/,
   "shell.launcher": /["']shell\.launcher["']/,
+  "net.listen": /["']net\.listen["']/,
 };
 
 /** The capabilities the code reaches for (a plain reading of `ctx.cap("…")`, `mini.cap("…")` and the `mini.*` helpers). */

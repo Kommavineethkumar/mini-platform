@@ -3,15 +3,17 @@
 // their lines; one whose own line was edited goes, because the run says nothing about the new line. Nothing is in a buffer's
 // setup while there is no run to show (`runErrorsSlot` is empty). Part of the lazy editor chunk (editorCore.ts).
 import { Compartment, type EditorState, type Extension, RangeSet, StateEffect, StateField, type Text } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, hoverTooltip, keymap, showTooltip, type Tooltip } from "@codemirror/view";
+import { Decoration, EditorView, GutterMarker, gutterLineClass, hoverTooltip, keymap, showTooltip, type Tooltip } from "@codemirror/view";
+import type { Problem } from "../problems/list";
+import { openProblem, problemOpened, problemsField, problemsNow } from "../problems/problemsField";
+import { sameMistake } from "../run/model";
+import { openRunError, runCard, runField, runNow, type Placed as RunPlaced } from "../run/runField";
 
-/** `i`: which of the run's errors it is. `line`: where it stands in this text now. */
-export interface RunMark { i: number; line: number; column?: number; words: string; warning: boolean }
-interface Placed { i: number; from: number; to: number; words: string; warning: boolean }
-interface Shown { run: string; list: readonly Placed[]; marks: DecorationSet; dots: RangeSet<GutterMarker>; open: Placed | null }
+/** `i`: which of the run's errors it is. `line`: where it stands in this text now. `pass`: a warning beside errors, which nobody is taken to. */
+export interface RunMark { i: number; file: string; pass?: boolean; line: number; column?: number; words: string; warning: boolean }
+interface Placed extends Pick<RunMark, "i" | "file" | "pass" | "words" | "warning"> { from: number; to: number; column: boolean }
+interface Shown { run: string; list: readonly Placed[]; dots: RangeSet<GutterMarker>; open: Placed | null }
 export interface RunCallbacks {
-  /** Next or previous, from the keyboard: whether there is one to go to. */
-  onStep(dir: 1 | -1): boolean;
   /** Their lines were edited. */
   onGone(run: string, which: readonly number[]): void;
   /** What the person is shown now, for a screen reader. */
@@ -30,16 +32,15 @@ const LINE = Decoration.mark({ class: "cm-lastrun-mark" }), SOFT = Decoration.ma
 function placeIn(doc: Text, m: RunMark): Placed | null {
   if (m.line > doc.lines) return null;
   const l = doc.line(m.line), lead = /^\s*/.exec(l.text)?.[0].length ?? 0, at = (m.column ?? 0) - 1;
-  const { i, words, warning } = m;
-  if (at < 0 || at >= l.length) return { i, words, warning, from: l.from + Math.min(lead, l.length), to: l.from + l.text.trimEnd().length };
-  return { i, words, warning, from: l.from + at, to: l.from + at + (/^(?:[\p{L}\p{N}_$]+|(["'`])(?:(?!\1).)*\1|.)/u.exec(l.text.slice(at))?.[0].length ?? 1) };
+  const { i, file, pass, words, warning } = m, it = { i, file, words, warning, column: at >= 0, ...(pass ? { pass } : {}) };
+  if (at < 0 || at >= l.length) return { ...it, column: false, from: l.from + Math.min(lead, l.length), to: l.from + l.text.trimEnd().length };
+  return { ...it, from: l.from + at, to: l.from + at + (/^(?:[\p{L}\p{N}_$]+|(["'`])(?:(?!\1).)*\1|.)/u.exec(l.text.slice(at))?.[0].length ?? 1) };
 }
 function drawn(doc: Text, run: string, list: readonly Placed[], open: Placed | null): Shown {
   const dots = new Map<number, Dot>();
   for (const p of list) { const at = doc.lineAt(p.from).from; if (!p.warning || !dots.has(at)) dots.set(at, p.warning ? QUIET : DOT); }
   return {
     run, list, open,
-    marks: Decoration.set(list.flatMap((p) => (p.from < p.to ? [(p.warning ? SOFT : LINE).range(p.from, p.to)] : [])), true),
     dots: RangeSet.of([...dots].map(([at, dot]) => dot.range(at)), true),
   };
 }
@@ -57,7 +58,7 @@ const tip = (p: Placed, hover: boolean): Tooltip => ({ pos: p.from, ...(hover ? 
 const inside = (p: Placed, at: number) => at >= p.from && at <= p.to;
 
 const field = StateField.define<Shown>({
-  create: () => ({ run: "", list: [], marks: Decoration.none, dots: RangeSet.empty, open: null }),
+  create: () => ({ run: "", list: [], dots: RangeSet.empty, open: null }),
   update(value, tr) {
     let v = value;
     if (tr.docChanged && v.list.length) {
@@ -72,28 +73,41 @@ const field = StateField.define<Shown>({
     for (const e of tr.effects) {
       if (e.is(put)) v = drawn(tr.state.doc, e.value.run, e.value.list, null);
       if (e.is(opened)) v = { ...v, open: e.value };
+      // One card over the text at a time.
+      if (v.open && ((e.is(problemOpened) && e.value) || (e.is(runCard) && e.value !== null))) v = { ...v, open: null };
     }
     return v.open && !inside(v.open, tr.state.selection.main.head) ? { ...v, open: null } : v;
   },
   provide: (f) => [
-    EditorView.decorations.from(f, (v) => v.marks),
+    EditorView.decorations.compute([f, problemsField, runField], (state) => Decoration.set(own(state).flatMap((p) => (p.from < p.to ? [(p.warning ? SOFT : LINE).range(p.from, p.to)] : [])), true)),
     gutterLineClass.from(f, (v) => v.dots),
     showTooltip.from(f, (v) => (v.open ? tip(v.open, false) : null)),
   ],
 });
 const shown = (state: EditorState): Shown | undefined => state.field(field, false);
 
+/** Who else marks the same mistake in the text: Code help, which follows the text and has the repairs, or a run started in the Editor. It is shown there, once. */
+function twinOf(state: EditorState, p: Placed, problems = problemsNow(state).list, runs = runNow(state).list): { problem: Problem } | { run: RunPlaced } | null {
+  const line = state.doc.lineAt(p.from), here = (x: { from: number }) => x.from >= line.from && x.from <= line.to;
+  const problem = problems.find((x) => here(x) && sameMistake({ kind: p.warning ? "warning" : "error", message: p.words, path: p.file }, x, p.column && x.from === p.from));
+  if (problem) return { problem };
+  const run = runs.find((x) => here(x) && x.error.message === p.words);
+  return run ? { run } : null;
+}
+/** The errors only the last run tells of. */
+function own(state: EditorState): readonly Placed[] {
+  const list = shown(state)?.list ?? [], problems = list.length ? problemsNow(state).list : [], runs = list.length ? runNow(state).list : [];
+  return problems.length || runs.length ? list.filter((p) => !twinOf(state, p, problems, runs)) : list;
+}
+
 const extension = (cb: RunCallbacks): Extension => [
   field,
   hoverTooltip((view, pos) => {
     const s = shown(view.state), p = s?.list.find((x) => inside(x, pos));
-    return p && p !== s?.open ? tip(p, true) : null;
+    return p && p !== s?.open && !twinOf(view.state, p) ? tip(p, true) : null;
   }, { hideOnChange: true }),
-  // After the file's own problems (../problems), which take F8 while they have one.
-  keymap.of([
-    { key: "Escape", run: (v) => { if (!shown(v.state)?.open) return false; v.dispatch({ effects: opened.of(null) }); return true; } },
-    { key: "F8", run: () => cb.onStep(1), shift: () => cb.onStep(-1) },
-  ]),
+  // F8 is heard for the whole Editor (useRunErrors.ts): one walk through all there is to look at.
+  keymap.of([{ key: "Escape", run: (v) => { if (!shown(v.state)?.open) return false; v.dispatch({ effects: opened.of(null) }); return true; } }]),
   EditorView.updateListener.of((u) => {
     const was = shown(u.startState), now = shown(u.state);
     if (!was || !now) return;
@@ -116,14 +130,25 @@ export function showRunErrors(view: EditorView, run: { id: string; marks: readon
 export function runPlace(view: EditorView): { open: number | null; after: number | null; before: number | null } | null {
   const s = shown(view.state), head = view.state.selection.main.head;
   if (!s?.list.length) return null;
-  return { open: s.open?.i ?? null, after: s.list.find((p) => p.to >= head)?.i ?? null, before: [...s.list].reverse().find((p) => p.from <= head)?.i ?? null };
+  const { open } = problemsNow(view.state), run = runNow(view.state);
+  // The one that is open may stand in the card of who else found it.
+  const theirs = open || run.open !== null ? s.list.find((p) => { const t = twinOf(view.state, p); return t && ("problem" in t ? t.problem === open : t.run.error.id === run.open); }) : undefined;
+  return { open: (s.open ?? theirs)?.i ?? null, after: s.list.find((p) => p.to >= head)?.i ?? null, before: [...s.list].reverse().find((p) => p.from <= head)?.i ?? null };
 }
 
 /** Go to one and say what it is. False when its line was edited since, or it is not in this file. */
 export function goToRunError(view: EditorView, i: number): boolean {
   const p = shown(view.state)?.list.find((x) => x.i === i);
   if (!p) return false;
-  view.dispatch({ selection: { anchor: p.from }, effects: [opened.of(p), EditorView.scrollIntoView(p.from, { y: "center" })] });
+  const twin = twinOf(view.state, p);
+  if (twin) { if ("problem" in twin) openProblem(view, twin.problem); else openRunError(view, twin.run.error.id); return true; }
+  view.dispatch({ selection: { anchor: p.from }, effects: [problemOpened.of(null), runCard.of(null), opened.of(p), EditorView.scrollIntoView(p.from, { y: "center" })] });
   view.focus();
   return true;
 }
+
+/** What F8 stops at here because of the last run alone. */
+export const lastRunStops = (view: EditorView): { i: number; from: number; open: boolean }[] => own(view.state).filter((p) => !p.pass).map((p) => ({ i: p.i, from: p.from, open: p === shown(view.state)?.open }));
+
+/** The card over the text goes: another file is about to take this one's place. */
+export function closeRunErrors(view: EditorView): void { if (shown(view.state)?.open) view.dispatch({ effects: opened.of(null) }); }

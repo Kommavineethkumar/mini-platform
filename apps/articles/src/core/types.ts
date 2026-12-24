@@ -23,6 +23,19 @@ export type Block =
   | { t: "img"; src: string; alt: string; caption?: string; w?: number; h?: number; pic?: number }
   | { t: "rule" };
 
+/** What a post is when it is something to watch or to hear, not an article (core/playsIn.ts). */
+export interface Plays {
+  kind: "watch" | "hear";
+  /** Where it plays: the page of a video, the file of an episode. An absolute http(s) address, already checked. */
+  url: string;
+  /** How long it is, when its site says so. */
+  seconds?: number;
+  /** Its own picture, or that of the show. A checked address. */
+  picture?: string;
+  episode?: number;
+  season?: number;
+}
+
 export interface Site {
   id: string;
   title: string;
@@ -72,6 +85,8 @@ export interface Post {
   savedId?: string;
   /** What the site says it is about, in the site's own words. */
   topics?: string[];
+  /** Something to watch or to hear: `summary` and its text are then the description or the notes. Absent for an article, and for posts kept by older versions. */
+  plays?: Plays;
   /** The words the person watches for that it mentions (core/chosen.ts): it comes first under New. Never kept, worked out when asked. */
   watched?: string[];
   /** The words that keep it out of New. Empty when its site only sends what the person chose, and this has none of it. Never kept either. */
@@ -116,6 +131,8 @@ export interface SavedPage {
   finishedAt?: number;
   /** Set while the pictures are still being fetched. */
   pending?: true;
+  /** A copy of a post to watch or to hear: what is kept is its description and its picture. */
+  plays?: Plays;
   /** Articles kept it by itself, for a site that is ready offline. It is not under Saved, and goes after LIMITS.autoDays. */
   auto?: true;
 }
@@ -131,6 +148,8 @@ export interface FeedPreview {
   title: string;
   perWeek?: number;
   latest: { title: string; at?: number; url: string }[];
+  /** Most of its posts are videos, or episodes to hear. */
+  plays?: Plays["kind"];
   /** The id of the site when it is followed already. */
   following?: string;
 }
@@ -159,6 +178,8 @@ export interface Found {
   by?: string;
   /** Its site sent only its first lines. */
   short?: true;
+  /** It is something to watch or to hear. */
+  plays?: Plays["kind"];
 }
 /** Where a search goes on. Handed back as it came. */
 export interface SearchMore { packs: string[]; texts: string[]; read: [string, number][]; shown: number }
@@ -217,7 +238,7 @@ export const KEYS = {
 
 export interface Actions {
   /** Finds the feeds behind an address: the address itself, or the ones its page names. Reads the site, changes nothing. */
-  "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string } };
+  "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string; /** The page behind the address cannot be read at all, so it cannot be saved either. */ closed?: true } };
   /** `quiet`: one of many at once, so at most its newest post goes under New, and only when it is from the last two days. */
   "articles.site.follow.v1": { input: { feed: string; home?: string; title?: string; quiet?: boolean }; output: { site: Site; undo?: unknown } };
   "articles.site.unfollow.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };

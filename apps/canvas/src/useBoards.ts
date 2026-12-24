@@ -50,6 +50,8 @@ export interface BoardsApi {
   sidebar(): Sidebar | undefined;
   /** The name of the board on screen; null on the shared one. */
   title: string | null;
+  /** The person has boards of their own besides the shared one. */
+  several: boolean;
   /** The name can be changed here: always the person's own, a team board's by those who may edit and while it is on the list. */
   canRename: boolean;
   /** The name of the board on screen is asked for: it was just made, or the sidebar's Rename… was pressed. */
@@ -249,7 +251,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
         on: (command, fn) => { handlers.current.set(command, fn); return () => { handlers.current.delete(command); }; },
       };
     },
-    title, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
+    title, several: boards.boards.length > 0, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
     open: (board) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board })); },
     canRename: !isTeamBoard(copyBoard) || (!!theirs && !theirs.gone && team.canWrite),
     ...(real() && team.team && team.canWrite ? { createForTeam: () => askNew(true) } : {}),

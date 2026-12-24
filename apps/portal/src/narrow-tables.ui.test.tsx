@@ -37,8 +37,9 @@ const show = async (Page: ComponentType, label: string) => {
 
 it("keeps a device, its state and Revoke, with the owner and the OS under its name", async () => {
   await show(Devices, "Devices");
-  expect(heads("Devices")).toEqual(["Device", "Status", "Actions"]);
+  expect(heads("Devices")).toEqual(["Device"]);
   expect(table("Devices")?.textContent).toContain("Ben Ode · macOS · seen");
+  expect(table("Devices")?.textContent).toContain("Approved");
   expect(table("Devices")?.textContent).toContain("Revoke");
   // The way to its entries in Activity is in the row's menu.
   await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="More for Studio laptop"]')?.click(); });
@@ -46,10 +47,11 @@ it("keeps a device, its state and Revoke, with the owner and the OS under its na
   expect(world.go).toHaveBeenCalledWith("audit", { action: "device", target: "d1", range: "all" });
 });
 
-it("keeps every column where there is room", async () => {
+it("keeps every fact about a device where there is room, with the OS and version under its name", async () => {
   world.width = 1000;
   await show(Devices, "Devices");
-  expect(heads("Devices")).toEqual(["Device", "Owner", "OS", "Mini", "Status", "Last seen", "Audit log", "Actions"]);
+  expect(heads("Devices")).toEqual(["Device", "Owner", "Status", "Last seen", "Actions"]);
+  for (const fact of ["Studio laptop", "macOS · Mini 1.8.2", "Ben Ode", "Approved", "2 h ago", "See audit", "Revoke"]) expect(table("Devices")?.textContent).toContain(fact);
 });
 
 it("keeps the person and Offboard, and says who takes over under a name that is leaving", async () => {

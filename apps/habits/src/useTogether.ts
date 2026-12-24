@@ -4,7 +4,8 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, mondayOf, parseDate } from "./days";
-import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
+import { type Change, changeOf, seenNext } from "./changed";
+import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Links, type Member, type Op, type Person, newsOf, ROOM, type Row, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
 import { type In, inId, type Meet, meetId, type Suggested } from "./meet";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
@@ -13,7 +14,7 @@ import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
 
-type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In;
+type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In | Row;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 
@@ -26,7 +27,9 @@ export interface Together {
   ready: boolean;
   groups: Group[];
   /** What the person's own habit is kept together as, by the habit's id. */
-  of: Map<string, { link: Link; group: Group | undefined }>;
+  of: Map<string, { link: Link; group: Group | undefined; /** Who shared it does it another way now, and the person has not said what theirs should be. */ changed?: Change }>;
+  /** The person knows the shared habit as `habit` now: nothing is said about it until it changes again. */
+  saw: (link: Link, habit: SharedHabit | undefined) => Promise<void>;
   /** The habit of the person's own behind a shared one. */
   habitOf: (id: string) => string | undefined;
   /** The workspace cannot be reached, so what is shown, and what others see, may be behind. */
@@ -53,6 +56,10 @@ export interface Together {
 }
 
 const placeName = (team: CollabScope) => cleanPerson(team.label.project ?? team.label.workspace);
+
+/** What the person knows the shared habit as. */
+const known = (l: Links, place: string, id: string, habit: SharedHabit | undefined): Links =>
+  ({ ...l, list: l.list.map(({ seen, ...x }) => (x.place === place && x.id === id ? { ...x, ...(habit ? { seen: habit } : {}) } : { ...x, ...(seen ? { seen } : {}) })) });
 
 /** Undefined in a personal workspace, for someone whose access was removed, and until what is kept here has been read. */
 export function useTogether(lists: Lists | null): Together | undefined {
@@ -93,6 +100,13 @@ export function useTogether(lists: Lists | null): Together | undefined {
     room.batch(ops).then(() => setUnsent(false), () => { refused.current = asked; setUnsent(true); }).finally(() => { writing.current = false; setWrote((n) => n + 1); });
   }, [room, rs.entries, rs.status, rs.readOnly, links, lists, me, name, place, retry, wrote, counts]);
 
+  // A habit joined just now, or changed here to what the others have, is known as it is.
+  useEffect(() => {
+    if (!links || !lists || !place || room?.scope.key !== place || rs.status !== "live") return;
+    const next = links.list.flatMap((l) => { const g = l.place === place ? all.find((x) => x.id === l.id) : undefined, own = lists.habits.find((h) => h.id === l.habit); return g && own && seenNext(l, own, g.habit) ? [[l.id, g.habit] as const] : []; });
+    if (next.length) void kept.change((l) => next.reduce((was, [id, habit]) => known(was, place, id, habit), l)).catch(() => { /* tried again with the next change */ });
+  }, [all, links, lists, place, rs.status]);
+
   if (!team || !place || !links || rs.status === "access-removed") return undefined;
   const here = links.list.filter((l) => l.place === place);
   /** What two people set at the same moment does not pass for both: the entry has to be as it was read. */
@@ -103,7 +117,11 @@ export function useTogether(lists: Lists | null): Together | undefined {
     mayKeep: !!me && (room ? !rs.readOnly : team.capabilities.canWrite),
     ready: unopened || (!!room && rs.status !== "loading"),
     groups: all,
-    of: new Map(here.map((link) => [link.habit, { link, group: all.find((g) => g.id === link.id) }])),
+    of: new Map(here.map((link) => {
+      const group = all.find((g) => g.id === link.id), own = lists?.habits.find((h) => h.id === link.habit);
+      return [link.habit, { link, group, changed: group && own ? changeOf(link, own, group) : undefined }];
+    })),
+    saw: (link, habit) => kept.change((l) => known(l, link.place, link.id, habit)),
     habitOf: (id) => here.find((l) => l.id === id)?.habit,
     behind: (all.length > 0 || here.length > 0) && (unopened || unsent || rs.status === "offline"),
     keep: async (habit, as) => {

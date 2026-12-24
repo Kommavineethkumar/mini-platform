@@ -57,7 +57,7 @@ describe("with the switch off (the default)", () => {
     expect(buttons()).toEqual(["Block", "Allow"]);
     expect(root.querySelector('input[type="checkbox"]')).not.toBeNull();
     expect(root.querySelector(".ask-where")).toBeNull();
-    expect(root.querySelector('[role="alertdialog"]')?.getAttribute("aria-label")).toBe("Permission request");
+    expect(root.querySelector('[role="alertdialog"]')?.getAttribute("aria-label")).toBe("maps.example.com wants to know your location");
     await click("Allow");
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r1", true);
     expect(A.taskAnswers.value).toEqual([]);

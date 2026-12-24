@@ -1,10 +1,11 @@
-// The person's own time blocks for the apps that work with them (the action schedule.blocks.list.v1): Focus, the Board and
-// Check-ins. Pure: the worker reads the rooms and says who asked.
+// The person's own time blocks for the apps that work with them (the action schedule.blocks.list.v1): Focus, the Board, Check-ins
+// and the Dashboard. Pure: the worker reads the rooms and says who asked.
 //
 // An Only me event is private, so this is narrow on purpose. A block is in the answer only when it was set aside for a
 // Board task (its `about` says which, whether Fit my tasks, the River or Board's own "Plan time" made it) or as "Focus time"
 // held from an open stretch, untouched but for its time. A block Fit my tasks made for to-dos in Notes is there for Focus alone,
-// which starts it and can tick them when the person presses for it. Every other Only me event, whatever it is called, is not in the
+// which starts it and can tick them when the person presses for it. The Dashboard's "The week ahead" is told whether Fit my tasks is
+// on, with the lengths the person gave tasks there, so that it offers it only then and invents no length. Every other Only me event, whatever it is called, is not in the
 // answer, and neither is anything from a schedule that others share.
 import type { Actor } from "@mini/types";
 import { boardTaskOf, todosOf } from "./about";
@@ -13,13 +14,18 @@ import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, startOfDay, typ
 import { clean } from "./reminders";
 
 export interface ListedBlock { id: string; title: string; start: number; end: number; day: string; taskId?: string; /** The to-dos in Notes it was made for: their note and their words. */ todos?: { noteId: string; text: string }[] }
-export interface BlockList { blocks: ListedBlock[]; now: number; /** There were more events than were read, so some blocks may be missing. */ incomplete?: true }
+export interface BlockList { blocks: ListedBlock[]; now: number; /** There were more events than were read, so some blocks may be missing. */ incomplete?: true; /** Fit my tasks (Labs) is on. */ fit?: FitKnown }
+/** The lengths the person gave Board tasks in Fit my tasks, in minutes: ids and numbers only. */
+export interface FitKnown { lengths: { task: string; minutes: number }[] }
 
 /** The bundled apps that need it. */
-const READERS: ReadonlySet<string> = new Set(["dev.mini.focus", "dev.mini.teamboard", "dev.mini.checkin"]);
+const READERS: ReadonlySet<string> = new Set(["dev.mini.focus", "dev.mini.teamboard", "dev.mini.checkin", "dev.mini.dashboard"]);
 /** The one that is told of to-dos from Notes, beside the person. */
 const FOCUS_APP = "dev.mini.focus";
 export const mayReadTodos = (actor: Actor): boolean => actor.kind === "user" || (actor.kind === "app" && actor.appId === FOCUS_APP);
+/** The one that is told of Fit my tasks, beside the person. */
+const DASHBOARD_APP = "dev.mini.dashboard";
+export const mayReadFit = (actor: Actor): boolean => actor.kind === "user" || (actor.kind === "app" && actor.appId === DASHBOARD_APP);
 const MAX_DAYS = 31;
 
 const refuse = (code: "forbidden" | "invalid_input", message: string) => Object.assign(new Error(message), { code });
@@ -27,7 +33,7 @@ const refuse = (code: "forbidden" | "invalid_input", message: string) => Object.
 /** Throws unless one of those apps, or the person themselves, is asking. An agent's run never may, whichever app it goes through. */
 export function mayReadBlocks(actor: Actor, task: string | undefined): void {
   const allowed = !task && (actor.kind === "user" || (actor.kind === "app" && READERS.has(actor.appId ?? "")));
-  if (!allowed) throw refuse("forbidden", "Your time blocks are read only by Focus, the Board and Check-ins.");
+  if (!allowed) throw refuse("forbidden", "Your time blocks are read only by Focus, the Board, Check-ins and the Dashboard.");
 }
 
 function rangeOf(input: unknown, now: number): { first: number; last: number } {

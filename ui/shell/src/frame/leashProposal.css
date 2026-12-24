@@ -2,13 +2,15 @@
    these add only the title, the leash beads and the button row. Kit tokens only. */
 .approval-card.leash-proposal::before { background: var(--agent); }
 .lp-tag { font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); }
-.lp-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.lp-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .lp-beads { display: inline-flex; align-items: center; gap: var(--sp-05); vertical-align: middle; }
 .lp-beads i { width: 6px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); }
 .lp-beads i.on { background: var(--agent); }
 .lp-arrow { color: var(--muted); }
 .lp-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .lp-note { flex: 1; min-width: 0; font-size: var(--fs-meta); color: var(--muted); }
+/* A narrow pane (the strip is the container, leashStrip.css): the line has its own row, and the two buttons stay side by side. */
+@container (max-width: 420px) { .lp-note { flex-basis: 100%; } }
 /* The leash glyph in a pane header (frame/PaneLeash.tsx): the beads, and the end date on hover and focus. */
 .pl-glyph { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font-size: var(--fs-meta); cursor: default; }
 .pl-glyph:hover, .pl-glyph:focus-visible { background: var(--agent-wash); color: var(--agent-ink); }

@@ -1,0 +1,17 @@
+/* Lay out a note or table (LayOut.tsx): the field and its list are the command menu's (navigation.css), the papers and the bar those of "Bring both up
+   to date" (copies.css). Here only what a row and the preview add. */
+.canvas-app .lay-out .lay-list { margin: 0; }
+.canvas-app .lay-out .lay-list > .canvas-cmd-row { min-height: 40px; }
+.canvas-app .lay-out .canvas-cmd-label { display: flex; flex-direction: column; }
+.canvas-app .lay-out :is(.lay-name, .lay-first) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .lay-out .lay-first { color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .lay-out .canvas-cmd-recent { flex: none; }
+.canvas-app .lay-out .lay-says { color: var(--muted); }
+.canvas-app .lay-out .lay-says:has(> .sr-only) { position: absolute; }
+.canvas-app .lay-out .lay-wait { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.canvas-app .lay-out .lay-preview { display: flex; flex-direction: column; gap: var(--sp-3); outline: none; }
+.canvas-app .lay-out .lay-stays { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .lay-out .lay-stays:empty { display: none; }
+.canvas-app .lay-out .lay-icon { flex: none; display: grid; place-items: center; color: var(--muted); }
+.canvas-app .lay-out .lay-choices { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.canvas-app .lay-out .lay-choices > div { flex: 1 1 200px; min-width: 0; }

@@ -7,11 +7,12 @@ import { ID } from "@mini/types/discussionIndex";
 import { FAR_MS, STATUS_MAX, cleanStatus, endOn, isOver, parseStatus, statusEntryId, statusValue, type End, type TeamStatus } from "@mini/types/teamStatus";
 import { coded } from "./core";
 import { named, orgPath, placeOf, portal, whereabouts, type Place } from "./team";
+import { coverOf } from "./teamCover";
 import { agentName } from "./teamWrite";
 
 /** What someone says of themselves. `until` absent: until they clear it. */
 export interface Says { text: string; until?: string; via?: string; /** Who looks after their work until then. */ cover?: string }
-export interface StatusSet { text: string; until?: string; /** Who looked after their work and now does not any more. */ coverEnded?: string; workspaces: string[]; notReached?: string[] }
+export interface StatusSet { text: string; until?: string; /** Who looks after their work now. */ cover?: string; /** Who looked after their work and now does not any more. */ coverEnded?: string; workspaces: string[]; notReached?: string[] }
 
 const enc = encodeURIComponent;
 /** Workspaces a status goes to at most, the one in front among them, as in Mini's own form. */
@@ -22,9 +23,10 @@ const statusPath = (at: Place, workspace = at.workspace): string => orgPath(at, 
 const saysOf = (s: TeamStatus): Says => ({ text: s.text, ...(s.until !== undefined ? { until: s.day ?? new Date(s.until).toISOString() } : {}), ...(s.via ? { via: s.via } : {}), ...(s.cover ? { cover: s.cover.name } : {}) });
 
 /** By person, what still counts. */
-export async function statuses(ctx: WorkerCtx, at: Place, now: number): Promise<Map<string, Says>> {
+export const statuses = async (ctx: WorkerCtx, at: Place, now: number): Promise<Map<string, Says>> => new Map((await statusRows(ctx, at, now)).map((s) => [s.who, saysOf(s)]));
+export async function statusRows(ctx: WorkerCtx, at: Place, now: number): Promise<TeamStatus[]> {
   const doc = parseCoreDoc(await portal(ctx, "GET", statusPath(at)));
-  return new Map(doc.entries.map((e) => parseStatus(e, now)).filter((s): s is TeamStatus => s !== null && !isOver(s, now)).map((s) => [s.who, saysOf(s)]));
+  return doc.entries.map((e) => parseStatus(e, now)).filter((s): s is TeamStatus => s !== null && !isOver(s, now));
 }
 
 /** What the person says in the workspace they are in: who covers for them stands in it, and the card did not say that it goes. */
@@ -72,16 +74,20 @@ async function tell(ctx: WorkerCtx, at: Place, op: CoreOp, elsewhere = op): Prom
   return { workspaces: [places?.front ?? "This workspace", ...others.filter((_, i) => went[i]).map((p) => p.name)], ...(missed.length ? { notReached: missed } : {}) };
 }
 
-export async function setStatus(ctx: WorkerCtx, input: { text?: unknown; until?: unknown }): Promise<StatusSet> {
+export async function setStatus(ctx: WorkerCtx, input: { text?: unknown; until?: unknown; cover?: unknown; note?: unknown }): Promise<StatusSet> {
   const now = Date.now(), text = cleanStatus(input.text);
   // The person said yes to these very words.
   if (!text || typeof input.text !== "string" || text !== input.text.trim()) throw coded("invalid_input", `text must be one line of 1 to ${STATUS_MAX} characters, without hidden ones.`);
-  const end = endOf(input.until, now), at = await placeOf(ctx), via = agentName(ctx.actor), said = { text, at: now, ...end, ...(via ? { via } : {}) };
+  const end = endOf(input.until, now);
+  if (input.cover === undefined && input.note !== undefined) throw coded("invalid_input", "note is for whoever covers. Name them in cover.");
+  if (input.cover !== undefined && end.until === undefined) throw coded("invalid_input", "Say until when somebody covers: until must be a day or a time.");
+  const at = await placeOf(ctx), via = agentName(ctx.actor), said = { text, at: now, ...end, ...(via ? { via } : {}) };
   // Other words with the same end leave the cover, as in Mini's own form. It is about this workspace, so the others are not told of it.
-  const was = await mineNow(ctx, at, now).catch(() => null), cover = was?.cover && was.until === end.until ? was.cover : undefined;
+  const [was, asked] = await Promise.all([mineNow(ctx, at, now).catch(() => null), input.cover === undefined ? null : coverOf(ctx, at, input.cover, input.note)]);
+  const cover = asked ?? (was?.cover && was.until === end.until ? was.cover : undefined);
   const op = (s: Parameters<typeof statusValue>[0]): CoreOp => ({ op: "set", id: statusEntryId(at.me.id), value: statusValue(s) });
   const done = await tell(ctx, at, op({ ...said, ...(cover ? { cover } : {}) }), op(said));
-  return { text, ...(was?.cover && !cover ? { coverEnded: was.cover.name } : {}), ...(end.until !== undefined ? { until: end.day ?? new Date(end.until).toISOString() } : {}), ...done };
+  return { text, ...(cover ? { cover: cover.name } : {}), ...(was?.cover && was.cover.id !== cover?.id ? { coverEnded: was.cover.name } : {}), ...(end.until !== undefined ? { until: end.day ?? new Date(end.until).toISOString() } : {}), ...done };
 }
 
 export async function clearStatus(ctx: WorkerCtx): Promise<{ cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] }> {

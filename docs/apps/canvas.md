@@ -81,13 +81,17 @@ A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a
 
 Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, connectors and the cards of a session board in it are left as they are.
 
+### Text size
+
+The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+
 ### Selecting
 
 Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again when you let go; dragging a selected shape with `Shift` moves the whole selection in a straight line instead. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. To pick everything of a kind, right-click one and choose `Select all sticky notes` (or whichever kind it is) behind `More…`; `Select all in this colour` picks every shape and connector in the same colour. Each row is there only while there is more to pick, and the command menu has them as `Select all of the same kind` and `Select all in the same colour`. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -204,7 +208,7 @@ An attached end sits on the middle of one side of the shape (top, right, bottom 
 
 Select a connector to see a handle at each end. Drag a handle to a shape to attach it there, or to empty ground to free it. An end can be moved onto the shape at the other end only if that does not put both ends on one shape.
 
-Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. A double-click on the label edits it. It has the same 4000-character limit as other text.
+Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. With a line between two shapes selected the arrow keys slide its label too, by 1 canvas unit or by 10 with `Shift`, and `Put label in the middle` in the right-click menu (behind `More…`) puts it back. A double-click on the label edits it. It has the same 4000-character limit as other text.
 
 The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
 
@@ -311,7 +315,7 @@ The top three items choose the scope, which is the set of shapes that go into th
 
 If you do not pick a scope, the menu uses `Selection` when something is selected and `Whole board` otherwise. The choice is forgotten each time the menu is opened.
 
-Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to the three picture actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
+Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept on this device and applies to the three picture actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
 
 ### Choosing what to do with it
 
@@ -322,7 +326,13 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 | `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
 
-`Save to Notes` opens Notes' sheet with the words of what you chose as one Markdown note, and nothing is saved until you press Save there. Frames are headings, stickies and shapes are bullets, text boxes are paragraphs, and a passage with a source is a quote. Under anything that came from somewhere is one line that says where (`> — Source: [Title](address) · via Browser`), as Notes writes it. The note is named for the frame, for the text that heads the selection, or for the board. Shapes with no words are left out, and a board too long for one note says how many notes did not fit. Without a selection the command menu's `Save to Notes` takes the whole board. (`Put in Notes`, a Labs button, is something else: the same sticky living in both apps.)
+`Write up as a note…` turns what you chose into a note, which you look over first. The dialog has the title, the parts of the board with a tick and two arrows each (leave one out, change the order), and a preview. `Make the note` makes it and opens it beside the board; `Add to a note…` opens Notes' sheet, where you pick the note. In a team's workspace the first button is `Continue in Notes`, because there the sheet asks whether the note is yours or the team's. The board is only read, so this is there on a view-only board too. Without a selection the command menu's `Write up as a note…` takes the whole board. (`Put in Notes`, a Labs button, is something else: the same sticky living in both apps.)
+
+- Frames are headings, read in rows from the left, or column by column when the columns stand further apart than what is in them (`src/readingFlow.ts`). A frame in a frame is a smaller heading. What stands outside the frames comes first; a short text box right above other shapes heads a part of its own.
+- A sticky or shape is a list item, with its own bullets and `[x]` ticks, and votes that show on the board behind its words. A text box is a paragraph, a mind map a list with levels, a link's card the link. A passage is a quote with one line under it that says where it is from (`> — Source: [Title](address) · via Browser`), as Notes writes it.
+- An arrow is a line `A → B`, only when both ends have words and both are in the note. A line with no head is left out.
+- Shapes with no words are counted in the dialog, and shapes hidden in Layers are left out. A board too long for one note says how many notes did not fit.
+- The note is named for the board when you named it, else for the one frame, or the text that heads what you chose. Under it Notes shows `From Canvas: <board>`, which opens the board at those shapes (kept on this device, beside the note).
 
 The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
@@ -383,7 +393,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Look back`, `Add layout: Flow chart`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Make an app from this`, `Start a session about this`, `Ask the Agent about this`, `Send to…` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
-| `Save to Notes` | The board has shapes (not while presenting). |
+| `Write up as a note…` | The board has shapes (not while presenting). |
 | `Open where this came from` | One shape is selected and it came from somewhere. |
 | `Forget where this came from` | The same, and you can edit. |
 | `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
@@ -435,7 +445,7 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   again.`; an app that is not installed or is turned off is said in words.
 - `Send to…` (in `More`, after those, and in the command menu) sends the selection's words, one list item each and a heading per frame,
   to an app picked in Mini's chooser; for one link's card, it sends the page. The words go without their source lines, since the other
-  app may make something of each line: `Save to Notes` and `Ask the Agent about this` carry the sources. It leads back to the shapes.
+  app may make something of each line: `Write up as a note…` and `Ask the Agent about this` carry the sources. It leads back to the shapes.
 - `Put on a board` from any other app (its `Send to…`, words or a page): words land as a heading, `From Notes · <day>` in the quiet ink
   under it, a sticky note per list item or paragraph, a text box per long paragraph, and a frame per heading inside them (at most 8
   frames and 100 notes and boxes; the notice says how many more did not fit). A page lands as the card a pasted link makes, with its
@@ -444,7 +454,8 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   see, nothing lands until `Put on this board` is pressed in that notice.
 - `Ask the Agent about this`, under those two, opens the Agent beside the board with the selection attached: its words as an
   outline, and up to five of the places they came from, each with its source, so the Agent can open and cite them. Nothing is
-  asked until you write your question.
+  asked until you write your question. When a shape came from a page, a PDF or a note, the answer rests on the selection alone: each
+  source says whether the Agent has its whole text or only the quote, and `Put on the board` under the answer puts it here as notes.
 - The Browser, the Reader, Notes and the Agent put notes on a board the same way Creative and Builder do (next), and each note
   keeps where it came from. The heading's line reads `From Browser · 24 December 2026`.
 - `Put on a board` in Creative (a session's lanes and cards) or Builder (an app's name, first ask, headings, buttons and fields)
@@ -594,7 +605,7 @@ Mini reads no other part from a Canvas link: any other name is refused. A link l
 
 ### When something is missing or refused
 
-If the shapes in the link have been deleted, the Canvas opens as usual and shows `That link's target was deleted. The board is open as usual.` If only some are gone, it goes to the rest and says `One linked shape was deleted.` or `<number> linked shapes were deleted.`
+If the shapes in the link have been deleted, the Canvas opens as usual and shows `What you opened was deleted from this board. The board is open as usual.` If only some are gone, it goes to the rest and says `One linked shape was deleted.` or `<number> linked shapes were deleted.`
 
 If Mini cannot use the pasted text, the row at the top of the palette says why, with the line `From a link. Nothing opens.`, and choosing it says `Nothing opens from that link.` These are the reasons:
 
@@ -1403,6 +1414,42 @@ When it is on, each slide (a top-level frame, as presenting uses them) can carry
 - `Copy speaker notes` copies the whole talk in slide order: each slide's number and name, then its notes. Slides without notes are listed by name.
 - On a board you can only view, the notes are shown but not changed. Notes stay on the board when the switch is turned off, and copies of a frame keep them.
 
+## Boards as notes, tables and files
+
+Boards as notes, tables and files is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Boards as notes, tables and files`; the Canvas also lists it under its own settings as `Labs: Boards as notes, tables and files`.
+
+When it is on, a frame or a whole board can become a note in Notes, a table in your files, or both, and stay in step with them both ways. It can also be kept as a picture or slides.
+
+- Select a frame, open `Export` and choose `Keep as a note`; with nothing selected, or with `Whole board` picked, the note is of the whole board. The command menu has it too. The note is made at once: the frame's name is its title, stickies and shapes are a list, text boxes are paragraphs, passages are quotes with their source. When there is a note already, the row reads `Open its note`. A selection of other shapes keeps `Save to Notes`.
+- The other way round, open `More`, then `More…`, and choose `Lay out a note or table…` (also in the command menu). Search your notes and tables or pick one of the newest, and read what would come before anything is added. A note becomes one frame with its name, in it a frame for each heading and a sticky note for each line. Long texts, tables, code and pictures stay in the note, and so do ticks. `Put on the board` adds it to the right of what is there as one step of Undo, and the note and its frame are kept in step from then on. From two headings on you can lay out just one of them. At most 150 sticky notes and 40 headings go on at once. A note that is on the board already is shown there instead. You need to be able to change the board.
+- `In Notes` stands under the frame's bottom-left corner. When the two differ it counts: `In Notes · 3 changes`. The whole board has no corner, so its changes are told in one quiet line at the bottom of the board, with `See them`.
+- Press the mark to read when both were last the same, open the note, see the changes, or choose `Stop keeping in step`, which leaves the note in Notes. If the note was deleted or is in Trash, it says so and offers a new one.
+- `See the changes` opens `Bring both up to date`: what comes to the board and what goes to the note, line by line, each with a tick. Something that is gone from one side is not ticked and says what ticking it does. A line changed on both sides asks whose words to keep, and stays as it is on both until you choose. `Bring up to date` does what is ticked, and `Undo` in the notice takes it back on both sides.
+- Write in the note as you like. Only the words of the lines you chose are changed there; ticks, bold words, tables, code and everything else you wrote stay as they are. A paragraph you add is offered as a sticky note in its frame; a long one is offered without a tick.
+- On a board you can only view, the note can be brought up to date and the board cannot. On a board other people can open, the sheet says that everyone will see the words before they go there. Which note a frame became is kept on this device only, and nobody else on the board sees the mark.
+
+`Keep as a table`, beside `Keep as a note`, makes a CSV file in your workspace folder and works the same way: the mark reads `In Tables`, and `In Notes and Tables` for a frame that is both.
+
+- Each sticky note, shape or text box is a row: `Group` is the frame it stands in, `Note` its words. When most of the notes have further lines such as `Owner: Ann` or `Due: Friday`, those become columns of their own.
+- `Open the table` shows the file in Tables; it opens in any spreadsheet too. Change cells, add rows, sort it, rename a heading or add columns of your own. What you change in the columns that came from the board is offered to the board; your own columns stay in the file.
+- Only the cells and rows you choose are changed in the file. Ticking a row that is gone from the board removes the whole row, your own columns in it too, so it is never ticked for you.
+- The table is known by its place in the folder. If it was moved, renamed or deleted, the mark reads `Table not found` and its panel offers a new one. If the column with the words was taken away, or the file has grown past 2,000 rows or 900 KB, the panel says so and changes nothing.
+- `Lay out a note or table…` takes a CSV file you have already. Each row becomes a sticky note, and the values of one column, such as `Status`, become frames. `Words from` and `Frames from` are filled in and can be changed; up to four other columns stand under the words, such as `Owner: Ann`. Move a sticky note to another frame and bring both up to date, and its `Status` in the file changes; change it in the file, and the sticky note moves. At most 150 rows go on at once, and the rest stay in the table. For an Excel file, save it as CSV in Tables first.
+- Words that a spreadsheet would work out, such as `=1+1`, have an apostrophe in front in the file, so they stay words.
+- Canvas makes, reads and changes the table through Files. Which file a frame became is kept on this device only.
+
+You can also start from the other side.
+
+- An open note in Notes says `On the board Launch plan` in the bar under it; press it to go to the frame. In Tables the same line is in the menu of the file's name. With more than one board, Notes reads `On 2 boards` and lists them.
+- `Lay out on a board…` is in the `More` menu of a note, of a CSV file in Tables, and of a CSV file open in Files. Canvas opens and shows what would come; nothing goes on the board before you press `Put on the board`. When there is a board already, the row reads `Open its board`. In Notes it takes the place of `Put on a board` while the switch is on. An Excel file has no such row.
+- Canvas uses the board that is open in it, and names it there when you have more than one. A team's notes have none of this: only notes of your own.
+
+`Save to Files…` in the `Export` menu keeps the board, a frame or the selected shapes as a picture or as PowerPoint slides in your workspace, in the `Pictures` or `Presentations` folder.
+
+- Give it a name and press `Save to Files`. Open it again later and it says whether the file is up to date; `Update the file` brings the same file up to date, and `Save as a new file` makes another beside it.
+- A file you changed, moved, renamed or deleted since is never written over; you can save a new one. A selection is not remembered, so it makes a new file each time.
+
+With the switch on the `Export` menu is shorter. `Download SVG`, `Copy as PNG`, `Copy as text`, `Copy as Mermaid` and `Transparent background` are behind `More…`, shown in the same menu. `Transparent background` stays in sight while it is on.
 ## Cards from your other apps
 
 Cards from your other apps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Cards from your other apps`; the Canvas also lists it under its own settings as `Labs: Cards from your other apps`.
@@ -1656,7 +1703,7 @@ These keys apply while the focus is in the text box of the panel or dialog. In e
 | `F2` on a row of `Layers` | Type its name. |
 | `Alt+Up` / `Alt+Down` on a row of `Layers` | Move the shape one place, into a frame it comes to and out at its end. With several selected, all of them. |
 | Drag a row of `Layers` | Move the shape there. `Escape` leaves it where it was. |
-| The lock on a row of `Layers` | Lock the shape in place, or unlock it. A press, a selection rectangle and `Mod+A` pass a locked shape by; it can still be selected from its row. `Delete`, the arrow keys and the other keys that change a selection leave it as it is, and a line says how many stayed (`2 locked shapes stayed.`). What a locked frame holds can still be moved. |
+| The lock on a row of `Layers` | Lock the shape in place, or unlock it. A press, a selection rectangle and `Mod+A` pass a locked shape by; it can still be selected from its row. `Delete`, the arrow keys and the other keys that change a selection leave it as it is, and a line says how many stayed (`2 locked shapes stayed.`). What a locked frame holds can still be moved. `Change shape…`, `Text size…`, the colours and a pasted look pass a locked shape by too. A selected locked shape has a small lock on its outline in place of the handles. Deleting a frame leaves the locked shapes in it on the board, where they were. |
 | The eye on a row of `Layers` | Hide the shape, or show it. A hidden shape is not drawn, exported or presented, and neither is what it holds or a line joined to it. |
 
 `Tab` stops once in the `Layers` list, on the row you were last on. The other board keys in the Board table above also work while the focus is there; its arrow keys go from row to row and move no shape. `Inspect` is behind the Labs setting `Labs: Review round`.
@@ -1764,7 +1811,11 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
-| Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
+| Write up as a note | `apps/canvas/src/writeUp.ts`, `readingFlow.ts`, `WriteUpDialog.tsx` |
+| Ask the Agent about this | `apps/canvas/src/boardWords.ts`, `askSources.ts` |
+| The same note put on the board again | `apps/canvas/src/againNote.ts` |
+| Boards as notes and tables, kept in step, and a note or table laid out | `apps/canvas/src/useCopies.tsx`, `useLayOut.tsx`, `LayOut.tsx`, `layList.ts`, `laySource.ts`, `layPlan.ts`, `noteToBoard.ts`, `tableToBoard.ts`, `noteList.ts`, `tableList.ts`, `CopyMark.tsx`, `CopySheet.tsx`, `inStep.ts`, `copyNote.ts`, `copyBoard.ts`, `copyTable.ts`, `copies.ts`, `copyWay.ts`, `notesLink.ts`, `tableLink.ts` |
+| Save to Files | `apps/canvas/src/useSaveToFiles.tsx`, `SaveToFiles.tsx`, `saveFiles.ts`, `apps/files/src/made/` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

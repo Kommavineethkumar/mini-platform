@@ -12,7 +12,7 @@ import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
-import { LINE } from "./textLayout";
+import { LINE, textPx } from "./textLayout";
 import type { PresentState } from "./slides";
 import { snapModeFor, type createSnapper } from "./snap";
 import { sproutAt, sproutFor } from "./sprout";
@@ -512,8 +512,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const mindOps = s && mind.text(id, text);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
       else if (isKnown(s)) {
+        const px = isBox(s) ? textPx(s) : TEXT_SIZE;
         // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
-        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
+        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
         const saveText = (patch: { text: string; h?: number; labelAt?: number | undefined }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
@@ -526,7 +527,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
           if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text, ...label });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
+        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * px * LINE) + 8, tall()) }, fresh.current === id);
       }
     }
   };

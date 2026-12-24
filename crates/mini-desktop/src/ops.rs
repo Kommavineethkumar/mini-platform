@@ -178,7 +178,8 @@ pub enum Op {
     Navigate { id: String, url: String },
     /// `radius`: bottom-corner radius of the page in shell CSS px (0 = square; macOS only, ignored elsewhere).
     SetBounds { id: String, bounds: Bounds, radius: f64 },
-    Show { id: String },
+    /// `front`: above the window's other pages too (a live piece over the page it lies on).
+    Show { id: String, front: bool },
     Hide { id: String },
     Back { id: String },
     Forward { id: String },
@@ -277,7 +278,7 @@ impl Op {
                 bounds: Bounds::parse(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?,
                 radius: page_radius(args)?,
             }),
-            "show" => Ok(Op::Show { id: id_of(args)? }),
+            "show" => Ok(Op::Show { id: id_of(args)?, front: args.get("front").and_then(Value::as_bool).unwrap_or(false) }),
             "hide" => Ok(Op::Hide { id: id_of(args)? }),
             "back" => Ok(Op::Back { id: id_of(args)? }),
             "forward" => Ok(Op::Forward { id: id_of(args)? }),
@@ -384,7 +385,7 @@ impl Op {
             | Op::SetMuted { id, .. }
             | Op::SetBlocked { id, .. }
             | Op::SetBounds { id, .. }
-            | Op::Show { id }
+            | Op::Show { id, .. }
             | Op::Hide { id }
             | Op::Back { id }
             | Op::Forward { id }

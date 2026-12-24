@@ -189,22 +189,22 @@ function CrewStrip({ crew }: { crew: CrewLine }) {
 function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
   const runId = latestRunId(s.conv?.items);
   const run = runId ? s.runs[runId] : undefined;
-  const end = endLine(run);
+  const end = endLine(run, s.foreignStop);
   const [fresh, setFresh] = useState<string | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!end || end.kind === "failed" || watched.current !== end.runId) return;
+    if (!end || end.kind === "failed" || end.kind === "stopped" || watched.current !== end.runId) return;
     watched.current = undefined;
     setFresh(end.runId);
     const t = setTimeout(() => setFresh(undefined), AFTERWORD_MS);
     return () => clearTimeout(t);
   }, [end?.runId, end?.kind]);
   if (!end || dismissed === end.runId) return null;
-  if (end.kind === "failed") {
+  if (end.kind === "failed" || end.kind === "stopped") {
     return (
       <section class="ag-shade-now ended" role="status" aria-label={end.text}>
-        <Icon name="warn" size={14} color="var(--warn-ink)" />
+        <Icon name={end.kind === "stopped" ? "stop" : "warn"} size={14} color={end.kind === "stopped" ? "var(--muted)" : "var(--warn-ink)"} />
         <span class="ag-shade-t" title={end.text}>{end.text}</span>
         <span style={{ flex: 1 }} />
         {end.retry && (

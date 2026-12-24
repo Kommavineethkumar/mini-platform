@@ -8,7 +8,7 @@ import { alsoIn, blank, boxFor, fieldLabel, leftItems, putIn, takeBack, type Cho
 
 /** Three choices to a row, so a longer list would push the form out of sight. */
 const FOLD = 3;
-const CHOICES: readonly { value: Choice; label: string }[] = [{ value: "done", label: "Done" }, { value: "keep", label: "Still going" }, { value: "drop", label: "Drop" }];
+const CHOICES: readonly { value: Choice; label: string; blocker?: string }[] = [{ value: "done", label: "Done", blocker: "Solved" }, { value: "keep", label: "Still going", blocker: "Still there" }, { value: "drop", label: "Drop" }];
 
 interface Input {
   on: boolean; last: LastOwn; form: Draft;
@@ -84,8 +84,10 @@ export function LeftOffCard({ view }: { view: LeftOffView }) {
               {item.more.length > 0 && <span class="muted lab-small lab-more">{item.more.join("\n")}</span>}
               {held && <span class="muted lab-small">{outcome(item, held)}{also.length > 0 && ` This line is also in ${also.map(f => fieldLabel[f]).join(" and ")}.`}</span>}
             </div>
-            <div class="leftoff-choices">{CHOICES.map(c =>
-              <Button key={c.value} size="sm" label={`${c.label}: ${item.text}`} pressed={held?.choice === c.value} onClick={() => setSaid(view.choose(item, c.value))}>{c.label}</Button>)}
+            <div class="leftoff-choices">{CHOICES.map(c => {
+              const label = (from === "blockers" && c.blocker) || c.label;
+              return <Button key={c.value} size="sm" label={`${label}: ${item.text}`} pressed={held?.choice === c.value} onClick={() => setSaid(view.choose(item, c.value))}>{label}</Button>;
+            })}
             </div>
           </li>;
         })}</ul>

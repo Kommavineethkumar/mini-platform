@@ -119,7 +119,8 @@ describe("off", () => {
     const asked = vi.spyOn(synth, "getVoices");
     await press(byLabel("More"));
     const before = items().map((e) => e.textContent);
-    expect(before.join("|")).not.toMatch(/aloud/i);
+    // The one row that is there hands the words to Voice (#1585) and has nothing to do with this switch.
+    expect(before.filter((words) => /aloud/i.test(words ?? ""))).toEqual(["Read aloud from the start"]);
     await set({ labsReadAloud: "true" });
     expect(items().map((e) => e.textContent)).toEqual(before);
     expect(bar()).toBeNull();
