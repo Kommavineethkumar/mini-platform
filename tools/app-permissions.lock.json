@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -167,7 +167,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -189,7 +189,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -198,6 +198,12 @@
       },
       "host.fs": {
         "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "host.git": {
+        "mode": "r",
         "roots": [
           "${workspace}"
         ]
@@ -437,8 +443,14 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
+      "host.fs": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
       "host.pty": {},
       "model": {},
       "shell.sidebar": {
