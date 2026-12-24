@@ -1,0 +1,59 @@
+// The words of Office files and plain texts read as an app's worker reads them: no DOMParser, no DecompressionStream, no Blob.
+import { inflateRawSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { book, deck, office, shape, word } from "../../../apps/files/test/office-files";
+import { headKind, OFFICE_ERRORS, officeWords, plainWords } from "./headless";
+import { xmlRoot } from "./xml";
+
+const inflate = (data: Uint8Array, most: number) => new Uint8Array(inflateRawSync(data, { maxOutputLength: most }));
+const read = (name: string, parts: Record<string, string>, most = 40_000) => officeWords(name, office(parts), most, inflate);
+beforeEach(() => { for (const g of ["DOMParser", "DecompressionStream", "ReadableStream", "Blob"]) vi.stubGlobal(g, undefined); });
+afterEach(() => { vi.unstubAllGlobals(); });
+const p = (t: string) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+
+describe("Office files", () => {
+  it("Word, Excel and PowerPoint give their words", async () => {
+    const w = await read("a.docx", word(p("Acme &amp; S&#246;hne") + p("Total due £120.00")));
+    expect(w).toMatchObject({ kind: "word", cut: false }); expect(w.text).toContain("Acme & Söhne\n"); expect(w.text).toContain("Total due £120.00");
+    const s = await read("a.xlsx", book([{ name: "Bills", rows: '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>12.5</v></c></row>' }], { shared: ["<si><t>Paper</t></si>"] }));
+    expect(s.kind).toBe("sheet"); expect(s.text).toMatch(/Bills[\s\S]*Paper[\s\S]*12\.5/);
+    const d = await read("a.pptx", deck([{ shapes: shape("title", ["Plans"]) + shape("body", ["One", "Two"]) }]));
+    expect(d.kind).toBe("slides"); expect(d.text).toMatch(/Plans[\s\S]*One[\s\S]*Two/);
+  });
+  it("a long one is cut, and says so apart from its words", async () => {
+    const r = await read("a.docx", word(Array.from({ length: 300 }, (_, i) => p(`Line ${i} of it`)).join("")), 500);
+    expect(r.cut).toBe(true); expect(r.text.length).toBeLessThanOrEqual(520); expect(r.text).not.toContain("[cut");
+  });
+  it("a damaged one, an older one and one that unpacks to too much fail in words", async () => {
+    const good = office(word(p("x")));
+    const why = (b: Uint8Array) => officeWords("a.docx", b, 1000, inflate).then(() => "read", (e: Error) => e.message);
+    expect(Object.values(OFFICE_ERRORS)).toContain(await why(good.slice(0, 80)));
+    expect(Object.values(OFFICE_ERRORS)).toContain(await why(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3, 4])));
+    expect(Object.values(OFFICE_ERRORS)).toContain(await why(office(word(p("a".repeat(20_000_000))))));
+  });
+});
+
+describe("XML without a browser", () => {
+  const tree = (s: string) => xmlRoot(s, 1000, () => {});
+  it("reads elements, attributes, entities and CDATA, and past comments", () => {
+    const r = tree('<?xml version="1.0"?><!-- <x> --><a b="1 &lt; 2"><c>x &amp; <![CDATA[<y>]]></c><d/></a>');
+    expect(r?.attributes).toEqual([{ name: "b", value: "1 < 2" }]); expect(r?.textContent).toBe("x & <y>");
+  });
+  it("what is no XML is nothing, and one that is cut off or made of entities does not hang", () => {
+    expect(tree("hello")).toBeNull();
+    const at = Date.now();
+    for (const s of ["<a".repeat(50_000), "<a>".repeat(50_000), `<a ${'b="'.repeat(50_000)}`, "<!--".repeat(50_000), "&".repeat(100_000), '<!DOCTYPE l [<!ENTITY a "&b;&b;">]><l>&a;</l>']) tree(s);
+    expect(Date.now() - at).toBeLessThan(2000);
+  });
+});
+
+describe("plain texts", () => {
+  it("by their bytes: UTF-8, UTF-16 with its mark, and the old Windows letters", () => {
+    expect(plainWords(Buffer.from("Grüße"), true, 99)).toEqual({ kind: "text", text: "Grüße", cut: false });
+    expect(plainWords(Buffer.from("\ufeffHi €", "utf16le"), true, 99)?.text).toBe("Hi €");
+    expect(plainWords(Uint8Array.from([0x47, 0x72, 0xfc, 0xdf, 0x65, 0x20, 0x80]), true, 99)?.text).toBe("Grüße €");
+    expect(plainWords(Uint8Array.from([0, 1, 2, 3, 0, 255, 0, 9]), true, 99)).toBeNull();
+  });
+  it("cut at the limit, never through a letter", () => { expect(plainWords(Buffer.from("ab😀"), true, 3)).toEqual({ kind: "text", text: "ab", cut: true }); });
+  it("the start says what a file is", () => { expect([headKind(Buffer.from("%PDF-1.7")), headKind(Buffer.from("PK\u0003\u0004")), headKind(Buffer.from("hi"))]).toEqual(["pdf", "office", "text"]); });
+});
