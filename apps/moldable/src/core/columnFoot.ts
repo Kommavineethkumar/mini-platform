@@ -1,8 +1,8 @@
 // The line under a table sorted by a column of numbers: what the rows found add up to, their average, and the ends. Pure.
 import { isId } from "./columns";
+import { numberInFull as said } from "./lineScale";
 import { str } from "./views";
 
-const said = (n: number): string => Number(n.toPrecision(12)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 const averageSaid = (n: number): string => (Math.abs(n) >= 1 ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : said(Number(n.toPrecision(3))));
 
 /**
