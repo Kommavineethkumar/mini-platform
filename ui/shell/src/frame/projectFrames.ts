@@ -6,30 +6,50 @@
 // Beside that, the Browser hears the ids of its own tabs that are in any project (`labs.projectPages`), so what it keeps of a page that
 // closes is there when the project is opened again. Ids it made itself, with no name, address or project, and nothing it shows: so
 // they are said while presenting too, when a tab closes like at any other time.
+// Files hears one thing more: the folder the project's work is in, when that is inside the workspace's own (`projectFolder`).
 // The Agent is not told: it looks names up when it needs them (frame/projectNamesFrames.ts, D158).
 import { effect } from "@preact/signals";
 import { labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
-import type { Project } from "../state/projects";
-import { projectColor, teamId } from "../state/projects";
+import { FILES_APP, projectColor, type Project, teamId } from "../state/projects";
 import { currentProject, onlyYou, projects } from "../state/projectsStore";
+import { activeWorkspaceId, contexts } from "../state/store";
 import { allFrames, onFrameReady, post, type FrameCtx } from "./bridge";
 import { BROWSER_APP } from "./premendedPortal";
+import { wireProjectMoves } from "./projectMoves";
 
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
 export const PROJECT_COMMAND = "labs.project";
-const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader"]);
+const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", FILES_APP]);
 
 /** The project's lasting id: a team's project keeps the team's own, before and after the person puts the first thing in it. */
 export const projectKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
 
-/** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. */
-export function projectWord(p: Project | null, appId: string): Record<string, unknown> {
+const slashes = (path: string) => path.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+/**
+ * An environment's folder as a path in the workspace, or "": a full path only when the workspace's folder is known and holds it, so no
+ * app hears where anything else is on this computer. Files looks at the rest (`..`, folders it never opens) with its own rules.
+ */
+export function projectFolder(folder: string | undefined, workspaceFolder: string | undefined): string {
+  const f = slashes(folder ?? ""), root = slashes(workspaceFolder ?? "");
+  if (!/^(?:\/|~|[a-z]:)/i.test(folder?.trim() ?? "")) return f === "." ? "" : f;
+  return root && f.startsWith(`${root}/`) ? f.slice(root.length + 1) : "";
+}
+/** The folder the active workspace has on this computer, when the host said it. */
+function workspaceFolder(): string | undefined {
+  const tree = contexts.value, ws = activeWorkspaceId.value;
+  return [...(tree?.local ?? []), ...(tree?.accounts ?? []).flatMap((a) => a.orgs).flatMap((o) => o.workspaces)].find((w) => w.id === ws)?.folder;
+}
+
+/** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. `root`: the workspace's folder. */
+export function projectWord(p: Project | null, appId: string, root?: string): Record<string, unknown> {
   const mine = p && TOLD.has(appId) ? p.items.filter((i) => i.appId === appId) : [];
-  if (!p || !mine.length) return {};
+  const folder = p && appId === FILES_APP ? projectFolder(p.env?.folder, root) : "";
+  if (!p || (!mine.length && !folder)) return {};
   return {
     name: p.name, color: projectColor(p), ids: mine.map((i) => i.id),
     ...(appId === BROWSER_APP ? { key: projectKey(p), pages: mine.flatMap((i) => (i.url ? [{ id: i.id, title: i.title, url: i.url }] : [])) } : {}),
+    ...(folder ? { folder } : {}),
   };
 }
 
@@ -56,7 +76,7 @@ function tellAllPages(only?: FrameCtx): void {
 const told = new WeakMap<FrameCtx, string>();
 function tell(ctx: FrameCtx): void {
   if (!ctx.ready || !TOLD.has(ctx.appId)) return;
-  const word = projectWord(onlyYou.peek() ? currentProject.peek() : null, ctx.appId);
+  const word = projectWord(onlyYou.peek() ? currentProject.peek() : null, ctx.appId, workspaceFolder());
   const sig = JSON.stringify(word);
   if ((told.get(ctx) ?? EMPTY) === sig) return;
   told.set(ctx, sig);
@@ -64,10 +84,11 @@ function tell(ctx: FrameCtx): void {
 }
 
 let wired = false;
-/** Keep the apps told. Idempotent. */
+/** Keep the apps told, and the projects in step with what the person moves in Files. Idempotent. */
 export function wireProjectFrames(): void {
   if (wired) return;
   wired = true;
+  wireProjectMoves();
   effect(() => {
     void currentProject.value; void onlyYou.value; void liveFrames.value;
     for (const ctx of allFrames()) tell(ctx);

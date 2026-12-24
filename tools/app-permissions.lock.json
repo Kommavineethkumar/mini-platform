@@ -257,7 +257,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -506,7 +506,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.9.0",
+    "version": "0.9.1",
     "permissions": {
       "actions.invoke": {
         "actions": [

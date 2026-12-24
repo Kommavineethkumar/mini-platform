@@ -96,6 +96,13 @@ export function itemOf(e: SbEntry, now: number): ProjectItem | null {
 
 export const itemKey = (i: Pick<ProjectItem, "appId" | "id">) => keyOf(i);
 
+export const FILES_APP = "dev.mini.files", READER_APP = "dev.mini.reader", EDITOR_APP = "dev.mini.editor";
+/** What Files and Reader put before the path of a thing that is open. */
+export const OPEN_PREFIX = "open:";
+const afterOpen = (id: string) => (id.startsWith(OPEN_PREFIX) ? id.slice(OPEN_PREFIX.length) : id);
+/** The same for every id one thing goes by: Reader lists an open PDF as `open:<path>` and a pinned one as its path alone. */
+export const thingKey = (i: Pick<ProjectItem, "appId" | "id">): string => (i.appId === READER_APP ? keyOf({ appId: i.appId, id: afterOpen(i.id) }) : keyOf(i));
+
 // ---------------------------------------------------------------- what a project holds now
 
 /** One thing of a project: the row its app lists now, or null while it is not open or listed. */
@@ -103,7 +110,7 @@ export interface Held { item: ProjectItem; live: SbEntry | null }
 
 /**
  * Match a project's things to the rows on the sidebar: by id, and a page whose tab was closed by its address, so a page opened
- * again is the same thing. Each row answers for one item only.
+ * again is the same thing. A PDF is the same one pinned or not (`thingKey`). Each row answers for one item only.
  */
 export function heldBy(p: Pick<Project, "items">, entries: readonly SbEntry[]): Held[] {
   const byKey = new Map(entries.map((e) => [keyOf(e), e] as const));
@@ -113,6 +120,16 @@ export function heldBy(p: Pick<Project, "items">, entries: readonly SbEntry[]): 
     if (live) taken.add(keyOf(live));
     return { item, live };
   });
+  const pdfs = out.filter((h) => !h.live && h.item.appId === READER_APP);
+  if (pdfs.length) {
+    const byThing = new Map(entries.flatMap((e) => (e.appId === READER_APP && !taken.has(keyOf(e)) ? [[thingKey(e), e] as const] : [])));
+    for (const h of pdfs) {
+      const e = byThing.get(thingKey(h.item));
+      if (!e || taken.has(keyOf(e))) continue;
+      h.live = e;
+      taken.add(keyOf(e));
+    }
+  }
   const waiting = out.filter((h) => !h.live && h.item.kind === "tab" && h.item.url);
   if (!waiting.length) return out;
   const byUrl = new Map<string, SbEntry>();
@@ -161,16 +178,16 @@ export const appsOf = (p: Pick<Project, "apps" | "items">): string[] => [...new 
 
 /** Is this row in the project, by id, or for a page by its address. */
 export function holds(p: Pick<Project, "items">, e: SbEntry): boolean {
-  const k = keyOf(e);
-  if (p.items.some((i) => itemKey(i) === k)) return true;
+  const k = thingKey(e);
+  if (p.items.some((i) => thingKey(i) === k)) return true;
   const u = e.kind === "tab" ? pageUrl(e.url) : undefined;
   return !!u && p.items.some((i) => i.kind === "tab" && i.url === u);
 }
 
 /** The keys of the project's things this row stands for (its own, and any other of the same page). */
 export function keysFor(p: Pick<Project, "items">, e: SbEntry): Set<string> {
-  const k = keyOf(e), u = e.kind === "tab" ? pageUrl(e.url) : undefined;
-  return new Set(p.items.filter((i) => itemKey(i) === k || (!!u && i.kind === "tab" && i.url === u)).map(itemKey));
+  const k = thingKey(e), u = e.kind === "tab" ? pageUrl(e.url) : undefined;
+  return new Set(p.items.filter((i) => thingKey(i) === k || (!!u && i.kind === "tab" && i.url === u)).map(itemKey));
 }
 
 /**
@@ -185,9 +202,9 @@ export function outside(p: Pick<Project, "items">, entries: readonly SbEntry[], 
 /** The rows that are in none of `list`, in the order they are listed. A page counts by its address too. Runs come and go, so they are left out. */
 export function looseOf(list: readonly Pick<Project, "items">[], entries: readonly SbEntry[]): SbEntry[] {
   const keys = new Set<string>(), urls = new Set<string>();
-  for (const p of list) for (const i of p.items) { keys.add(itemKey(i)); if (i.kind === "tab" && i.url) urls.add(i.url); }
+  for (const p of list) for (const i of p.items) { keys.add(thingKey(i)); if (i.kind === "tab" && i.url) urls.add(i.url); }
   return entries.filter((e) => {
-    if (e.kind === "run" || keys.has(keyOf(e))) return false;
+    if (e.kind === "run" || keys.has(thingKey(e))) return false;
     const u = e.kind === "tab" && urls.size ? pageUrl(e.url) : undefined;
     return !u || !urls.has(u);
   });
@@ -244,12 +261,12 @@ export function addItems(s: ProjectsState, id: string, found: readonly ProjectIt
 }
 /** Is this very thing in the project: the same id, or for a page the same address. */
 export const hasItem = (p: Pick<Project, "items">, i: ProjectItem): boolean =>
-  p.items.some((x) => itemKey(x) === itemKey(i) || (i.kind === "tab" && !!i.url && x.kind === "tab" && x.url === i.url));
+  p.items.some((x) => thingKey(x) === thingKey(i) || (i.kind === "tab" && !!i.url && x.kind === "tab" && x.url === i.url));
 /** Put removed things back where they were (Undo); one that came back meanwhile is left as it is. */
 export function restoreItems(s: ProjectsState, id: string, was: readonly ProjectItem[]): ProjectsState {
   return put(s, id, (p) => {
-    const have = new Set(p.items.map(itemKey));
-    const back = was.filter((i) => !have.has(itemKey(i)));
+    const have = new Set(p.items.map(thingKey));
+    const back = was.filter((i) => !have.has(thingKey(i)));
     return back.length ? { ...p, items: [...p.items, ...back].sort((a, b) => a.addedAt - b.addedAt).slice(0, MAX_ITEMS) } : p;
   });
 }
@@ -309,6 +326,46 @@ export function followLive(s: ProjectsState, entries: readonly SbEntry[], names:
       return { ...item, id: live.id, title, ...(url ? { url } : {}) };
     });
     if (changed) next = put(next, p.id, (x) => ({ ...x, items }));
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------- files that are renamed or moved
+
+const leafOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+/** The longest id that is read back from storage. */
+const MAX_ID = 2048;
+
+/** `i` after `from` became `to`, or `i` itself when it is not that file, that folder or something in it. */
+function movedItem(i: ProjectItem, from: string, to: string): ProjectItem {
+  if (i.appId !== FILES_APP && i.appId !== READER_APP && i.appId !== EDITOR_APP) return i;
+  const prefix = i.appId !== EDITOR_APP && i.id.startsWith(OPEN_PREFIX) ? OPEN_PREFIX : "";
+  // Files has rows only for `open:` ids; a folder's ends with "/".
+  if (i.appId === FILES_APP && !prefix) return i;
+  const slash = i.appId === FILES_APP && i.id.endsWith("/") ? "/" : "";
+  const was = i.id.slice(prefix.length, i.id.length - slash.length);
+  if (was !== from && !was.startsWith(`${from}/`)) return i;
+  const path = to + was.slice(from.length), id = prefix + path + slash;
+  if (id.length > MAX_ID) return i;
+  // A name the person or the PDF gave stays. The Editor adds the folder to a name that two open files share.
+  const title = i.title === clip(leafOf(was), MAX_TITLE) ? leafOf(path)
+    : i.title === clip(`${leafOf(was)} · ${folderOf(was)}`, MAX_TITLE) ? [leafOf(path), folderOf(path)].filter(Boolean).join(" · ") : null;
+  return { ...i, id, ...(title ? { title: clip(title, MAX_TITLE) } : {}) };
+}
+
+/**
+ * The person renamed or moved `from` to `to` in Files (workspace paths): every project's pointers to it go along, a folder's with all
+ * that is in it. One that lands on a thing the project has already is that thing.
+ */
+export function followMoves(s: ProjectsState, from: string, to: string): ProjectsState {
+  if (!from || !to || from === to) return s;
+  let next = s;
+  for (const p of s.projects) {
+    const items = p.items.map((i) => movedItem(i, from, to));
+    if (items.every((i, n) => i === p.items[n])) continue;
+    const have = new Set(items.filter((i, n) => i === p.items[n]).map(thingKey));
+    next = put(next, p.id, (x) => ({ ...x, items: items.filter((i, n) => { if (i === p.items[n]) return true; const k = thingKey(i); return !have.has(k) && !!have.add(k); }) }));
   }
   return next;
 }

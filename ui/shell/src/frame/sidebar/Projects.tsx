@@ -11,6 +11,7 @@ import "./projects.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, reducedMotion } from "@mini/kit";
+import { CARRY_MARK } from "@mini/types/projectPick";
 import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
@@ -19,7 +20,7 @@ import { AGENT_APP } from "../../state/labs";
 import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, passOver, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject, sharedKeys,
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, sidebarSheet } from "../../state/store";
@@ -102,13 +103,16 @@ function open(p: Project, from?: Element | null) {
 
 // ---------------------------------------------------------------- dropping rows
 
+/** What the drag stands for: the sidebar's own rows, or what an app's list said it is carrying when the drag has the app's mark. */
+const heldRows = (ev: DragEvent): readonly SbEntry[] => sbDragAll.peek().length ? sbDragAll.peek()
+  : onlyYou.peek() && ev.dataTransfer && [...ev.dataTransfer.types].includes(CARRY_MARK) ? projectCarry.peek() : [];
 /** Rows of the drag that could go in (`p` null: in a new project). */
-const takes = (p: Project | null) => sbDragAll.peek().filter((e) => canHold(e) && !(p && holds(p, e)));
+const takes = (ev: DragEvent, p: Project | null) => heldRows(ev).filter((e) => canHold(e) && !(p && holds(p, e)));
 export function dropProps(key: string, p: Project | null, onRows: (rows: SbEntry[]) => void) {
   return {
     "data-drop": sbDrop.value?.key === key ? "into" : undefined,
     onDragOver: (ev: DragEvent) => {
-      if (!takes(p).length) return;
+      if (!takes(ev, p).length) return;
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
@@ -116,11 +120,12 @@ export function dropProps(key: string, p: Project | null, onRows: (rows: SbEntry
     },
     onDragLeave: (ev: DragEvent) => leave(key, ev),
     onDrop: (ev: DragEvent) => {
-      const rows = takes(p);
+      const rows = takes(ev, p);
       if (!rows.length) return;
       ev.preventDefault();
       ev.stopPropagation();
       endDrag();
+      projectCarry.value = [];
       onRows(rows);
     },
   };
@@ -190,7 +195,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
   const id = compact ? "projects:tabs" : "projects";
   const kept = useOpen(id, !compact);
   const spring = useRef<ReturnType<typeof setTimeout>>();
-  const dragging = sbDragAll.value.length > 0;
+  const dragging = sbDragAll.value.length > 0 || projectCarry.value.length > 0;
   useEffect(() => { if (!dragging) { clearTimeout(spring.current); setSprung(false); } }, [dragging]);
   useEffect(() => () => clearTimeout(spring.current), []);
   if (!labProjects.value) return null;

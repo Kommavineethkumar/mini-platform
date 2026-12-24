@@ -354,7 +354,7 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     newProject([tab("a")], { name: "Trip", enter: true });
     draw();
     press($('.pj-title button[aria-label^="Add"]'));
-    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, chat or app"]');
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, file or app"]');
     if (!field) throw new Error("no field");
     act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     const hit = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].find((e) => e.textContent?.includes("Ferry times"));
@@ -364,6 +364,28 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     expect(hit()?.getAttribute("aria-pressed")).toBe("true");
     press(hit());
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
+    spy.mockRestore();
+  });
+
+  it("finds a file once, under the app that opens it, and not when it is open above", async () => {
+    vi.spyOn(api, "actions").mockResolvedValue([]);
+    const F = "dev.mini.files", E = "dev.mini.editor";
+    apps.value = [app(B, "Browser"), app(F, "Files"), app(E, "Editor")];
+    sidebarEntries.value = [tab("a"), { appId: E, id: "docs/ferry-open.md", kind: "item", title: "ferry-open.md" }];
+    const search = await import("../../state/crossSearch");
+    const at = (kind: string, appId: string, ref: string) => ({ id: `${kind}:${ref}`, kind, title: ref.split("/").pop(), appId, ref });
+    const spy = vi.spyOn(search, "searchWorkspace").mockResolvedValue({ hits: [at("recent", E, "docs/ferry.md"), at("file", F, "docs/ferry.md"), at("file", F, "docs/ferry-open.md")], failed: [] } as never);
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    press($('.pj-title button[aria-label^="Add"]'));
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, file or app"]');
+    if (!field) throw new Error("no field");
+    act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const found = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].filter((e) => e.querySelector(".pj-where"));
+    await vi.waitFor(() => { expect(found()).toHaveLength(1); });
+    expect(found()[0]?.querySelector(".pj-where")?.textContent).toBe("docs · Files");
+    press(found()[0]);
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "open:docs/ferry.md"]);
     spy.mockRestore();
   });
 });
