@@ -42,6 +42,26 @@ Rules that follow from it:
 - **Each version has a number,** so "go back to version 2" means something in the chat, the header and Publish.
 - **On a narrow window, one thing at a time:** the app or the chat, full height, with the box to ask always there.
 
+## Edit mode
+
+The ways to change an app by hand came one at a time, each with a switch in Labs. The no-code view brings them together
+(`core/noCode.ts` `withNoCode`): select a part, edit text, style, Compare, ideas from the app, lining up changes, asking
+without changing, and app pictures. No default changes, and each switch still works alone.
+
+On the stage bar they are one choice, **Try it** or **Edit**:
+
+- **Try it:** the app works as it will in Mini. The bar has what matters while trying: Empty or With sample data, Compare once
+  there is a version before, the size, and Reload.
+- **Edit:** a press on the app picks what to change and never presses the app's own buttons. The bar has Select a part (on to
+  start with), Edit text and Style, and the size. One line under the app says what to do now. Esc goes back to Try it.
+
+A selected part sits in the chat box's frame with a few quick changes, on a narrow window too, while the app is shown. A change
+does not end Edit, since one small change is often followed by another. While a change runs, Edit text and Style wait and the
+line says so; parts can still be selected, and what is asked for them waits in line. Opening another app starts from Try it.
+
+A menu of tools under one button was there before. It hid the tools behind a press each time and gave no sign that pressing the
+app would no longer work it. Two named modes say both.
+
 ## What was considered
 
 - **A canvas with panels, like a design tool.** Powerful, but every control is on screen before it is needed, and D31's design

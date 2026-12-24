@@ -23,3 +23,16 @@ belongs to a group: the mini app it is part of, or a part of Mini itself.
 Choose by where the result shows, not by how it is built. When two parts fit, choose the one its `where` names first.
 `state/labPlaces.ui.test.ts` fails for a core lab with no place and for a group with no labs. Add a part only when several labs
 have nowhere to go: a short list of groups is what makes the page easy to scan.
+
+## How the page works
+
+* It opens as a list of groups, all closed: the parts of Mini, then the mini apps by name. Each says how many of its switches
+  are on. Apps that are not installed, or are turned off, wait together under one more fold at the end.
+* Open a group and its name stays at the top while its switches scroll. Groups a person opened stay open while the window lives.
+* **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
+  Every word has to match. Closer matches come first. Escape clears it.
+* **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
+* A link or a Settings search pick names a row (`lab-kin`) or a group (`labs-in-canvas`). The folds around it open, and the find
+  field and the filter clear if they were hiding it.
+* An open group shows all its switches, which can be more than the six rows a card usually has. The person has just asked for
+  that group, and a second "More" inside it would hide the thing they came for.

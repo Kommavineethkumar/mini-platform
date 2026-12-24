@@ -6,8 +6,8 @@
 //!
 //! * `startup` fires **once per launch** (and once when work first becomes runnable in this launch, for example after the person
 //!   turns it on);
-//! * `schedule` uses the grammar and the next-run arithmetic of `schedule.rs` (`parse_spec`, `next_after`); there is no catch-up
-//!   for runs missed while Mini was closed;
+//! * `schedule` uses the grammar and the next-run arithmetic of `schedule.rs` (`parse_spec`, `next_after`), in this computer's own
+//!   time unless the trigger names `tzOffsetMinutes`; there is no catch-up for runs missed while Mini was closed;
 //! * `interval` counts seconds from the moment the work became runnable;
 //! * `event:<type>` listens to the host event bus through the allowlist (`events_allowlist.rs`): only declared fields, only events
 //!   the package may see.
@@ -368,13 +368,33 @@ fn schedule_args(t: &BackgroundTrigger) -> Option<Value> {
     t.schedule.clone()
 }
 
+/// Minutes east of UTC on this computer at the instant `at_ms`.
+fn local_offset_minutes(at_ms: i64) -> i32 {
+    jiff::Timestamp::from_millisecond(at_ms).map(|t| jiff::tz::TimeZone::system().to_offset(t).seconds() / 60).unwrap_or(0)
+}
+
+/// The next run of a trigger that names no offset: `daily` and `cron` mean the time on this computer's clock. A manifest is the
+/// same file on every computer, so it cannot know the offset; and the offset is read for the run's own day, so 08:30 stays 08:30
+/// after a daylight-saving change.
+fn next_local(spec: &schedule::Spec, now: i64, offset_at: impl Fn(i64) -> i32) -> Option<i64> {
+    let off = offset_at(now);
+    let first = schedule::next_after(spec, off, now)?;
+    let there = offset_at(first);
+    if there == off {
+        return Some(first);
+    }
+    schedule::next_after(spec, there, now)
+}
+
 fn next_for(t: &BackgroundTrigger, now: i64) -> Option<i64> {
     match t.type_name() {
         "schedule" => {
             let args = schedule_args(t)?;
             let spec = schedule::parse_spec(&args).ok()?;
-            let tz = args.get("tzOffsetMinutes").and_then(Value::as_i64).unwrap_or(0) as i32;
-            schedule::next_after(&spec, tz, now)
+            match args.get("tzOffsetMinutes").and_then(Value::as_i64) {
+                Some(tz) => schedule::next_after(&spec, tz as i32, now),
+                None => next_local(&spec, now, local_offset_minutes),
+            }
         }
         "interval" => t.every_sec.map(|s| now + s as i64 * 1000),
         _ => None,
@@ -1169,6 +1189,22 @@ mod tests {
         assert_eq!(p.reason, "Paused: used too much");
         assert!(p.detail.unwrap().starts_with("The last run used 400 ms"));
         assert_eq!(p.by, "budget");
+    }
+
+    #[test]
+    fn a_time_with_no_offset_is_this_computers_time_and_keeps_it_over_a_clock_change() {
+        let daily = schedule::parse_spec(&json!({ "daily": "08:30" })).unwrap();
+        let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+        // India, no clock changes: 08:30 there is 03:00 UTC.
+        assert_eq!(next_local(&daily, t("2026-12-24T01:00:00Z"), |_| 330), Some(t("2026-12-24T03:00:00Z")));
+        assert_eq!(next_local(&daily, t("2026-12-24T03:00:00Z"), |_| 330), Some(t("2026-12-25T03:00:00Z")));
+        // New York goes from UTC-5 to UTC-4 on 8 March 2026 at 07:00 UTC, and back on 1 November at 06:00 UTC.
+        let ny = |at: i64| if at >= t("2026-03-08T07:00:00Z") && at < t("2026-11-01T06:00:00Z") { -240 } else { -300 };
+        assert_eq!(next_local(&daily, t("2026-03-07T20:00:00Z"), ny), Some(t("2026-03-08T12:30:00Z")), "08:30 in summer time");
+        assert_eq!(next_local(&daily, t("2026-10-31T20:00:00Z"), ny), Some(t("2026-11-01T13:30:00Z")), "08:30 in winter time");
+        // An offset in the manifest is still taken as written.
+        let fixed = BackgroundTrigger { id: "a".into(), on: "schedule".into(), action: "a.b.v1".into(), schedule: Some(json!({ "daily": "08:30", "tzOffsetMinutes": 0 })), ..Default::default() };
+        assert_eq!(next_for(&fixed, t("2026-12-24T01:00:00Z")), Some(t("2026-12-24T08:30:00Z")));
     }
 
     #[test]

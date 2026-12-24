@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
+import { sanitize } from "../src/core/app/sanitize";
 import { ACCENTS, applyLook, bootLook, lookAsk, lookModelAsk, lookOn, lookVars, onAccent, readLook, TYPES } from "../src/core/look";
 import { buildAppDoc } from "../src/core/preview";
 import type { AppDraft, Draft } from "../src/core/types";
@@ -81,6 +82,38 @@ describe("writing a look into the app", () => {
   });
 });
 
+describe("the typeface of an app held to Mini's own", () => {
+  const made = sanitize("<!doctype html><html><head><style>h1 { font-family: Impact }</style></head><body><h1>Habits</h1></body></html>").html;
+  const keep = (html: string, look: Parameters<typeof applyLook>[1]) => {
+    const got = applyLook(html, look);
+    if (!("html" in got)) throw new Error("expected a page");
+    return got.html;
+  };
+
+  it("writes one rule that outranks the theme bridge, which the sanitizer keeps", () => {
+    expect(made).toContain("body{font-family:var(--font)!important}");
+    expect(readLook(made)).toMatchObject({ font: null, type: null });
+    const serif = keep(made, { font: SERIF });
+    expect(serif).toContain(`html body h3 { font-family: ${SERIF} !important; }`);
+    expect(readLook(serif).type).toBe("Serif");
+    expect(sanitize(serif).html).toContain(`html body h3 { font-family: ${SERIF} !important; }`);
+    expect(readLook(sanitize(serif).html).type).toBe("Serif");
+  });
+
+  it("changes that rule the next time, and System takes it away", () => {
+    const mono = keep(keep(made, { font: SERIF }), { font: TYPES[3].value });
+    expect(mono.match(/html body h3/g)).toHaveLength(1);
+    expect(readLook(mono).type).toBe("Mono");
+    expect(keep(mono, { font: SYSTEM })).toBe(made);
+  });
+
+  it("gives an app with no style of its own one", () => {
+    const bare = sanitize("<!doctype html><html><head></head><body><h1>Habits</h1></body></html>").html;
+    const serif = keep(bare, { font: SERIF });
+    expect(readLook(sanitize(serif).html).type).toBe("Serif");
+  });
+});
+
 describe("the live style inside the preview", () => {
   it("shows a look on the page and puts the app's own back, and takes nothing that could break out of a value", () => {
     const parent = {};
@@ -90,11 +123,12 @@ describe("the live style inside the preview", () => {
       window.dispatchEvent(new MessageEvent("message", { data: { mini_preview_cmd: 1, channel: "c9", type: "look", ...body }, source: parent as unknown as Window }));
     cmd({ vars: lookVars({ accent: TEAL }), font: SERIF });
     expect(document.documentElement.style.getPropertyValue("--accent")).toBe(TEAL);
-    expect(document.body.style.getPropertyValue("font-family")).toContain("Georgia");
+    expect(document.head.textContent).toContain("html body h1");
+    expect(document.head.textContent).toContain("Georgia");
     cmd({ vars: { "--accent": "red; } body { display: none", color: "red" } });
     expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
     expect(document.documentElement.style.getPropertyValue("color")).toBe("");
-    expect(document.body.style.getPropertyValue("font-family")).toBe("");
+    expect(document.head.textContent).not.toContain("html body h1");
   });
 });
 
