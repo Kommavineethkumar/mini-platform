@@ -161,3 +161,14 @@ it("goes on to the task in the list after Plan here, Undo and Done on the river"
     expect(document.activeElement).toBe(pick());
   }
 });
+
+it("does not take focus back from the shell round it", async () => {
+  await act(() => render(<Page />, root));
+  act(() => need(root.querySelector<HTMLElement>('[data-event="mon-9"]')).focus());
+  const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  try {
+    act(() => (document.activeElement as HTMLElement).blur()); // what going on to another frame does here
+    act(() => need(root.querySelector<HTMLElement>('[data-event="fri-10"]')).click());
+    expect(document.activeElement).toBe(document.body);
+  } finally { away.mockRestore(); }
+});

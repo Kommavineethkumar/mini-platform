@@ -217,7 +217,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     setBusy(true); setDiskSaid(null);
     try { setDiskSaid({ text: await f(), ok: true }); } catch (e) { if (!live.refused(e)) setDiskSaid({ text: (e as Error).message || "That did not work. Try again.", ok: false }); }
     const at = document.activeElement;
-    if (confirm && (!at || at === document.body || diskCard.current?.contains(at))) diskCard.current?.focus();
+    if (confirm && document.hasFocus() && (!at || at === document.body || diskCard.current?.contains(at))) diskCard.current?.focus();
     setBusy(false); setConfirm(false);
     if (!live.taken) void live.tick();
   };

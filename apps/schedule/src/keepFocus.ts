@@ -46,7 +46,8 @@ export function useKeepFocus(root: RefObject<HTMLElement>): void {
   }, []);
   useLayoutEffect(() => {
     const was = last.current, box = root.current;
-    if (!was || !box || !free() || box.querySelector('[role="dialog"]')) return;
+    // `hasFocus`: the person may have gone on to the shell round this frame, which also leaves the page without focus here.
+    if (!was || !box || !free() || !document.hasFocus() || box.querySelector('[role="dialog"]')) return;
     // Still there: it was only moved among its neighbours as they were put in order, which takes focus away too.
     const to = was.el.isConnected ? was.el : landing(box, was);
     if (!was.el.isConnected) last.current = null;

@@ -76,7 +76,7 @@ export function useDrillFocus(level: "page" | "list" | "admin" | null): void {
     if (from === level || !from || !level || !had.current) return;
     had.current = false;
     const a = document.activeElement;
-    if (a && a !== document.body) return;
+    if ((a && a !== document.body) || !document.hasFocus()) return;
     const rows = [...document.querySelectorAll<HTMLElement>(".portal-drill .portal-drill-list button")];
     const row = level === "list" && from === "admin" ? rows[rows.length - 1] : rows.find((r) => r.matches("[aria-current]")) ?? rows[0];
     (level === "page" ? document.querySelector<HTMLElement>(".portal-drill-back") : row)?.focus();

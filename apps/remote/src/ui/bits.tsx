@@ -76,7 +76,7 @@ export function Panel({ label, onClose, children, class: cls = "" }: { label: st
     const first = box?.querySelector<HTMLElement>("button, input, select, textarea");
     first?.focus({ preventScroll: true });
     // Closed while focus was inside it: focus goes back to the control that opened it.
-    return () => { const now = document.activeElement; if (back?.isConnected && (!now || now === document.body || box?.contains(now))) back.focus({ preventScroll: true });
+    return () => { const now = document.activeElement; if (back?.isConnected && document.hasFocus() && (!now || now === document.body || box?.contains(now))) back.focus({ preventScroll: true });
       document.removeEventListener("keydown", key); document.removeEventListener("mousedown", down); };
   }, [onClose]);
   return <div ref={ref} class={`panel ${cls}`} role="dialog" aria-label={label}>{children}</div>;

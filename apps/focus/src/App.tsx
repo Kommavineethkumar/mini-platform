@@ -400,7 +400,8 @@ export function App() {
     const was = had.current, now = document.activeElement;
     // The timer card itself is a stop only while a block runs.
     const ended = was === card.current && !active;
-    if (!was || !card.current || (now && now !== document.body && !ended)) return;
+    // `hasFocus`: the person may have gone on to the shell round this frame, which also leaves the page without focus here.
+    if (!was || !card.current || !document.hasFocus() || (now && now !== document.body && !ended)) return;
     const to = was.isConnected && !ended ? was : active ? card.current : card.current.querySelector<HTMLElement>(".cta");
     if (to && !to.matches(":disabled")) to.focus();
   });

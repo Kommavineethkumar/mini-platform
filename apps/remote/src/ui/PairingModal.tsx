@@ -101,7 +101,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const sharing = !!p?.active;
   useLayoutEffect(() => {
     const now = document.activeElement;
-    if (!now || now === document.body) ref.current?.querySelector<HTMLElement>(".pair-live input, .pair-start select")?.focus({ preventScroll: true });
+    if ((!now || now === document.body) && document.hasFocus()) ref.current?.querySelector<HTMLElement>(".pair-live input, .pair-start select")?.focus({ preventScroll: true });
   }, [sharing]);
   const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];

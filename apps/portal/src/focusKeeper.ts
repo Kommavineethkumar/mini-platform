@@ -71,7 +71,8 @@ export function installFocusKeeper(root: HTMLElement): () => void {
   const off = (el: HTMLElement) => el.matches(":disabled");
   const check = () => {
     queued = false;
-    if (!last || !free()) return;
+    // `hasFocus`: the person may have gone on to the shell round this frame, which also leaves the page without focus here.
+    if (!last || !free() || !document.hasFocus()) return;
     // A dialog that opened over it takes focus itself.
     const modal = document.querySelector('[aria-modal="true"]');
     if (modal && !(last.layer && showing(last.layer))) return;

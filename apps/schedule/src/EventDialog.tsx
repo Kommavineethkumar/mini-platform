@@ -249,7 +249,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     if (busy || !el) return;
     pressed.current = null;
     const now = document.activeElement;
-    if (el instanceof HTMLElement && el.isConnected && !el.matches(":disabled") && (!now || now === document.body)) el.focus({ preventScroll: true });
+    if (el instanceof HTMLElement && el.isConnected && !el.matches(":disabled") && (!now || now === document.body) && document.hasFocus()) el.focus({ preventScroll: true });
   }, [busy]);
   const submit = async (kind: "save" | "delete", write: () => Promise<QueuedEditCheck | undefined> | Promise<void>) => {
     if (readOnly || writing.current || currentDiscard.current || !active.current) return;

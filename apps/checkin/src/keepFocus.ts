@@ -43,7 +43,8 @@ export function useKeepFocus(root: RefObject<HTMLElement>, busy: boolean): void 
   }, []);
   useLayoutEffect(() => {
     const was = last.current, now = document.activeElement;
-    if (!was || busy || !root.current || (now && now !== document.body && now !== was.el)) return;
+    // `hasFocus`: the person may have gone on to the shell round this frame, which also leaves the page without focus here.
+    if (!was || busy || !root.current || !document.hasFocus() || (now && now !== document.body && now !== was.el)) return;
     const there = was.el.isConnected && !was.el.matches(":disabled");
     if (there && now === was.el) return;
     // Nothing to land on yet (the list is still being read): the next draw tries again.

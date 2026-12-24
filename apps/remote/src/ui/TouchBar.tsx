@@ -226,7 +226,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   useLayoutEffect(() => {
     const now = document.activeElement, was = from.current;
     from.current = sub;
-    if (sub === was || (now && now !== document.body)) return;
+    if (sub === was || !document.hasFocus() || (now && now !== document.body)) return;
     if (sub) {
       const bar = document.querySelector(".tb.sub");
       (bar?.querySelector<HTMLElement>(":is(.tb-scrub, form) :is(button, input, select, textarea):not([disabled])") ?? bar?.querySelector<HTMLElement>(".close"))?.focus();

@@ -169,3 +169,16 @@ it("draws a focus ring on the floor plan's rooms, people and rules", () => {
   expect(css).not.toMatch(/outline:\s*var\(--focus-ring\)/);
   for (const part of ["floor-fixture", "floor-chip"]) expect(css).toMatch(new RegExp(`\\.${part}:focus-visible \\{ outline: var\\(--bw-strong\\) solid var\\(--focus-ring\\)`));
 });
+
+it("leaves focus alone while the person is in the shell round the Portal", async () => {
+  const stop = installFocusKeeper(document.body);
+  const away = vi.spyOn(document, "hasFocus");
+  try {
+    act(() => render(<main><ul><li><button type="button">One</button></li><li><button type="button">Two</button></li></ul></main>, root));
+    act(() => button("One").focus());
+    away.mockReturnValue(false);
+    act(() => render(<main><ul><li><button type="button" key="two">Two</button></li></ul></main>, root));
+    await settle(5);
+    expect(document.activeElement).toBe(document.body);
+  } finally { away.mockRestore(); stop(); }
+});
