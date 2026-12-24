@@ -196,6 +196,8 @@ export interface Settings {
   labsPageWords: boolean;
   /** Labs, Hide parts of a site (hidePartsLab.ts, hideParts.ts): parts of a page the person pointed at stay hidden on that site. Off by default. */
   labsHideParts: boolean;
+  /** Labs, Notes on a video (videoNotesGate.ts, videoNotes.ts): notes beside a long video, each with its time as the way back. Off by default. */
+  labsVideoNotes: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -244,6 +246,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsTyped: false,
   labsPageWords: false,
   labsHideParts: false,
+  labsVideoNotes: false,
 };
 
 export const KV = {
@@ -336,6 +339,11 @@ export const KV = {
   typedSites: "browser.typedOff",
   /** Labs, Hide parts of a site (hideParts.ts): the parts the person hid, by site: what the site calls each and its first words. Never from private or agent tabs. */
   hiddenParts: "browser.hiddenParts",
+  /** Labs, Notes on a video (videoNotes.ts): the pages with notes, the speed of each site, and whether the video waits. Nothing of a private tab. */
+  videoNotes: "browser.videoNotes",
+  /** The same: one key for each page's notes (by a hash of its address), and one for each picture (by the note's id). No agent action, widget or message reads them. */
+  videoNotesPage: "browser.videoNotes.page.",
+  videoNotesPicture: "browser.videoNotes.picture.",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

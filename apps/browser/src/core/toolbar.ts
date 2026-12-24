@@ -33,6 +33,11 @@ export const TYPED_ITEM = "typed";
 export const TYPED_LIST_ROW = "menu:typed";
 /** The `toolbar.item` id of the mark that says parts of this page are hidden (Labs, hidePartsLab.ts); a press opens the list. */
 export const HIDDEN_ITEM = "hiddenParts";
+/** The `toolbar.item` id of Notes on a video (Labs): shown while the page in front has a long video; a press opens the panel beside it. */
+export const VIDEO_NOTES_ITEM = "videoNotes";
+/** The same, from the menu. */
+export const VIDEO_NOTES_ROW = "menu:videoNotes";
+export const VIDEO_NOTES_LABEL = "Notes on this video";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -118,6 +123,8 @@ export interface ToolbarInput {
   /** Labs, Hide parts of a site: parts of this page may be hidden, and what the mark says while some are (hidePartsLab.ts). */
   hideParts?: boolean;
   hiddenParts?: { title: string; text: string };
+  /** Labs, Notes on a video (videoNotesGate.ts): the page in front has a long video. `framed`: in another site's frame, so only the menu says so. */
+  videoNotes?: { chip: string; open: boolean; framed?: true };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
@@ -306,6 +313,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   }
   if (i.typedOffer && !i.loginOffer && !i.detailsOffer) {
     list.push({ id: TYPED_ITEM, name: "What you typed", title: `Bring back what you typed on ${i.typedOffer.host}`.slice(0, 120), icon: "edit", default: "band", text: "Bring back text" });
+  if (i.videoNotes && !i.videoNotes.framed) {
+    list.push({ id: VIDEO_NOTES_ITEM, name: VIDEO_NOTES_LABEL, title: VIDEO_NOTES_LABEL, icon: "note", default: "band", text: i.videoNotes.chip.slice(0, 16), ...(i.videoNotes.open ? { active: true } : {}) });
   }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
@@ -373,6 +382,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
   if (i.web && !i.standalone && i.pageCalls) m.push(MENU_PAGE_CALLS);
   if (i.comparePages) m.push(MENU_COMPARE);
+  if (i.videoNotes) m.push({ id: VIDEO_NOTES_ROW, label: VIDEO_NOTES_LABEL, icon: "note" });
   if (i.detailsRow) m.push({ id: DETAILS_ROW, label: i.detailsRow, icon: "user" });
   if (i.typedRow) m.push({ id: TYPED_LIST_ROW, label: i.typedRow, icon: "edit" });
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);

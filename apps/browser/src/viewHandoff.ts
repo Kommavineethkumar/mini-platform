@@ -15,6 +15,7 @@ import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams } from "./core/kinOpened";
 import { APP_ID } from "./widgets";
 import { passageQuote, tabShowing } from "./core/openQuote";
+import { goToMoment } from "./videoNotesGate";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -176,6 +177,8 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   const profile = params.historyProfile;
   if (profile !== undefined && profile !== null
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+  // Notes on a video (Labs): a link to a moment goes there in the tab that has the video open already.
+  if (!opts.resume && profile === undefined && params.tabId === undefined && typeof params.url === "string" && await goToMoment(params.url)) return;
   // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
   const quote = opts.resume ? "" : passageQuote(params);
   const tab = typeof params.tabId === "string"

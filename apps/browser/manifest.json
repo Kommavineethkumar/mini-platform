@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.47.0",
+  "version": "1.48.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3129,6 +3129,29 @@
       "handler": "ui"
     },
     {
+      "id": "browser.video.notes.v1",
+      "title": "Notes on this video",
+      "description": "Opens a panel beside the video in the tab in front, to write notes that carry its time (Labs, Notes on a video). It hands back nothing about the page, the video or the notes. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens your notes beside the video in front"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.compare.v1",
       "title": "Compare pages",
       "description": "Opens the page where you tick open tabs to see what they say side by side in one table (Labs, Compare pages). It hands back nothing about any page. Only a person can run this, from the command bar.",
@@ -3972,7 +3995,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
@@ -4338,6 +4361,13 @@
       "type": "boolean",
       "title": "Labs: Hide parts of a site",
       "description": "Point at a part of a page, like a bar that follows you or a chat bubble, and press: it goes away and stays away on that site. A mark by the address lists what is hidden and shows it again. The page itself, password and payment forms, cookie notices with a no, and parts that ask you to subscribe or sign in stay. What you hid is kept on this device; in a private tab it holds until the tab closes, and the Agent's tabs are never touched. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsVideoNotes",
+      "type": "boolean",
+      "title": "Labs: Notes on a video",
+      "description": "Write notes beside a long video while it plays. Each note carries its time, and a press on the time takes the video there. Also: back 10 seconds, speed for each site, repeat a part, a picture of the moment, and the sentence from the captions. The notes are kept on this device by the video's address, and go to Notes only when you press Put in Notes. A private tab keeps nothing, and the Agent's tabs are never read. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

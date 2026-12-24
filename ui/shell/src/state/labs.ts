@@ -427,6 +427,7 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "pagelinks"
+  | "videonotes"
   | "newsshort"
   | "pageguide"
   | "siteswait"
@@ -3715,6 +3716,15 @@ export const LABS: readonly Lab[] = [
     sentence: "On a web page, the Browser's bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at.",
     where: "Browser, beside the address",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLinks" },
+  },
+  // Notes on a video (docs/design/video-notes.md): the Browser's own setting (apps/browser videoNotesGate.ts, videoNotes.ts,
+  // core/videoNotes*, ui/VideoNotes.tsx). Off, no page is looked at for a video and nothing is kept.
+  {
+    id: "videonotes",
+    name: "Notes on a video",
+    sentence: "Write notes beside a long video while it plays. Each keeps its time, and a press on the time takes the video there. You can also set the speed for a site, repeat a part, and keep a picture of the moment or what was being said. Notes stay on this device and are there when you come back; Put in Notes makes one note with a link to every moment. A private tab keeps nothing, and the Agent's tabs are never read.",
+    where: "Browser, beside the address while a page has a video longer than three minutes; Browser menu: \"Notes on this video\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsVideoNotes" },
   },
   // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
   // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.

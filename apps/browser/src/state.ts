@@ -82,6 +82,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsTyped === "boolean") s.labsTyped = raw.labsTyped;
   if (typeof raw.labsPageWords === "boolean") s.labsPageWords = raw.labsPageWords;
   if (typeof raw.labsHideParts === "boolean") s.labsHideParts = raw.labsHideParts;
+  if (typeof raw.labsVideoNotes === "boolean") s.labsVideoNotes = raw.labsVideoNotes;
   return s;
 }
 
