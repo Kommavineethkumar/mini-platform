@@ -90,7 +90,7 @@ export type Actions = {
   "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean; closes?: string }; output: { asked: true; seq: number; note?: string } };
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
-  "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
+  "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[]; replyTo?: number; answering?: string }; output: { sent: true; to: string; conversation: string; seq: number } };
   "platform.team.message.correct.v1": { input: { to: string; conversation: string; seq: number; was: string; text: string; mention?: string[] }; output: { changed: boolean; seq: number } };
   "platform.team.message.takeback.v1": { input: { to: string; conversation: string; seq: number; was: string }; output: { changed: boolean; seq: number } };
   "platform.team.waiting.v1": { input: { person?: string; people?: string[]; limit?: number }; output: Waiting };

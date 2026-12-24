@@ -1594,6 +1594,7 @@ only when more is done. Each count is taken once, across windows (`counted`, com
 | Exit (file) | Entry point | What is sent (exact) | To | What stays | Tests |
 |---|---|---|---|---|---|
 | `apps/habits/src/follow.ts` `ASKS` | opening Habits, coming back to it, its reminder | nothing about habits: `flashcards.answered.v1` with `{}`, `focus.digest.list.v1` with `{ sinceDays: 7, limit: 200 }` | Flashcards, Focus | every habit, and which of them follows an app (a shared habit goes to teammates without it) | `apps/habits/test/follow.test.ts`, `ui.test.tsx` |
+| `apps/habits/src/calendar.ts` `eventOf`, `schedule.event.create.v1` | "Add to my Schedule" on a time to do a habit together, once the person is in | `{ title: "<habit> together", date, time, minutes: 30, notes? }`, `notes` the place somebody wrote; the title cut to 120 | Schedule, as an Only me event | who suggested it, who is in, the team, and everything else about the habit | `apps/habits/test/together.ui.test.tsx` |
 | `apps/flashcards/src/worker.ts` `flashcards.answered.v1` | another app asks | for each of the last 7 days: `date`, `answers`, and `decks: [{ id, name, answers }]` | the app that asks | the cards, which ones were answered, and how well they are known | `apps/flashcards/test/worker.test.ts` |
 
 ## Voice: read aloud, and what you said goes on
