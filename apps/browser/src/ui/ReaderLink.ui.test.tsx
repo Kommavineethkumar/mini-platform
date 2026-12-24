@@ -17,7 +17,7 @@ const press = (el: HTMLElement, e: Event) => act(() => { el.dispatchEvent(e); })
 
 it("opens a link in this tab, behind it with the mod key or a middle click, and beside it with Option", () => {
   const links = { open: vi.fn(), background: vi.fn(), beside: vi.fn() };
-  const el = show(links)!;
+  const el = show(links) as HTMLElement;
   expect(el.textContent).toBe("the page");
   expect(el.title).toBe(url);
   expect(el.hasAttribute("href")).toBe(false);
@@ -33,7 +33,7 @@ it("opens a link in this tab, behind it with the mod key or a middle click, and 
 
 it("keeps to this tab where there is no other way (a private tab), and shows only words with nowhere to open", () => {
   const open = vi.fn();
-  press(show({ open })!, new MouseEvent("click", { bubbles: true, ctrlKey: true, metaKey: true }));
+  press(show({ open }) as HTMLElement, new MouseEvent("click", { bubbles: true, ctrlKey: true, metaKey: true }));
   expect(open).toHaveBeenCalledWith(url);
   expect(show()).toBeNull();
   expect(root.querySelector("p")?.textContent).toBe("See the page now.");

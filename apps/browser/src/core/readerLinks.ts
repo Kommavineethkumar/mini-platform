@@ -68,8 +68,8 @@ export function underLinks<P extends object>(pieces: readonly P[], links: readon
     if (text === null) { add(p); continue; }
     let from = 0;
     while (from < text.length) {
-      while (links && k < links.length && links[k]!.end <= pos + from) k++;
-      const link = links?.[k];
+      let link = links?.[k];
+      while (link && link.end <= pos + from) link = links?.[++k];
       const inside = !!link && link.start <= pos + from;
       const to = Math.min(text.length, !link ? text.length : (inside ? link.end : link.start) - pos);
       add(from === 0 && to === text.length ? p : cut(p, text.slice(from, to)), inside ? link : undefined);

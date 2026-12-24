@@ -18,6 +18,7 @@ export function ReaderLink({ url, links, children }: { url: string; links: Reade
     else links.open(url);
   };
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an <a href> would be followed by the engine inside Reader's own frame.
     <span class="reader-link" role="link" tabIndex={0} title={url}
       onClick={(e) => { if (e.currentTarget.ownerDocument.getSelection()?.isCollapsed === false) return; go(e); }}
       onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); go(e); } }}
