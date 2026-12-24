@@ -392,6 +392,7 @@ export type LabId =
   | "pagewatch"
   | "sessionnote"
   | "comparesources"
+  | "livecards"
   | "recipeshere"
   | "repeatrun"
   | "printnote"
@@ -4043,7 +4044,7 @@ export const LABS: readonly Lab[] = [
     id: "keepwidget",
     name: "Keep a widget on screen",
     sentence: "Its card stays over whatever app you open, with its ticks and buttons working. Drag it by its top, or make it a small pill. Two at most. It is hidden while Mini is locked, and shows no private details while you are presenting.",
-    where: "Sidebar: a widget's menu, \"Keep on screen\"",
+    where: "Sidebar: a widget's menu, \"Keep on screen\". Or an app's own menu beside its name, under More",
     switch: { kind: "core", key: "labs.keepwidget" },
     place: "sidebar",
   },
@@ -4291,6 +4292,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Attach 2 to 6 pages, PDFs or notes to a message in the Agent and press Compare these. You get a table with a column for each source, showing its own words. Mini looks for those words in the source on this device, and says so when they are not there.",
     where: "Agent: the message box, beside two or more attachments",
     switch: { kind: "app", app: AGENT_APP, key: "labsCompare" },
+  },
+  // Live cards under answers (docs/CONTRACT.md § 3.7 "Under an answer"): the person puts an app's own widget under an answer about it.
+  // Off: nothing is offered, read or drawn (apps/agent/src/core/liveCards.ts, src/ui/liveCards.tsx).
+  {
+    id: "livecards",
+    name: "Live cards under answers",
+    sentence: "When an answer is about your tasks, calendar, lists or spending, Show it live puts the app's own card under it, with its ticks and its box. The chat keeps which card it is, never what it shows, and the model is not sent any of it.",
+    where: "Agent: under the latest answer in a chat",
+    switch: { kind: "app", app: AGENT_APP, key: "labsLiveCards" },
   },
   {
     id: "rapid",

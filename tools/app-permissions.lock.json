@@ -323,7 +323,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.31.0",
+    "version": "0.32.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -387,7 +387,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.70.0",
+    "version": "1.71.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -612,7 +612,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.80.0",
+    "version": "0.81.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -802,7 +802,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.22.0",
+    "version": "2.23.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
