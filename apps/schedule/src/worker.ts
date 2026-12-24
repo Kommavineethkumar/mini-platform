@@ -8,6 +8,7 @@ import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRoo
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents } from "./agentEvents";
 import { withText } from "./eventsText";
+import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
 import type { Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
@@ -24,6 +25,7 @@ export type ScheduleActions = {
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
+  "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
@@ -201,6 +203,15 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return plannedFor(events, input, Date.now(), capped);
+  },
+
+  // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
+  async "schedule.blocks.list.v1"(input, ctx) {
+    mayReadBlocks(ctx.actor, ctx.task);
+    const now = Date.now();
+    listBlocks([], input, now); // a day that is not one is refused before anything is read
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
+    return listBlocks(events, input, now, capped);
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

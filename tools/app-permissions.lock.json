@@ -112,7 +112,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.4.1",
+    "version": "0.5.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -121,7 +121,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -216,7 +216,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -423,7 +423,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.10.1",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -466,7 +466,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.4.0",
+    "version": "2.5.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},

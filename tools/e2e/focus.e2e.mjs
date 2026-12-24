@@ -10,7 +10,7 @@ try {
  // summary ('Focused N min on "<title>"', from the worker since d2d025f8) followed by "Take a breath.".
  // In the shell, 324c9f61 also mirrors the session title into an sr-only <h1>, so a running block's heading is read
  // from the timer itself (the "Focus timer" region), where the old script's single heading was.
- const duration = (minutes, title) => frame.getByRole("button",{name:`${minutes}m`,exact:true}).and(frame.locator(`[title="${title}"]`));
+ const duration = (minutes, title) => frame.getByRole("button",{name:`${minutes}m, ${title}`,exact:true});
  const timerHeading = (name) => frame.getByRole("region",{name:"Focus timer"}).getByRole("heading",{name});
  await check("saves and selects a custom preset",async()=>{
   await frame.getByText("Custom preset",{exact:true}).click();
@@ -31,7 +31,7 @@ try {
   await frame.getByRole("button",{name:"Pause"}).click();
   await frame.getByRole("button",{name:"Resume"}).click();
   await frame.getByRole("button",{name:"Finish early"}).click();
-  await frame.getByRole("status").filter({hasText:/^Focused \d+ min on "Quiet work" Take a breath\.$/}).waitFor();
+  await frame.locator(".done").filter({hasText:/^Focused \d+ min on "Quiet work"\. Take a breath\.$/}).waitFor();
  });
  await check("a second start is refused with readable text, not a 500",async()=>{
   // Another view starts a block a moment before this one's Start reaches the host: the worker's designed refusal
@@ -48,7 +48,7 @@ try {
    await route.fulfill({response});
   });
   try {
-   await frame.getByRole("button",{name:/^Start \d+m focus$/}).click();
+   await frame.getByRole("button",{name:/^Start (another \d+m|\d+m focus)$/}).click();
    const alert = frame.getByRole("alert");
    await alert.filter({hasText:"A focus block is already active"}).waitFor();
    assert.equal(refused?.status,409,JSON.stringify(refused));
