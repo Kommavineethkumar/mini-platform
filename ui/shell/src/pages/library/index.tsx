@@ -170,7 +170,7 @@ export function LibraryPage(props: PageProps) {
       if (catalogRequest.current === request) catalogReceipt.current = { data, context: ctxKey };
     }, () => {});
     return response;
-  }, [ctxKey, catalogVersion.value, appsSignal.value]);
+  }, [ctxKey, catalogVersion.value]);
   const checkingContext = catalogReceipt.current?.data !== catalog.data || catalogReceipt.current?.context !== ctxKey;
   // A newer catalogue mirror can be browsed, but its metadata never describes a built-in update.
   const localBrowserRows = !checkingContext && !catalog.error && !catalog.loading

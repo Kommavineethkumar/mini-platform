@@ -23,7 +23,15 @@ export function RowChanges({ section, toast, children }: { section: string; toas
     if (!known) return;
     void read.current();
     // A change made in a row, in another window or by the agent: the host says so.
-    const tap = (ev: { type?: string }) => { if (ev.type === "settings.changed" || ev.type === "app.settings") void read.current(); };
+    const tap = (ev: { type?: string; appId?: unknown }) => {
+      if (ev.type === "settings.changed") { void read.current(); return; }
+      if (ev.type === "app.settings") {
+        if (section !== "tabs" && section !== "voice") return;
+        const appId = typeof ev.appId === "string" ? ev.appId : "";
+        if (appId && ((section === "tabs" && appId !== "dev.mini.browser") || (section === "voice" && appId !== "dev.mini.voice"))) return;
+        void read.current();
+      }
+    };
     eventTaps.add(tap);
     return () => { live.current = false; eventTaps.delete(tap); };
   }, [known]);
