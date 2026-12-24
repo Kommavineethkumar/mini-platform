@@ -123,6 +123,13 @@ describe("the same outside a chat", () => {
     expect(await serveRefresh(host(w, p), { id: "n_1" })).toMatchObject({ changed: [{ name: "spent", from: "€612.40", to: "€1" }], kept: [], notRead: [] });
     await expect(serveRefresh(host(w, p), { id: "n_2" })).rejects.toThrow(/no record/);
   });
+  it("asks what a source is called as the Agent when the person writes one, since no app tells another that", async () => {
+    const w = new World(), p = start(w, []), actions = async () => [...ACTIONS, app("bills.linked.items.v1", "Bills")];
+    const linked = async () => ({ items: [{ key: "mine:Rent", title: "Rent", kind: "Bill" }] });
+    const h = host(w, p, { actor: { kind: "user" }, actions, readAsAgent: linked });
+    await serveWrite(h, ASK);
+    expect(w.notes.get("n_1")!.text).toContain("[Rent](mini://open?app=dev.mini.bills&item=mine%3ARent) in Bills");
+  });
   it("Notes gets the text with new facts for the open note, reads by the agent's rules and saves nothing itself", async () => {
     const w = new World(), p = start(w, []), notes = { actor: { kind: "app", appId: "dev.mini.notes" } };
     await serveWrite(host(w, p), ASK);

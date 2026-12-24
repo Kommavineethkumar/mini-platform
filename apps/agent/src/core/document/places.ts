@@ -15,7 +15,8 @@ export interface Named { app: string; title: string; link: string }
 export type Places = ReadonlyMap<string, readonly Named[]>;
 export interface Where { workspace?: string; project?: string; account?: string }
 
-const LINKED = /\.linked\.items\.v1$/;
+/** What an app's things are called, for a link. */
+export const isLinkedRead = (action: string): boolean => /\.linked\.items\.v1$/.test(action);
 /** An id as it may stand in a key: the person's own thing by that id, or the team's. */
 const keysOf = (id: string): string[] => [mineKey(id), id].flatMap((k) => parseSharedKey(k) ?? []);
 
@@ -33,7 +34,7 @@ export async function placesOf(
   }
   const known = new Map<string, LinkedItem[]>();
   await Promise.all([...asked].map(async ([app, keys]) => {
-    const by = actions.find((a) => a.appId === app && LINKED.test(a.id) && a.sideEffect === "none");
+    const by = actions.find((a) => a.appId === app && isLinkedRead(a.id) && a.sideEffect === "none");
     if (!by || keys.size > LINKED_LIMITS.keys) return;
     const said = await ask(by, { keys: [...keys] });
     const items = "output" in said ? parseLinkedAnswer(said.output) : null;
