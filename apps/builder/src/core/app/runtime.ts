@@ -45,6 +45,8 @@ export interface AppHost {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
   /** Calls `fn` with the keys of the app's own storage that changed, by whom ever; null when some may have been missed. */
   watch?(fn: (keys: string[] | null) => void): void;
+  /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
+  moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
   share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
 }
