@@ -93,7 +93,7 @@ export function asSignoffs(lines: readonly Line[]): Signoff[] {
 
 /** When something was said: the time today, the day and the time this week, then the date. */
 export function signedWhen(at: number, now: number): string {
-  const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }), ago = localDay(now) - localDay(at);
+  const time = new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), ago = localDay(now) - localDay(at);
   return ago === 0 ? time : ago > 0 && ago < 7 ? `${dayWords(at, now)} ${time}` : dayWords(at, now);
 }
 /** "Asha signed", "You said it is not ready: crashes on start", "Ben signed when it read “QA”". */

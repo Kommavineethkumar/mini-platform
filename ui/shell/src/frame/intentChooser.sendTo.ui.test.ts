@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { IntentHandler } from "@mini/types";
 import type { FrameCtx } from "./bridge";
 
-const fx = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, phones: [] as unknown[], asked: 0, openView: vi.fn() }));
+const fx = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, phones: [] as unknown[], ttl: undefined as number | undefined, asked: 0, openView: vi.fn() }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, coreSettings: vi.fn(async () => fx.settings), saveCoreSettings: vi.fn(async (p: Record<string, unknown>) => { fx.settings = { ...fx.settings, ...p }; return {}; }) } };
@@ -28,10 +28,10 @@ const root = document.createElement("div");
 
 beforeEach(() => {
   localStorage.clear(); delivered.length = 0; reply.mockClear(); fx.openView.mockClear(); toasts.value = [];
-  Object.assign(fx, { settings: {}, phones: [], asked: 0 });
+  Object.assign(fx, { settings: {}, phones: [], ttl: undefined, asked: 0 });
   answer = { ok: true, status: "opened" };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    if (url.endsWith("/api/v1/remote/pairing")) { fx.asked++; return { ok: true, json: async () => ({ pairing: null, devices: fx.phones }) }; }
+    if (url.endsWith("/api/v1/remote/pairing")) { fx.asked++; return { ok: true, json: async () => ({ pairing: null, devices: fx.phones, deviceTtlMinutes: fx.ttl }) }; }
     if (init.method === "GET") return { ok: true, json: async () => ({ handlers: installed }) };
     delivered.push(JSON.parse(String(init.body)).handler);
     return { ok: true, json: async () => answer };
@@ -57,6 +57,12 @@ it("offers Remote only once a phone is paired, and does not ask about phones for
   expect(names()).toContain("Remote");
   key("Escape");
   await two.done;
+  // The host goes on listing a phone whose time is over until something asks for it: that one is not paired any more.
+  Object.assign(fx, { phones: [{ id: "p1", pairedAt: Date.now() - 5 * 3_600_000 }], ttl: 240 });
+  const late = await open("r2b", "share.text", { text: "x" });
+  expect(names()).not.toContain("Remote");
+  key("Escape");
+  await late.done;
   const before = fx.asked;
   installed = task;
   const three = await open("r3", "create.task", { title: "x" });
