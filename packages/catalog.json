@@ -450,6 +450,11 @@
                       "glyph": {
                         "type": "string",
                         "description": "One character or emoji drawn in place of the artwork."
+                      },
+                      "icon": {
+                        "type": "string",
+                        "maxLength": 24,
+                        "description": "Which of Mini's bot icons it wears, by name (mail, calendar, research and so on). Left out, Mini picks the one that fits its job."
                       }
                     }
                   }
@@ -3646,9 +3651,17 @@
                         "glyph": {
                           "type": "string"
                         },
+                        "icon": {
+                          "type": "string",
+                          "description": "Which of the icons Mini draws for bots it wears."
+                        },
                         "picture": {
                           "type": "boolean",
                           "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                        },
+                        "drawn": {
+                          "type": "boolean",
+                          "description": "True when that picture is an icon drawn for the bot, shown in its own outline."
                         }
                       },
                       "required": [
@@ -14963,14 +14976,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.44.0",
+    "version": "1.45.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.44.0",
+      "version": "1.45.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71247,14 +71260,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.27.0",
-    "sha256": "fbdb21f5e0d8879d45ac1239fc49a6b6512002833c1a2a4d57fbd5a805e7ea7b",
-    "size": 674129,
+    "version": "1.28.0",
+    "sha256": "205f01e1cc5dee71349be784d69eb67b5a928ca8e7c9b8ec80f6ae3e4e7ddc04",
+    "size": 675439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.27.0",
+      "version": "1.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

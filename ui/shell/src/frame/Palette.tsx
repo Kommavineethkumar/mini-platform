@@ -411,7 +411,7 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
-  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
+  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} icon={hit.look.icon} drawn={hit.look.drawn} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
   const who = personOf(it);
   if (who) return <Avatar name={who.person.name} size={size} />;
   const offered = getIcon(it);
