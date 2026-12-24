@@ -79,7 +79,7 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
       <section class="team-words-part" aria-label="Words and what they mean">
         <ul>{shown.known.map((w) => (
           <li key={w.id}>
-            <Entry w={w}><p>{w.means}</p><small>{w.by.id === me ? "You" : w.by.name}, {ago(w.at)}</small></Entry>
+            <Entry w={w}><p>{w.means}</p><small>{w.by.id === me ? "You" : w.by.name}{w.via ? ` via ${w.via}` : ""}, {ago(w.at)}</small></Entry>
             {may && <IconButton icon="edit" label={`Change what ${w.word} means`} onClick={() => onWrite(w, w.word)} />}
           </li>
         ))}</ul>

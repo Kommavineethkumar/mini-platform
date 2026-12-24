@@ -36,6 +36,7 @@
   align-self: stretch; max-width: none; background: transparent;
   border-radius: 0; border-left: 2px solid var(--agent-line); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3);
 }
+:root[data-ag-messages="flat"] .msg-user-acts { position: static; background: transparent; box-shadow: none; }
 
 /* ---- side columns: a width each, dragged at the edge (ColumnResizer) and remembered as a setting. The drawer and
    the inspector sheet keep their own widths; neither column may crowd the chat out of its workspace. */
@@ -93,6 +94,7 @@
 .ag-aside-q { font-weight: var(--fw-semibold); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-aside-a { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ag-aside-err { color: var(--danger-ink); font-size: var(--fs-meta); }
+.ag-aside-edit { margin-top: var(--sp-1); }
 .ag-aside-held { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-aside-form { display: flex; gap: var(--sp-15); align-items: flex-end; }
 /* Two lines tall (the kit's field is one), so the words sit inside it; it has no grip, which covered them. */

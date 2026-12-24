@@ -29,8 +29,14 @@ export function turnsAfter(app: Pick<AppDraft, "turns" | "head"> | undefined, sh
   return Math.max(0, Math.min(shown.number - 1, app.head));
 }
 
+/** What the app's changes asked for, from turn `from` on: each ask whole, and each line of a list. */
+const asksFrom = (app: Pick<AppDraft, "turns" | "head"> | undefined, from: number): string[] =>
+  (app?.turns.slice(from, app.head + 1) ?? []).filter((t) => t.status === "done").flatMap((t) => [flat(t.ask), ...t.ask.split("\n").map((l) => flat(l.replace(/^- /, "")))]);
+/** The app was changed with these very words. */
+export const wasAsked = (app: Pick<AppDraft, "turns" | "head"> | undefined, text: string): boolean => asksFrom(app, 0).includes(flat(text));
+
 /** Which comments were asked for since version `shown`, as far as the asks say so in the comments' own words. */
 export function askedSince(app: AppDraft | undefined, shown: { number: number; version: string }, comments: readonly TeamComment[]): Set<string> {
-  const asks = (app?.turns.slice(turnsAfter(app, shown), app.head + 1) ?? []).filter((t) => t.status === "done").flatMap((t) => [flat(t.ask), ...t.ask.split("\n").map((l) => flat(l.replace(/^- /, "")))]);
+  const asks = asksFrom(app, turnsAfter(app, shown));
   return new Set(comments.filter((c) => asks.includes(wish(c)) || asks.includes(flat(c.text))).map((c) => c.id));
 }
