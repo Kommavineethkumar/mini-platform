@@ -1,11 +1,16 @@
 // Comments on a line (Labs, `labsComments`), what is drawn: the panel beside the text, the people who have the file open, and
 // the count in the status bar. All of it is drawn from desk.ts, and words from teammates are only ever drawn as text.
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ago, Banner, Button, Dialog, EmptyPanel, formatShortcut, IconButton, MenuItem, Popover, PresenceStack, Segmented, Spinner, TextArea } from "@mini/kit";
+import { copyText } from "../clipboard";
+import { DiffView } from "../DiffView";
 import { basename } from "../paths";
 import type { Desk, Elsewhere, Here, Snap, Unsent } from "./desk";
-import { count, countWords, drawn, linesWords, MAX_TEXT, nameOf, type Note, notesOf, type Reader } from "./model";
+import type { Anchor } from "./anchor";
+import { appliedWords, count, countWords, drawn, linesWords, MAX_TEXT, nameOf, type Note, notesOf, type Reader, type Thread } from "./model";
+import { mayHoldSecret } from "./policy";
+import { linesOf, noteOn, ONLY_SUGGESTED, rowsOf, toSend, WHY } from "./suggest";
 import { COMMENT_KEY, NEXT_KEY, PREVIOUS_KEY } from "./useComments";
 
 function useSnap(desk: Desk): Snap {
@@ -23,10 +28,12 @@ function Lines({ text, cut, dim, label }: { text: string; cut?: boolean | undefi
 }
 
 /** A box for words, with its buttons: a new comment, a reply, an edit. Mod+Enter sends; Escape is the caller's. */
-function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placeholder, rows = 3, blocked }: {
+function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placeholder, rows = 3, blocked, optional, children }: {
   label: string; value: string; onInput(text: string): void; verb: string; busy: boolean; onSend(): void; onCancel?: () => void; placeholder?: string; rows?: number; blocked?: boolean;
+  /** There is something to send without words too: a suggestion. */
+  optional?: boolean; children?: ComponentChildren;
 }) {
-  const left = MAX_TEXT - value.length, ready = !!value.trim() && left >= 0 && !busy && !blocked;
+  const left = MAX_TEXT - value.length, ready = (optional || !!value.trim()) && left >= 0 && !busy && !blocked;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys are heard from the text box and the buttons inside
     <div class="ed-cm-write" onKeyDown={(e) => {
@@ -34,6 +41,7 @@ function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placehol
       else if (e.key === "Escape" && onCancel && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onCancel(); }
     }}>
       <TextArea ariaLabel={label} value={value} rows={rows} maxLength={MAX_TEXT} onInput={onInput} {...(placeholder ? { placeholder } : {})} {...(left < 200 ? { hint: `${count(Math.max(0, left), "letter")} left` } : {})} />
+      {children}
       <div class="ed-cm-acts">
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
         <Button size="sm" kind="primary" disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
@@ -42,10 +50,52 @@ function Writing({ label, value, onInput, verb, busy, onSend, onCancel, placehol
   );
 }
 
+/** Whether a suggestion being written can go with the words, and whether it is enough without them. */
+const sends = (suggest: string | null, a: Pick<Anchor, "quote" | "cut">) => ({ stops: suggest !== null && !!noteOn(suggest, a)?.stops, alone: toSend(suggest, a.quote) !== undefined });
+
+/** Other lines in place of the quoted ones: a button until it is asked for, then a box with the lines to change. Tab leaves the box, as any other. */
+function Suggesting({ value, anchor, onInput }: { value: string | null; anchor: Pick<Anchor, "quote" | "cut" | "line" | "to">; onInput(text: string | null): void }) {
+  const box = useRef<HTMLDivElement>(null), note = value === null ? null : noteOn(value, anchor);
+  const focus = (what: string) => requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(what)?.focus());
+  if (value === null) return (
+    <div ref={box} class="ed-cm-suggest">
+      {anchor.cut ? <p class="ed-cm-note">To suggest a change, choose fewer lines.</p> : <Button size="sm" kind="ghost" icon="edit" onClick={() => { onInput(anchor.quote); focus("textarea"); }}>Suggest a change</Button>}
+    </div>
+  );
+  return (
+    <div ref={box} class="ed-cm-suggest">
+      <TextArea mono label="Suggested lines" value={value} rows={Math.min(12, Math.max(3, linesOf(value).length + 1))} onInput={onInput} {...(note?.stops ? { error: note.words } : note ? { hint: note.words } : {})} />
+      {value.split("\n").some(mayHoldSecret) && <p class="ed-cm-warn" role="alert">One of the suggested lines looks like it holds a password or a key. Teammates would see it.</p>}
+      <Button size="sm" kind="ghost" onClick={() => { onInput(null); focus("button"); }}>Remove suggestion</Button>
+    </div>
+  );
+}
+
+/** What a comment suggests: the lines before and after, a way to put them into this copy, and who did. */
+function Suggestion({ desk, snap, here, suggest }: { desk: Desk; snap: Snap; here: Here; suggest: string }) {
+  const { thread: t, fit } = here, can = fit?.can ? fit : null;
+  const before = can?.before ?? linesOf(t.anchor.quote), after = can?.after ?? linesOf(suggest);
+  const done = t.applied.some((a) => a.mine && !a.old), next = snap.canWrite && !t.resolved ? "Resolve the comment if nothing is left to do." : null;
+  const why = !fit || fit.can ? null : done ? next : WHY[fit.why], copy = drawn(after.join("\n"));
+  // With words hidden or turned round, what is drawn would not be what is written: `fit` says no to those, and Copy takes what is drawn.
+  const rows = rowsOf(before, after).map((r) => ({ ...r, text: drawn(r.text) }));
+  return (
+    <div class="ed-cm-suggested">
+      <DiffView rows={rows} label={after.length ? "Suggested change" : "Suggested: delete these lines"} />
+      {appliedWords(t.applied).map((w) => <p key={w} class="ed-cm-note">{w}</p>)}
+      {why && <p class="ed-cm-note">{why}</p>}
+      {(copy || (can && snap.canWrite)) && <div class="ed-cm-acts">
+        {copy && <Button size="sm" kind="ghost" onClick={() => void copyText(copy).then((ok) => desk.copied(ok))}>Copy</Button>}
+        {can && snap.canWrite && <Button size="sm" title="Put these lines into your copy" disabled={snap.busy} onClick={() => void desk.apply(t)}>Apply</Button>}
+      </div>}
+    </div>
+  );
+}
+
 function Composer({ desk, snap }: { desk: Desk; snap: Snap }) {
   const c = snap.compose;
   if (!c) return null;
-  const { anchor } = c, where = linesWords(anchor.line, anchor.to);
+  const { anchor } = c, send = sends(c.suggest, anchor), where = linesWords(anchor.line, anchor.to);
   return (
     <section class="ed-cm-new" aria-label="New comment">
       <h3>Comment on {where.toLowerCase()}</h3>
@@ -54,16 +104,21 @@ function Composer({ desk, snap }: { desk: Desk; snap: Snap }) {
         <Lines text={anchor.quote} cut={anchor.cut} label={`${where} as teammates will see ${anchor.to > anchor.line ? "them" : "it"}`} />
         {anchor.below.length > 0 && <Lines dim text={anchor.below.join("\n")} />}
       </div>
-      <p class="ed-cm-note">Teammates in {snap.team} will see your comment, this file's path (<bdi>{c.path}</bdi>) and these lines.</p>
+      <p class="ed-cm-note">Teammates in {snap.team} will see your comment, this file's path (<bdi>{c.path}</bdi>){c.suggest === null ? " and these lines" : ", these lines and the lines you suggest"}.</p>
       {c.secret && <p class="ed-cm-warn" role="alert">One of these lines looks like it holds a password or a key. Teammates would see it.</p>}
-      <Writing label="Your comment" value={c.text} onInput={(t) => desk.typeCompose(t)} verb="Post comment" busy={snap.busy} onSend={() => void desk.post()} onCancel={() => desk.cancelCompose(true)} placeholder="Write a comment" blocked={snap.full} />
+      <Writing label="Your comment" value={c.text} onInput={(t) => desk.typeCompose(t)} verb="Post comment" busy={snap.busy} onSend={() => void desk.post()} onCancel={() => desk.cancelCompose(true)} placeholder={send.alone ? "Write a comment, if you like" : "Write a comment"} blocked={snap.full || send.stops} optional={send.alone}>
+        <Suggesting value={c.suggest} anchor={anchor} onInput={(t) => desk.typeSuggest(t)} />
+      </Writing>
     </section>
   );
 }
 
-function Said({ desk, snap, here, note, onDelete }: { desk: Desk; snap: Snap; here: Here; note: Note; onDelete(): void }) {
-  const [text, setText] = useState<string | null>(null), box = useRef<HTMLLIElement>(null);
-  const start = () => { setText(desk.draft("edit", note.key) || note.text); requestAnimationFrame(() => box.current?.querySelector("textarea")?.focus()); };
+/** One person's words. `first`: they are the comment itself, which may suggest a change. */
+function Said({ desk, snap, here, note, first, onDelete }: { desk: Desk; snap: Snap; here: Here; note: Note; first?: Thread | undefined; onDelete(): void }) {
+  const [text, setText] = useState<string | null>(null), [suggest, setSuggest] = useState<string | null>(null), box = useRef<HTMLLIElement>(null);
+  // Words that only stand in for a suggestion are not the person's own, so they are not there to edit.
+  const own = first && first.suggest !== null && note.text === ONLY_SUGGESTED ? "" : note.text, send = first ? sends(suggest, first.anchor) : { stops: false, alone: false };
+  const start = () => { setText(desk.draft("edit", note.key) || own); if (first) setSuggest(desk.suggestDraft("edit", note.key, first.anchor) ?? first.suggest); requestAnimationFrame(() => box.current?.querySelector("textarea")?.focus()); };
   const stop = () => { setText(null); requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(".mini-ib")?.focus()); };
   return (
     <li ref={box} class="ed-cm-said">
@@ -79,7 +134,10 @@ function Said({ desk, snap, here, note, onDelete }: { desk: Desk; snap: Snap; he
         </span>}
       </div>
       {text === null ? <p class="ed-cm-words">{drawn(note.text)}</p>
-        : <Writing label="Edit your words" value={text} onInput={(t) => { setText(t); desk.keepDraft("edit", note.key, t); }} verb="Save" busy={snap.busy} onCancel={stop} onSend={() => void desk.edit(note, text).then((ok) => { if (ok) stop(); })} />}
+        : <Writing label="Edit your words" value={text} onInput={(t) => { setText(t); desk.keepDraft("edit", note.key, t); }} verb="Save" busy={snap.busy} onCancel={stop} onSend={() => void desk.edit(note, text, first && suggest).then((ok) => { if (ok) stop(); })} blocked={send.stops} optional={send.alone}>
+          {first && <Suggesting value={suggest} anchor={first.anchor} onInput={(t) => setSuggest(desk.keepSuggest("edit", note.key, first.anchor.quote, t))} />}
+        </Writing>}
+      {first && first.suggest !== null && text === null && <Suggestion desk={desk} snap={snap} here={here} suggest={first.suggest} />}
     </li>
   );
 }
@@ -97,22 +155,23 @@ function ThreadCard({ desk, snap, here, onDelete }: { desk: Desk; snap: Snap; he
           <span class="ed-cm-who">{t.first?.mine ? "You" : nameOf(t.by)}</span>
         </span>
         {!on && <span class="ed-cm-peek">{first}</span>}
+        {!on && t.suggest !== null && first !== ONLY_SUGGESTED && <span class="ed-cm-more">{ONLY_SUGGESTED}</span>}
         {!on && t.replies.length > 0 && <span class="ed-cm-more">{count(t.replies.length, "reply", "replies")}</span>}
       </button>
       {here.line === null && !on && <Lines text={t.anchor.quote} cut={t.anchor.cut} />}
       {on && <div id={id} class="ed-cm-open">
-        {(here.line === null || here.changed) && <>
+        {t.suggest === null && (here.line === null || here.changed) && <>
           {here.changed && <p class="ed-cm-note">This line has changed since the comment. It said:</p>}
           <Lines text={t.anchor.quote} cut={t.anchor.cut} label="The lines this comment is about" />
         </>}
         <ol class="ed-cm-notes">
           {!t.first && <li class="ed-cm-said"><p class="ed-cm-note">{nameOf(t.by)} deleted the first comment.</p></li>}
-          {notes.map((n) => <Said key={n.key} desk={desk} snap={snap} here={here} note={n} onDelete={() => onDelete(n)} />)}
+          {notes.map((n) => <Said key={n.key} desk={desk} snap={snap} here={here} note={n} first={n === t.first ? t : undefined} onDelete={() => onDelete(n)} />)}
         </ol>
         {t.resolved && <p class="ed-cm-note">Resolved by {nameOf(t.resolved.by)}, {ago(t.resolved.at)}</p>}
         {snap.canWrite && !t.resolved && <Writing label="Your reply" rows={2} value={reply} placeholder="Write a reply" verb="Reply" busy={snap.busy} blocked={snap.full}
           onInput={(text) => { setReply(text); desk.keepDraft("reply", t.id, text); }} onSend={() => void desk.reply(t.id, reply).then((ok) => { if (ok) setReply(""); })} />}
-        {snap.canWrite && <div class="ed-cm-acts"><Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={snap.busy} onClick={() => void desk.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button></div>}
+        {snap.canWrite && <div class="ed-cm-acts ed-cm-end"><Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={snap.busy} onClick={() => void desk.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button></div>}
       </div>}
     </li>
   );
@@ -166,7 +225,7 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
     if (!snap.asked || !snap.focus) return;
     const t = requestAnimationFrame(() => {
       const el = root.current;
-      const to = snap.focus === "compose" ? el?.querySelector<HTMLElement>(".ed-cm-new textarea") : snap.focus === "thread" ? el?.querySelector<HTMLElement>('.ed-cm-thread[data-on="true"] .ed-cm-head') : title.current;
+      const to = snap.focus === "compose" ? el?.querySelector<HTMLElement>(".ed-cm-new textarea") : snap.focus === "resolve" ? el?.querySelector<HTMLElement>('.ed-cm-thread[data-on="true"] .ed-cm-end button') : snap.focus === "thread" ? el?.querySelector<HTMLElement>('.ed-cm-thread[data-on="true"] .ed-cm-head') : title.current;
       to?.focus({ preventScroll: true });
       to?.closest(".ed-cm-thread, .ed-cm-new")?.scrollIntoView?.({ block: "nearest" });
     });

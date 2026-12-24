@@ -1,14 +1,18 @@
 // Comments on a line (Labs, `labsComments`), the part that holds everything together while the switch is on: the shared
 // comments of the workspace or project the person is in, where they stand in the file in front (anchor.ts, commentsField.ts),
 // what is being written, what is new, and who else has the file open. Loaded with the switch; the panel draws from it.
+import { isolateHistory, undo } from "@codemirror/commands";
+import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab, mini } from "@mini/sdk";
 import { fsx } from "../files";
 import { basename } from "../paths";
-import { type Anchor, capture, locateAll, stillSays } from "./anchor";
+import { textHash } from "../undo";
+import { type Anchor, capture, locateAll, type Place, stillSays } from "./anchor";
 import { type Placed, placedNow, showComments, showLines } from "./commentsField";
 import * as m from "./model";
 import { mayHaveComments, mayHoldSecret, pathKey } from "./policy";
+import * as sg from "./suggest";
 import "./comments.css";
 
 /** What the desk needs of the Editor. */
@@ -23,9 +27,9 @@ export interface EditorHost {
   open(path: string, line?: number): Promise<unknown>;
 }
 
-export interface Here { thread: m.Thread; /** Its lines in this copy now; null when they are not here. */ line: number | null; to: number; /** Its lines say something else than they did. */ changed: boolean; fresh: number; /** Words after this were new when the thread was opened. */ upTo: number }
+export interface Here { thread: m.Thread; /** Its lines in this copy now; null when they are not here. */ line: number | null; to: number; /** Its lines say something else than they did. */ changed: boolean; fresh: number; /** Words after this were new when the thread was opened. */ upTo: number; /** For the open thread: whether its suggestion can go into this copy. */ fit: sg.Fit | null }
 export interface Elsewhere { path: string; open: number; fresh: number; threads: m.Thread[] }
-export interface Compose { path: string; anchor: Anchor; text: string; /** A quoted line looks like a password or a key. */ secret: boolean }
+export interface Compose { path: string; anchor: Anchor; text: string; /** The lines suggested in place of the quoted ones; null when none are. */ suggest: string | null; /** A quoted line looks like a password or a key. */ secret: boolean }
 export interface Unsent { key: string; words: string; what: string }
 /** Everything the panel draws, made again on each change. */
 export interface Snap {
@@ -55,7 +59,7 @@ export interface Snap {
   said: string;
   /** Rises each time the panel should take the focus, to what `focus` names. */
   asked: number;
-  focus: "compose" | "thread" | "panel" | null;
+  focus: "compose" | "thread" | "panel" | "resolve" | null;
 }
 
 type Room = CollabRoom<m.Value, unknown>;
@@ -64,6 +68,10 @@ const SEEN_KEY = "mini.editor.comments.seen.v1:";
 const api = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** What was typed and not posted, for this session: by workspace or project, then by what it answers. */
 const drafts = new Map<string, string>();
+/** The same for suggested lines, with the lines they were for: under other lines they would say something else. */
+const suggested = new Map<string, { quote: string; text: string }>();
+/** The button on the line that says a suggestion was applied; the shell sends it back as `toast.action`, and "Undo" is a rename's. */
+const UNDO_CHANGE = "Undo change";
 
 /** What went wrong, in words a person can use. */
 function explain(e: unknown): string {
@@ -94,6 +102,8 @@ export class Desk {
   private timers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
   private told = "null";
   private stopped = false;
+  /** The suggestion applied last, to undo it and to take back that it was applied. */
+  private last: { id: string; path: string; key: string; before: Text; after: Text; was: string[]; now: string[] } | null = null;
   private shownFront: string | null = null;
   private ui = { open: false, tab: "open" as "open" | "resolved", active: null as string | null, compose: null as Compose | null, busy: false, said: "", asked: 0, focus: null as Snap["focus"] };
   snap: Snap;
@@ -102,8 +112,10 @@ export class Desk {
     this.snap = this.make();
     const c = api();
     if (c) this.stopScope = c.onScope((s) => { if (s.key !== this.scope?.key || this.room?.status === "closed") void this.enter(); else { this.scope = s; this.changed(); } });
+    this.stopUndo = mini.on("command", (c) => { if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO_CHANGE) void this.undoApply(); });
     void this.enter();
   }
+  private stopUndo: () => void = () => {};
   private stopScope: () => void = () => {};
 
   subscribe = (fn: () => void): (() => void) => { this.subs.add(fn); return () => { this.subs.delete(fn); }; };
@@ -112,6 +124,7 @@ export class Desk {
     this.stopped = true;
     this.gen++;
     this.stopScope();
+    this.stopUndo();
     this.leave();
     for (const t of Object.values(this.timers)) clearTimeout(t);
     const v = this.host.view();
@@ -127,7 +140,7 @@ export class Desk {
     if (room && room.status !== "closed") { try { if (this.told !== "null") room.setPresence({ live: null }); } catch { /* it is closing */ } room.close(); }
     this.told = "null";
     this.threads = []; this.files = new Map(); this.space = { near: false, full: false, clearable: 0 }; this.seen = null; this.heard = null; this.news = []; this.opened.clear();
-    this.awayPath = null; this.wanted = null;
+    this.awayPath = null; this.wanted = null; this.last = null;
     this.ui = { ...this.ui, open: false, active: null, compose: null, busy: false, said: "", tab: "open" };
   }
 
@@ -226,7 +239,7 @@ export class Desk {
       else {
         const threads = this.threadsIn(path), had = new Map(placedNow(v).map((p) => [p.id, p]));
         const lost = threads.filter((t) => !had.has(t.id)), doc = v.state.doc;
-        const found = lost.length ? locateAll(doc.toJSON(), lost.map((t) => t.anchor)) : [];
+        const found = lost.length ? this.find(doc.toJSON(), lost) : [];
         const list: Placed[] = [];
         for (const t of threads) {
           const at = had.get(t.id), f = at ? null : found[lost.indexOf(t)];
@@ -237,7 +250,14 @@ export class Desk {
         showComments(v, list, c ? COMPOSE : this.ui.active, this.calls);
       }
     }
+    this.checkUndone();
     this.changed();
+  }
+  /** Where threads are by their words, or by the lines suggested in their place, which this copy may have by now: then what is around must agree too. */
+  private find(lines: readonly string[], threads: readonly m.Thread[]): (Place | null)[] {
+    const at = locateAll(lines, threads.map((t) => t.anchor)), applied = threads.filter((t, i) => !at[i] && t.suggest?.split("\n", 1)[0]?.trim());
+    if (applied.length) for (const [i, p] of locateAll(lines, applied.map((t) => ({ ...t.anchor, quote: t.suggest ?? "", alone: false }))).entries()) { const t = applied[i]; if (t && p) at[threads.indexOf(t)] = p; }
+    return at;
   }
   private readonly calls = {
     onPress: (ids: string[]) => { const id = ids.find((x) => x !== this.ui.active) ?? ids[0]; if (id) this.show(id, "thread"); },
@@ -303,7 +323,15 @@ export class Desk {
 
   private hereOf(t: m.Thread): Here {
     const at = this.placeOf(t.id);
-    return { thread: t, line: at?.line ?? null, to: at?.to ?? 0, changed: !!at && !stillSays(at.text, t.anchor), fresh: this.freshIn(t), upTo: this.opened.get(t.id) ?? this.upTo(t.id) };
+    return { thread: t, line: at?.line ?? null, to: at?.to ?? 0, changed: !!at && !stillSays(at.text, t.anchor), fresh: this.freshIn(t), upTo: this.opened.get(t.id) ?? this.upTo(t.id), fit: t.id === this.ui.active ? this.fitOf(t) : null };
+  }
+  /** Whether the suggestion of `t` can go into the file in front as it is now. */
+  private fitOf(t: m.Thread): sg.Fit | null {
+    if (t.suggest === null) return null;
+    const v = this.host.view(), at = this.placeOf(t.id), doc = v?.state.doc;
+    // Lines just taken out: others that say the same may stand near, and are not the ones that were meant.
+    if (t.suggest === "" && this.last?.id === t.id && !doc?.eq(this.last.before)) return { can: false, why: "missing" };
+    return sg.fitOf({ count: doc?.lines ?? 0, at: (n) => doc?.line(n).text ?? "" }, at, t.anchor, t.suggest, !!v?.state.readOnly);
   }
   /** The comments of the file in front, in the order of its lines, and then those that are not in this copy. */
   private ordered(): Here[] {
@@ -405,6 +433,16 @@ export class Desk {
     const key = this.draftKey(kind, of);
     if (text) drafts.set(key, text); else drafts.delete(key);
   }
+  suggestDraft(kind: "new" | "edit", of: string, a: Pick<Anchor, "quote" | "cut">): string | null {
+    const had = suggested.get(this.draftKey(kind, of));
+    return had && had.quote === a.quote && !a.cut ? had.text : null;
+  }
+  /** Keep suggested lines as they are typed; what comes back is what would be sent. */
+  keepSuggest(kind: "new" | "edit", of: string, quote: string, raw: string | null): string | null {
+    const key = this.draftKey(kind, of), text = raw === null ? null : sg.cleaned(raw, quote);
+    if (text === null || text === quote) suggested.delete(key); else suggested.set(key, { quote, text });
+    return text;
+  }
   private draftKey(kind: string, of: string): string { return `${this.scope?.key ?? ""}\n${kind}\n${of}`; }
 
   /** Begin a comment on the selected lines, or the caret's. */
@@ -420,11 +458,18 @@ export class Desk {
     const anchor = capture(doc.toJSON(), from, to, mayHoldSecret);
     if (!anchor) { mini.ui.toast("This line is empty. Choose one with words on it."); return; }
     showComments(v, placedNow(v).filter((p) => p.id !== COMPOSE), null, this.calls);
-    this.ui = { ...this.ui, open: true, active: null, tab: "open", compose: { path, anchor, text: this.draft("new", path), secret: anchor.quote.split("\n").some(mayHoldSecret) }, focus: "compose", asked: this.ui.asked + 1 };
+    this.ui = { ...this.ui, open: true, active: null, tab: "open", compose: { path, anchor, text: this.draft("new", path), suggest: this.suggestDraft("new", path, anchor), secret: anchor.quote.split("\n").some(mayHoldSecret) }, focus: "compose", asked: this.ui.asked + 1 };
     this.awayPath = null;
     this.place();
   }
   typeCompose(text: string): void { const c = this.ui.compose; if (c) { this.ui.compose = { ...c, text }; this.keepDraft("new", c.path, text); this.changed(); } }
+  /** Suggest these lines in place of the quoted ones; null for no suggestion. */
+  typeSuggest(text: string | null): void {
+    const c = this.ui.compose;
+    if (!c) return;
+    this.ui.compose = { ...c, suggest: this.keepSuggest("new", c.path, c.anchor.quote, text) };
+    this.changed();
+  }
   /** Put the composer away; what was typed is kept for this session. */
   cancelCompose(focus = false): void {
     if (!this.ui.compose) return;
@@ -439,7 +484,8 @@ export class Desk {
     const at = this.placeOf(COMPOSE), anchor = at && capture(v.state.doc.toJSON(), at.line, at.to, mayHoldSecret);
     if (!anchor) { this.ui.compose = null; mini.ui.toast("The lines you were commenting on are gone. Your words are kept for the next comment in this file."); return false; }
     const same = JSON.stringify(anchor) === JSON.stringify(c.anchor);
-    if (!same) this.ui.compose = { ...c, anchor, secret: anchor.quote.split("\n").some(mayHoldSecret) };
+    // A suggestion nobody has changed yet goes on saying what the lines say.
+    if (!same) this.ui.compose = { ...c, anchor, suggest: c.suggest === c.anchor.quote ? anchor.quote : c.suggest, secret: anchor.quote.split("\n").some(mayHoldSecret) };
     return same;
   }
 
@@ -462,16 +508,24 @@ export class Desk {
     this.place();
     const c = this.ui.compose;
     if (!same) { if (c) mini.ui.toast("Those lines just changed. Look at them again, then post."); return; }
-    const text = c.text.trim();
-    if (!text || text.length > m.MAX_TEXT) return;
+    const suggest = sg.toSend(c.suggest, c.anchor.quote), text = c.text.trim() || (suggest === undefined ? "" : sg.ONLY_SUGGESTED);
+    if (!text || text.length > m.MAX_TEXT || (c.suggest !== null && sg.noteOn(c.suggest, c.anchor)?.stops)) return;
     if (this.snap.full) { mini.ui.toastError("There is no room for more comments here. Clear old resolved ones, then try again."); return; }
     const id = m.newId();
-    const ok = await this.write((room, by) => room.update(m.threadKey(id), { t: "thread", v: 1, path: c.path, ...c.anchor, text, by, at: Date.now() }));
+    const value = { t: "thread" as const, v: 1 as const, path: c.path, ...c.anchor, text, ...(suggest === undefined ? {} : { suggest }), at: Date.now() };
+    if (!this.fits(value)) return;
+    const ok = await this.write((room, by) => room.update(m.threadKey(id), { ...value, by }));
     if (!ok) return;
     this.keepDraft("new", c.path, "");
+    this.keepSuggest("new", c.path, "", null);
     this.ui.compose = null;
     this.ui.said = "Comment posted";
     this.show(id, "thread");
+  }
+  private fits(value: unknown): boolean {
+    if (sg.fitsEntry(value)) return true;
+    mini.ui.toastError("This is too long to send as one comment. Shorten your words or the suggestion.");
+    return false;
   }
   async reply(id: string, words: string): Promise<boolean> {
     const text = words.trim();
@@ -481,14 +535,19 @@ export class Desk {
     if (ok) { this.keepDraft("reply", id, ""); this.ui.said = "Reply posted"; this.changed(); }
     return ok;
   }
-  async edit(note: m.Note, words: string): Promise<boolean> {
-    const text = words.trim();
-    if (!text || text.length > m.MAX_TEXT || !note.mine) return false;
-    const ok = await this.write(async (room) => {
-      const v = room.get(note.key)?.value;
-      if (v && v.t !== "state") await room.update(note.key, { ...v, text, edited: Date.now() } as m.Value);
-    });
-    if (ok) { this.keepDraft("edit", note.key, ""); this.ui.said = "Changes saved"; this.changed(); }
+  /** Change one's own words, and for a first comment what it suggests: null takes that back, and leaving it out leaves it. */
+  async edit(note: m.Note, words: string, suggest?: string | null): Promise<boolean> {
+    const v = this.room?.get(note.key)?.value;
+    if (!v || (v.t !== "thread" && v.t !== "reply") || !note.mine) return false;
+    let next: m.ThreadValue | m.ReplyValue = { ...v, text: words.trim(), edited: Date.now() };
+    if (next.t === "thread" && suggest !== undefined) {
+      const { suggest: _, ...rest } = next, to = sg.toSend(suggest, next.quote);
+      next = to === undefined ? rest : { ...rest, suggest: to };
+    }
+    if (!next.text && next.t === "thread" && next.suggest !== undefined) next.text = sg.ONLY_SUGGESTED;
+    if (!next.text || next.text.length > m.MAX_TEXT || !this.fits(next)) return false;
+    const ok = await this.write((room) => room.update(note.key, next));
+    if (ok) { this.keepDraft("edit", note.key, ""); this.keepSuggest("edit", note.key, "", null); this.ui.said = "Changes saved"; this.changed(); }
     return ok;
   }
   /** Delete one's own words. A first comment with replies leaves its place, so the replies still say what they are about. */
@@ -497,8 +556,8 @@ export class Desk {
     const first = note === t.first || note.key === m.threadKey(t.id), left = t.replies.filter((r) => r.key !== note.key).length;
     const ok = await this.write(async (room, by) => {
       const head = room.get(m.threadKey(t.id));
-      if (first && t.replies.length && head?.value.t === "thread") { await room.update(head.id, { ...head.value, text: "", gone: true, by, edited: Date.now() }); return; }
-      const keys = [note.key, ...(first || (!t.first && !left) ? [m.threadKey(t.id), m.stateKey(t.id)] : [])];
+      if (first && t.replies.length && head?.value.t === "thread") { const { suggest: _, ...rest } = head.value; await room.update(head.id, { ...rest, text: "", gone: true, by, edited: Date.now() }); return; }
+      const keys = [note.key, ...(first || (!t.first && !left) ? [m.threadKey(t.id), m.stateKey(t.id), ...room.entries().map((e) => e.id).filter((k) => k.startsWith(m.appliedKey(t.id, "")))] : [])];
       await room.batch([...new Set(keys)].filter((k) => room.get(k)).map((id) => ({ op: "del" as const, id })));
     });
     if (ok) { this.ui.said = "Deleted"; this.ui.focus = "panel"; this.ui.asked++; this.changed(); }
@@ -510,6 +569,51 @@ export class Desk {
     if (resolved) { this.ui = { ...this.ui, active: null, focus: "panel", asked: this.ui.asked + 1 }; this.place(); }
     else this.show(t.id, "thread");
   }
+
+  // ---------------------------------------------------------------- a suggestion, into this copy
+
+  /** Put the suggestion in place of its lines in the text here: one step to undo, saved when the person saves. */
+  async apply(t: m.Thread): Promise<void> {
+    const v = this.host.view(), path = this.front(), room = this.room;
+    if (!v || !path || !room || !this.snap.canWrite || t.suggest === null) return;
+    if (!this.host.showing()) { mini.ui.toast("Choose Edit first, then apply the change"); return; }
+    const fit = this.fitOf(t), at = this.placeOf(t.id), before = v.state.doc;
+    if (!fit?.can || !at) { this.place(); mini.ui.toast("Those lines just changed. Look at them again first."); return; }
+    const from = before.line(at.line).from, change = sg.changeFor(from, before.line(at.to).to, before.length, fit.after);
+    v.dispatch({ changes: change, selection: { anchor: Math.min(from, change.from) }, annotations: isolateHistory.of("full"), userEvent: "input.suggestion" });
+    const mine = t.applied.find((a) => a.mine), key = mine?.key ?? m.appliedKey(t.id, m.newId());
+    this.last = { id: t.id, path, key, before, after: v.state.doc, was: fit.before, now: fit.after };
+    this.ui = { ...this.ui, said: "Applied to your copy", focus: "resolve", asked: this.ui.asked + 1 };
+    this.place();
+    mini.ui.toast(fit.after.length ? `Applied to ${m.linesWords(at.line, at.line + fit.after.length - 1).toLowerCase()}` : `Deleted ${m.count(fit.before.length, "line")}`, UNDO_CHANGE);
+    const by = this.me();
+    if (!by) return;
+    try { await room.update(key, { t: "applied", on: t.id, of: textHash(t.suggest), by, at: Date.now() }); }
+    catch { if (this.room === room) mini.ui.toastError("It is in your copy, but your teammates could not be told"); }
+  }
+  copied(ok: boolean): void { if (ok) mini.ui.toast("Copied"); else mini.ui.toastError("Couldn't copy the lines"); }
+  /** The toast's button: the text as it was, or only those lines when more was written since. */
+  async undoApply(): Promise<void> {
+    const last = this.last, gen = this.gen;
+    if (!last) return;
+    if (this.front() !== last.path) { try { await this.host.open(last.path); } catch { return; } this.frontChanged(); }
+    const v = this.host.view();
+    if (!v || gen !== this.gen || this.last !== last || this.front() !== last.path) return;
+    if (v.state.doc.eq(last.after) && undo(v) && v.state.doc.eq(last.before)) { this.place(); return; }
+    const at = this.placeOf(last.id), doc = v.state.doc, now = at ? doc.sliceString(doc.line(at.line).from, doc.line(at.to).to) : null;
+    if (!at || now !== last.now.join("\n")) { mini.ui.toast("The file was edited since. Undo in the text takes it back step by step."); return; }
+    v.dispatch({ changes: { from: doc.line(at.line).from, to: doc.line(at.to).to, insert: last.was.join("\n") }, annotations: isolateHistory.of("full"), userEvent: "input.suggestion" });
+    this.place();
+  }
+  /** However it was undone here, with the toast or in the text: teammates are no longer told that it is applied. */
+  private checkUndone(): void {
+    const last = this.last, room = this.room, v = this.host.view(), t = last && this.threads.find((x) => x.id === last.id);
+    if (!last || !room || !t || !v || this.front() !== last.path || !this.fitOf(t)?.can) return;
+    this.last = null;
+    this.ui.said = "Change undone";
+    if (room.get(last.key)) void room.remove(last.key).catch(() => {});
+  }
+
   /** Take away threads resolved over a month ago, for everyone. The panel asks first. */
   async clearOld(): Promise<void> {
     const ok = await this.write(async (room) => { const { keys } = m.clearable(room.entries(), this.threads, Date.now()); if (keys.length) await room.batch(keys.map((id) => ({ op: "del" as const, id }))); });
@@ -533,6 +637,6 @@ export class Desk {
 
 const COMPOSE = "compose";
 function unsentOf(w: CollabUnsentWrite): Unsent {
-  const v = w.value as Partial<m.ThreadValue> | undefined;
-  return { key: w.id, words: typeof v?.text === "string" ? m.drawn(v.text) : "", what: w.op === "del" ? "Something you deleted" : w.id.startsWith("s.") ? "A comment you resolved or reopened" : w.id.startsWith("r.") ? "A reply" : "A comment" };
+  const v = w.value as { text?: unknown } | undefined;
+  return { key: w.id, words: typeof v?.text === "string" ? m.drawn(v.text) : "", what: w.op === "del" ? "Something you deleted" : w.id.startsWith("s.") ? "A comment you resolved or reopened" : w.id.startsWith("a.") ? "That you applied a change" : w.id.startsWith("r.") ? "A reply" : "A comment" };
 }

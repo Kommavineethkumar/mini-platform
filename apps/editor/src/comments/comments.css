@@ -29,6 +29,17 @@
 .ed .ed-cm-sent { margin-bottom: var(--sp-2); }
 .ed .ed-cm-write { margin-top: var(--sp-2); }
 .ed .ed-cm-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+/* Suggested lines: typed as code, and shown as a small before and after whose long lines break, so nothing of them is out of sight. */
+.ed .ed-cm-suggest { margin-top: var(--sp-2); }
+.ed .ed-cm-suggest textarea { white-space: pre; overflow-x: auto; tab-size: 2; }
+.ed .ed-cm-suggest > .btn { margin-top: var(--sp-1); }
+.ed .ed-cm-suggested { margin-top: var(--sp-2); }
+.ed .ed-cm-suggested .diff { min-width: 0; max-height: 240px; overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-1) 0; tab-size: 2; }
+.ed .ed-cm-suggested .diff .ln { display: none; }
+.ed .ed-cm-suggested .diff .dr { white-space: pre-wrap; }
+.ed .ed-cm-suggested .diff .tx { flex: 1; min-width: 0; padding-right: var(--sp-2); overflow-wrap: anywhere; }
+.ed .ed-cm-suggested .diff:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed .ed-cm-suggested .ed-cm-note { margin-top: var(--sp-1); }
 
 .ed :is(.ed-cm-list, .ed-cm-files, .ed-cm-notes) { list-style-type: ""; margin: 0; padding: 0; }
 .ed .ed-cm-list { display: flex; flex-direction: column; gap: var(--sp-2); }

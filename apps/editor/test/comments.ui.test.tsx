@@ -424,3 +424,231 @@ describe("when it cannot be as usual", () => {
     await until(() => expect(text(panel())).toContain("No comments in this file"));
   });
 });
+
+describe("suggesting a change", () => {
+  const W = "w:ws-a";
+  const code = () => panel()?.querySelector<HTMLTextAreaElement>(".ed-cm-suggest textarea");
+  const body = () => editor().state.doc.toString();
+  const notes = () => [...root.querySelectorAll('.ed-cm-thread[data-on="true"] .ed-cm-note')].map(text);
+  const rows = () => [...root.querySelectorAll('.ed-cm-suggested .dr')].map((r) => `${r.querySelector(".sg")?.getAttribute("aria-label") ?? ""} ${r.querySelector(".tx")?.textContent ?? ""}`);
+  const applied = () => [...sharedOf(W).entries.values()].filter((e) => e.id.startsWith("a."));
+  const undoPressed = () => say("command", { name: "toast.action", args: { action: "Undo change" } });
+  /** Sam's suggestion for line 2 of plan.txt, open in the panel. */
+  const suggested = async (suggest: string, over: Record<string, unknown> = {}) => {
+    const id = wrote(W, "plan.txt", 2, "Shorter?", { suggest, ...over });
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await until(() => expect(threads()[0]?.dataset.on).toBe("true"));
+    return id;
+  };
+
+  it("puts the lines into a box to change, says that they are sent, and needs no words", async () => {
+    await mount(); await open("plan.txt"); await caret(2); await commentKey();
+    await until(() => expect(button("Suggest a change")).toBeDefined());
+    expect(text(panel()?.querySelector(".ed-cm-new"))).not.toContain("you suggest");
+    await type(panel()?.querySelector("textarea"), ""); // another test's words may be kept for this file
+    await press(button("Suggest a change"));
+    await until(() => expect(document.activeElement).toBe(code()));
+    expect(code()?.value).toBe("beta line two");
+    expect(text(panel())).toContain("this file's path (plan.txt), these lines and the lines you suggest.");
+    expect(text(panel())).toContain("Nothing is changed yet, so no suggestion is sent.");
+    expect(button("Post comment")?.disabled).toBe(true);
+    // Tab is the browser's own there, so it leaves the box.
+    expect((await key({ key: "Tab" }, code() as Element)).defaultPrevented).toBe(false);
+    await type(code(), "beta <b>2</b>\nand more");
+    expect(room().sent).toEqual([]);
+    await press(button("Post comment"));
+    await until(() => expect(sharedOf(W).entries.size).toBe(1));
+    const [e] = [...sharedOf(W).entries.values()];
+    expect(problemWith(e?.id ?? "", e?.value)).toBeNull();
+    expect(e?.value).toMatchObject({ quote: "beta line two", suggest: "beta <b>2</b>\nand more", text: "Suggested a change" });
+    await until(() => expect(rows()).toEqual(["Removed beta line two", "Added beta <b>2</b>", "Added and more"]));
+    expect(root.querySelector(".ed-cm-suggested b")).toBeNull();
+    expect(body()).toBe(PLAN);
+  });
+  it("sends a comment without one when nothing was changed or it was removed, and stops one that is too long", async () => {
+    await mount(); await open("plan.txt"); await caret(2); await commentKey();
+    await until(() => expect(button("Suggest a change")).toBeDefined());
+    await type(panel()?.querySelector("textarea"), "Just words");
+    await press(button("Suggest a change"));
+    await type(code(), "x\n".repeat(200));
+    expect(text(panel())).toContain("This is too long. A suggestion can have 200 lines, or about 8,000 letters.");
+    expect(button("Post comment")?.disabled).toBe(true);
+    await press(button("Remove suggestion"));
+    await until(() => expect(document.activeElement).toBe(button("Suggest a change")));
+    await press(button("Post comment"));
+    await until(() => expect(sharedOf(W).entries.size).toBe(1));
+    expect([...sharedOf(W).entries.values()][0]?.value).not.toHaveProperty("suggest");
+  });
+  it("warns of a password in it, and is not offered for lines that are too long to quote whole", async () => {
+    disk["plan.txt"] = `beta\n${"long words ".repeat(60)}\n`;
+    await mount(); await open("plan.txt"); await caret(1); await commentKey();
+    await press(await vi.waitFor(() => button("Suggest a change") ?? Promise.reject(new Error("no button"))));
+    expect(panel()?.querySelector(".ed-cm-warn")).toBeNull();
+    await type(code(), "password = hunter2hunter2");
+    expect(text(panel()?.querySelector(".ed-cm-warn"))).toContain("One of the suggested lines looks like it holds a password");
+    root.querySelector<HTMLElement>(".cm-content")?.blur();
+    await caret(2); await commentKey();
+    await until(() => expect(text(panel())).toContain("To suggest a change, choose fewer lines."));
+    expect(button("Suggest a change")).toBeUndefined();
+  });
+  it("keeps it with the words when Escape puts the comment away, for the same lines only", async () => {
+    await mount(); await open("plan.txt"); await caret(2); await commentKey();
+    await press(await vi.waitFor(() => button("Suggest a change") ?? Promise.reject(new Error("no button"))));
+    await type(code(), "beta 2");
+    await key({ key: "Escape" }, code() as Element);
+    expect(panel()?.querySelector(".ed-cm-new")).toBeNull();
+    root.querySelector<HTMLElement>(".cm-content")?.blur();
+    await caret(3); await commentKey(); await until(() => expect(button("Suggest a change")).toBeDefined());
+    expect(code()).toBeNull();
+    await caret(2); await commentKey(); await until(() => expect(code()?.value).toBe("beta 2"));
+    await press(button("Remove suggestion"));
+  });
+
+  it("applies in one step to undo, tells everybody, offers Resolve, and never applies twice", async () => {
+    const id = await suggested("beta 2\nbeta 3");
+    expect(threads()[0]?.querySelector(".ed-cm-suggested")).not.toBeNull();
+    await press(button("Apply"));
+    expect(body()).toBe(PLAN.replace("beta line two", "beta 2\nbeta 3"));
+    expect(disk["plan.txt"]).toBe(PLAN);
+    expect(mocks.toast).toHaveBeenLastCalledWith("Applied to lines 2–3", "Undo change");
+    await until(() => expect(applied()).toHaveLength(1));
+    expect(applied()[0]).toMatchObject({ by: ADA.id, value: { t: "applied", on: id, by: ADA } });
+    expect(sharedOf(W).entries.get(`s.${id}`)).toBeUndefined();
+    await until(() => expect(notes()).toEqual(["Applied by you", "Resolve the comment if nothing is left to do."]));
+    expect(button("Apply")).toBeUndefined();
+    await until(() => expect(document.activeElement).toBe(button("Resolve")));
+    // Typed after it: the toast takes back those lines alone.
+    await act(async () => { editor().dispatch({ changes: { from: 0, insert: "new\n" } }); });
+    await undoPressed();
+    expect(body()).toBe(`new\n${PLAN}`);
+    await until(() => expect(applied()).toHaveLength(0));
+    await until(() => expect(button("Apply")).toBeDefined());
+  });
+  it("takes back that it is applied when it is undone in the text", async () => {
+    await suggested("beta 2");
+    await press(button("Apply"));
+    await until(() => expect(applied()).toHaveLength(1));
+    const { undo } = await import("@codemirror/commands");
+    await act(async () => { undo(editor()); });
+    expect(body()).toBe(PLAN);
+    await until(() => expect(applied()).toHaveLength(0));
+  });
+  it("deletes lines, and brings them back", async () => {
+    await suggested("");
+    expect(rows()).toEqual(["Removed beta line two"]);
+    expect(button("Copy")).toBeUndefined();
+    await press(button("Apply"));
+    expect(body()).toBe(PLAN.replace("beta line two\n", ""));
+    expect(mocks.toast).toHaveBeenLastCalledWith("Deleted 1 line", "Undo change");
+    await until(() => expect(applied()).toHaveLength(1));
+    expect(text(panel())).toContain("Applied by you");
+    await undoPressed();
+    expect(body()).toBe(PLAN);
+    await until(() => expect(applied()).toHaveLength(0));
+  });
+  it("shows who else applied it, and lets each person apply it in their own copy", async () => {
+    const id = await suggested("beta 2");
+    const { textHash } = await import("../src/undo");
+    sharedOf(W).set(`a.${id}.bbbbbbbbbb`, { t: "applied", on: id, of: textHash("beta 2"), by: SAM, at: sharedOf(W).clock }, SAM.id); await arrive();
+    await until(() => expect(notes()).toEqual(["Applied by Sam Reyes"]));
+    await press(button("Apply"));
+    await until(() => expect(notes()[0]).toBe("Applied by Sam Reyes and you"));
+    expect(applied()).toHaveLength(2);
+  });
+  it("says why it cannot be applied, and still copies: other words here, no such lines", async () => {
+    await suggested("beta 2");
+    await act(async () => { editor().dispatch({ changes: { from: editor().state.doc.line(2).to, insert: "!" } }); });
+    await until(() => expect(notes()).toEqual(["Your copy says something else on these lines, so it can't be applied here."]));
+    expect(button("Apply")).toBeUndefined();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await press(button("Copy"));
+    expect(copy).toHaveBeenLastCalledWith("beta 2");
+    await act(async () => { const v = editor(), l = v.state.doc.line(2); v.dispatch({ changes: { from: l.from, to: l.to + 1 } }); });
+    await until(() => expect(text(threads()[0])).toContain("These lines are not in your copy, so it can't be applied here."));
+    expect(button("Copy")).toBeDefined();
+    expect(applied()).toHaveLength(0);
+  });
+  it("does nothing when the lines changed in the last moment", async () => {
+    await suggested("beta 2");
+    const press2 = button("Apply");
+    await act(async () => { editor().dispatch({ changes: { from: editor().state.doc.line(2).to, insert: "!" } }); press2?.click(); });
+    expect(body()).toContain("beta line two!");
+    expect(mocks.toast).toHaveBeenLastCalledWith("Those lines just changed. Look at them again first.");
+    expect(applied()).toHaveLength(0);
+  });
+  it("finds the comment by the suggested lines in a copy that has them already", async () => {
+    const id = nextId(), a = capture(PLAN.split("\n"), 2, 2);
+    sharedOf(W).set(`t.${id}`, { t: "thread", v: 1, path: "plan.txt", ...a, text: "Shorter?", suggest: "beta 2", by: SAM, at: sharedOf(W).clock }, SAM.id);
+    disk["plan.txt"] = PLAN.replace("beta line two", "beta 2");
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await until(() => expect(notes()).toEqual(["Your copy already has this change."]));
+    expect(button("Apply")).toBeUndefined();
+  });
+  it("lets its writer change it and take it back, and shows an older one as applied before", async () => {
+    const id = wrote(W, "plan.txt", 2, "Suggested a change", { suggest: "beta 2", by: ADA }, PLAN, ADA);
+    const { textHash } = await import("../src/undo");
+    sharedOf(W).set(`a.${id}.bbbbbbbbbb`, { t: "applied", on: id, of: textHash("beta 2"), by: SAM, at: sharedOf(W).clock }, SAM.id);
+    await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f9();
+    await press(await vi.waitFor(() => button("Edit", panel() ?? document.createElement("i")) ?? Promise.reject(new Error("no button"))));
+    // The words that only stand in for it are not there to edit.
+    expect(panel()?.querySelector<HTMLTextAreaElement>(".ed-cm-said textarea")?.value).toBe("");
+    expect(code()?.value).toBe("beta 2");
+    await type(code(), "beta 22"); await press(button("Save"));
+    await until(() => expect(sharedOf(W).entries.get(`t.${id}`)?.value).toMatchObject({ suggest: "beta 22", text: "Suggested a change", by: ADA }));
+    await until(() => expect(notes()).toEqual(["Applied by Sam Reyes before it was changed"]));
+    await press(button("Edit", panel() ?? document)); await press(button("Remove suggestion"));
+    expect(button("Save")?.disabled).toBe(true);
+    await type(panel()?.querySelector(".ed-cm-said textarea"), "Never mind"); await press(button("Save"));
+    await until(() => expect(root.querySelector(".ed-cm-suggested")).toBeNull());
+    expect(sharedOf(W).entries.get(`t.${id}`)?.value).not.toHaveProperty("suggest");
+    await press(button("Delete"));
+    await press([...document.querySelectorAll<HTMLElement>(".mini-dialog button")].find((b) => text(b) === "Delete"));
+    await until(() => expect(sharedOf(W).entries.size).toBe(0));
+  });
+  it("shows a guest the change and Copy, and no way to apply it", async () => {
+    prepare = (r) => { r.readOnly = true; };
+    await suggested("beta 2");
+    expect(rows()).toEqual(["Removed beta line two", "Added beta 2"]);
+    expect(button("Copy")).toBeDefined();
+    for (const b of ["Apply", "Suggest a change", "Edit"]) expect(button(b, panel() ?? document), b).toBeUndefined();
+  });
+  it("applies offline, and tells the others when back", async () => {
+    await suggested("beta 2");
+    await act(async () => { room().setStatus("offline"); });
+    await press(button("Apply"));
+    expect(body()).toContain("beta 2");
+    expect(applied()).toHaveLength(0);
+    await act(async () => { room().setStatus("live"); });
+    await until(() => expect(applied()).toHaveLength(1));
+  });
+  it("keeps the change when the others cannot be told, and says so", async () => {
+    await suggested("beta 2");
+    room().fail = new Error("no");
+    await press(button("Apply"));
+    expect(body()).toContain("beta 2");
+    expect(mocks.toastError).toHaveBeenLastCalledWith("It is in your copy, but your teammates could not be told");
+  });
+  it("shows nothing of a suggestion that is not what it should be, and does not apply letters that hide", async () => {
+    wrote(W, "plan.txt", 5, "Bad one", { suggest: { html: "<img>" } });
+    await suggested("beta\u202E 2");
+    expect(threads()).toHaveLength(1);
+    expect(rows()).toEqual(["Removed beta line two", "Added beta 2"]);
+    expect(notes()).toEqual(["It has letters that don't show, so it can't be applied here."]);
+    expect(button("Apply")).toBeUndefined();
+  });
+  it("undoes nothing in the next workspace", async () => {
+    await suggested("beta 2");
+    await press(button("Apply"));
+    await until(() => expect(applied()).toHaveLength(1));
+    scope = scopeOf("workspace", "ws-b"); mocks.context.workspace = "ws-b";
+    await say("context", { workspace: "ws-b" });
+    await act(async () => { for (const fn of onScope) fn(scope); });
+    await until(() => expect(room().scope.key).toBe("w:ws-b"));
+    await settle(50);
+    await open("plan.txt");
+    const now = body();
+    await undoPressed();
+    expect(body()).toBe(now);
+    expect(applied()).toHaveLength(1);
+  });
+});
