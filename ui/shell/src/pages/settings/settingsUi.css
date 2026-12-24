@@ -194,6 +194,12 @@
 /* The "/" that jumps to Search settings, at the end of the empty field; a finger has no such key. */
 .set-search-k { position: absolute; right: var(--sp-15); display: inline-flex; pointer-events: none; color: var(--faint); }
 :root[data-pointer="coarse"] .set-search-k { display: none; }
+/* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
+.set-search { position: relative; }
+.set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.set-recent-l { display: flex; flex-direction: column; gap: 1px; }
+@media (forced-colors: active) { .set-recent { border: 1px solid CanvasText; } }
 /* Nothing matched: one line over the closest settings says so. */
 .set-near { flex: none; margin-top: var(--sp-2); padding: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .set-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }

@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { SettingsPage, sectionOf } from "./index";
 import { SECTIONS, SETTINGS_NAV } from "./nav";
+import { RECENT_KEY } from "./settingsRecent";
 import { must } from "../../testSupport";
 
 let root: HTMLElement;
@@ -18,6 +19,7 @@ async function type(text: string) {
 const key = (k: string) => act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 beforeEach(() => {
+  localStorage.removeItem(RECENT_KEY);
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   root = document.createElement("div"); document.body.appendChild(root);
   act(() => render(h(SettingsPage, { params: { section: "general" }, navigate, toast: vi.fn() } as never), root));
@@ -123,6 +125,44 @@ it("shows no / hint in a section with a search of its own, or once something is 
   expect(root.querySelector(".set-search-k")).toBeNull();
   open("voice");
   expect(root.querySelector(".set-search-k")).not.toBeNull();
+});
+
+it("lists the settings opened from it lately when the empty field has the keyboard, over the section list", async () => {
+  const recents = () => [...root.querySelectorAll<HTMLElement>('#set-recents [role="option"]')];
+  act(() => field().focus());
+  expect(root.querySelector(".set-recent")).toBeNull(); // nothing opened yet: nothing to show
+  await type("recovery"); key("Enter");
+  await type("text size"); key("Enter");
+  navigate.mockClear();
+  act(() => field().blur());
+  act(() => field().focus());
+  expect(recents().map((r) => r.querySelector(".b")?.textContent)).toEqual(["Text size", "Recovery key"]);
+  expect(root.querySelector("nav button.row")).not.toBeNull(); // the sections stay where they were
+  // Return does nothing until one is chosen.
+  key("Enter");
+  expect(navigate).not.toHaveBeenCalled();
+  key("ArrowDown"); key("ArrowDown");
+  expect(field().getAttribute("aria-activedescendant")).toBe(must(recents()[1]).id);
+  key("Enter");
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "privacy", row: "recovery-key" });
+  expect(root.querySelector(".set-recent")).toBeNull();
+});
+
+it("closes the recent settings on Escape, gives way to typing, and Clear forgets them", async () => {
+  await type("recovery"); key("Enter");
+  act(() => field().blur());
+  act(() => field().focus());
+  expect(root.querySelector(".set-recent")).not.toBeNull();
+  key("Escape");
+  expect(root.querySelector(".set-recent")).toBeNull();
+  key("ArrowDown");
+  expect(root.querySelector(".set-recent")).not.toBeNull();
+  await type("theme");
+  expect(root.querySelector(".set-recent")).toBeNull();
+  await type("");
+  act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Clear settings opened lately"]')).click());
+  expect(root.querySelector(".set-recent")).toBeNull();
+  expect(localStorage.getItem(RECENT_KEY)).toBeNull();
 });
 
 it("moves through results with the arrow keys", async () => {
