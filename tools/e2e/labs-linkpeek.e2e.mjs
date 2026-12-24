@@ -1,5 +1,5 @@
 // Looking at a linked note without leaving yours (part of Labs "How your notes connect", Notes setting `labsConnections`), against
-// the built package and host: off, links only open; on, a card on resting, Space, Mod+Enter and a long press, with the note as Notes
+// the built package and host: off, links only open; on, a card on resting, Space, Alt+Enter and a long press, with the note as Notes
 // draws it, a chain with Back, a to-do ticked with Undo, a missing note, a heading, narrow, low, dark and reduced motion.
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
@@ -153,18 +153,18 @@ try {
   });
   await page.close();
 
-  await check("while writing: Mod+Enter in a link, and the caret is where it was after Escape", async () => {
+  await check("while writing: Alt+Enter in a link, and the caret is where it was after Escape", async () => {
     const v = await view();
     const ta = v.frame.locator("textarea.body");
     await ta.waitFor();
     await ta.evaluate((e) => { e.focus(); const i = e.value.indexOf("Lakeside caterer") + 3; e.setSelectionRange(i, i); });
-    await v.page.keyboard.press("ControlOrMeta+Enter"); await shown(v.frame, "Lakeside caterer");
+    await v.page.keyboard.press("Alt+Enter"); await shown(v.frame, "Lakeside caterer");
     await snap(v.page, "write-light");
     await v.page.keyboard.press("Escape"); await none(v.frame);
     assert.ok(await ta.evaluate((e) => document.activeElement === e && e.selectionStart === e.value.indexOf("Lakeside caterer") + 3));
     const before = await ta.inputValue();
     await ta.evaluate((e) => { e.setSelectionRange(20, 20); });
-    await v.page.keyboard.press("ControlOrMeta+Enter"); await v.page.waitForTimeout(400);
+    await v.page.keyboard.press("Alt+Enter"); await v.page.waitForTimeout(400);
     assert.equal(await v.frame.locator(".link-peek").count(), 0);
     assert.equal(await ta.inputValue(), before);
     await v.page.close();

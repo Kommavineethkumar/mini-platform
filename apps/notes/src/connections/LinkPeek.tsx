@@ -4,7 +4,7 @@
 // The links are found by listening to the window (markdown.tsx says on each what it leads to), so every place that draws a note's
 // links has the card and none of them knows of it. Two ways in, which behave apart:
 //   resting the pointer: comes after a moment, never takes the keyboard, and goes when the pointer leaves, or on a key or a scroll;
-//   Space on a link, Mod+Enter in the text box, a long press: asked for, so it takes the keyboard and stays until Escape, its
+//   Space on a link, Alt+Enter in the text box, a long press: asked for, so it takes the keyboard and stays until Escape, its
 //   Close, or a press beside it, and then gives the keyboard back.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Portal, ago, createHoverIntent, modPressed } from "@mini/kit";
@@ -128,7 +128,7 @@ export function LinkPeek(p: LinkPeekProps) {
       const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey, el = e.key === " " && plain ? linkOf(e.target) : null;
       if (el) { e.preventDefault(); if (!e.repeat) hold({ el }, el.dataset.to ?? ""); return; }
       const ta = taRef.current;
-      if (e.key !== "Enter" || !modPressed(e) || e.shiftKey || e.altKey || e.repeat || !ta || e.target !== ta || composing() || ta.hasAttribute("aria-activedescendant")) return;
+      if (e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || !ta || e.target !== ta || composing() || ta.hasAttribute("aria-activedescendant")) return;
       const link = linkAt(ta.value, ta.selectionStart, ta.selectionEnd);
       if (link) { e.preventDefault(); e.stopImmediatePropagation(); hold({ ta, start: link.start, end: link.end }, link.title); }
     };

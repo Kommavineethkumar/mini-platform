@@ -117,7 +117,7 @@ describe("asked for", () => {
   });
   it("the key in the text box: only with the caret in a link, and the caret stays", async () => {
     await start(true, "Write");
-    const ta = must($<HTMLTextAreaElement>("textarea.body")), mod = modKey() === "⌘" ? { metaKey: true } : { ctrlKey: true };
+    const ta = must($<HTMLTextAreaElement>("textarea.body")), mod = { altKey: true };
     ta.focus(); ta.setSelectionRange(3, 3);
     expect((await key(ta, "Enter", mod)).defaultPrevented).toBe(false); expect(card()).toBeNull();
     const at = ta.value.indexOf("Caterer") + 2; ta.setSelectionRange(at, at); const before = ta.value;
