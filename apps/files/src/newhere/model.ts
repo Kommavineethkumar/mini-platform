@@ -199,7 +199,7 @@ const n = (x: number) => x.toLocaleString("en-US");
 export const plural = (x: number, one: string, many = `${one}s`): string => `${n(x)} ${x === 1 ? one : many}`;
 export type Counts = Record<Kind, number>;
 export const countKinds = (changes: readonly Pick<Change, "kind">[]): Counts => { const out: Counts = { added: 0, touched: 0, changed: 0, moved: 0, gone: 0 }; for (const c of changes) out[c.kind]++; return out; };
-export const KINDS: readonly { id: Kind; label: string }[] = [{ id: "added", label: "Added" }, { id: "touched", label: "New or changed" }, { id: "changed", label: "Changed" }, { id: "moved", label: "Renamed or moved" }, { id: "gone", label: "Gone" }];
+export const KINDS: readonly { id: Kind; label: string }[] = [{ id: "added", label: "Added" }, { id: "changed", label: "Changed" }, { id: "moved", label: "Renamed or moved" }, { id: "gone", label: "Gone" }, { id: "touched", label: "New or changed" }];
 
 /** "6 files came in since Tuesday, 2 changed". `when`: "since Tuesday", "today". */
 export function headline(changes: readonly Change[], when: string): string {
@@ -211,7 +211,7 @@ export function headline(changes: readonly Change[], when: string): string {
     moved: () => `${thing("moved")} ${one("moved") ? "was" : "were"} renamed or moved ${when}`, gone: () => `${thing("gone")} went away ${when}`,
   };
   const next: Record<Kind, () => string> = {
-    added: () => "", touched: () => `${n(all.touched)} ${one("touched") ? "is" : "are"} new or changed`, changed: () => `${n(all.changed)} changed`,
+    added: () => "", touched: () => `${n(all.touched)} more ${one("touched") ? "has" : "have"} a date since then`, changed: () => `${n(all.changed)} changed`,
     moved: () => `${n(all.moved)} ${one("moved") ? "was" : "were"} renamed or moved`, gone: () => `${n(all.gone)} ${one("gone") ? "is" : "are"} gone`,
   };
   const parts = said.map((k, i) => (i ? next : first)[k.id]());
@@ -223,11 +223,12 @@ export function shortWords(changes: readonly Change[]): string {
   return [all.added && `${n(all.added)} new`, all.touched && `${n(all.touched)} new or changed`, all.changed && `${n(all.changed)} changed`, all.moved && `${n(all.moved)} renamed or moved`, all.gone && `${n(all.gone)} gone`].filter(Boolean).join(", ");
 }
 
-/** What happened to one item, for its second line. */
-export function whatWords(c: Change, bytes: (x: number) => string): string {
+/** What happened to one item in `root`, for its second line. */
+export function whatWords(c: Change, bytes: (x: number) => string, root = ""): string {
   if (c.kind === "moved" && c.from) {
+    const below = (path: string) => root && isUnder(path, root) ? path.slice(root.length + 1) : path === root ? "" : path;
     const renamed = leafOf(c.from) !== leafOf(c.path), moved = parentPath(c.from) !== parentPath(c.path);
-    return `${renamed ? moved ? "Likely renamed and moved" : "Likely renamed" : "Likely moved"}, was ${renamed ? moved ? c.from : leafOf(c.from) : `in ${parentPath(c.from) || "Workspace"}`}`;
+    return `${renamed ? moved ? "Likely renamed and moved" : "Likely renamed" : "Likely moved"}, was ${renamed ? moved ? below(c.from) : leafOf(c.from) : `in ${below(parentPath(c.from)) || leafOf(root) || "Workspace"}`}`;
   }
   if (c.dir) return c.kind === "gone" ? c.files ? `Folder gone, with ${plural(c.files, "file")}` : "Folder gone" : "New folder, empty";
   if (c.kind === "changed") { const by = c.size - (c.was ?? c.size); return by ? `Changed, ${bytes(Math.abs(by))} ${by > 0 ? "larger" : "smaller"}` : "Changed, same size"; }

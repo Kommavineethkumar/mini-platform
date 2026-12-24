@@ -46,7 +46,8 @@ describe("the difference", () => {
     // Empty files are all alike.
     expect(brief(matchMoves(diff({ "a.txt": f(0, at(3)) }, { "b.txt": f(0, at(3)) })))).toEqual(["added In/b.txt", "gone In/a.txt"]);
     const [far] = matchMoves([{ ...f(5, at(3)), kind: "gone", path: "Inbox/Plan.pdf", after: 1, till: 2 }, { ...f(5, at(3)), kind: "added", path: "Clients/Plan.pdf", after: 1, till: 2 }]);
-    expect(far && whatWords(far, formatBytes)).toBe("Likely moved, was in Inbox");
+    expect(far && whatWords(far, formatBytes)).toBe("Likely moved, was in Inbox"); expect(far && whatWords({ ...far, path: "S/Clients/Plan.pdf", from: "S/Inbox/Plan.pdf" }, formatBytes, "S")).toBe("Likely moved, was in Inbox");
+    expect(far && whatWords({ ...far, path: "S/In/Plan.pdf", from: "S/Plan.pdf" }, formatBytes, "S")).toBe("Likely moved, was in S");
   });
 
   it("says a renamed or missing folder once", () => {
@@ -67,6 +68,7 @@ describe("in words", () => {
     expect(headline([...six, c("changed"), c("changed", 1)], "since Tuesday")).toBe("6 files came in since Tuesday, 2 changed");
     expect(headline([c("added"), c("moved"), c("gone")], "today")).toBe("1 file came in today, 1 was renamed or moved and 1 is gone");
     expect(headline([c("touched")], "this week")).toBe("1 file is new or changed this week");
+    expect(headline([c("added"), c("touched"), c("gone")], "since 4 Dec")).toBe("1 file came in since 4 Dec, 1 is gone and 1 more has a date since then");
     expect(headline([], "since yesterday")).toBe("Nothing is new since yesterday");
     expect(shortWords([...six, c("gone")])).toBe("6 new, 1 gone");
   });

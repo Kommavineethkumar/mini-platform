@@ -71,7 +71,9 @@ const page = () => root.querySelector<HTMLElement>('section[aria-label="What is 
 const title = () => page()?.querySelector("h2")?.textContent;
 const button = (text: string, scope: ParentNode | null = page()) => [...(scope?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text) ?? null;
 const listed = () => [...(page()?.querySelectorAll(".finder-head-row, .fresh-row") ?? [])].map((r) => r.classList.contains("finder-head-row") ? r.querySelector("span")?.textContent : `${r.querySelector(".finder-name")?.textContent}: ${r.querySelector(".fresh-what")?.textContent}`);
-const openPage = async () => { await openMore(root); if (!menuItem("What is new here…")) await press(menuItem("More…")); await press(menuItem("What is new here…")); await vi.waitFor(() => expect(page()).not.toBeNull()); await settle(120); };
+/** The marks, once they are these: folders inside are looked into a moment after the list. */
+const marked = (want: Record<string, string>) => vi.waitFor(async () => { await settle(); expect(marks()).toEqual(want); }, { timeout: 5000 });
+const openPage = async () => { await openMore(root); if (!menuItem("What is new here…")) await press(menuItem("More…")); await press(menuItem("What is new here…")); await vi.waitFor(() => expect(page()).not.toBeNull()); await vi.waitFor(async () => { await settle(); expect(page()?.querySelector(".finder-foot button")?.textContent).not.toBe("Stop"); }, { timeout: 5000 }); await settle(60); };
 const again = async () => { await act(() => { for (const fn of sdk.changed) fn([]); }); await settle(700); };
 
 it("switch off: nothing is read, shown or told", async () => {
@@ -85,9 +87,8 @@ it("switch off: nothing is read, shown or told", async () => {
 it("marks what came in or changed since the last look, folders inside too, and one line says it", async () => {
   usual();
   await mount();
-  await settle(700);
-  expect(marks()).toEqual({ Clients: "Holds 1 file that is new to you", "Invoice 2041.pdf": "New since you last looked", "Plan.md": "Changed since you last looked", "Photo of the wall.jpg": "Likely renamed since you last looked" });
-  expect(strip()).toMatch(/^1 new, 1 changed, 1 renamed or moved, 1 gone, 1 in folders inside since /);
+  await marked({ Clients: "Holds 1 file that is new to you", "Invoice 2041.pdf": "New since you last looked", "Plan.md": "Changed since you last looked", "Photo of the wall.jpg": "Likely renamed since you last looked" });
+  expect(strip()).toMatch(/^Since \w+: 2 new, 1 changed, 1 renamed or moved, 1 gone$/);
   expect(row("Plan.md").title).toContain("Changed since you last looked");
 });
 
@@ -157,7 +158,7 @@ it("the person's own work is not new to them", async () => {
   // What another program leaves there is.
   disk.fake.files.set("From Ines.pdf", { content: "%PDF", kind: "file", mtime: Date.now() });
   await again();
-  expect(marks()).toEqual({ "From Ines.pdf": "New since you last looked" });
+  await marked({ "From Ines.pdf": "New since you last looked" });
 });
 
 it("the marks stay while the folder is on screen, and go once it was seen and left", async () => {
@@ -167,9 +168,9 @@ it("the marks stay while the folder is on screen, and go once it was seen and le
   expect(Object.keys(marks())).toContain("Invoice 2041.pdf");
   await press(row("Clients")); await settle(200);
   expect(Object.keys(marks())).toEqual(["North bakery.md"]);
-  await press(button("Go to parent folder", root)); await settle(700);
+  await press(button("Go to parent folder", root)); await settle(100);
   // Clients was only passed through, so what is in it is still new.
-  expect(marks()).toEqual({ Clients: "Holds 1 file that is new to you" });
+  await marked({ Clients: "Holds 1 file that is new to you" });
 });
 
 it("only passed through: nothing is marked as seen, but a file that was opened is", async () => {
@@ -186,7 +187,16 @@ it("the switch turned on and off while Files is open", async () => {
   usual();
   await mount(NOW_TREE, {});
   const flip = async (value: boolean) => { sdk.settings = { labsNewHere: value }; await act(() => { for (const fn of sdk.listeners.get("settings") ?? []) fn(sdk.settings); }); await settle(100); };
-  await flip(true); expect(Object.keys(marks())).toContain("Invoice 2041.pdf");
+  await flip(true); await vi.waitFor(async () => { await settle(); expect(Object.keys(marks())).toContain("Invoice 2041.pdf"); }, { timeout: 5000 });
   await openPage(); await flip(false);
   expect(page()).toBeNull(); expect(marks()).toEqual({});
+});
+
+it("mark all as seen, pressed over the list before the folders inside were looked into", async () => {
+  usual();
+  await mount();
+  await vi.waitFor(() => expect(strip()).toBeDefined());
+  await press(button("Mark all as seen", root.querySelector(".fresh-strip")));
+  await settle(900);
+  expect(marks()).toEqual({}); expect(strip()).toBeUndefined();
 });

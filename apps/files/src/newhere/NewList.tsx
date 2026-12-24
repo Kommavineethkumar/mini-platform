@@ -5,6 +5,7 @@ import { fileTone, formatBytes } from "../core";
 import type { Clock } from "../finder/dates";
 import { KINDS as FILE_KINDS, kindOf } from "../finder/model";
 import { folderWords } from "../finder/Results";
+import { parentPath } from "../policy";
 import { leafOf, momentOf, whatWords, type Kind, type Row } from "./model";
 
 const ICON = Object.fromEntries(FILE_KINDS.map((k) => [k.id, k.icon]));
@@ -56,16 +57,16 @@ export function NewList({ id, rows, root, cursor, moved, open, clock, onPick, on
         const row = rows[i], style = { top: tops[i], height: (tops[i + 1] ?? total) - (tops[i] ?? 0) };
         if (!row) return null;
         if (row.t === "head") return <div key={`head:${row.key}`} class="finder-head-row" role="presentation" style={style}><span>{row.label}</span><span class="num">{row.count.toLocaleString("en-US")}</span></div>;
-        const c = row.change, name = leafOf(c.path), moment = momentOf(c), where = folderWords(c.path, root, []);
+        const c = row.change, name = leafOf(c.path), moment = momentOf(c), where = parentPath(c.path) === root ? "" : folderWords(c.path, root, []);
         return <button key={c.path} type="button" id={optionId(id, c.path)} role="option" tabIndex={-1} aria-selected={cursor === c.path} aria-current={open === c.path || undefined} aria-setsize={places.size} aria-posinset={i - (headsBefore[i] ?? 0) + 1}
           class={`finder-row fresh-row${cursor === c.path ? " at" : ""}${open === c.path && c.kind !== "gone" ? " open" : ""}${c.kind === "gone" ? " lost" : ""}`} style={style} title={c.path}
           onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => { box.current?.focus({ preventScroll: true }); onPick(c); }}>
           <span class={`ficon tone-${fileTone({ kind: c.dir ? "dir" : "file", name })}`} aria-hidden="true"><Icon name={c.dir ? "folder" : ICON[kindOf(name)] ?? "file"} size={14} /></span>
           <span class="finder-what">
             <bdi class="finder-name">{name}</bdi>
-            <span class="finder-where fresh-what"><span class="fresh-sign" data-kind={c.kind}><Icon name={SIGN[c.kind]} size={11} /></span><bdi>{whatWords(c, formatBytes)}</bdi></span>
+            <span class="finder-where fresh-what"><span class="fresh-sign" data-kind={c.kind}><Icon name={SIGN[c.kind]} size={11} /></span><bdi>{whatWords(c, formatBytes, root)}</bdi></span>
           </span>
-          <span class="finder-facts">{moment !== undefined ? <span title={`File dated ${new Date(moment).toLocaleString()}`}>{new Date(moment).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" })}</span> : <span />}<bdi class="fresh-folder">{where}</bdi></span>
+          <span class="finder-facts">{moment !== undefined ? <span title={`File dated ${new Date(moment).toLocaleString()}`}>{new Date(moment).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" })}</span> : null}{where && <bdi class="fresh-folder">{where}</bdi>}</span>
         </button>;
       })}
     </div>

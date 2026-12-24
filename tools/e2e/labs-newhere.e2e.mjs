@@ -103,7 +103,7 @@ try {
       await frame.locator(".fresh-strip").getByRole("button", { name: "Show" }).click();
       await panel(frame).getByRole("heading", { name: /^4 files came in since .+, 2 changed, 2 were renamed or moved and 2 are gone$/ }).waitFor();
       const all = await rows(frame);
-      for (const line of ["Year plan.xlsx: Changed, 13.0 KB larger", "Harbour at dusk.jpg: Likely renamed, was IMG_2041.jpg", "Scan 0012.pdf: Likely moved, was in Shared studio/Inbox", "Old quotes: Folder gone, with 2 files", "Price list.csv: Gone", "Old photo from the archive.tif: Added"]) assert.ok(all.includes(line), `${line} in ${all.join(" | ")}`);
+      for (const line of ["Year plan.xlsx: Changed, 13.0 KB larger", "Harbour at dusk.jpg: Likely renamed, was IMG_2041.jpg", "Scan 0012.pdf: Likely moved, was in Inbox", "Old quotes: Folder gone, with 2 files", "Price list.csv: Gone", "Old photo from the archive.tif: Added"]) assert.ok(all.includes(line), `${line} in ${all.join(" | ")}`);
       await snap(page, `page-${theme}-${w}`);
       await panel(frame).getByRole("option", { name: /Letter about the sign/ }).click();
       await frame.getByRole("heading", { name: "Letter about the sign.md" }).waitFor();

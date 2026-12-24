@@ -109,6 +109,9 @@ export function NewPanel({ host }: { host: NewHost }) {
   /** Never looked at twice: there is nothing yet to compare with. */
   const first = since.t === "look" && !!rec && rec.at === rec.first && !all.length && !busy;
 
+  /** Too large to be kept: only the dates of its files say anything. */
+  const blind = since.t === "look" && !rec && !busy;
+
   // ---- acts
   const waiting = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(waiting.current), []);
@@ -148,7 +151,7 @@ export function NewPanel({ host }: { host: NewHost }) {
   const closeMenu = () => { setMenu(undefined); setTimeout(() => box.current?.querySelector<HTMLElement>(".fresh-since button")?.focus({ preventScroll: true }), 0); };
   const choose = (next: Since) => { setSince(next); setKind(undefined); setCursor(undefined); setInTrash(undefined); closeMenu(); };
 
-  const sentence = busy && !all.length ? `Looking for what is new in ${nameOf(folder)}` : first ? "From now on" : headline(all, when);
+  const sentence = busy && !all.length ? `Looking for what is new in ${nameOf(folder)}` : first ? "From now on" : blind && !all.length ? "Files can’t tell what is new here" : headline(all, when);
   useEffect(() => { if (busy) return; const t = setTimeout(() => setSaid(sentence), 500); return () => clearTimeout(t); }, [busy, sentence]);
   const sinceLabel = since.t === "look" ? "Since you last looked" : since.t === "today" ? "Today" : since.t === "week" ? "This week" : `Since ${shortDay(from, clock)}`;
   const many = looked ? looked.lists.size - 1 : 0;
@@ -161,7 +164,6 @@ export function NewPanel({ host }: { host: NewHost }) {
     !!found?.own && `${plural(found.own, "file")} you changed here ${found.own === 1 ? "is" : "are"} left out.`,
     keep.broken && "Files could not read what it kept, so it begins again now.",
     keep.letGo && "To stay small, Files has let go of the folders you opened longest ago.",
-    looked && rec === undefined && !keep.folders.has(folder) && "This folder is too large for Files to keep track of.",
   ].filter((x): x is string => !!x);
 
   return <section ref={box} class={`finder fresh${host.covered ? " hidden-narrow" : ""}`} aria-label="What is new here" data-mini-region="new-here" data-mini-region-label="What is new here"
@@ -176,10 +178,11 @@ export function NewPanel({ host }: { host: NewHost }) {
       : changes.length ? <NewList id={`${id}-list`} rows={rows} root={folder} cursor={cursor} moved={moved} open={host.selection} clock={clock} onPick={pick} onKey={onKey} />
       : <div class="finder-body">{busy ? <p class="finder-wait"><Spinner size={12} label="" /> Comparing with what was here before…</p>
         : first ? <EmptyPanel size="compact" icon="clock" title="Nothing to compare with yet" body={`Files has just noted what is in ${nameOf(folder)}${many > 0 ? ` and the ${plural(many, "folder")} inside it` : ""}. Next time, this page says what came in, changed or went away.`} actions={<Button size="sm" onClick={() => choose({ t: "week" })}>Show files from this week</Button>} />
+        : blind ? <EmptyPanel size="compact" icon="info" title="This folder is too large to keep in mind" body="Files can still show which files have a date in this week, or since a day." actions={<Button size="sm" onClick={() => choose({ t: "week" })}>Show files from this week</Button>} />
         : <EmptyPanel size="compact" icon="check" title={since.t === "look" ? "You are up to date" : "No changes in that time"} body={since.t === "look" ? "Nothing came in, changed or went away since you last looked." : undefined}
             actions={since.t === "look" ? <Button size="sm" onClick={() => choose({ t: "week" })}>Look back over this week</Button> : <Button size="sm" onClick={() => choose({ t: "look" })}>Since you last looked</Button>} />}</div>}
     {stage.t !== "failed" && <footer class="finder-foot fresh-foot">
-      {chosen?.kind === "gone" ? <><p role="status"><span>{inTrash?.path === chosen.path ? inTrash.words : `${whatWords(chosen, formatBytes)}.`}</span></p><Button size="sm" icon="trash" onClick={() => void lookInTrash(chosen)}>Look in Trash</Button></>
+      {chosen?.kind === "gone" ? <><p role="status"><span>{inTrash?.path === chosen.path ? inTrash.words : `${whatWords(chosen, formatBytes, folder)}.`}</span></p><Button size="sm" icon="trash" onClick={() => void lookInTrash(chosen)}>Look in Trash</Button></>
         : <><p>{busy && <Spinner size={12} label="" />}<span>{looked ? `Looked at ${plural(looked.files, "file")}${many > 0 ? ` in ${plural(many + 1, "folder")}` : ""}${busy ? " so far" : ""}.` : ""}{notes[0] && ` ${notes[0]}`}{notes.length > 1 && <details class="fresh-notes"><summary>More about this</summary>{notes.slice(1).join(" ")}</details>}{looked?.ended === "stopped" && !busy && <> <LinkButton size="inline" onClick={() => again(false)}>Look again</LinkButton></>}</span></p>
           {busy ? <Button size="sm" onClick={() => { stop.current(); title.current?.focus({ preventScroll: true }); }}>Stop</Button>
             : chosen && <Button size="sm" icon="folder" onClick={() => host.show(chosen.path, chosen.dir ? "dir" : "file")}>{chosen.dir ? "Open this folder" : "Show in its folder"}</Button>}</>}

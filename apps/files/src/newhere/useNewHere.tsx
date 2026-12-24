@@ -146,7 +146,7 @@ export function useNewHere(needs: NewNeeds): NewHere {
       document.removeEventListener("visibilitychange", hidden);
       window.removeEventListener("pagehide", hide);
       look.current = () => {};
-      if (seen) keep.commit(folder, seen, last);
+      if (seen) { keep.commit(folder, seen, last); void keep.save(); }
     };
   }, [keep, folder]);
   useEffect(() => { look.current(); }, [keep, items, needs.watched, open]);
@@ -158,8 +158,8 @@ export function useNewHere(needs: NewNeeds): NewHere {
 
   // ---- folders inside: only the ones Files keeps already, each read once
   const [inside, setInside] = useState<{ of: string; lists: ReadonlyMap<string, Items> }>(), insideAt = useRef(0);
-  const [again, setAgain] = useState(0);
-  useEffect(() => mini.on("visibility", (visible) => { if (visible && on && Date.now() - insideAt.current > INSIDE_OLD_MS) setAgain((n) => n + 1); }), [on]);
+  const [again, setAgain] = useState(0), seeInside = useRef<string>();
+  useEffect(() => { if (on) return mini.on("visibility", (visible) => { if (visible && Date.now() - insideAt.current > INSIDE_OLD_MS) setAgain((n) => n + 1); }); }, [on]);
   useEffect(() => {
     if (!keep || !items || !keptUnder(keep.folders, folder).length) return;
     let live = true;
@@ -170,11 +170,20 @@ export function useNewHere(needs: NewNeeds): NewHere {
         for (let path = todo.pop(); path !== undefined && live; path = todo.pop()) try { const { entries } = await api.list(path); if (Array.isArray(entries)) lists.set(path, itemsOf(entries)); } catch { /* it went, or can't be read: nothing is said of it */ }
       }));
       insideAt.current = Date.now();
-      if (live) setInside({ of: here, lists });
+      if (!live) return;
+      // "Mark all as seen" was pressed before the folders inside had been looked into.
+      if (seeInside.current === here) { seeInside.current = undefined; seeAll(lists); }
+      setInside({ of: here, lists });
     }, wait);
     return () => { live = false; clearTimeout(timer); };
   }, [keep, here, items, again]);
 
+  /** These folders are seen, as they are now. */
+  function seeAll(lists: ReadonlyMap<string, Items>) {
+    if (!keep) return;
+    const at = Date.now(), known = [...lists].filter(([path]) => keep.folders.has(path));
+    keep.commitAll(new Map(known), [], known.flatMap(([path, list]) => { const was = keep.folders.get(path); return was ? diffFolder(path, itemsIn(was), list, was.at, at, keep.isMine) : []; }), at);
+  }
   const news = useMemo(() => {
     const rec = keep?.folders.get(folder);
     if (!keep || !rec || !items) return undefined;
@@ -202,8 +211,12 @@ export function useNewHere(needs: NewNeeds): NewHere {
   const toList = () => setTimeout(() => document.querySelector<HTMLElement>(".files .file-list")?.focus({ preventScroll: true }), 0);
   const markSeen = () => {
     if (!keep || !news || !items) return;
-    const lists = new Map<string, Items>([[folder, items], ...(inside?.of === here ? inside.lists : [])]);
-    keep.commitAll(new Map([...lists].filter(([path]) => keep.folders.has(path))), keptUnder(keep.folders, folder).filter((path) => news.mine.some((c) => c.kind === "gone" && c.dir && (path === c.path || isUnder(path, c.path)))), [...news.mine, ...news.below], Date.now());
+    // What was in a folder that is gone goes with it.
+    const gone = keptUnder(keep.folders, folder).filter((path) => news.mine.some((c) => c.kind === "gone" && c.dir && (path === c.path || isUnder(path, c.path))));
+    const lost = gone.flatMap((path) => { const was = keep.folders.get(path); return was ? diffFolder(path, itemsIn(was), new Map(), was.at, Date.now()) : []; });
+    seeAll(new Map([[folder, items], ...(inside?.of === here ? inside.lists : [])]));
+    if (gone.length) keep.commitAll(new Map(), gone, lost, Date.now());
+    if (inside?.of !== here) seeInside.current = here;
     toList();
   };
   const host: NewHost | undefined = open && keep ? {
@@ -214,12 +227,12 @@ export function useNewHere(needs: NewNeeds): NewHere {
     here: () => { if (workspace !== mini.context?.workspace) throw new Error("The workspace changed. Open this again from the folder you want."); },
   } : undefined;
   const count = (news?.mine.length ?? 0) + (news?.below.length ?? 0);
-  const line = news && count ? [shortWords(news.mine), news.below.length > 0 && (news.mine.length ? `${news.below.length.toLocaleString("en-US")} in folders inside` : `${shortWords(news.below)} in folders inside`)].filter(Boolean).join(", ") : "";
+  const line = !news || !count ? "" : news.mine.length ? `${sinceWords(news.at, clockNow()).replace("since", "Since")}: ${shortWords([...news.mine, ...news.below])}` : `In folders inside: ${shortWords(news.below)}`;
   return {
     leave, any: count > 0,
     rows: [{ key: "newhere", label: "What is new here…", icon: "clock", disabled: !keep, onSelect: start }],
     panel: host && <NewPanel key={`${workspace}:${shown?.turn}`} host={host} />,
-    strip: news && line && <div class="fresh-strip"><p role="status"><i class="fresh-dot" aria-hidden="true" />{line} {news.mine.length > 0 && sinceWords(news.at, clockNow())}</p>
+    strip: news && line && <div class="fresh-strip"><p role="status"><i class="fresh-dot" aria-hidden="true" />{line}</p>
       <LinkButton onClick={start}>Show</LinkButton><IconButton icon="check" size={14} label="Mark all as seen" onClick={markSeen} /></div>,
     dot: (path) => marks.has(path) && <i class="fresh-dot" />,
     words: (path) => { const said = marks.get(path); return said && <span class="sr-only">, {said}</span>; },
