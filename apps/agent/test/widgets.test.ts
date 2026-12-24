@@ -111,6 +111,10 @@ describe("Agent widgets and intent", () => {
     expect(offered(w)).toEqual([]);
     expect(w.glance).toEqual({ text: "4 waiting for you", icon: "hand", tint: "warn" });
     expect(checkWidgetData(needsYouWidget([], undefined, NOW))).toBeNull();
+    // what a bot found by itself is here too, and opens that bot
+    const found = needsYouWidget([], undefined, NOW, () => undefined, [{ botId: "bot1", bot: "Juno", id: "upd_1", title: "The photos come a day too late", at: NOW }]);
+    expect(checkWidgetData(found)).toBeNull();
+    expect(found).toMatchObject({ kind: "list", value: 1, items: [{ title: "The photos come a day too late", subtitle: "Juno found this", badge: "Read", open: { params: { conversationId: "bot1" } } }] });
   });
 
   it("the worker actions read the run store", async () => {
@@ -265,11 +269,11 @@ describe("Agent widgets and intent", () => {
       kv.set("conversations", [{ id: "bw", title: "Watcher", updatedAt: NOW, bot: true }, { id: "chat", title: "Chat", updatedAt: NOW }]);
       kv.set("runs", [{ ...sum("r1", "done", NOW - 5), conversationId: "bw" }, { ...sum("r2", "done", NOW - 9), conversationId: "chat" }]);
       const runs = await call("agent.widget.runs.v1", ctx);
-      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W", icon: "watcher" });
       const plain = rows(runs)[1];
       expect(plain && "avatar" in plain).toBe(false);
       const bots = await call("agent.widget.bots.v1", ctx);
-      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W", icon: "watcher" });
       expect(checkWidgetData(runs)).toBeNull();
       expect(checkWidgetData(bots)).toBeNull();
     });

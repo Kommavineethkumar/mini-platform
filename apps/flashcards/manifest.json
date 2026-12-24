@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.14.1",
+  "version": "0.17.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -415,6 +415,71 @@
         "required": [
           "cards",
           "total"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.cards.read.v1",
+      "title": "Read flashcards from a note",
+      "description": "Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. Adds nothing: give the cards to flashcards.cards.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text of a note or a list."
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the note. When it is also the first line, that line is no card."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "A name for the deck, never that of a deck shared with others."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "front": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "front",
+                "back"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Lines that are not in cards: they have no two sides, or are past the 200 that can be added at once."
+          }
+        },
+        "required": [
+          "deck",
+          "cards",
+          "count",
+          "left"
         ]
       },
       "sideEffect": "none",
@@ -2731,6 +2796,28 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "flashcards.widget.decks.v1",
+      "title": "Decks a widget can show",
+      "description": "The decks to choose one from for the Flashcards widget. For other uses, use flashcards.decks.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -2851,7 +2938,21 @@
             }
           }
         }
-      }
+      },
+      "options": [
+        {
+          "id": "deck",
+          "label": "Deck",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every deck"
+            }
+          ],
+          "from": "flashcards.widget.decks.v1"
+        }
+      ]
     }
   ],
   "roles": [

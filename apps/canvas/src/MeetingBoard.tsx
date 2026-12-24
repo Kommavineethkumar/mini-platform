@@ -123,7 +123,10 @@ const NOT_OPEN = "The board for this meeting could not be opened. Press Open its
 /** How long a press waits for the board and its meetings to be read. */
 const OPENS_MS = 15_000;
 
-export function useMeetingBoard(host: MeetingBoardHost): ComponentChildren {
+/** `frames`: the frames made for a meeting. Such a frame has its event already. */
+export interface MeetingBoard { marks: ComponentChildren; frames: ReadonlySet<ShapeId> }
+
+export function useMeetingBoard(host: MeetingBoardHost): MeetingBoard {
   const h = useRef(host);
   h.current = host;
   const { collab, layer } = host;
@@ -227,8 +230,9 @@ export function useMeetingBoard(host: MeetingBoardHost): ComponentChildren {
     return () => { for (const u of undo) u(); };
   }, []);
 
-  if (!schedule || host.hidden || !meetings.length) return null;
-  return <MeetingMarks meetings={meetings} picked={picked} before={before} layer={layer} place={host.place} stage={host.stage} vp={host.vp} layout={host.layout} open={open} go={(m) => host.show(m.frame)} />;
+  const own = useMemo(() => new Set(frames.map((m) => m.frame)), [frames]);
+  if (!schedule || host.hidden || !meetings.length) return { marks: null, frames: own };
+  return { frames: own, marks: <MeetingMarks meetings={meetings} picked={picked} before={before} layer={layer} place={host.place} stage={host.stage} vp={host.vp} layout={host.layout} open={open} go={(m) => host.show(m.frame)} /> };
 }
 
 /** A frame narrower than this on screen has another just above it: words there would cover that one, so the mark is its icon. */

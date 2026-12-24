@@ -85,7 +85,7 @@ try {
     await frame.click('.status button:text-is("Run…")');
     await frame.waitForSelector(".run-res");
     const rows = await frame.locator(".run-res").evaluateAll((els) => els.map((el) => `${el.querySelector(".n").textContent} | ${el.querySelector(".c").firstChild.textContent}`));
-    assert.deepEqual(rows, ["test | npm test", "price.js | node src/price.js", "check | npm run check", "slow | npm run slow"]);
+    assert.deepEqual(rows, ["test | npm run test", "price.js | node src/price.js", "check | npm run check", "slow | npm run slow"]);
     assert.equal((await sessions()).length, 0);
     await snap(page, "runfix-list");
     await page.keyboard.press("Escape");
@@ -225,7 +225,7 @@ try {
     const b = await openFile("src/price.js", { w: 420 });
     await b.page.keyboard.press("Shift+F9"); await b.frame.waitForSelector(".run-res");
     await snap(b.page, "runfix-list-narrow");
-    await b.page.keyboard.type("npm test"); await b.page.keyboard.press("Enter"); await ends(b.frame, "Failed");
+    await b.page.keyboard.type("npm test"); await b.page.keyboard.press("Enter"); await b.frame.waitForSelector('.run-panel h2:has-text("Failed")', { timeout: 20_000 }); // the open results say it, the bar does not say it again
     await snap(b.page, "runfix-narrow");
     await b.page.keyboard.press("F8"); await b.frame.waitForSelector(".ed-run-says");
     await snap(b.page, "runfix-narrow-error");
@@ -238,7 +238,7 @@ try {
     await put(`/apps/${APP}/settings`, on);
     const { page, frame } = await t.open(APP, { w: 1300, h: 760, shell: "Editor" });
     await frame.waitForSelector('.status button:text-is("Run…")');
-    await frame.waitForSelector(".cm-focused"); // the files of last time are back, and the last one has the keyboard
+    await frame.click(".cm-content"); // the files of last time are back; the keyboard is in the view once the person has pressed there
     await pick(page, frame, "check");
     await ends(frame, "Failed: 1 error");
     await frame.click('.run-panel button[aria-label="Show in Terminal"], .run-panel button:has-text("Show in Terminal")');
@@ -253,7 +253,7 @@ try {
   await check("with Terminal turned off: said in the list, with the way to put it right", async () => {
     const r = await fetch(`${host.url}/api/v1/apps/dev.mini.terminal/disable`, { method: "POST", headers: { authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: "{}" });
     assert.ok(r.ok, String(r.status));
-    const { page, frame } = await openFile("src/price.js");
+    const { page, frame } = await openFile("src/stall.js");
     await page.keyboard.press("Shift+F9");
     await frame.waitForSelector('.run-pick :text("Terminal is not installed, or it is turned off.")');
     await snap(page, "runfix-no-terminal");

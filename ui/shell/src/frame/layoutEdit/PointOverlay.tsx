@@ -466,7 +466,7 @@ function AppNumberRow({ s, app, range, value, busy, pick }: { s: AppSettingInfo;
         {hint && <span class="pt-sub pt-num-say" data-point-say={line ? "said" : "pending"}>{hint}</span>}
       </div>
       <fieldset class="pt-num" aria-label={s.title}>
-        <button type="button" class="btn sm" data-point-step="down" aria-label={`Decrease ${s.title}`} aria-disabled={off(down) ? "true" : undefined} onClick={() => go(down)} onKeyDown={onKey}>
+        <button type="button" class="btn sm" data-point-step="down" aria-label={`Decrease ${s.title}`} title={`Decrease ${s.title}`} aria-disabled={off(down) ? "true" : undefined} onClick={() => go(down)} onKeyDown={onKey}>
           <Icon name="minus" size={12} />
         </button>
         <input type="text" inputMode="decimal" class="inp pt-num-v" role="spinbutton" aria-label={s.title} autoComplete="off" spellcheck={false}
@@ -476,7 +476,7 @@ function AppNumberRow({ s, app, range, value, busy, pick }: { s: AppSettingInfo;
           onInput={(e) => { setDraft((e.target as HTMLInputElement).value); setLine(""); }}
           onKeyDown={onFieldKey} onBlur={() => keep(true)} />
         <span id={`${ids}-h`} class="sr-only">{`Type a number, ${rangeWords(range)}, and press Enter.`}</span>
-        <button type="button" class="btn sm" data-point-step="up" aria-label={`Increase ${s.title}`} aria-disabled={off(up) ? "true" : undefined} onClick={() => go(up)} onKeyDown={onKey}>
+        <button type="button" class="btn sm" data-point-step="up" aria-label={`Increase ${s.title}`} title={`Increase ${s.title}`} aria-disabled={off(up) ? "true" : undefined} onClick={() => go(up)} onKeyDown={onKey}>
           <Icon name="plus" size={12} />
         </button>
       </fieldset>

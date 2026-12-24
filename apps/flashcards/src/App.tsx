@@ -179,10 +179,10 @@ export function App() {
   const forAll = (d: DeckRow) => (d.team && (d.team.place !== team?.key || team.mayWrite) ? `Shared with ${d.team.where}: everyone there who has this deck gets what you add.` : "");
   const live = team && <>
     <LiveRounds team={team} onJoin={(r) => toRound(r.id, r.name)} />
-    <RoundPlans team={team} tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
+    <RoundPlans team={team} when="today" tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
     <OwnRounds team={team} tell={tell} onOpen={(r) => toOwn(r.id, r.name)} />
   </>;
-  const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
+  const shared = team && <SharedDecks team={team} tell={tell} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
     const { id, name } = await team.add(d);
     await refresh();
     go({ at: "deck", id });
@@ -224,7 +224,7 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} dayFor={team?.dayFor} askedOf={team?.askedOf} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
@@ -236,7 +236,7 @@ export function App() {
       )}
       {page.at === "own" && team && <OwnRoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} />}
       {page.at === "add" && (
-        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}
+        <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} team={team} tell={tell} forAll={forAll} refresh={refresh}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
           onListAdded={(r, left) => {
@@ -249,7 +249,7 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
-      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));

@@ -106,9 +106,22 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
     Ok(())
 }
 
+/// Whether `action` is what one of `widgets[].options` asks for its choices (`from`).
+pub fn asks_for_choices(options: &Value, action: &str) -> bool {
+    options.as_array().is_some_and(|list| list.iter().any(|o| o["from"].as_str() == Some(action)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_action_that_lists_the_choices_is_known() {
+        let options = json!([{"id": "days", "kind": "number"}, {"id": "note", "kind": "choice", "from": "notes.widget.todoNotes.v1"}]);
+        assert!(asks_for_choices(&options, "notes.widget.todoNotes.v1"));
+        assert!(!asks_for_choices(&options, "notes.list.v1") && !asks_for_choices(&json!([]), "a.v1") && !asks_for_choices(&Value::Null, "a.v1"));
+    }
 
     /// The same cases as `sdk/js/test/widgetOptions.test.ts`.
     #[test]

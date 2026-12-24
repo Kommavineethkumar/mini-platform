@@ -29,7 +29,7 @@ export function splitAddChoices(): SplitAddChoice[] {
   if (isRuntimeWindow) return [];
   const out: SplitAddChoice[] = [];
   if (on(BROWSER_APP_ID)) out.push({ kind: "page", label: "Add a web page", icon: "globe", appId: BROWSER_APP_ID });
-  if (on(NOTES_APP)) out.push({ kind: "note", label: "Add a note", icon: "doc", appId: NOTES_APP });
+  if (on(NOTES_APP)) out.push({ kind: "note", label: "Add a note", icon: "note", appId: NOTES_APP });
   const chat = agentApp.value;
   if (chat) out.push({ kind: "chat", label: "Add a chat", icon: "agent", appId: chat.id });
   return out;

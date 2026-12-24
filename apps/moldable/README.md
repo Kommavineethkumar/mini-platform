@@ -87,6 +87,20 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   runs of the page as it is now, or says that they are for an older version; a changed text does not make one older, a changed or moved
   script does. One entry for each person and page, `ran/<person>/<page>`, in the pins' room: a Moldable from before 0.18 leaves out what is
   no pin when it reads that room and never writes over it (`test/page-runs.test.ts`). Nothing is told of a page of one's own.
+- **What changed since you last looked stays on this device.** Each shared page the person opens is kept as they last saw it, in the
+  app's own storage (`src/seenPages.ts`, `src/core/pageSeen.ts`), never in the room: 40 pages, 2 MB in all and 256 KB for one, the
+  oldest dropped first. When teammates changed the page since, one line at the top says who and how much; "Show changes" marks the
+  snippets, shows before and after line by line (`src/core/lineDiff.ts`, bounded, with signs and words beside the colour) and lists the
+  removed ones. The first opening of a page counts as seen. After that "Mark as seen" moves the mark, or leaving once "Show changes"
+  was pressed; leaving without it keeps the line for the next time. What changes in front of the person is no news; what changed while
+  the view was hidden or offline is. Everything goes when the page is no longer shared or access ends. The room keeps only who changed
+  a snippet last, by id, so earlier writers and whoever removed one are not named, and a teammate this device never heard in the room
+  reads "Someone".
+- **Putting earlier words back is an ordinary edit.** "Put this back" writes only over the words the person was shown: when a teammate
+  changed the snippet again, also while the write waited for a connection, theirs stay and the page says so. It runs nothing, Undo is
+  held to the same rule, and words that look like a secret are not put back. A viewer reads the changes and is not offered it.
+- **"What changed" hears of finished work.** An edit is told once it has rested for 5 seconds or the page is left (`src/teamDid.ts`),
+  in counts ("changed 2 snippets") and never with words of the page; pins and shared views likewise. Nothing that waits or was refused.
 - **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
   (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
   sharer's name, as the dialog shows them, and nothing that was accepted by talking; anything in it that looks like a secret stops it. A teammate reads
@@ -94,6 +108,17 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   and then in an interpreter of its own with the view builders only. A newer version is offered, never taken by itself, and a script
   that changes while it is being read stays as it was until the person asks for the new one. The key of an
   entry holds who wrote it and is checked against the room's word; the name shown is the one their Mini gave.
+- **Some views are used together.** `defineView({ title, together: (team) => ({ say, picks, ask, view }) })` draws a small value of the
+  team's: a poll, a list of who brings what (both under New view in a team workspace). The author ticks "Use it together" when sharing;
+  each teammate still adds a copy and turns it on, then presses "Open together" (`src/core/together.ts`, `src/teamValue.ts`,
+  `src/ui/Together.tsx`). The script never holds the room. It is called to draw, with copies of what is there (`team.all()`,
+  `team.people()`), and drawn again after a change; only while a person presses one of its buttons can it say what changes
+  (`team.set(key, value)`, `team.add(value)`, `team.setMine(value)`; `null` takes away). `team` stops working when the call returns, so
+  nothing listens, writes by itself or goes on after the view is closed. Values are plain data: 2,000 bytes, 4 deep, 100 parts; 100
+  entries a person, 300 in a view, 20 for a press, 40 changes in ten seconds. Each key is an entry of the view's own room, so changes to
+  different keys are both kept, and of two to one key the second is told. What a person says for themselves counts only from that
+  person. A view used together is no tab and is asked about no value, and a script cannot be both, so it cannot pass on what the person
+  looks at. "Clear what the team put in" is for the author and who looks after the team; stopping sharing clears it too.
 
 - **Moldable by talking (Labs, `labsMoldTalk`, off by default).** In Tools, say how a saved table, list, bar chart or tree view
   should change (move, hide, rename, sort or group columns and rows; sort, filter, cut or mark items and bars; open a tree to a
@@ -118,6 +143,8 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   be opened again. A view that freezes as it is turned on is off again after that.
 - A view that is on is shown every value that is inspected, a shared one like one's own, and what it draws is also read by the Agent's
   `moldable.eval.v1`. It has no way to send any of it out.
+- A view used together writes its own button labels, so one could say less than it does; what it can change is that view's value only,
+  under the name of who pressed. A changed Mini of a teammate who may write can change or remove any entry there, under its own person.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.

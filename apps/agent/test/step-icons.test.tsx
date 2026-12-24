@@ -209,7 +209,7 @@ describe("the state on the icon", () => {
     await marks("error");
     expect(root.querySelector(".step-state")?.textContent).toBe("Failed");
     await marks("denied");
-    expect(root.querySelector(".step-state")?.textContent).toBe("Denied");
+    expect(root.querySelector(".step-state")?.textContent).toBe("Not allowed");
   });
 
   it("is the small size in a compact list", async () => {

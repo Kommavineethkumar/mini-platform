@@ -1,22 +1,27 @@
 // The app's one screen: the header, three ways to look at the bills, what the team pays for, and one of them beside or over the list. App holds what is on
 // screen; every change goes through the worker's actions, and what the worker answers is what is shown.
+import { saveCsv, saveIcs } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
+import { asksFirst } from "./asking";
 import { BillForm, type FormValues } from "./BillForm";
 import { BillList, type Held } from "./BillList";
 import { BillPage, type MenuAt } from "./BillPage";
 import { copyText } from "./copyText";
 import { CostsView } from "./CostsView";
 import { CurrencyDialog } from "./CurrencyDialog";
+import { ImportBills } from "./ImportBills";
 import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
+import { sameKeeper } from "./keeper";
 import { Figures, useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { type Starter, STARTERS } from "./starters";
+import { StepBackDialog } from "./StepBackDialog";
 import { TeamDialog } from "./TeamDialog";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
@@ -34,7 +39,7 @@ const TITLE = "Bills";
 const TOAST_MS = 8000;
 
 type Tab = "list" | "months" | "costs" | "team";
-type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "wish"; row: WishRow; start?: boolean };
+type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import" } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "stepBack"; rows: Row[] } | { kind: "wish"; row: WishRow; start?: boolean };
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
@@ -63,7 +68,7 @@ export function App() {
   const subs = useTeamSubs(workspace, today, () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = subs, onTeam = !!team && tab === "team", openSub = onTeam && openSubKey ? subs.rowOf(openSubKey) : undefined;
   const wishAt = (key: string) => subs.wishes.find((w) => w.key === key), openWish = onTeam && openSubKey ? wishAt(openSubKey) : undefined, shownSub = openSub ? { key: openSub.key, title: openSub.sub.name } : openWish && { key: openWish.key, title: openWish.wish.name };
-  const forMe = subs.rows.filter((r) => needsMe(r, me)).length + subs.wishes.filter((w) => asksMe(w, me)).length;
+  const forMe = subs.rows.filter((r) => needsMe(r, me) || (subs.can && asksFirst(r, me, today))).length + subs.wishes.filter((w) => asksMe(w, me)).length;
 
   useEffect(() => mini.on("params", (p) => { const id = billIn(p), key = sharedOf(p); if (id) { setTab((t) => (t === "team" ? "list" : t)); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setTab("list"); setSubOpen(null); }), []);
@@ -100,11 +105,16 @@ export function App() {
   function say(text: string, about: { sub?: string; undo?: Undo; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
     const { sub, undo, of, holds, also } = about, id = ++toastId.current;
     const back = undo && (async () => {
-      let left: string | undefined;
-      try { left = (await mini.call<{ spending?: string } | undefined>(undo.action, undo.input))?.spending; } catch (e) { failed(e); }
+      let said: string | undefined, left: string | undefined;
+      try {
+        const r = await mini.call<{ message?: string; spending?: string } | undefined>(undo.action, undo.input);
+        // Taking an import back says what stayed, because the person had changed it.
+        if (undo.action === "bills.import.undo.v1") said = r?.message; else left = r?.spending;
+      } catch (e) { failed(e); }
       setToasts((all) => all.filter((t) => t.id !== id));
       if (left) say("Undone", { sub: left });
       await reload();
+      if (said) say(said);
       // Let go once the list is as it was, or the row would go to its next date and come back.
       if (of) hold(of);
     });
@@ -175,6 +185,13 @@ export function App() {
     say("Copied as text");
   });
 
+  const exportAs = (format: "csv" | "ics") => attempt(async () => {
+    const f = await bills.call("bills.export.v1", { format });
+    if (format === "ics" && !f.count) throw new Error("No bill has a payment to come, so there is nothing for a calendar.");
+    if (!(format === "csv" ? saveCsv(f.name, f.text) : saveIcs(f.name, f.text))) throw new Error("The file could not be saved from this window.");
+    say(`Exported ${f.name}`, format === "ics" ? { sub: "Open it with your calendar to add the payments." } : {});
+  });
+
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
   async function saveBill(v: FormValues, bill?: BillOut) {
     if (bill && !Object.keys(v).length) { setDialog(null); return; }
@@ -211,19 +228,24 @@ export function App() {
   const openTeams = (key: string) => { setOpenId(null); setTab("team"); setSubOpen(key); };
   const quick = (work: () => Promise<Back>, words: string, sub?: string) => void attempt(async () => told(words, await work(), { sub }));
   const nobody = "Bills cancels nothing itself.";
+  const sought = (all: readonly Row[]) => `${team} sees that ${all.length === 1 ? `it needs someone: ${all[0]?.sub.name}` : `${all.length} subscriptions need someone`}`;
   const onSub = {
     onOpen: setSubOpen, onAdd: () => setDialog({ kind: "tell" }),
     onKeep: (r: Row) => quick(() => subs.keep(r), `${team} keeps ${r.sub.name}`, r.where === "decide" ? "Bills asks again before it renews after that." : undefined),
     onPlan: (r: Row) => quick(() => subs.planCancel(r), `To be cancelled: ${r.sub.name}`, nobody),
     onCancelled: (r: Row) => quick(() => subs.cancelled(r), `Moved to Cancelled: ${r.sub.name}`, "The company is not told."),
     onWould: (w: WishRow) => void attempt(() => subs.use(w, true)),
+    onUse: (r: { key: string }, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
+    onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
   };
   const onSubPage = {
     onResume: (r: Row) => quick(() => subs.resume(r), `In use again: ${r.sub.name}`),
-    onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
+    onAsk: (r: Row, on: boolean) => quick(() => subs.question(r, on), `${on ? "Asked everyone" : "No longer asked"}: ${r.sub.name}`, on ? "Those who said so lately are not asked again." : undefined),
+    // With others of the same person's, they are asked for together.
+    onOffer: (r: Row) => { const rows = sameKeeper(subs.rows, r, me); if (rows.length > 1) setDialog({ kind: "stepBack", rows }); else quick(() => subs.offer(rows), sought(rows)); },
+    onEndOffer: (r: Row) => quick(() => subs.endOffer(r), `No longer asked: ${r.sub.name}`),
     onEdit: (r: Row) => setDialog({ kind: "retell", row: r }),
     onStop: (r: Row) => quick(async () => { const back = await subs.stop(r); setSubOpen(null); return back; }, `Off ${team}'s list: ${r.sub.name}`),
-    onUse: (r: { key: string }, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
   };
   const onWish = {
     onStart: (row: WishRow) => setDialog({ kind: "wish", row, start: true }), onRewish: (row: WishRow) => setDialog({ kind: "wish", row }),
@@ -268,7 +290,7 @@ export function App() {
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;
-  const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSubPage.onUse} />;
+  const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSub.onUse} />;
   const shown = page || subPage || wishPage, shownName = open?.name ?? shownSub?.title ?? "";
   const teamTab = { value: "team" as const, label: <span class="bi-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> };
   const tabs = (team || running) && <Tabs label="Ways to look at your bills" value={way} onChange={setTab} items={[...(running ? [{ value: "list" as const, label: "Coming up" }, { value: "months" as const, label: "By month" }, { value: "costs" as const, label: "Costs" }] : [{ value: "list" as const, label: "My bills" }]), ...(team ? [teamTab] : [])]} />;
@@ -287,6 +309,7 @@ export function App() {
               <div class="bi-first">
                 <ChipGroup label="Start with one of these" class="bi-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => add(s)}>{s.name}</Chip>)}</ChipGroup>
                 <p class="muted">{`Amounts are in ${list.currency.name}. `}<LinkButton size="inline" onClick={() => setDialog({ kind: "currency" })}>Change currency</LinkButton></p>
+                <p class="muted">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton></p>
               </div>
             </EmptyPanel>
           </> : <>
@@ -317,7 +340,7 @@ export function App() {
       {!wide && shown && <Sheet title={shownName} width={420} scrim onClose={close}>{shown}</Sheet>}
       {menu && <Popover x={menu.x} y={menu.y} width={team ? 250 : 210} label={`More for ${menu.bill.name}`} onClose={() => setMenu(null)}>
         {team && (theirs(menu.bill) ? <MenuItem icon="users" onClick={pick(() => openTeams(subKey(menu.bill.id)))}>{`Open it on ${team}'s list`}</MenuItem>
-          : subs.can && menu.bill.group !== "over" && <MenuItem icon="users" onClick={pick(() => setDialog({ kind: "tell", bill: menu.bill }))}>{`Share with ${team}…`}</MenuItem>)}
+          : subs.can && menu.bill.group !== "over" && <MenuItem icon="share" onClick={pick(() => setDialog({ kind: "tell", bill: menu.bill }))}>{`Share with ${team}…`}</MenuItem>)}
         {menu.bill.group !== "over" && <><MenuItem icon="x" onClick={pick(() => cancel(menu.bill.id))}>I cancelled it</MenuItem><MenuSep /></>}
         <MenuItem icon="trash" danger onClick={pick(() => remove(menu.bill))}>Delete</MenuItem>
       </Popover>}
@@ -325,14 +348,20 @@ export function App() {
         {running && <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>
+        <MenuSep />
+        <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import bills</MenuItem>
+        <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
+        {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}
       </Popover>}
       {dialog?.kind === "add" && <BillForm starter={dialog.starter} spending={spending} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <BillForm bill={dialog.bill} spending={spending} onSave={(v) => saveBill(v, dialog.bill)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "payment" && <PaymentDialog bill={dialog.bill} payment={dialog.payment} paying={dialog.paying} today={list?.today ?? ""} spending={spending} onSave={(v) => savePayment(dialog.bill, v, dialog.paying)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "currency" && list && <CurrencyDialog code={list.currency.code} hasBills={all.length > 0} onSave={saveCurrency} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "import" && <ImportBills onDone={async (message, undo) => { await reload(); say(message, undo ? { undo } : {}); }} onFail={failed} onClose={() => setDialog(null)} />}
       {dialog?.kind === "remind" && <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (r) => { await setReminder(r); setDialog(null); say(r.on ? `Reminder on, at ${clock(r.at)}` : "Reminder off"); }} />}
       {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t, asks) => (asks ? askFor(t) : shareSub(t, dialog.bill))} onClose={() => setDialog(null)} />}
       {dialog?.kind === "wish" && list && team && <TeamDialog team={team} wish={dialog.row.wish} start={dialog.start} currency={list.currency.code} today={today} onSave={(t) => saveWish(t, dialog.row, dialog.start)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "stepBack" && team && <StepBackDialog team={team} rows={dialog.rows} me={me} onSave={async (all) => { const back = await subs.offer(all); setDialog(null); told(sought(all), back); }} onClose={() => setDialog(null)} />}
       {dialog?.kind === "retell" && list && team && <TeamDialog team={team} row={dialog.row} currency={list.currency.code} today={today} onSave={(t) => changeSub(t, dialog.row)} onClose={() => setDialog(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

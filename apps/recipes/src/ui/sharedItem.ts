@@ -3,6 +3,7 @@
 import { mini } from "@mini/sdk";
 import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { isAskKey } from "../teamAsks";
 import { isResultKey } from "../teamResults";
 import { openAnother } from "./drafts";
 import type { Team } from "./useTeam";
@@ -27,7 +28,10 @@ export function useSharedItem(item: OnScreen | undefined): Discuss | undefined {
   return named && info?.available ? { count: info.comments, open: () => mini.shared?.discuss() } : undefined;
 }
 
-/** A teammate's link to a shared recipe or result. It can come before the room or the recipes have loaded, so it waits for both. */
+/** What a key names, in a word. */
+const wordFor = (key: string): string => (isResultKey(key) ? "result" : isAskKey(key) ? "question" : "recipe");
+
+/** A teammate's link to a shared recipe, a result or a question. It can come before the room or the recipes have loaded, so it waits for both. */
 export function useSharedOpen({ team, ready, held, onWait, onOpen }: {
   team: Team | null; ready: boolean;
   /** Does this view hold unsaved work? Then the recipe opens in another one. */
@@ -43,14 +47,14 @@ export function useSharedOpen({ team, ready, held, onWait, onOpen }: {
     if (!wanted) return;
     if (team) { onWait(); return; }
     setWanted(null);
-    mini.ui.toastError(`That ${isResultKey(wanted) ? "result" : "recipe"} is shared with a team. Switch to that workspace, then open it again.`);
+    mini.ui.toastError(`That ${wordFor(wanted)} is shared with a team. Switch to that workspace, then open it again.`);
   }, [wanted, !team]);
   useEffect(() => {
     if (!wanted || !ready || team?.phase !== "open") return;
     setWanted(null);
     if (held()) return; // something was started meanwhile
-    const what = isResultKey(wanted) ? "result" : "recipe";
-    if ([...team.items, ...team.results].some((t) => t.key === wanted)) onOpen(wanted);
-    else mini.ui.toastError(team.offline ? `That ${what} is not on this device yet. Open it again once you are back online.` : `That ${what} is not shared any more.`);
+    const what = wordFor(wanted);
+    if ([...team.items, ...team.results, ...team.asks].some((t) => t.key === wanted)) onOpen(wanted);
+    else mini.ui.toastError(team.offline ? `That ${what} is not on this device yet. Open it again once you are back online.` : isAskKey(wanted) ? "That question is closed now." : `That ${what} is not shared any more.`);
   }, [wanted, ready, team]);
 }
