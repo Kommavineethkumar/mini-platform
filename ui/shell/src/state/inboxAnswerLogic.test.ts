@@ -41,11 +41,13 @@ it("knows a task handed over with a note", () => {
 });
 
 it("offers a reply to words and I have this for what was given", () => {
-  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false });
-  expect(answersFor(given, "me")).toEqual({ reply: true, take: true });
-  expect(answersFor(given, "zed")).toEqual({ reply: false, take: false });
-  expect(answersFor({ ...given, kind: "review_requested" } as OrgNotification, "me")).toEqual({ reply: false, take: false });
+  expect(answersFor(msg("hi"), "me")).toEqual({ reply: true, take: false, back: false });
+  expect(answersFor(given, "me")).toEqual({ reply: true, take: true, back: false });
+  expect(answersFor(given, "zed")).toEqual({ reply: false, take: false, back: false });
+  expect(answersFor({ ...given, kind: "review_requested" } as OrgNotification, "me")).toEqual({ reply: false, take: false, back: false });
   expect(answersFor(msg("hi"), undefined).reply).toBe(false);
+  expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
+  expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
 });
 
 it("names the writer in a channel, not in a direct message, and says who can read it", () => {
@@ -72,6 +74,14 @@ it("answers a comment under it, and says so when the comment is gone", () => {
   expect(t).toMatchObject({ to: { id: "ana", name: "Ana Diaz" }, parentId: "c_1", taken: false });
   expect(answerBody(n, t, "On it")).toBe("@{ana} On it");
   expect(commentTarget(n, [], "me").closed).toBe("This comment is no longer on the task.");
+});
+
+it("I have this answers a request for the task back only when it was said after it", () => {
+  const n = task("Can I have this back? @{me}"), asked = { ...comment("c_1", "ana", n.body), createdAt: 5 };
+  const have = (at: number) => ({ ...comment("c_2", "me", "I have this. @{ana}"), createdAt: at });
+  expect(commentTarget(n, [have(1), asked], "me").taken).toBe(false);
+  expect(commentTarget(n, [asked, have(9)], "me").taken).toBe(true);
+  expect(haveBody(n, commentTarget(n, [asked], "me"))).toBe("I have this. @{ana}");
 });
 
 it("takes a task only while it is still the reader's", () => {
