@@ -54,7 +54,7 @@ try {
 
 | App | What it is | Actions |
 | --- | --- | --- |
-| [Agent](app-actions/agent.md) | Mini's built-in agent. | 33 |
+| [Agent](app-actions/agent.md) | Mini's built-in agent. | 34 |
 | [Articles](app-actions/articles.md) | One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection. | 2 |
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 23 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 26 |
