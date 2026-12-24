@@ -6,7 +6,7 @@ import type { Column } from "@mini/tables";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
-import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
+import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow, type Place } from "./api";
 import { Bar, sheetName, SheetTabs } from "./Bar";
 import { Bring, type Bringing } from "./Bring";
 import type { OpenFile } from "./desk";
@@ -19,6 +19,7 @@ import { boardPath, useOnBoards } from "./onBoards";
 import { ColumnMenu, Grid, pasted, RowMenu, usesOf } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
+import { useSaveFolder } from "./SaveFolder";
 import { useRows } from "./rows";
 import { Start } from "./Start";
 import { TidyPanel } from "./Tidy";
@@ -316,8 +317,8 @@ export function App() {
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => requestAnimationFrame(() => grid.current?.show(c))} />}
-      {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
-      {naming && <MadeDialog file={naming} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
+      {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
+      {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
       {file?.refused && <RefusedDialog file={file} canCopy={file.refused.copy && !gate.closed} onCopy={() => void desk.copyAsCsv(file)} onClose={() => desk.understood()} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
@@ -346,7 +347,7 @@ function NoRows({ words, only, onAll }: { words: string; only: boolean; onAll: (
   return <div class="center" role="status"><Icon name={words ? "search" : "filter"} size={22} /><p>{!words ? "No row fits these conditions." : only ? `No row that fits these conditions has “${words}”.` : `No row has “${words}”.`}</p><Button onClick={onAll}>Show every row</Button></div>;
 }
 
-function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
+function CopyDialog({ file, disk, save, onClose }: { file: OpenFile; disk: Place["disk"]; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
   const [name, setName] = useState(file.path ? suggestCopy(file.name) : file.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -360,8 +361,9 @@ function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: stri
     setBusy(false);
     if (r.ok) onClose(); else setError(r.words);
   };
+  const setUp = useSaveFolder(error, disk, () => void go());
   return (
-    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button></>}>
+    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button>{setUp ?? <Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button>}</>}>
       <Field label="Name" value={name} onInput={(v) => { setName(v); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus />
       <p class="hint">{folder ? `It goes in the folder “${folder}”, next to the original.` : "It goes in your workspace folder."}</p>
     </Dialog>

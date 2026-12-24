@@ -235,6 +235,6 @@ it("does not send the keyboard to a card behind it when the task it was on goes 
   tasks = tasks.filter((t) => t.id !== "a-next");
   await refresh();
   expect(view()?.querySelector('[data-lab-task="a-next"]')).toBeNull();
-  // Nothing outside the walk has it: the next Tab comes back into the walk.
-  expect(document.activeElement).toBe(document.body);
+  // Nothing outside the walk has it: it is on what is nearest to the task in the walk itself.
+  expect(view()?.contains(document.activeElement)).toBe(true);
 });

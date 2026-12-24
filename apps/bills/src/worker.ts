@@ -40,7 +40,7 @@ export type Actions = FileActions & {
   "bills.payments.v1": { input: { from: string; to: string }; output: PaymentsOut };
   "bills.add.v1": { input: BillInput; output: Changed };
   "bills.update.v1": { input: { id: string } & BillInput & PriceInput; output: Changed };
-  "bills.paid.v1": { input: Which & PaidInput; output: Changed & { dates: string[] } };
+  "bills.paid.v1": { input: Which & PaidInput; output: Omit<Changed, "undo"> & { dates: string[]; /** Null: it was so already. */ undo: Undo | null } };
   "bills.keep.v1": { input: Which; output: Changed };
   "bills.cancel.v1": { input: Which; output: Changed };
   "bills.price.choose.v1": { input: Which & { key?: string; none?: boolean }; output: Changed };
@@ -102,13 +102,15 @@ async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
   return typeof i?.id === "string" && i.id ? i.id : findByName((await readAll(ctx)).bills, i?.name).id;
 }
 
-/** Changes one bill as it is now and keeps what it was. Someone else changing it in the same moment means reading it again. */
-async function change(ctx: WorkerCtx, id: string, make: (b: Bill, cash: Cash, day: string) => Bill): Promise<{ before: Bill; after: Bill; cash: Cash; undo: (title: string) => Undo }> {
+/** `make` answers null for a bill that is so already: nothing is written, and what the change before it kept to undo stays. Changes one bill as it is now and keeps what it was. Someone else changing it in the same moment means reading it again. */
+async function change(ctx: WorkerCtx, id: string, make: (b: Bill, cash: Cash, day: string) => Bill | null): Promise<{ before: Bill; after: Bill; cash: Cash; undo: (title: string) => Undo }> {
   const key = KEY + id, day = today();
   for (let i = 0; i < TRIES; i++) {
     const seen = await values(ctx, [BOOK, key]), { cash } = readBook(seen[BOOK]), before = readBill(seen[key], cash);
     if (!before) throw notThere();
-    const after = { ...make(before, cash, day), rev: before.rev + 1 };
+    const made = make(before, cash, day);
+    if (!made) return { before, after: before, cash, undo: undoOf(id, before.rev) };
+    const after = { ...made, rev: before.rev + 1 };
     const was: Was = { v: 1, after: after.rev, on: day, bill: before };
     if (await swap(ctx, seen, [key], { [key]: after, [WAS + id]: was })) return { before, after, cash, undo: undoOf(id, after.rev) };
   }
@@ -216,12 +218,20 @@ export default defineWorker<Actions>({
 
   async "bills.paid.v1"(input, ctx) {
     const day = today(), { id: _id, name: _name, ...given } = input ?? {};
-    let dates: string[] = [];
-    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash) => { const r = payBill(b, given, cash, day); dates = r.dates; return r.bill; });
+    let dates: string[] = [], so = false;
+    const { before, after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash) => {
+      const r = payBill(b, given, cash, day), was = r.dates.map((d) => b.log[d]), now = r.dates.map((d) => r.bill.log[d]);
+      dates = r.dates; so = JSON.stringify(was) === JSON.stringify(now);
+      return so ? null : r.bill;
+    });
     const which = dates.length === 1 && dates[0] ? `the payment of ${dateText(dates[0], day)}` : paymentsWord(dates.length);
     const did = given.paid === false ? "Marked as not paid" : after.manual === undefined ? "Kept what it came to" : "Marked as paid";
+    // One payment named by its day, as a widget's button names it, is unmarked by its day: a later payment marked since stays marked.
+    const one = given.date !== undefined && given.amount === undefined && given.paid !== false && before.log[given.date]?.paid === undefined;
+    const title = given.paid === false ? `Mark “${after.name}” as paid again` : `Take back what was marked for “${after.name}”`;
+    const back: Undo = one ? { action: "bills.paid.v1", input: { id: after.id, date: given.date, paid: false }, title } : undo(title);
     const more = await followed(ctx, after, cash);
-    return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: undo(given.paid === false ? `Mark “${after.name}” as paid again` : `Take back what was marked for “${after.name}”`) };
+    return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: so ? null : back };
   },
 
   async "bills.keep.v1"(input, ctx) {

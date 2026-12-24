@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // "What do you want to do first?": the first card of a new Dashboard, from its goals to stepping back and going away.
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { START_GOALS } from "@mini/types";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { Store } from "../src/store";
@@ -45,11 +46,11 @@ async function mount(o: { apps?: string[]; model?: boolean; kv?: Map<string, unk
 }
 
 describe("what it offers", () => {
-  it("offers the goals whose apps are here, and fills up to four with ones that need an app first", () => {
-    expect(cardGoals(ALL).every((g) => !g.gets)).toBe(true);
+  it("offers the goals whose apps are here, then the ones that need an app first", () => {
+    expect(cardGoals(ALL).slice(0, 4).every((g) => !g.gets)).toBe(true);
     const few = cardGoals(["dev.mini.browser", "dev.mini.editor", "dev.mini.terminal", "dev.mini.notes"]);
-    expect(few.map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
-    expect(goalOpens(few[3]!)).toEqual([{ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule" } }]);
+    expect(few.slice(0, 4).map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
+    expect(goalOpens(few[3]!)).toEqual([{ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } }]);
   });
   it("opens a goal's two apps side by side", () => {
     const read = cardGoals(ALL).find((g) => g.goal.id === "read");
@@ -67,10 +68,24 @@ describe("on the Dashboard", () => {
     expect(card()?.textContent).toContain("What do you want to do first?");
     expect(goals()).toEqual(["write", "week", "project", "read"]);
     await press(button("More to do"));
-    expect(goals().length).toBeGreaterThan(6);
+    expect(goals().length).toBe(START_GOALS.length);
+    expect([...root.querySelectorAll(".fc h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
     await press(root.querySelector('[data-goal="week"]'));
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main", params: { startWith: "week" } });
     expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: false, goals: ["week"] });
+  });
+
+  it("asks for a goal whose app is not here yet, and counts it once that app is", async () => {
+    const { s, openView, m } = await mount();
+    await press(button("More to do"));
+    const bills = root.querySelector('[data-goal="bills"]');
+    expect(bills?.getAttribute("title")).toBe("Adds Bills first");
+    await press(bills);
+    expect(openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.bills", goal: "bills" } });
+    expect(m.get(SETUP_PROGRESS_KEY)).toBeUndefined();
+    await act(() => { s.installed.value = [...ALL, "dev.mini.bills"]; });
+    await settle();
+    expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: false, goals: ["bills"] });
   });
 
   it("steps back to one line after two, and can start something else", async () => {

@@ -14,12 +14,13 @@ import { activeBindings, shortcutOs } from "../state/shortcuts";
 import { canonical, dispatchFor, platformKeys, WIDGET_GLANCE } from "../state/shortcutsModel";
 import { apps } from "../state/store";
 import { closeWidgetGlance, glanceWidgets, toggleWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
+import { choiceAsk } from "../state/widgetOptions";
 import { sidebarStack, sidebarWidgets, topbarWidgets, widgetStates } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
 import { must } from "../testSupport";
 import { runChordsFor } from "./runKeys";
 import { cardStep, WidgetGlance } from "./WidgetGlance";
-import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGETS_ALL, WIDGETS_ONE } from "./widgetGlanceCommands";
+import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGETS_ALL, WIDGETS_LOOK, WIDGETS_ONE } from "./widgetGlanceCommands";
 
 const app = (id: string, name: string, title: string): InstalledApp => ({
   id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
@@ -160,7 +161,31 @@ describe("its command and key", () => {
     expect(listed(WIDGETS_ONE)).toBe(true);
     WIDGET_GLANCE_COMMANDS[WIDGETS_ONE]?.();
     expect([sidebarStack.value, listed(WIDGETS_ONE), listed(WIDGETS_ALL)]).toEqual([true, false, true]);
+    // What went behind Look… in a widget's menu is found by its words.
+    const look = WIDGET_GLANCE_PALETTE_COMMANDS.find((c) => c.name === WIDGETS_LOOK);
+    expect([look?.available(), look?.keywords]).toEqual([true, expect.arrayContaining(["theme", "size", "compact", "taller"])]);
     WIDGET_GLANCE_COMMANDS[WIDGETS_ALL]?.();
     expect(sidebarStack.value).toBe(false);
+  });
+});
+
+describe("the same as in the other places", () => {
+  const PICK = { ...NOTES, manifest: { ...NOTES.manifest, widgets: [{ id: "w", title: "One note", action: "x.read", options: [{ id: "note", label: "Note", kind: "choice", choices: [{ value: "a", label: "A" }] }] }] } } as InstalledApp;
+  const read = (input: { note?: string } | undefined) => state(PICK, input?.note ? { kind: "metric", value: 1, chosen: { text: input.note } } : { kind: "empty", empty: { text: "Nothing chosen yet" }, chosen: { ask: "note" } });
+
+  it("two of one widget are told apart by what each shows, and one with nothing chosen says so once and opens its sheet alone", async () => {
+    apps.value = [PICK]; topbarWidgets.value = [];
+    const list = [{ id: "a", app: PICK.id, widget: "w", input: { note: "Lisbon" } }, { id: "b", app: PICK.id, widget: "w", input: { note: "Work" } }, { id: "c", app: PICK.id, widget: "w" }];
+    sidebarWidgets.value = list;
+    vi.mocked(api.widgetRead).mockImplementation(async (_a, _w, input) => read(input as never));
+    widgetStates.value = Object.fromEntries(list.map((x) => [instanceKey(x.app, x.widget, x.input), read(x.input)]));
+    await open();
+    expect(cards().map((c) => c.getAttribute("aria-label"))).toEqual(["One note · Lisbon, Notes", "One note · Work, Notes", "One note, Notes"]);
+    const last = must(cards()[2]);
+    expect(last.textContent?.split("Nothing chosen yet")).toHaveLength(2);
+    await act(async () => { must([...last.querySelectorAll("button")].find((x) => x.textContent === "Choose a note")).click(); });
+    expect(choiceAsk.value).toMatchObject({ kind: "placed", place: "sidebar", id: "c" });
+    expect(widgetGlanceOpen.value).toBe(false);
+    choiceAsk.value = null;
   });
 });
