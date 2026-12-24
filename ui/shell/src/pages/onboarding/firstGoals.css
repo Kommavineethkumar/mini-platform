@@ -1,6 +1,8 @@
 /* The goals on the last step of setup: the same list with hairlines as every other choice on this page, a row each. */
 .onb-goals { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
 .onb-goals > li { border-bottom: 1px solid var(--hair); }
+.onb-goals-more { margin-top: var(--sp-5); }
+.onb-goals-more > h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
 .onb-goal { position: relative; display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 52px; padding: var(--sp-15) 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; } /* style-ok: a two-line row's height */
 .onb-goal::before { content: ""; position: absolute; inset: 0 -8px; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--dur-fast) var(--ease); } /* style-ok: the page's 8px gutter */
 .onb-goal:is(:hover, .on)::before { background: var(--hover); }
