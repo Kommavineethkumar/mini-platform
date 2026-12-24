@@ -143,8 +143,14 @@ function startsTurn(m: ModelMessage): boolean {
   return m.role === "user" && !blocksOf(m).some((b) => b.type === "tool_result");
 }
 
-/** Index to cut at: the last turn start with something before it. `undefined` when there is nothing older to summarise. */
-export function cutIndex(history: ModelMessage[]): number | undefined {
+/**
+ * Index to cut at: the last turn start with something before it. `undefined` when there is nothing older to summarise.
+ * `turn` is the message that started the turn under way, when a run is at work: Mini's own notes to it look like turn
+ * starts, and what the person asked for must not be summarised away because of one.
+ */
+export function cutIndex(history: ModelMessage[], turn?: ModelMessage): number | undefined {
+  const at = turn ? history.indexOf(turn) : -1;
+  if (at >= 0) return at || undefined;
   for (let i = history.length - 1; i > 0; i--) if (startsTurn(history[i])) return i;
   return undefined;
 }
@@ -153,8 +159,8 @@ export function cutIndex(history: ModelMessage[]): number | undefined {
  * Index to cut at inside the turn under way: right before one of the agent's own messages, so that no call loses its
  * result, with the newest few messages kept. `undefined` when too little of the turn is over.
  */
-export function cutWithin(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): number | undefined {
-  const start = cutIndex(history) ?? 0;
+export function cutWithin(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, turn?: ModelMessage): number | undefined {
+  const start = cutIndex(history, turn) ?? 0;
   for (let i = history.length - keepRecent; i >= start + 3; i--) if (history[i].role === "assistant") return i;
   return undefined;
 }
@@ -163,19 +169,19 @@ export function cutWithin(history: ModelMessage[], keepRecent = KEEP_RECENT_MESS
  * Whether a compaction has to reach into the turn under way: the older turns alone would not make enough room. `room` is
  * how many tokens the history may take afterwards; without it (the window is not known) the larger part goes.
  */
-export function foldInside(history: ModelMessage[], room?: number): boolean {
-  if (cutWithin(history) === undefined) return false;
-  const start = cutIndex(history);
+export function foldInside(history: ModelMessage[], room?: number, turn?: ModelMessage): boolean {
+  if (cutWithin(history, undefined, turn) === undefined) return false;
+  const start = cutIndex(history, turn);
   if (start === undefined) return true;
-  const turn = estimateTokens(history.slice(start));
-  return room === undefined ? turn > estimateTokens(history.slice(0, start)) : turn > room;
+  const size = estimateTokens(history.slice(start));
+  return room === undefined ? size > estimateTokens(history.slice(0, start)) : size > room;
 }
 
 /** Whether compacting could change anything: older messages to summarise, or old tool output to shorten. */
-export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, within = false): boolean {
-  if (cutIndex(history) !== undefined || (within && cutWithin(history, keepRecent) !== undefined)) return true;
+export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, within = false, turn?: ModelMessage): boolean {
+  if (cutIndex(history, turn) !== undefined || (within && cutWithin(history, keepRecent, turn) !== undefined)) return true;
   const end = Math.max(0, history.length - keepRecent);
-  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && (toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2 || (Array.isArray(b.content) && b.content.some((part) => part.type === "image"))))));
+  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && (!isStub(toolContentText(b.content)) || (Array.isArray(b.content) && b.content.some((part) => part.type === "image"))))));
 }
 
 /** Plain-text rendering of messages for the summariser. Tool output is clipped; reasoning is left out. */
@@ -202,16 +208,35 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s
  */
 export type KeepResult = (toolUseId: string, text: string) => string | undefined;
 
-const REF = /\bout:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+/;
-/** A result that is only its own shortened form by now. */
-const isStub = (text: string): boolean => text.length < SHRUNK_RESULT_CHARS * 2;
+const REF = "(out:[A-Za-z0-9_.-]{1,120}:[A-Za-z0-9_.-]{1,120})";
+/**
+ * The reference in Mini's own words around a result: ahead of a shortened one (./output-spill.ts), or at the end of a
+ * stub. Never one from the result itself: a page that says "Check-out:11:00" names no kept output.
+ */
+const SHORTENED = new RegExp(`^(?:\\[Shortened: this output is|Same output as the last time|The run that gave you this task)[^\\n]*?read_output\\(\\{ ref: "${REF}"`);
+const STUB_END = new RegExp(`\\n…\\[\\d+ characters of older tool output removed to save context(?:\\. They are kept: call read_output\\(\\{ ref: "${REF}", grep: "a word to look for" \\}\\) to see them)?\\]$`);
+/** Where to look for a stub's end: its text is short, a result may be very long. */
+const STUB_END_CHARS = 500;
+const refOf = (text: string): string | undefined => SHORTENED.exec(text)?.[1] ?? STUB_END.exec(text.slice(-STUB_END_CHARS))?.[1];
+/** A result that is short enough to stay, or only its own shortened form by now. */
+const isStub = (text: string): boolean => text.length <= SHRUNK_RESULT_CHARS * 2 || STUB_END.test(text.slice(-STUB_END_CHARS));
 
-/** An old result cut to its start. A web page's text stays inside its fence, so what is left of it is still marked as data. */
+/** What came from outside stands in a fence with its first words, after a note of Mini's own at most. */
+const FENCE = /^[^<]{0,400}(<(untrusted|subagent_report|fanout_report|bot_response|project_answer)\b[^>\n]*>\n)/;
+
+/** An old result cut to its start. What stood in a fence still does, so what is left of it is marked as data. */
 function stubOf(text: string, ref: string | undefined): string {
-  const page = /^<untrusted [^>]*>\n[\s\S]*?\n---\n/.exec(text)?.[0];
-  const head = page ? `${page}${text.slice(page.length, page.length + SHRUNK_RESULT_CHARS / 2).replace(/<\/untrusted>[\s\S]*$/, "")}\n</untrusted>` : text.slice(0, SHRUNK_RESULT_CHARS);
-  const left = text.length - (page ? page.length + SHRUNK_RESULT_CHARS / 2 : SHRUNK_RESULT_CHARS);
-  return `${head}\n…[${left} characters of older tool output removed to save context${ref ? `. They are kept: call read_output({ ref: "${ref}", grep: "a word to look for" }) to see them` : ""}]`;
+  const fence = FENCE.exec(text);
+  let head = text.slice(0, SHRUNK_RESULT_CHARS), shown = head.length;
+  if (fence) {
+    const from = fence[0].length - fence[1]!.length;
+    const rule = text.indexOf("\n---\n", from);
+    const start = rule >= 0 && rule - from < 1_000 ? rule + 5 : fence[0].length;
+    const close = `</${fence[2]}>`;
+    head = `${text.slice(from, start)}${text.slice(start, start + SHRUNK_RESULT_CHARS / 2).split(close)[0]}\n${close}`;
+    shown = start + SHRUNK_RESULT_CHARS / 2;
+  }
+  return `${head}\n…[${Math.max(0, text.length - shown)} characters of older tool output removed to save context${ref ? `. They are kept: call read_output({ ref: "${ref}", grep: "a word to look for" }) to see them` : ""}]`;
 }
 
 /**
@@ -240,9 +265,9 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
           n++;
         }
       }
-      if (b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2) {
+      if (b.type === "tool_result" && !isStub(toolContentText(b.content))) {
         const content = toolContentText(b.content);
-        b.content = stubOf(content, REF.exec(content)?.[0] ?? keep?.(b.toolUseId, content));
+        b.content = stubOf(content, keep?.(b.toolUseId, content) ?? refOf(content));
         n++;
       }
     }
@@ -265,6 +290,8 @@ export interface CompactOptions {
    * and only its old tool output is shortened.
    */
   within?: boolean;
+  /** The message that started the turn under way, when a run is at work. */
+  turn?: ModelMessage;
   /** With `within`: false when it was Mini that found the window nearly full, not the mark the person set. */
   byMark?: boolean;
   /** Keeps what the summarised messages' tools returned, so that the model can look a result up again. */
@@ -411,7 +438,8 @@ export function pinnedFacts(messages: readonly ModelMessage[]): string {
 const SUMMARY_HEAD = summaryMessage("").split("\n")[0] ?? "";
 const STATE_HEAD = "[Structured conversation state at compaction";
 
-const RESULTS_HEAD = "[What earlier steps returned is still kept in full. To look something up again, call read_output with the ref; do not repeat the step.]";
+/** Ahead of the list of what can be read back: its references are known to a later run too (loop.ts `outputRefsIn`). */
+export const RESULTS_HEAD = "[What earlier steps returned is still kept in full. To look something up again, call read_output with the ref; do not repeat the step.]";
 const RESULTS_MAX_CHARS = 3_000;
 
 /** The steps among these messages whose result can be read back, newest last, with what an earlier compaction listed. */
@@ -425,7 +453,7 @@ function keptResults(messages: readonly ModelMessage[], keep: KeepResult | undef
       else if (b.type === "text" && b.text.startsWith(RESULTS_HEAD)) for (const l of b.text.split("\n").slice(1)) add(l);
       else if (b.type === "tool_result") {
         const text = toolContentText(b.content);
-        const ref = REF.exec(text)?.[0] ?? (isStub(text) ? undefined : keep?.(b.toolUseId, text));
+        const ref = (isStub(text) ? undefined : keep?.(b.toolUseId, text)) ?? refOf(text);
         if (ref) add(`- ${(calls.get(b.toolUseId) ?? "a step").replace(/\s+/g, " ")} is at ${ref}`);
       }
     }
@@ -529,8 +557,8 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     if (h?.skip) return undefined;
     if (h?.focus?.trim()) o = { ...o, focus: [o.focus?.trim(), h.focus.trim()].filter(Boolean).join("; ") };
   }
-  const inside = o.within ? cutWithin(conv.history) : undefined;
-  const cut = inside ?? cutIndex(conv.history);
+  const inside = o.within ? cutWithin(conv.history, undefined, o.turn) : undefined;
+  const cut = inside ?? cutIndex(conv.history, o.turn);
   let summary = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let replaced = 0;
@@ -547,14 +575,16 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     }
     if (o.signal?.aborted) return undefined;
     if (summary) {
-      // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
-      const start = inside === undefined ? cut : cutIndex(conv.history) ?? 0;
-      const head = inside === undefined ? conv.history[cut] : { ...conv.history[start], content: [...blocksOf(conv.history[start]).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)] };
-      const state = structuredState(conv, o.files ?? []);
       // Pinned facts live in the stored summary message, which only changes when compaction happens (prompt cache stays valid).
       const source = summarySource(conv.history, cut, room);
       const facts = pinnedFacts(source);
       const results = keptResults(source, o.keep);
+      // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
+      // It stays the same object: the run finds the message it answers by it (loop.ts `withRecalled`).
+      const start = inside === undefined ? cut : cutIndex(conv.history, o.turn) ?? 0;
+      const head = conv.history[start]!;
+      if (inside !== undefined) head.content = [...blocksOf(head).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)];
+      const state = structuredState(conv, o.files ?? []);
       head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(results ? [{ type: "text" as const, text: results }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
       conv.history = inside === undefined ? conv.history.slice(cut) : [head, ...conv.history.slice(inside)];
