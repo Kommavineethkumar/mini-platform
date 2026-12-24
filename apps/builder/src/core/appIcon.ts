@@ -1,4 +1,4 @@
-// An app's own icon: a coloured tile with one symbol, or its initials (docs/design/builder-app-icons.md). The same drawing is the
+// An app's own icon: the one Mini drew for it, else a coloured tile with one symbol, or its initials (docs/design/builder-app-icons.md). The same drawing is the
 // package's icon.svg, so Mini shows it wherever it shows the app, and what Builder shows for the app (Start, Publish, its details).
 //
 // The tile is there because an icon is drawn as an image: a bare outline in `currentColor` is always black there, looks like one of

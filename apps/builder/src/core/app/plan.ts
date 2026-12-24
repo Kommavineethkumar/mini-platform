@@ -128,7 +128,7 @@ WHAT MINI GIVES THE APP (nothing else exists for it)
 - One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
 ${platformPromptLines().join("\n")}
 ${TEAM_PLAN_TEXT}
-- Not there: accounts, sign-in, roles or records only some people may see, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
+- Not there: accounts, sign-in, roles or records only some people may see, APIs that need a key, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
 
 TOKEN BUDGET
 The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${EDIT_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 250 words; anything longer is cut from the end.

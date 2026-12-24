@@ -1,6 +1,7 @@
 import type { PageBridge } from "@mini/sdk/team-records";
 import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
+import type { OpenAnswer } from "./app/links";
 import type { AppHost } from "./app/runtime";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
@@ -19,6 +20,11 @@ export interface InstalledHost {
   moveTime(app: string, trigger: string, at: string | null): Promise<unknown>;
   /** Calls `fn` with the keys of this app's storage that changed, by whom ever; null when some may have been missed. */
   watch(fn: (keys: string[] | null) => void): void;
+  /**
+   * Asks the shell to open a web address: the bridge's own `intent.send` with `open.url` (CONTRACT § 3.8), which every app
+   * has. `choose: true` makes the shell show its dialog every time, so nothing opens without the person's press there.
+   */
+  open(url: string): Promise<OpenAnswer>;
   /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
   origin(): Promise<string | null>;
   /**
@@ -62,6 +68,8 @@ export function installedHost(): InstalledHost {
     "host.event": [],
     "events.status": [],
   };
+  const asked = new Map<string, (answer: OpenAnswer) => void>();
+  let asks = 0;
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve;
@@ -187,6 +195,13 @@ export function installedHost(): InstalledHost {
         init.context = data.context;
       if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
       if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]!) cb(data as Record<string, unknown>);
+      if (data.type === "intent.result" && "re" in data && typeof data.re === "string") {
+        const r = data as { re: string; ok?: unknown; status?: unknown; error?: { message?: unknown } };
+        const done = asked.get(r.re);
+        asked.delete(r.re);
+        const message = r.error?.message;
+        done?.({ ok: r.ok === true, status: typeof r.status === "string" ? r.status : "error", ...(typeof message === "string" ? { message } : {}) });
+      }
     },
     true,
   );
@@ -272,6 +287,23 @@ export function installedHost(): InstalledHost {
       };
       void ready.then(open);
     },
+    open: async (url) => {
+      await ready;
+      if (!init) throw Error("Open this app inside Mini to open websites.");
+      const id = `open-${++asks}`;
+      return new Promise<OpenAnswer>((resolve) => {
+        // The person may leave the dialog waiting; the SDK gives an intent the same ten minutes.
+        const late = setTimeout(() => {
+          asked.delete(id);
+          resolve({ ok: false, status: "error", message: "Mini did not answer. Try again." });
+        }, 600_000);
+        asked.set(id, (answer) => {
+          clearTimeout(late);
+          resolve(answer);
+        });
+        parent.postMessage({ mini: 1, type: "intent.send", id, intent: "open.url", data: { url }, choose: true }, "*");
+      });
+    },
     origin: async () => {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
@@ -334,8 +366,9 @@ export function installedRuntime(
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
  * `caps.jobsOf` is the app's id when it has scheduled jobs, whose times the person may move. `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
  * for a use the manifest declares, and the host checks the declaration, the grant and the constraints on every call.
+ * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; open?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -385,6 +418,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
         : {}),
       ...(caps.watch ? { watch } : {}),
       ...(caps.jobsOf ? { moveTime: (trigger: string, at: string | null) => fence().then(() => host.moveTime(caps.jobsOf ?? "", trigger, at)) } : {}),
+      ...(caps.open ? { open: (url: string) => host.open(url) } : {}),
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
