@@ -1731,7 +1731,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 }
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
-function forwardOpen(req: OpenRequest) {
+export function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));

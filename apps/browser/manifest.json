@@ -32,6 +32,13 @@
       "title": "Browser packet send checks",
       "slots": ["pane", "full-page"],
       "default": "pane"
+    },
+    {
+      "id": "pieces",
+      "title": "Pieces of websites",
+      "slots": ["pane"],
+      "default": "pane",
+      "unlisted": true
     }
   ],
   "actions": [
