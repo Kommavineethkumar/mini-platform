@@ -313,6 +313,8 @@ export function App() {
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
+  /** Found in Mini's launcher while the Canvas is open: the board `{ board }` names (set below, with the boards). */
+  const boardOpen = useRef<(params: unknown) => void>(() => {});
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
@@ -326,6 +328,7 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
+    boardOpen.current(args);
     inStepHint.current(args);
     void arrivalActs.current(args);
   }), []);
@@ -1672,6 +1675,7 @@ export function App() {
     room, roomRef, copyBoard, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
   });
+  boardOpen.current = (params) => { const board = linkOfParams(params) ? null : copyBoardOf(params); if (board) boards.open(board); };
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
   useEffect(() => {
     const k = kvApi(), ws = workspaceNow();

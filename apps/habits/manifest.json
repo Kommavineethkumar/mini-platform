@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Keep one together with people in your workspace, and cheer them on.",
   "audience": "person",
@@ -981,6 +981,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "habits.launcher.tick.v1"
+    },
     "commands": [
       {
         "id": "tick",

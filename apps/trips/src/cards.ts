@@ -10,6 +10,8 @@ const APP = "dev.mini.trips";
 const GLANCE_MAX = 24;
 const WIDGET_ENTRIES = 5;
 const CODES_MAX = 5;
+/** The launcher takes this many words more for a row, each this long. */
+const KEYWORDS = 12, KEYWORD_MAX = 120;
 
 /** One trip with what a glance at it needs. */
 export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[] }
@@ -47,6 +49,8 @@ function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
   ] as const;
   return {
     id: row.id, title: row.name, subtitle: facts(row.dates ? row.when : undefined, row.dates ?? row.when, row.places), icon: "map",
+    // A trip is also known by where it goes and where the person stays. Never a code.
+    keywords: [row.places, ...g.bookings.map((b) => b.title)].flatMap((k) => (k && k.length <= KEYWORD_MAX ? [k] : [])).slice(0, KEYWORDS),
     detail: { facts: rows.flatMap(([label, value]) => (value ? [{ label, value }] : [])) },
     actions: [open, ...(codes ? copies : []), { do: "open", title: "Open the packing list", icon: "check", view: "main", params: { trip: row.id, tab: "packing" } }],
   };

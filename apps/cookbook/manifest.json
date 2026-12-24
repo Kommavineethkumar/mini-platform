@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2296,13 +2296,17 @@
     {
       "id": "cookbook.launcher.dishes.v1",
       "title": "Find a dish in the launcher",
-      "description": "The screen behind the launcher's “Find a dish”.",
+      "description": "The screen behind the launcher's “Find a dish”, and how the launcher finds a dish by what is typed.",
       "input": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "description": "What the person typed."
+          },
+          "id": {
+            "type": "string",
+            "description": "Only this one, just before the launcher opens it."
           }
         }
       },
@@ -2328,6 +2332,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "cookbook.launcher.dishes.v1"
+    },
     "commands": [
       {
         "id": "dish",

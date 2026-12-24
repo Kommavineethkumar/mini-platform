@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.2.0",
+ "version": "0.2.1",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -45,6 +45,9 @@
   }
  ],
  "launcher": {
+  "search": {
+    "action": "sharedcosts.launcher.balances.v1"
+  },
   "commands": [
    {
     "id": "add",

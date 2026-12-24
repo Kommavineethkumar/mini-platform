@@ -48,12 +48,15 @@ function item(r: ThingRow, today: string, currency: string): LauncherItem {
   ];
   return {
     id: r.id, title: r.name, icon: r.lent ? "users" : "box", ...(r.line ? { subtitle: r.line } : {}),
+    // What else a person calls it by, for the launcher's own search.
+    keywords: [r.place, r.maker, r.model, r.serial, r.lent?.to].flatMap((k) => k || []),
     detail: { ...(r.notes ? { text: r.notes } : {}), facts: facts.flatMap(([label, value]) => (value ? [{ label, value }] : [])) }, actions,
   };
 }
 
-export function findScreen(rows: readonly ThingRow[], query: string, today: string, currency: string): LauncherAnswer {
-  const found = search(rows, { query }).sort((a, b) => Number(!!a.gone) - Number(!!b.gone) || compareNames(a, b));
+/** `id`: only that one, as the launcher asks just before it opens a thing it found. */
+export function findScreen(rows: readonly ThingRow[], query: string, today: string, currency: string, id?: string): LauncherAnswer {
+  const found = (id ? rows.filter((r) => r.id === id) : search(rows, { query })).sort((a, b) => Number(!!a.gone) - Number(!!b.gone) || compareNames(a, b));
   return {
     screen: "list", search: "app", placeholder: "Name, place, maker, serial number", items: found.slice(0, SCREEN_ROWS).map((r) => item(r, today, currency)),
     empty: rows.length ? { title: "Nothing fits", text: "Try fewer words, or part of the name." } : { title: "Nothing written down yet", text: "Add the first thing with “Add a belonging”, or open Belongings." },

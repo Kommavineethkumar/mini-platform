@@ -409,6 +409,12 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 
 **New** (CONTRACT § 2 "Launcher commands", § 5 "Launcher screens"; the guide is [Commands and screens in the launcher](launcher.md)). `launcher.commands` adds up to 20 rows to Mini's launcher. Each runs one of your actions (`mode: "run"`), opens one of your views (`"open"`), or asks one of your actions for a list or a detail that Mini draws in the launcher (`"screen"`).
 
+`launcher.search` lets a person find your things by typing their names. `action` is one of your own actions with `sideEffect: "none"`. It answers a list, and each row opens one of your views. See [Let people find your things](launcher.md#let-people-find-your-things).
+
+```json
+"launcher": { "search": { "action": "books.find.v1" } }
+```
+
 ## intro (Labs: First look)
 
 **Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Labs); with it off nothing is drawn and the field is ignored.

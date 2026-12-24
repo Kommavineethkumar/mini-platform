@@ -2,7 +2,8 @@
 // conversations from the Agent (`agent.conversations.list.v1`, or a `…search` action when one exists). Only actions
 // that are in the catalog are called, so a missing or switched-off app is simply absent; a failing call is ignored.
 // The omni-search adds notes, files, board tasks, recipes and bots, each from its app's own read-only (`none`) action.
-// Events, PDFs, notebook pages, Capital, terminal sessions and routines come from `crossSources.ts` the same way.
+// Events, PDFs, notebook pages, Capital, terminal sessions and routines come from `crossSources.ts` the same way, and
+// things in any app whose manifest says it answers a search from `appThings.ts`.
 //
 // Workspace search (P8): every call carries the workspace the search started in (`context`), so each app answers from
 // its own storage for that workspace and nothing else; each hit records that workspace. The Editor adds the files it has
@@ -12,6 +13,7 @@
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
+import { capThings, findThings, thingNow, THINGS_MAX, type ThingSource } from "./appThings";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
@@ -40,6 +42,8 @@ export interface CrossHit {
   workspace?: string;
   /** The view params that open exactly this (crossSources.ts); the older kinds make theirs in `hitTarget`. */
   params?: Record<string, unknown>;
+  /** The view of its app that shows it, when the app says (a thing in an app). */
+  viewId?: string;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
@@ -185,8 +189,9 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
   });
 }
 
+export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }
 /** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history). */
-export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): { appId: string; params: Record<string, unknown> } | null {
+export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): HitTarget | null {
   switch (h.kind) {
     // The Browser view brings an open tab to the front by id (it never opens a new tab for an id it does not have).
     case "tab": return { appId: h.appId, params: { tabId: h.ref } };
@@ -198,7 +203,7 @@ export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): {
     // Teamboard's board reads `task`; `taskId` is the name the action contract uses.
     case "task": return { appId: h.appId, params: { task: h.ref, taskId: h.ref } };
     case "recipe": return { appId: h.appId, params: { recipeId: h.ref } };
-    default: return h.params ? { appId: h.appId, params: h.params } : null;
+    default: return h.params ? { appId: h.appId, params: h.params, ...(h.viewId ? { viewId: h.viewId } : {}) } : null;
   }
 }
 
@@ -230,9 +235,9 @@ export interface CrossResult { workspace: string; hits: CrossHit[]; failed: stri
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
  * the sources for those kinds are asked; the others are not called at all. `perKind` raises how many of each kind come back,
- * for a search that is only about one place.
+ * for a search that is only about one place. `things`: the apps that answer a search of their own (`thingSources`).
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND, things: readonly ThingSource[] = []): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -272,11 +277,12 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: Math.max(8, perKind) }, hitsFromBots),
     ...moreSources({ query, now: Date.now(), ...(perKind > PER_KIND ? { max: perKind } : {}), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
+    ...(!kinds || kinds.has("thing") ? findThings({ q: query, sources: things, invoke, context, ...(perKind > PER_KIND ? { max: perKind } : {}), failed: (name) => { if (!failed.includes(name)) failed.push(name); } }) : []).map(async (found) => (await found).map(here)),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.
   const rows: CrossHit[][] = [];
-  const snapshot = (): CrossResult => ({ workspace, hits: dedupe(rows.flat()), failed: [...failed] });
+  const snapshot = (): CrossResult => ({ workspace, hits: capThings(dedupe(rows.flat()), query, Math.max(THINGS_MAX, perKind)), failed: [...failed] });
   let left = sources.length;
   await Promise.all(sources.map(async (source, index) => {
     const hits = await source;
@@ -305,13 +311,15 @@ export function failureNotice(failed: readonly string[]): string | null {
   return `Couldn't search ${names} just now, so ${failed.length === 1 ? "its" : "their"} results are missing.`;
 }
 
-export type CheckedHit = { ok: true; target: { appId: string; params: Record<string, unknown> } } | { ok: false; message: string; /** Its app answered that it is not there any more. */ gone?: true };
+export type CheckedHit = { ok: true; target: HitTarget } | { ok: false; message: string; /** Its app answered that it is not there any more. */ gone?: true };
 export interface CheckDeps {
   actions: readonly ActionInfo[];
   invoke: Invoke;
   /** The context in front right now (read again after the check, in case the person switched meanwhile). */
   context: () => Context | undefined;
   installed: (appId: string) => boolean;
+  /** The apps that answer a search of their own, as the search had them. Without it, a thing in an app does not open. */
+  things?: readonly ThingSource[];
 }
 
 const CHECKED_NOUN: Partial<Record<CrossKind, string>> = { tab: "tab", recent: "file", chat: "conversation" };
@@ -325,6 +333,7 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
   const ctx = deps.context();
   const ws = ctx?.workspace ?? "";
   if (h.workspace !== undefined && h.workspace !== ws) return { ok: false, message: "That result is from another workspace. Search again here." };
+  if (h.kind === "thing") return checkThing(h, deps, ctx);
   const target = hitTarget(h, deps.installed);
   if (!target) return { ok: false, message: "Mini can't open that result." };
   const more = moreNoun(h.kind);
@@ -362,4 +371,16 @@ export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit
   }
   if ((deps.context()?.workspace ?? "") !== ws) return { ok: false, message: "The workspace changed before that result opened. Search again here." };
   return { ok: true, target };
+}
+
+/** A thing in an app: looked up there by its id, and opened where the app says it is now. */
+async function checkThing(h: CrossHit, deps: CheckDeps, ctx: Context | undefined): Promise<CheckedHit> {
+  const { title } = h;
+  if (!deps.installed(h.appId)) return { ok: false, message: `The app that has "${title}" is not in Mini now.` };
+  let now: Awaited<ReturnType<typeof thingNow>>;
+  try { now = await thingNow(h, deps.things ?? [], deps.invoke, ctx); }
+  catch { return { ok: false, message: `Mini couldn't check that "${title}" is still there, so it didn't open it.` }; }
+  if (!now) return { ok: false, message: `"${title}" is no longer available. It was deleted or put away.`, gone: true };
+  if ((deps.context()?.workspace ?? "") !== (ctx?.workspace ?? "")) return { ok: false, message: "The workspace changed before that result opened. Search again here." };
+  return { ok: true, target: { appId: h.appId, params: now.params, viewId: now.view } };
 }

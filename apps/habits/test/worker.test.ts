@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, checkLauncherSearch, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import { dateText, localDay } from "../src/days";
 import worker, { type Actions } from "../src/worker";
@@ -245,4 +245,11 @@ describe("the manifest", () => {
     }
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify"]);
   });
+});
+
+it("answers the launcher's search with the habits, each opening its own page", async () => {
+  await run("habits.add.v1", { name: "Drink water" });
+  const out = await run("habits.launcher.tick.v1", {}), [water] = launcherFoundIn(out, manifest);
+  expect(checkLauncherSearch(out, manifest)).toBeNull();
+  expect(water).toMatchObject({ title: "Drink water", view: "main", params: { habit: water?.id } });
 });

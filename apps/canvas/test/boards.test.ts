@@ -1,8 +1,12 @@
 // More boards (boards.ts): the kept list and the rows it makes in Mini's sidebar.
 import { describe, expect, it } from "vitest";
 import type { SidebarEntry } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import { checkLauncherSearch, launcherFoundIn } from "@mini/types/launcher";
+import manifest from "../manifest.json";
 import { type Boards, NONE, UNDO_MS, boardChanges, boardRows, boardsKey, deleted, forgotten, lapsed, nextTitle, opened, readBoards, renamed, restored, updateBoards, withBoard } from "../src/boards";
 import type { BoardEntry } from "../src/place";
+import worker from "../src/worker";
 
 const A = "canvas.copy.a", B = "canvas.copy.b";
 const two: Boards = { v: 1, boards: [{ id: A, title: "Roadmap", at: 1 }, { id: B, title: "Ideas", at: 2 }], gone: [] };
@@ -76,4 +80,11 @@ describe("the rows", () => {
     expect(boardChanges(have, fewer, false).remove).toEqual([B]);
     expect(boardChanges(have, fewer, true).remove).toEqual(["other", B]);
   });
+});
+
+it("answers the launcher's search with the boards of the workspace in front, never a deleted one or another workspace's", async () => {
+  const host = createTestHost({ manifest, context: { workspace: "local:ws_1" }, kv: { [boardsKey("local:ws_1")]: deleted(two, B, 5), [boardsKey("local:ws_2")]: { ...NONE, boards: [{ id: "canvas.copy.c", title: "Elsewhere", at: 1 }] } } });
+  const out = await host.run(worker, "canvas.launcher.boards.v1", { query: "road" });
+  expect(checkLauncherSearch(out, manifest)).toBeNull();
+  expect(launcherFoundIn(out, manifest)).toEqual([{ id: A, title: "Roadmap", subtitle: "Board", keywords: [], view: "main", params: { board: A } }]);
 });
