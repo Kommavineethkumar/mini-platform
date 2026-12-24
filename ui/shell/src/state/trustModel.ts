@@ -154,7 +154,7 @@ const KINDS: ActionKind[] = ["send", "pay", "delete", "edit", "run", "site", "sh
 export const isActionKind = (v: unknown): v is ActionKind => typeof v === "string" && (KINDS as string[]).includes(v);
 
 /** The action's kind from what the request carries: a declared hint, the request kind, then the words of the action id. */
-export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability" | "detail" | "via">): ActionKind {
+export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability" | "detail" | "via"> & Partial<Pick<ApprovalRequest, "risk">>): ActionKind {
   const d = isRecord(r.detail) ? r.detail : {};
   if (isActionKind(d.cardKind)) return d.cardKind;
   switch (r.kind) {
@@ -177,7 +177,23 @@ export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability"
   if (app === "browser" || has(W_SITE)) return r.via === "mcp" && app !== "browser" ? "guest" : "site";
   if (r.via === "mcp" && (has(W_READ) || has(W_EDIT))) return "guest";
   if (has(W_EDIT) || app === "editor" || app === "files" || app === "notes") return "edit";
+  // A small change to the person's own lists, that stays on this computer (`low` is what the host gives such a call).
+  if (r.kind === "action" && r.risk === "low" && r.via !== "mcp" && isSmallChange(r.action ?? "")) return "edit";
   return "other";
+}
+
+/**
+ * Small changes to the person's own lists, by the last word of the action: write one down, tick it off, plan it. A port of
+ * `is_small_change` in `crates/mini-host/src/trust_model.rs`; change both together.
+ */
+const W_SMALL = new Set(["add", "addmany", "tick", "done", "paid", "mark", "log", "record", "star", "tag", "plan", "lend", "returned", "complete", "reopen", "putoff", "talked"]);
+const W_NOT_SMALL = new Set([
+  "access", "admin", "agent", "allow", "app", "bot", "device", "domain", "grant", "group", "host", "hook", "key", "member", "members", "org", "origin", "permission",
+  "permissions", "policy", "recipes", "role", "routine", "rule", "rules", "schedule", "server", "sharedcosts", "site", "stain", "team", "teamboard", "trust", "user", "users",
+]);
+export function isSmallChange(action: string): boolean {
+  const words = wordsOf(action);
+  return words.length > 1 && W_SMALL.has(words[words.length - 1]) && !words.some((w) => W_NOT_SMALL.has(w));
 }
 
 /** The Agent app's label for the header, mapped from the kind (the host will send its own). */
@@ -242,7 +258,7 @@ export interface OfferOpts {
   bound?: string;
   /**
    * The bound place is a site host (label "Allow {host} for this task" and decision allow_task_site). Otherwise the place is
-   * a folder or a recipient the host named in `detail.bind` (label "Allow for this task, {place} only", allow_task_where).
+   * a folder, a recipient or a command the host named in `detail.bind` (label "Allow for this task, {place} only", allow_task_where).
    */
   boundIsSite?: boolean;
   /** A harness card ("Allow for this conversation"). */
@@ -429,14 +445,14 @@ export function seenOf(r: Pick<ApprovalRequest, "detail">): Seen {
 /** The place the host can bind a task yes to (`detail.bind`, TRUST-HOST.md), if it has the shape this version knows. */
 export function bindOf(r: Pick<ApprovalRequest, "detail">): RequestBind | undefined {
   const b = isRecord(r.detail) ? r.detail.bind : undefined;
-  if (!isRecord(b) || (b.kind !== "site" && b.kind !== "path" && b.kind !== "recipient")) return undefined;
+  if (!isRecord(b) || (b.kind !== "site" && b.kind !== "path" && b.kind !== "recipient" && b.kind !== "command")) return undefined;
   const value = str(b.value);
   return value ? { kind: b.kind, value } : undefined;
 }
 
 /** Which bind kinds a task yes of each kind may take. Credential takes none: it is always high, and the host gives it no task yes. */
 const BIND_KINDS: Partial<Record<ActionKind, RequestBind["kind"][]>> = {
-  send: ["recipient"], delete: ["path"], edit: ["path"], run: ["path"], site: ["site"], share: ["site", "recipient"],
+  send: ["recipient"], delete: ["path"], edit: ["path"], run: ["command"], site: ["site"], share: ["site", "recipient"],
   guest: ["site", "path", "recipient"],
 };
 
@@ -449,6 +465,8 @@ function bindFor(kind: ActionKind, b: RequestBind | undefined, s: Seen): Request
   if (!b || !BIND_KINDS[kind]?.includes(b.kind)) return undefined;
   const same = (x: string | undefined) => x !== undefined && x.toLowerCase() === b.value.toLowerCase();
   if (b.kind === "site") return !s.host || same(s.host) ? b : undefined;
+  // A yes for a command covers that command only, never whatever else runs in the same folder.
+  if (b.kind === "command") return s.command && b.value.startsWith(s.command) ? b : undefined;
   if (b.kind === "recipient") return s.to?.length === 1 && same(s.to[0]) ? b : undefined;
   return (!s.path && !s.cwd) || b.value === s.path || b.value === s.cwd ? b : undefined;
 }
@@ -892,7 +910,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       what = cell(s.count !== undefined ? `Delete ${s.count} ${s.count === 1 ? "item" : "items"}` : r.summary || "Delete");
       const place = s.path ?? (s.where && s.where !== "*" ? s.where : undefined);
       if (place) where = cell(`${App} · ${middleEllipsis(shownText(place), 40)}`, undefined, {}, 60);
-      else { where = cell(`${App} · place not shown`, undefined, { unknown: true }); narrow = true; }
+      else { where = cell(App); narrow = true; }
       if (s.count === undefined && !s.path) narrow = true;
       undo = undoCell("no", "Can't be undone");
       // Recoverability is not visible from the shell, so delete stays high (spec 5.3: medium only for one recoverable item),
@@ -903,7 +921,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
     case "edit": {
       const place = s.path ? s.path.replace(/\/[^/]*$/, "") || s.path : s.where && s.where !== "*" ? s.where : undefined;
       if (place) where = cell(`${App} · ${middleEllipsis(shownText(place), 40)}`, undefined, {}, 60);
-      undo = undoCell("partly", "Rewind may restore it", "Mini can't see a checkpoint from here");
+      undo = undoCell("partly", "May be possible to undo", "Mini can't be sure from here");
       const readish = riskClassOf("edit", wordsOf(r.action ?? "")) === "read";
       if (readish) undo = undoCell("readonly", "Read only");
       mapped = "low";
@@ -914,7 +932,7 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       what = cell(s.command ? `Run: ${linesMasked(s.command)}` : "Run a command", undefined, s.command ? {} : { unknown: true });
       if (s.command) preview = { kind: "command", text: visibleControls(linesMasked(safeText(s.command))) };
       if (/(^|\s|;|&&|\|)sudo\s/.test(` ${s.command ?? ""}`)) flags.push("sudo");
-      where = cell(`Terminal · ${s.cwd ? numbersMasked(s.cwd) : "folder not shown"}`, "On this computer", s.cwd ? {} : { unknown: true });
+      where = s.cwd ? cell(`Terminal · ${numbersMasked(s.cwd)}`, "On this computer") : cell("Terminal · on this computer", "Mini can't see which folder", { unknown: true });
       if (!s.command) narrow = true;
       undo = mapped === "low" ? undoCell("readonly", "Read only") : undoCell("no", "Can't be undone", "Commands can change anything on this computer");
       break;

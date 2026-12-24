@@ -10,6 +10,9 @@
 .ho-line { margin: 0; display: flex; align-items: baseline; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .ho-line > svg { flex: none; }
 .ho-line > span { min-width: 0; overflow-wrap: anywhere; }
+/* What came of finished work (LookOver.tsx): lines as they were typed, and "it looks good" for whoever did the work. */
+.lo-words { white-space: pre-wrap; }
+.lo-good { color: var(--ok-ink); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .ho-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 
 .mb-box { position: relative; flex: 1; min-width: 0; display: flex; }

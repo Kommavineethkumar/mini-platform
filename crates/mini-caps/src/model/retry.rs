@@ -47,6 +47,15 @@ pub fn retriable_status(status: u16) -> bool {
     matches!(status, 408 | 429) || ((500..=599).contains(&status) && status != 501)
 }
 
+/// An account that is out of credit, by the words of a refusal's body. Some services send it as 429, like a rate limit, but no
+/// wait lifts it, so the person should hear it at once. A body that says when to come back ("Please retry in 32s") is a limit
+/// by the minute, even when it speaks of the account's plan and billing.
+pub fn out_of_credit(body: &str) -> bool {
+    let b = body.to_ascii_lowercase();
+    let says_when = ["retry in ", "retry after ", "retrydelay"].iter().any(|w| b.contains(w));
+    !says_when && ["insufficient_quota", "insufficient credit", "insufficient balance", "exceeded your current quota", "credit balance is too low"].iter().any(|w| b.contains(w))
+}
+
 /// A request that failed before the first response byte: retry the ones that look like a dropped connection.
 pub fn retriable_transport(e: &ureq::Error) -> bool {
     use std::io::ErrorKind::*;
@@ -142,6 +151,14 @@ mod tests {
         for s in [200, 400, 401, 403, 404, 413, 422, 501] {
             assert!(!retriable_status(s), "{s}");
         }
+    }
+
+    #[test]
+    fn an_empty_account_is_not_a_busy_one() {
+        assert!(out_of_credit(r#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}"#));
+        assert!(out_of_credit("Your credit balance is too low to access the API."));
+        assert!(!out_of_credit("You exceeded your current quota, please check your plan and billing details. Please retry in 32.1s."));
+        assert!(!out_of_credit(r#"{"error":{"message":"Rate limit reached for requests"}}"#));
     }
 
     #[test]
