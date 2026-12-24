@@ -62,11 +62,13 @@ export class Line {
   has(pattern: string): boolean { return new RegExp(` (?:${pattern})(?= )`, "u").test(` ${this.marks.join(" ")} `); }
 }
 
+// The last three figures behind a comma are thousands, as in 1,250 and 1,00,000. Two are what much of Europe writes for 12.50. One
+// may be the next of a list, as in "stars 4,5", so that is not read as anything.
 const TOKEN = new RegExp([
   `"(?<q1>[^"]*)"|“(?<q2>[^”]*)”`,
   String.raw`(?<iso>\d{4}-\d{1,2}-\d{1,2})(?![\d-])`,
   String.raw`(?<dmy>\d{1,2}(?<sep>[/.-])\d{1,2}\k<sep>\d{4})(?!\d)`,
-  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>\d{1,3}(?:,\d{2,3})+(?!\d)|\d+)(?<f>\.\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
+  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d\d(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
   String.raw`(?<word>[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)*['’]?)`,
   `(?<mark>>=|<=|[≥≤><=,;&%]| - )`,
 ].join("|"), "giu");
@@ -93,7 +95,7 @@ export function lineOf(words: string, dateOf: (y: number, m: number, d: number) 
       continue;
     }
     if (g.num) {
-      const unit = g.unit?.toLowerCase(), n = Number(`${g.n.replace(/,/g, "")}${g.f ?? ""}`) * (unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1);
+      const unit = g.unit?.toLowerCase(), n = Number(`${g.n.replace(/,/g, "")}${g.f?.replace(",", ".") ?? ""}`) * (unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1);
       line.push(line.mark({ is: "number", n: /^[-−]/.test(raw) ? -n : n, money: !!g.cur || (!!g.sign && g.sign !== "%"), percent: g.sign === "%", year: /^(19|20)\d\d$/.test(raw), text: raw.toLowerCase() }), raw);
       continue;
     }

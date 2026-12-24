@@ -7,13 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const place = vi.hoisted(() => ({ canWrite: true }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, collab: { teamScope: () => ({ capabilities: place }) } } }));
 import { BacklogView } from "../src/BacklogView";
-import { categories, type Row } from "../src/core";
+import { categories, type Row, USUAL_CATEGORY } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
 const noop = () => {};
 const ship: Row = { id: "b1", title: "Ship", minutes: 30, energy: "Low", category: categories[0], status: "open" };
 function view(props: { backlog?: Row[]; category?: string; act?: (action: string, input: object) => Promise<boolean>; setPromotion?: (row: Row | null) => void } = {}) {
-  return <BacklogView backlog={props.backlog ?? []} act={props.act ?? (async () => true)} category={props.category ?? categories[0]} setCategory={noop}
+  return <BacklogView backlog={props.backlog ?? []} act={props.act ?? (async () => true)} category={props.category ?? USUAL_CATEGORY} setCategory={noop}
     energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={props.setPromotion ?? noop} />;
 }
 const labelled = (text: string) => [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));

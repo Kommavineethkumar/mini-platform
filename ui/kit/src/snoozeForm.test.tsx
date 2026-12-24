@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { SnoozeForm, checkDraft, draftOf, draftRepeat, pickWords, repeatOptions } from "./index";
+import { SnoozeForm, checkDraft, draftOf, draftRepeat, pickSaid, pickWords, repeatOptions } from "./index";
 
 // Thursday, December 24 2026, 3:42 PM local time.
 const NOW = new Date(2026, 11, 24, 15, 42).getTime();
@@ -68,7 +68,7 @@ describe("the panel", () => {
     mount();
     type(labelled("Date"), "2026-12-30");
     type(labelled("Time"), "18:05");
-    expect(root.textContent).toContain(pickWords(at(12, 30, 18, 5)));
+    expect(root.querySelector(".snz-line")?.textContent).toBe(pickSaid(at(12, 30, 18, 5), Date.now()));
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 30, 18, 5), null);
   });
@@ -78,8 +78,8 @@ describe("the panel", () => {
     type(labelled("Date"), "2026-12-26"); // a Saturday
     repeat(/^Every weekday/);
     expect(labelled<HTMLInputElement>("Starts").value).toBe("2026-12-26");
-    expect(root.querySelector("strong")?.textContent).toMatch(/^Every weekday at 9:00/);
-    expect(root.textContent).toContain(`First: ${pickWords(at(12, 28, 9))}`);
+    // The rule and its time stand in the fields right above: only the first day is news, a Monday here.
+    expect(root.querySelector(".snz-line")?.textContent).toBe(`First: ${pickSaid(at(12, 28, 9), Date.now())}`);
     expect(root.textContent).toContain("Close the page when you’re done. It comes back next time.");
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 28, 9), { at: "09:00", days: [1, 2, 3, 4, 5] });

@@ -88,7 +88,7 @@ import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
 import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
-import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { appCollabMode, forgetCollabStatus, recordCollabStatus, recordWaiting, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 import { noteUnsent, sendingScope, unsentClosed } from "../state/unsent";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -981,6 +981,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });
           sendsTo = sendingScope(scopePayload())?.key ?? "";
           if (sendsTo) noteUnsent(a.id, sendsTo, msg);
+          break;
+        case "collab.keeps": // counted under a name no room can have, so an app's own never takes a room's place
+          recordWaiting(it.id, `~${msg.room}`, msg.waiting);
+          sendsTo = sendingScope(scopePayload())?.key ?? "";
+          if (sendsTo) noteUnsent(a.id, sendsTo, { room: `~${msg.room}`, status: msg.waiting ? "offline" : "live", waiting: msg.waiting });
           break;
         case "app.error":
           // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.

@@ -72,7 +72,8 @@ describe("the command bar", () => {
     await act(async () => { await runPaletteAction("browser.watched.open.v1", user); });
     await settle();
     expect(activeTab.value?.url).toBe(WATCHED_URL);
-    expect(document.querySelector('[data-testid="watched-pages"]')).toBeTruthy();
+    // The page's own code loads the first time it opens, which takes longer than a moment on a busy computer.
+    await vi.waitFor(() => act(() => { expect(document.querySelector('[data-testid="watched-pages"]')).toBeTruthy(); }), 4000);
     await act(async () => { await dispatch({ type: "activate", id, now: Date.now() } as TabAction); });
     watched.value = [one(), one({ id: "w_bbbbbbbb", ask: "when it says “Open”" })];
     await act(async () => { await runPaletteAction("browser.page.watch.v1", user); });
