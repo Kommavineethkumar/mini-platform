@@ -2116,7 +2116,9 @@ export function App() {
     setTool("select");
     setSelection(pick);
     // The board's keys (Undo, the arrows, Escape) work on it at once, unless something here is being typed in.
-    if (!document.activeElement || document.activeElement === document.body) canvasRef.current?.focus({ preventScroll: true });
+    // No ring round the whole board for it: what landed is selected, which says where the keys go.
+    const quiet: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: false };
+    if (!document.activeElement || document.activeElement === document.body) canvasRef.current?.focus(quiet);
     const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
     // Clear of the notice at the foot of the board, which says what landed; a narrow pane keeps less of its width empty.
     if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: Math.max(hh / 2, hh - 56), pad: Math.min(64, w * .06), zoomMin: ZOOM_MIN, zoomMax: 1 }));
