@@ -59,6 +59,7 @@ it("starts an empty board from the brainstorm layout, once however often it is a
   await mount({ startWith: "brainstorm" });
   const first = await shapes();
   expect(first.filter((s) => s.kind === "sticky")).toHaveLength(6);
+  expect(el.querySelector("textarea")).not.toBeNull(); // the first note is open to type in
   await ask({ startWith: "brainstorm" });
   expect(await shapes()).toHaveLength(first.length);
 });
