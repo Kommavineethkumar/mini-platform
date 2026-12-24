@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dayOf } from "@mini/types/snoozeRepeat";
 import worker from "./worker";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 
@@ -343,6 +344,23 @@ describe("browser.snooze.wake.v1", () => {
     expect((c.kv.get(KV.tabs) as TabsState).tabs.find(t => t.id === "s")?.snoozedUntil).toBe(until);
     expect(scheduled).toBe(true);
     expect(c.calls.at(-1)).toMatchObject({ cap: "schedule", op: "set", args: { id: "snooze.wake", action: "browser.snooze.wake.v1" } });
+  });
+
+  it("opens a set of pages at its time with no Browser view open, says so once, and keeps its clock", async () => {
+    const s = base(null), now = new Date();
+    const at = new Date(now.getTime() - 60_000), hm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    s.sets = [{ id: "g1", name: "Morning", color: "#2f6fe4", when: { at: hm }, day: dayOf(at.getTime()), pages: [{ id: "n", url: "https://news.example/", title: "News" }, { id: "w", url: "https://weather.example/", title: "Weather" }] }];
+    const c = wctx({ [KV.tabs]: s });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 2 });
+    const saved = c.kv.get(KV.tabs) as TabsState;
+    expect(saved.activeId).toBe("a");
+    expect(saved.tabs.filter((t) => t.group === "g1").map((t) => t.id)).toEqual(["n", "w"]);
+    expect(must(c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert"), "sidebar upsert").args.entries.map((e: { id: string; group?: { title: string } }) => [e.id, e.group?.title])).toEqual([["n", "Morning"], ["w", "Morning"]]);
+    expect(c.calls.filter((x) => x.cap === "notify").map((x) => x.args.text)).toEqual(["Morning is ready: 2 pages"]);
+    expect(c.calls.some((x) => x.cap === "schedule")).toBe(false); // it opens again tomorrow
+    const again = c.calls.length;
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect(c.calls.slice(again).filter((x) => x.cap !== "storage.kv")).toEqual([]);
   });
 
   it("never touches private tabs (their list is not the worker's to read)", async () => {
