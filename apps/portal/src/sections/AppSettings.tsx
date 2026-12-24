@@ -262,7 +262,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.hasOwn(edits, def.key);
           return (
-            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
+            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i ? "1px solid var(--hair)" : undefined, alignItems: "start" }}>
               <div style={{ minWidth: 0 }}>
                 <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{def.title}</label>
                 {def.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{def.description}</div>}
@@ -286,7 +286,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
               {more.length > 0 && (
                 <Fold id={`app-settings-more-${cfg.appId}-${level}`} title="More settings" sub={`${more.length} more`}
                   autoOpen={more.some(d => Object.hasOwn(edits, d.key) || problems[d.key])}>
-                  {more.map((def, i) => renderRow(def, i + ROWS_VISIBLE))}
+                  {more.map(renderRow)}
                 </Fold>
               )}
             </>
