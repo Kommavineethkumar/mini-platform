@@ -67,3 +67,12 @@ describe("why an answer failed, in plain words", () => {
     expect(runSaid({ runs: { r1: r } } as never, r)?.text).toMatch(/^The agent could not answer\. The AI service is busy right now\./);
   });
 });
+
+it("an answer cut off at its length limit offers Continue first, and still Retry", async () => {
+  const calls = await show(run({ status: "stopped", reason: "output_limit", segments: [{ type: "text", text: "Half an ans" }] } as Partial<Run>));
+  const first = host.querySelector(".halted-acts > .btn");
+  expect(first?.textContent?.trim()).toBe("Continue");
+  expect(buttons()).toContain("Retry");
+  await press("Continue");
+  expect(calls).toEqual(["continue"]);
+});
