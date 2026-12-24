@@ -48,18 +48,18 @@ export function OtherWorkspacePane({ item }: { item: ViewItem }) {
   const go = () => { if (app) openView({ appId: app.id, viewId: other.view, params: other.params, context }); };
   return (
     <section class="ow" aria-label={app ? `${app.manifest.name} in ${name}` : name}>
-      <div class="ow-bar">
-        <WorkspaceMosaic seed={context.workspace} />
-        <span class="ow-name" title={name}>{name}</span>
-        {app && (
+      {app && (
+        <div class="ow-bar">
+          <WorkspaceMosaic seed={context.workspace} />
+          <span class="ow-name" title={name}>{name}</span>
           <button type="button" class="ow-app" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${app.manifest.name}. Show another app of ${name}`}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
             {app.manifest.name}<Icon name="down" size={10} />
           </button>
-        )}
-        <span class="grow" />
-        {app && <Button size="sm" kind="ghost" onClick={go} title={`Switch this window to ${name}`}>Go to workspace</Button>}
-      </div>
+          <span class="grow" />
+          <Button size="sm" kind="ghost" onClick={go} title={`Switch this window to ${name}`}>Go to workspace</Button>
+        </div>
+      )}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`Apps in ${name}`}>
           {apps.map((a) => <MenuItem key={a.id} check={a.id === other.app} onClick={() => pick(a)}>{a.manifest.name}</MenuItem>)}
