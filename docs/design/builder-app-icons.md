@@ -26,8 +26,9 @@ About this app and in Mini's sidebar.
 What it is made of, first match wins:
 
 1. What the person chose (`Draft.icon`): a symbol or initials, and a colour. Either can be left to the app.
-2. The symbol the model named for the app, in the app's own accent colour.
-3. The app's initials, on a colour that stays the same for that app.
+2. An icon that was asked for and drawn for the app (`builder-drawing.md`), which has no tile.
+3. The symbol the model named for the app, in the app's own accent colour.
+4. The app's initials, on a colour that stays the same for that app.
 
 The symbols are the kit's, and 56 more for what tools at work and at home are about (a cart, a truck, a receipt), drawn from the
 same set by the same generator (`tools/icons/app-glyphs.json`). They live in Builder, so no other app loads them.
