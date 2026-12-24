@@ -139,7 +139,7 @@ try {
     const row = frame.getByRole("region", { name: "With your sign-in" });
     await until("the row says so", async () => /You’re signed out there/.test(await row.textContent()), 20_000);
     await shot("4-signed-out");
-    const seen = shop.asked.length; await later(3); await page.waitForTimeout(65_000);
+    const seen = shop.asked.length; await later(3); await page.waitForTimeout(62_000);
     assert.equal(shop.asked.length, seen); assert.equal(said.length, heard);
     assert.ok(shop.asked.slice(at).every((a) => a.method === "GET"));
   });
