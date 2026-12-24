@@ -9,7 +9,7 @@
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
 import { sha256Hex } from "@mini/sdk/sha256";
-import { readIcon } from "../draw/iconArt";
+import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { isTeamKey, newTeamKey } from "./team";

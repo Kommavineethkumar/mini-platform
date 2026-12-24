@@ -2,6 +2,7 @@
 // one's balance. Stored values may be old, damaged or edited by hand, so everything passes through the readers here. Pure.
 import { isCurrency } from "./currencies";
 import { dayCount, isDay, isMonth, monthOf } from "./days";
+import { type Item, readItems } from "./items";
 import { convert, MAX_MINOR } from "./money";
 import { settle, shareOut } from "./split";
 
@@ -29,6 +30,8 @@ export interface Cost {
   paid: Share[];
   split: Split;
   of: Share[];
+  /** The items of the bill, for one split by who had what (items.ts): `split` is "amounts" then, and `of` follows from them. */
+  items?: Item[];
   /** For a cost in another currency than the group's: which, and the rate the person typed. */
   other?: { currency: string; rate: string; flipped?: true };
   note?: string;
@@ -172,10 +175,10 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   const paid = readShares(v.paid, people), of = readShares(v.of, people);
   const split = SPLITS.find((s) => s === v.split);
   if (!paid || !of || !split || !text(v.what)) return null;
-  const o = v.other, spent = readSpent(v.spent), question = readQuestion(v.question);
+  const o = v.other, spent = readSpent(v.spent), question = readQuestion(v.question), items = split === "amounts" ? readItems(v.items, new Set(people.map((p) => p.id)), v.amount, of) : null;
   if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
   return {
-    ...base, what: text(v.what), paid, split, of,
+    ...base, what: text(v.what), paid, split, of, ...(items ? { items } : {}),
     ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
     ...(count(v.monthly) >= 1 && count(v.monthly) <= 31 ? { monthly: count(v.monthly) } : {}), ...(question ? { question } : {}), ...(spent ? { spent } : {}),
   };
