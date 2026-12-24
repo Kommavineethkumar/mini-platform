@@ -79,6 +79,21 @@ choose *Stop* in the strip over the pages. It is one way: nothing is sent to the
 another revision they have no page here, so Reader says which one they are on and waits. Presence counts one row a person; with two
 windows, the one that moved last. Values from the room are checked: whole numbers in range, names as plain text.
 
+## Review notes on the page (Labs, `labsReviewMarks`, `apps/reader/src/reviewMarks/`)
+
+Off by default. While a review is open, each passage with a comment on the revision shown is underlined (dotted, never covered), with
+a numbered marker in the page's right margin; the same in the reading view, where the marker stands before the paragraph. Numbers
+follow reading order through the whole revision, so they can shift when a comment comes in above. The panel shows the same number by each comment.
+
+* Choosing a marker, or clicking the underlined words, opens the panel at that comment and puts the focus there. Choosing a comment
+  goes to its page and shows its mark with a solid line and a filled marker.
+* Comments on the same passage share a mark, with a count ("2×3").
+* A mark is drawn only where the words are on the page exactly once: in the revision's page text, and again in the text layer of the page as
+  drawn. Otherwise the marker stands at the top of the page with no line, as for a comment on the whole page. No guess is shown.
+* The lines are measured from the text layer, as Find's marks are, so they follow zoom and turning. In the reading view a block whose
+  words cannot be underlined (code, a table, or while Find or a term marks the same text) has a line down its side.
+* Markers are buttons, in the order of the text, named by number, author and passage. There is no key of their own.
+
 ## Verified
 
 `crates/mini-portal/tests/document_review.rs` covers sharing, a hash mismatch, a passage that is not on the page, a stale revision, a guest
@@ -90,7 +105,9 @@ moved-pages revision and a scan. `test/review-panel.test.tsx` renders the panel 
 Live reviews: `test/live-people.test.ts` and `test/live-refetch.test.ts` cover what a presence may say, what is new and when Reader asks
 again; `test/live-review.ui.test.tsx` runs the app with teammates in a fake room (a comment arriving over a half-written one, hidden, offline,
 refused, read-only, another project, a workspace switch, hostile presence, following and each way it stops); `test/live-panel.test.tsx`
-covers the panel keeping still and New going.
+covers the panel keeping still and New going. `test/review-marks.test.ts` and `test/review-marks.ui.test.tsx` cover the marks: order, sharing, words
+not found, from mark to comment and back in both views, and hostile text. The page scroller is a stand-in there, so the scroll to a mark in a
+real window is not covered.
 `apps/portal/src/docReview.test.ts` covers the Reader hand-off, the missing-Reader fallback and the Shared view of a revision.
 
 ## Not done
@@ -100,7 +117,9 @@ covers the panel keeping still and New going.
   with *Refresh comments* or on opening the review; and the Portal app reloads when you open a review.
 * No end-to-end run on two hosts and no real-browser test of the panel (`test:browser`); the panel is tested in happy-dom with a fake
   client (`test/review-panel.test.tsx`), and "missing Reader" only with a fake intent sender.
-* In page view a link lands on the page; the passage is not painted on the canvas (the reading view scrolls to its block, as Find does).
+* In page view a link lands on the page; its passage is marked there only with *Review notes on the page* (Labs) on. The reading view
+  scrolls to its block, as Find does.
+* Marks are for notes written on the revision shown. A note from another revision is in the panel's list, with where it stands now.
 * A selection made in page view comes from pdf.js's text layer; when it does not match the reading model's text for that page (running
   heads removed, hyphens rejoined) the note becomes a page note, and the panel says so.
 * PDFs over 256 KB cannot be shared for review.

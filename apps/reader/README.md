@@ -29,6 +29,7 @@ src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate
+src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -82,6 +83,9 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   and their like, matched to the one caption, heading, note or reference entry that carries the label. Nothing is offered for a
   label that is missing or found twice, or that names another document (`section 12 of the Act`). It has no panel and no More
   row: it shares the card, the marks and the way back of Terms explained, so the two never open two cards. English words only.
+* **Review notes on the page** (`labsReviewMarks`, `src/reviewMarks/`). With a review open, each passage with a comment is underlined and has
+  a numbered marker in the margin, in the pages and in the reading view; a marker opens its comment, a comment shows its mark. No panel
+  of its own: it belongs to the review panel. See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 ## Agent and cross-app surface
 
