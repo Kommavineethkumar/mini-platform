@@ -59,7 +59,7 @@ beforeEach(() => {
     if (path.includes("/tasks?assignee=me")) return { tasks: counted().map((t) => ({ ...t, scope: { workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_1", name: "Launch" } }, columnName: "To do", done: false })) };
     if (method === "GET" && /\/board/.test(path)) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [], columns: [{ id: "todo", name: "To do" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] }, tasks: counted(),
       people: ["me", "ana", "ben"].map((n) => ({ id: `u-${n}`, name: n, email: "", role: "member" })), can: { write: true, columns: true } };
-    if (method === "POST" && path.endsWith("/comments")) { write(id, "me", body?.body); return { comment: said[id]?.at(-1) }; }
+    if (method === "POST" && path.endsWith("/comments")) { write(id, "me", body?.body, { createdAt: Date.now() }); return { comment: said[id]?.at(-1) }; }
     if (method === "GET" && /^tasks\/[^/]+$/.test(path)) return { task: tasks.find((t) => t.id === id), comments: [] };
     return { milestones: [], notifications: [], members: [], decisions: [], references: [], bots: [], tasks: [] };
   });
@@ -94,7 +94,9 @@ it("calls nothing new the first time, then says how many in words, and none of t
   write("a", "ana");
   const root = await open();
   expect(root.querySelector(".new-cm")).toBeNull();
-  expect(reads).toEqual([]); // the number that comes with each task was enough
+  // Nothing is read to tell what is new: the number that comes with each task is enough. The one read is the board's own,
+  // for whether somebody asked how the task is going (AskProgress.tsx).
+  expect(reads.splice(0)).toEqual(["a"]);
   write("a", "me", "from my phone"); write("a", "ben"); write("a", "ana"); write("b", "me", "also mine");
   await refresh(); await pause();
   expect(mark(root, "a")).toBe("2 new comments");
@@ -235,4 +237,26 @@ it("works for this visit when nothing can be written, and keeps it all once some
   h.kvFull = false;
   await openTask(root, "b");
   await vi.waitFor(() => expect((h.kv.get(KEY) as { read: object }).read).toEqual({ a: 1, b: 1 }));
+});
+
+it("shares its one read with the line that says how a task is going, on the cards of the whole board", async () => {
+  const sdk = (await import("@mini/sdk")).mini as unknown as { settings: Record<string, unknown> };
+  sdk.settings.labsQuietCards = true;
+  try {
+    const ana = { assignee: "user:u-ana" as Task["assignee"], assigneeLabel: "ana", column: "review" };
+    tasks = [task("a"), task("b", ana), task("c", { ...ana, order: 1 })];
+    const root = await open(), of = (id: string) => root.querySelector(`[data-task="${id}"]`)?.closest("li")?.textContent;
+    write("a", "ben", "@{u-me} How is this going?", { createdAt: Date.now() });
+    write("b", "ana", "@{u-ben} On track.\nStatus: Review", { createdAt: Date.now() });
+    await refresh(); await pause(); await pause();
+    expect(reads.sort()).toEqual(["a", "b"]);
+    expect(of("a")).toContain("ben asked how it's going");
+    expect(of("a")).toContain("1 new");
+    expect(of("b")).toContain("On track, ana, today");
+    await press(root, "Ask how it's going: Task c");
+    expect(said.c?.map((c) => c.body)).toEqual(["@{u-ana} How is this going?"]);
+    expect(of("c")).toContain("Asked, just now");
+    await openTask(root, "a");
+    expect(root.querySelector('section[aria-label="How is this going?"]') ?? document.querySelector('section[aria-label="How is this going?"]')).not.toBeNull();
+  } finally { delete sdk.settings.labsQuietCards; }
 });
