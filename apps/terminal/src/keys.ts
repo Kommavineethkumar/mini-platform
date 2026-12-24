@@ -3,7 +3,7 @@ import type { OsKind } from "./settings";
 
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
-  | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
+  | "newTab" | "splitRight" | "splitDown" | "fillPane" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
   | "prevPrompt" | "nextPrompt" | "commands" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
@@ -13,7 +13,7 @@ export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey
 export function shortcutLabel(sc: Shortcut, os: OsKind): string {
   const m = os === "mac";
   const L: Partial<Record<Shortcut, [string, string]>> = {
-    newTab: ["⌘T", "Ctrl+Shift+T"], splitRight: ["⌘D", "Ctrl+Shift+D"], splitDown: ["⌘⇧D", "Ctrl+Shift+E"], closePane: ["⌘W", "Ctrl+Shift+W"],
+    newTab: ["⌘T", "Ctrl+Shift+T"], splitRight: ["⌘D", "Ctrl+Shift+D"], splitDown: ["⌘⇧D", "Ctrl+Shift+E"], fillPane: ["⌘⇧↩", "Ctrl+Shift+Enter"], closePane: ["⌘W", "Ctrl+Shift+W"],
     nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
@@ -60,6 +60,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
     if (k === "g") return "findPrev";
     if (k === "+") return "zoomIn"; // Cmd+Shift+= is how a US keyboard types Cmd+plus
     if (k === "d") return "splitDown";
+    if (k === "enter") return "fillPane";
     if (k === "]" || k === "}") return "nextTab";
     if (k === "[" || k === "{") return "prevTab";
     if (k === "b") return "broadcast";
@@ -76,6 +77,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
     case "t": return "newTab";
     case "d": return "splitRight";
     case "w": return "closePane";
+    case "enter": return os === "mac" ? null : "fillPane";
     case "]": case "}": return "nextPane";
     case "[": case "{": return "prevPane";
     case "e": return os === "mac" ? null : "splitDown";

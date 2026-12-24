@@ -7,6 +7,7 @@ import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
+import { CANT, askSaid, askWords, type Turnout } from "./replies";
 
 /** How many things a day shows before "N more". */
 export const MONTH_ROWS = 3;
@@ -19,6 +20,8 @@ export interface MonthGridProps {
   entries: Occurrence[];
   overlays: OverlayItem[];
   now: number;
+  /** Who is coming to an event of a shared schedule. */
+  turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   hour12: boolean;
   onOpen(o: Occurrence): void;
   onOpenItem(it: OverlayItem): void;
@@ -31,7 +34,7 @@ export interface MonthGridProps {
 
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen, onOpenItem, onOpenDay, rootRef, search = "" }: MonthGridProps) {
+export function MonthGrid({ weeks, month, entries, overlays, now, hour12, turnout, onOpen, onOpenItem, onOpenDay, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -97,12 +100,17 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       }
                       const o = row.o, v = o.value;
                       const time = v.start >= day ? clock(v.start, hour12) : "";
+                      const who = turnout?.(o);
+                      const cant = who?.mine?.answer === "no";
+                      const asks = !!who?.asks && v.end > now;
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
-                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}`} onClick={() => onOpen(o)}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}`} onClick={() => onOpen(o)}>
                             <Icon name={KIND_ICON[v.kind]} size={11} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
                             {o.repeating && <><Icon name="sync" size={10} /><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
+                            {cant && <span class="sr-only">, {CANT.toLowerCase()}</span>}
+                            {asks && who && <><Icon name="mail" size={10} /><span class="sr-only">, {askSaid(who)}</span></>}
                           </button>
                         </li>
                       );

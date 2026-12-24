@@ -21,7 +21,7 @@ export const HARNESS_LINES: Record<HarnessKind, string> = {
   external: "An agent on this computer that Mini starts and drives. Its steps and requests show in the chat.",
 };
 
-/** The runtimes Mini knows how to start (the presets of the Register agent provider dialog). */
+/** The runtimes Mini knows how to start (the presets of the Add an assistant dialog). */
 export const RUNTIME_PRESETS = [
   { label: "Claude", command: "claude", args: [] as string[], profile: "CLAUDE_CONFIG_DIR" },
   { label: "ChatGPT (Codex)", command: "codex", args: ["app-server"], profile: "CODEX_HOME" },

@@ -359,7 +359,7 @@ export const TabStrip = memo(function TabStrip() {
         </Popup>
       )}
       {renameAsk && renaming && (
-        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
+        <RenameTabDialog current={renameAsk.current} url={renaming.url} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
           onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)}
           onDismissWithFocus={renameAsk.returnFocus && (() => {
             returnAfterRename.current = renameAsk.returnFocus;

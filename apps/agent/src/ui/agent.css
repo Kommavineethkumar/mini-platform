@@ -422,6 +422,14 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; justify-content: center; padding: var(--sp-1) 0 var(--sp-2); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
+/* "Archived …" with Undo, at the foot of the chat list its row left. */
+.ag-archived-note > div { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-15); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.ag-archived-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Chat search that found nothing: the words, then the way to look further. */
+.ag-search-none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-35); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A saved reply that could not be read, where the reply would stand, with the way to try again beside the words. */
+.ag-unread { width: fit-content; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.ag-unread p { margin: 0; }
 .note-line::before, .note-line::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
 
 .meter { height: 24px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-15); font-variant-numeric: tabular-nums; }
@@ -1601,7 +1609,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .think summary { background: var(--cushion-msg); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
 .ag-art-thread .think-body { background: var(--cushion-msg); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
-.ag-art-thread .run-stopped { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
+.ag-art-thread :is(.run-stopped, .ag-unread) { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
 .ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
-import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal, workspaceDisplayNames } from "../util";
+import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
@@ -26,6 +26,12 @@ export const personSub = (email: string, word: string, at: number | undefined): 
 /** An invitation's dates on one line: when it was sent, then when it expires or what became of it. */
 export const inviteDates = (i: Invite, now = Date.now()): string =>
   [i.createdAt ? `Sent ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
+
+/** How many people the list shows. The portal sends a page at a time and no total, so a list with more pages counts only its own. */
+export const membersLine = (n: number, o: { filtered: boolean; paged: boolean }): string => {
+  const people = plural(n, o.filtered ? "matching person" : "person", o.filtered ? "matching people" : "people");
+  return o.paged ? `${people} on this page` : people;
+};
 
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
@@ -188,7 +194,16 @@ export function Members() {
     if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
+  // Only a settled page is counted or copied: never the rows of the filter before.
+  const settled = tab === "active" && !!page && !list.loading && !list.error;
+  const emails = settled ? rows.map((m) => m.email).filter(Boolean) : [];
+  const copyAddresses = async () => {
+    const ok = await copyText(emails.join(", "));
+    toast(ok ? `Copied ${plural(emails.length, "email address", "email addresses")}` : "Could not copy. Select the addresses and copy them by hand.", ok ? "ok" : "error");
+  };
+
   const more: PageHeadMoreItem[] = [
+    ...(emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : []),
     ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
     { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
       // From another view it opens the list on Members; on Members it switches the list on or off.
@@ -212,6 +227,7 @@ export function Members() {
           <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
+      {tab === "active" && <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>}
       {tab === "active" && roleHelp && (
         <Arrive><dl class="portal-rolehelp" aria-label="What each role can do">
           {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
