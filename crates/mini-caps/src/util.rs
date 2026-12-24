@@ -42,7 +42,7 @@ fn plain_windows_path(path: &str) -> Option<String> {
     (plain.chars().count() < 248).then_some(plain)
 }
 
-/// The file names a bare program name may stand for on Windows, in the order Windows tries them: `ssh`, `ssh.COM`, `ssh.EXE`…
+/// The file names a bare program name may stand for on Windows, in the order Windows tries them: `ssh` is `ssh.COM`, `ssh.EXE`…
 pub(crate) fn program_file_names(name: &str, pathext: Option<&str>) -> Vec<String> {
     let has_ext = Path::new(name).extension().is_some();
     let exts = pathext.filter(|e| !e.trim().is_empty()).unwrap_or(".COM;.EXE;.BAT;.CMD");
