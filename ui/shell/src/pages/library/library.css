@@ -53,6 +53,9 @@
 .pub-trail { display: inline-flex; align-items: center; gap: var(--sp-2); }
 /* Rows that only say something start at the dialog's own edge; the wash of a row that can be pressed needs the room it keeps. */
 :is(.pub-stack, .pub-list) > .mini-lr:not([data-interactive]) { padding-inline: 0; }
+/* My listings: with little room, the status and Resubmit go under the words, not beside a column of them. */
+.pub-list > .mini-lr:not([data-interactive]) { flex-wrap: wrap; row-gap: var(--sp-15); }
+.pub-list > .mini-lr:not([data-interactive]) > .mini-lr-body { flex: 1 1 200px; }
 
 /* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx lightAppSetting): the section or row lights up the
    way a Settings row found by search does (settingsUi.css .set-flash). */
