@@ -11,11 +11,12 @@
 // closed → permission → validate → size → I/O, so a read-only client never serializes or sends anything.
 import type {
   CollabCapabilities, CollabCursor, CollabDoc, CollabDocArrangement, CollabDocEntry, CollabEntry, CollabOrigin, CollabPeer,
-  CollabRole, CollabRoomPolicy, CollabScope, Context, MiniEvent, WireLocal, WireOp, WirePresence,
+  CollabRole, CollabRoomPolicy, CollabScope, MiniEvent, WireLocal, WireOp, WirePresence,
 } from "@mini/types";
-import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, narrowCapabilities, parseCollabScope, personalCollabScope } from "@mini/types";
-import { makeKv, type CapCaller, type Kv } from "./caps";
+import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, collabScopeKey, narrowCapabilities, personalCollabScope } from "@mini/types";
+import type { CapCaller, Kv } from "./caps";
 import { collabOutbox, hasUnsettledCollabWrites, readKvPrefix, type Draft } from "./collabOutbox";
+import { createCollabScopeState } from "./collabScope";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
 import { isRetryable } from "./messages";
 import { isRecord, type Envelope, type InitInfo } from "./protocol";
@@ -2340,80 +2341,20 @@ export interface CollabAccess {
   onVisibility(cb: (visible: boolean) => void): () => void;
 }
 
-/** The scope when the shell sent none (an older shell): personal for a local workspace; in a team context the role is unknown, so read-only. */
-function fallbackScope(c: Context): CollabScope {
-  if (!c.account) return personalCollabScope(c.workspace);
-  const kind = c.project ? "project" : "workspace";
-  const ids = { account: c.account, orgId: c.org, workspaceId: c.workspace, projectId: c.project };
-  return {
-    kind, key: collabScopeKey(kind, ids), account: c.account, ...(c.org ? { orgId: c.org } : {}), workspaceId: c.workspace, ...(c.project ? { projectId: c.project } : {}),
-    label: { workspace: c.workspace, ...(c.project ? { project: c.project } : {}) },
-    role: "viewer", capabilities: capabilitiesFor("viewer", kind),
-  };
-}
-
 export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
-  let current: CollabScope | null = null;
-  /** The shell told us the scope (in `init` or a push), so there is nothing to ask for. */
-  let told = false;
-  let asked: Promise<void> | null = null;
-  const scopeSubs = new Set<(s: CollabScope) => void>();
-  const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
-  const notify = (s: CollabScope) => scopeSubs.forEach((cb) => { try { cb(s); } catch (e) { console.error("[mini] collab scope listener failed", e); } });
-
-  const scope = (): CollabScope => {
-    const init = a.init();
-    if (!current) {
-      if (init.collab) { current = init.collab; told = true; }
-      else current = fallbackScope(init.context);
-    }
-    return current;
-  };
-  const take = (x: unknown) => {
-    const r = parseCollabScope(x);
-    if (!r.ok) { console.error(`[mini] ignored an invalid collab scope: ${r.problem}`); return; }
-    current = r.scope; told = true;
-    notify(r.scope);
-  };
-
-  a.onBridge("collab.scope", (m) => take(m.scope));
-  a.onBridge("collab.local", (m) => {
-    if (typeof m.room !== "string" || typeof m.scopeKey !== "string") return;
-    const msg = { room: m.room, scopeKey: m.scopeKey, payload: m.payload };
-    localSubs.forEach((cb) => { try { cb(msg); } catch (e) { console.error("[mini] collab relay listener failed", e); } });
-  });
-  // A shell that never sends a scope still switches context: follow it, so rooms of the old context close (I4).
-  a.onBridge("context", (m) => {
-    if (told || !isRecord(m.context) || typeof m.context.workspace !== "string") return;
-    current = fallbackScope(m.context as unknown as Context);
-    notify(current);
-  });
-
-  /** `init` carried no scope: ask the shell once (`collab.scope.get`). No answer keeps the fail-closed fallback. */
-  const refine = (): Promise<void> => {
-    scope();
-    if (told) return Promise.resolve();
-    return (asked ??= a.request("collab.scope.get", {}, 1500).then((m) => { if (!told) take(m.scope); }, () => {}));
-  };
-
-  const host: CollabHost = {
-    kv: makeKv(c),
-    scope,
-    onScope(cb) { scopeSubs.add(cb); return () => { scopeSubs.delete(cb); }; },
-    workspace: () => a.init().context.workspace,
-    appId: () => a.init().app.id,
-    request: (method, path, body) => c.request(method, path, body),
-    post: (type, payload) => a.post(type, payload),
-    onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
-    hostEvent: (type, cb) => a.hostEvent(type, cb),
-    onVisibility: (cb) => a.onVisibility(cb),
-  };
-
+  const { scope, refine, host } = createCollabScopeState(c, a);
   return {
     scope,
     onScope: host.onScope,
-    async room(name, opts) { a.init(); await refine(); return createCollabRoom(host, name, opts); },
-    setMode(mode) { a.init(); a.post("collab.mode", { mode }); },
+    async room(name, opts) {
+      a.init();
+      await refine();
+      return createCollabRoom(host, name, opts);
+    },
+    setMode(mode) {
+      a.init();
+      a.post("collab.mode", { mode });
+    },
   };
 }
 
