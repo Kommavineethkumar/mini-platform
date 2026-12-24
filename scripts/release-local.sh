@@ -196,6 +196,9 @@ do_check() {
   say "Checking that the third-party notices match the lockfiles"
   (cd "$SRC" && node tools/third-party-notices.mjs --check) ||
     die "run node tools/third-party-notices.mjs, commit the result, and use that commit"
+  say "Checking how old the pinned Chromium is"
+  (cd "$SRC" && node tools/chromium-pack.mjs check) ||
+    die "run pnpm chromium:update (docs/dev/chromium-update.md), commit the result, and use that commit"
   say "Preflight passed"
 }
 

@@ -5,6 +5,7 @@
 use crate::autostate::PageLogs;
 use crate::ops::Store;
 use mini_contract::{Context, MiniError, MiniResult};
+use mini_host::engines::stay_out::Refused;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -73,6 +74,8 @@ pub struct Registry {
     windows: Arc<Mutex<HashMap<String, Vec<WindowInfo>>>>,
     /// Console and network logs of the open pages (written by engine callbacks, read by `console` and `network`).
     logs: Arc<Mutex<HashMap<String, PageLogs>>>,
+    /// Why a page was last kept from an address (`create {stayOut}`), said by `list`.
+    stayed_out: Arc<Mutex<HashMap<String, Refused>>>,
 }
 
 impl Registry {
@@ -155,7 +158,15 @@ impl Registry {
 
     pub fn remove(&self, id: &str) -> Option<Entry> {
         self.logs.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.stayed_out.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.lock().remove(id)
+    }
+
+    /// The page asked for an address its `stayOut` refuses. Nothing is noted for a page that is gone.
+    pub fn note_stayed_out(&self, id: &str, why: Refused) {
+        if self.contains(id) {
+            self.stayed_out.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), why);
+        }
     }
 
     /// Run `f` on a page's logs (created on first use). `None` when the page is not open (nothing is
@@ -332,8 +343,17 @@ impl Registry {
         let map = self.lock();
         let mut rows: Vec<(&String, &Entry)> = map.iter().filter(|(_, e)| e.app_id == app_id).collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));
+        let stayed_out = self.stayed_out.lock().unwrap_or_else(|e| e.into_inner());
         serde_json::Value::Array(
-            rows.into_iter().map(|(id, e)| serde_json::json!({ "id": id, "url": e.url, "title": e.title, "loading": e.loading })).collect(),
+            rows.into_iter()
+                .map(|(id, e)| {
+                    let mut row = serde_json::json!({ "id": id, "url": e.url, "title": e.title, "loading": e.loading });
+                    if let Some(why) = stayed_out.get(id) {
+                        row["stayedOut"] = serde_json::json!(why.as_str());
+                    }
+                    row
+                })
+                .collect(),
         )
     }
 }
@@ -358,6 +378,19 @@ pub(crate) mod tests {
             loading: false,
             visible: true,
         }
+    }
+
+    #[test]
+    fn list_says_why_a_page_stayed_out_and_forgets_it_with_the_page() {
+        let r = Registry::new();
+        r.insert("wv_1", entry("a", "i1")).unwrap();
+        assert!(r.list_json("a")[0].get("stayedOut").is_none());
+        r.note_stayed_out("wv_1", Refused::OwnNetwork);
+        r.note_stayed_out("wv_9", Refused::Site);
+        assert_eq!(r.list_json("a")[0]["stayedOut"], "ownNetwork");
+        r.remove("wv_1");
+        r.insert("wv_1", entry("a", "i1")).unwrap();
+        assert!(r.list_json("a")[0].get("stayedOut").is_none());
     }
 
     #[test]
