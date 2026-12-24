@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a local workspace it is your personal board, kept on this device.",
+  "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a personal workspace it is your personal board, kept on this device.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -599,7 +599,7 @@
     {
       "id": "teamboard.task.delete.v1",
       "title": "Delete a personal board task",
-      "description": "Deletes a task from your personal board (the one Board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
+      "description": "Deletes a task from your personal board (the one Board keeps on this device in a personal workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
       "input": {
         "type": "object",
         "properties": {

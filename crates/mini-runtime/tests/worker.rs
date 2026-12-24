@@ -2192,3 +2192,44 @@ async fn call_path_perf() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn structured_clone_copies_deeply_and_refuses_what_cannot_be_copied() {
+    let a = app(
+        r#"
+export default { async "calc.clone.v1"() {
+  const a = { n: 1, gone: undefined, list: [1, { deep: true }], when: new Date(5), word: /a+/gi,
+    map: new Map([["k", { v: 1 }]]), set: new Set([1, 2]), bytes: new Uint8Array([1, 2, 3]).subarray(1) };
+  a.self = a;
+  const b = structuredClone(a);
+  a.list[1].deep = false; a.map.get("k").v = 2; a.bytes[0] = 9;
+  const refused = (v) => { try { structuredClone(v); return "copied"; } catch (e) { return e.name; } };
+  class Point { constructor() { this.x = 1; } get far() { return true; } }
+  return {
+    other: b !== a, loop: b.self === b, deep: b.list[1].deep, has: "gone" in b, when: b.when instanceof Date && b.when.getTime(),
+    word: String(b.word), map: b.map.get("k").v, set: [...b.set], bytes: [...b.bytes], plain: Object.getPrototypeOf(structuredClone(new Point())) === Object.prototype,
+    values: [structuredClone(null), structuredClone("s"), structuredClone(3)], error: structuredClone(new TypeError("no")).message,
+    refused: [refused(() => 1), refused({ f() {} }), refused(Symbol("s")), refused(Promise.resolve())],
+  };
+} };
+"#,
+        json!([action("calc.clone.v1")]),
+    );
+    let out = run(
+        &QuickJsExecutor::new(Limits::default()),
+        &a,
+        "calc.clone.v1",
+        json!({}),
+        Arc::new(FakeEnv::default()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out,
+        json!({
+            "other": true, "loop": true, "deep": true, "has": true, "when": 5, "word": "/a+/gi", "map": 1, "set": [1, 2], "bytes": [2, 3], "plain": true,
+            "values": [null, "s", 3], "error": "no",
+            "refused": ["DataCloneError", "DataCloneError", "DataCloneError", "DataCloneError"],
+        })
+    );
+}

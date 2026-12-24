@@ -1,8 +1,8 @@
 // Plans that repeat: what an entry may say, who is in which time, and what a person's own Focus keeps in order.
 import { describe, expect, it } from "vitest";
 import { comingRows, dueRow, inValue, nextPlanChange, noMorePlans, planProblem, planRows, dayInLine, whenWords } from "../src/focusTogether";
-import { answered, answerId, orphansOf, plansProblem, renewOf, repeatFrom, repeatRows, seriesId, sorted, spentOf, type AnswerValue, type PlansEntry, type SeriesValue } from "../src/repeatPlans";
-import { addDays, WEEKDAYS } from "../src/repeating";
+import { answered, answerId, orphansOf, plansProblem, renewOf, repeatRows, seriesId, sorted, spentOf, type AnswerValue, type PlansEntry, type SeriesValue } from "../src/repeatPlans";
+import { addDays, repeatFrom, WEEKDAYS } from "../src/repeating";
 
 const MIN = 60_000, DAY = 86_400_000, ms = (s: string) => Date.parse(`${s}Z`);
 // A Wednesday. The plan is 9:30 on weekdays in UTC.

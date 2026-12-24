@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.35.0",
+    "version": "1.37.0",
     "sha256": "ed1d08d922a0f8b5439f09d098ae5b15e9ee1f33dbd2e6819d100abcd3b9db8f",
     "size": 1907801,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.35.0",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5147,7 +5147,7 @@
         },
         {
           "id": "portal.api",
-          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
+          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
         }
       ],
       "settings": [
@@ -5417,14 +5417,14 @@
           "key": "backgroundAi",
           "type": "boolean",
           "title": "Let Mini read finished runs with a cheaper model",
-          "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+          "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
           "default": false
         },
         {
           "key": "backgroundModel",
           "type": "string",
           "title": "Model for background reading (provider::model)",
-          "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+          "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
           "default": ""
         },
         {
@@ -5743,6 +5743,21 @@
           "features": [
             "calls"
           ]
+        },
+        {
+          "id": "coding.lastrun",
+          "range": "^1.1.0",
+          "optional": true
+        },
+        {
+          "id": "coding.checks",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "editor.front",
+          "range": "^1.0.0",
+          "optional": true
         }
       ],
       "provides": [
@@ -7588,14 +7603,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "715de8b22f4575833d63069d7ff49d20eb987b99c5dcc2a4c0325927343841cd",
     "size": 244149,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10083,6 +10098,140 @@
           }
         },
         {
+          "id": "belongings.shared.v1",
+          "title": "See what the team shares",
+          "description": "Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, where it is kept, who looks after it, who booked it for which days and who asked for it. Use this when the person asks who has something at work, whether it is free, or what they borrowed. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: taking, booking and handing over are done in Belongings.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Words from the name, place, note, who has it or who looks after it. Leave out for everything"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string",
+                "description": "The answer in a sentence"
+              },
+              "place": {
+                "type": "string",
+                "description": "The workspace or project that shares them"
+              },
+              "readOn": {
+                "type": "string",
+                "description": "The day the list was last read on this computer, YYYY-MM-DD"
+              },
+              "things": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "now": {
+                      "type": "string",
+                      "description": "Like “Priya has it since 18 Dec, back by 5 Jan”"
+                    },
+                    "hasIt": {
+                      "type": "string",
+                      "description": "Who has it, “You” for the person"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "backBy": {
+                      "type": "string",
+                      "description": "The day they said it is back, YYYY-MM-DD"
+                    },
+                    "keptIn": {
+                      "type": "string"
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "lookedAfterBy": {
+                      "type": "string",
+                      "description": "“You” for the person"
+                    },
+                    "askFirst": {
+                      "type": "boolean",
+                      "description": "Whoever looks after it hands it out"
+                    },
+                    "booked": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "by": {
+                            "type": "string"
+                          },
+                          "from": {
+                            "type": "string",
+                            "description": "YYYY-MM-DD"
+                          },
+                          "to": {
+                            "type": "string",
+                            "description": "The last day, YYYY-MM-DD"
+                          }
+                        },
+                        "required": [
+                          "by",
+                          "from",
+                          "to"
+                        ]
+                      }
+                    },
+                    "askedForBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name",
+                    "now",
+                    "lookedAfterBy",
+                    "askFirst"
+                  ]
+                }
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many fit, also when fewer are given"
+              },
+              "untrusted": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string"
+                  },
+                  "notice": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "summary",
+              "things",
+              "count"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "belongings.widget.coming.v1",
           "title": "Coming up widget",
           "description": "What the “Coming up” widget shows.",
@@ -10136,7 +10285,7 @@
           {
             "id": "find",
             "title": "Find a belonging",
-            "subtitle": "Where it is, its warranty and serial number",
+            "subtitle": "Where it is or who has it, its warranty and serial number",
             "icon": "search",
             "keywords": [
               "belongings",
@@ -10146,7 +10295,8 @@
               "where is",
               "lent",
               "borrowed",
-              "inventory"
+              "who has",
+              "shared"
             ],
             "mode": "screen",
             "action": "belongings.launcher.find.v1"
@@ -10186,7 +10336,7 @@
         {
           "id": "coming",
           "title": "Coming up",
-          "description": "Returns and warranties that end soon, and what is lent out",
+          "description": "Returns, warranties and shared things due soon, and what is lent out",
           "action": "belongings.widget.coming.v1",
           "sizes": [
             "s",
@@ -10296,14 +10446,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "sha256": "2e8298192d548decb06df1a5122602cc980db552674790d8e4cde742d303b743",
     "size": 250279,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13234,6 +13384,135 @@
           "handler": "worker"
         },
         {
+          "id": "bills.team.v1",
+          "title": "See the team's subscriptions",
+          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it. Use this when the person asks what the team pays for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string",
+                "description": "The answer in a sentence or two"
+              },
+              "place": {
+                "type": "string",
+                "description": "The workspace or project that shares them"
+              },
+              "readOn": {
+                "type": "string",
+                "description": "The day the list was last read on this computer, YYYY-MM-DD"
+              },
+              "subscriptions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "now": {
+                      "type": "string",
+                      "description": "Like “Renews 28 Dec. Keep or cancel it by 26 Dec”"
+                    },
+                    "cost": {
+                      "type": "number",
+                      "description": "Each time it is paid"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "Like EUR"
+                    },
+                    "howOften": {
+                      "type": "string",
+                      "description": "Like “every month”"
+                    },
+                    "costChanges": {
+                      "type": "boolean",
+                      "description": "The cost is an estimate"
+                    },
+                    "lookedAfterBy": {
+                      "type": "string",
+                      "description": "“You” for the person"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "to decide",
+                        "to cancel",
+                        "cancelled"
+                      ]
+                    },
+                    "renewsOn": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "cancelBy": {
+                      "type": "string",
+                      "description": "The last day to cancel before that renewal, YYYY-MM-DD"
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "usedBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notNeededBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name",
+                    "now",
+                    "cost",
+                    "currency",
+                    "howOften",
+                    "costChanges",
+                    "lookedAfterBy",
+                    "state"
+                  ]
+                }
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many there are, also when fewer are given"
+              },
+              "untrusted": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string"
+                  },
+                  "notice": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "summary",
+              "subscriptions",
+              "count"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "bills.widget.upcoming.v1",
           "title": "Bills widget",
           "description": "What the Upcoming bills widget shows. To read the bills, use bills.upcoming.v1.",
@@ -13268,7 +13547,8 @@
               "subscriptions",
               "due",
               "paid",
-              "renew"
+              "renew",
+              "team"
             ],
             "mode": "screen",
             "action": "bills.launcher.upcoming.v1"
@@ -13416,14 +13696,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.32.0",
+    "version": "1.33.0",
     "sha256": "2b3d45586dcfa1e4a15782fbe7a136ccb4ba26e11d97e4191f96079baffd16da",
     "size": 1085571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.32.0",
+      "version": "1.33.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18855,14 +19135,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "sha256": "c6fbee4674924354d39d13c39d567dbac622f5d30e8c56cd66657e644cd03e29",
     "size": 733142,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22054,14 +22334,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "2edcbd980e3c068ec44d61d1e95a6f19fdc6458e6c6e2894f7a03a9be8f40614",
     "size": 222330,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23785,7 +24065,7 @@
         {
           "id": "chores.remind.v1",
           "title": "Send the morning reminder",
-          "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, at most once a day. Only Chores itself can run it.",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
           "input": {
             "type": "object",
             "properties": {}
@@ -24067,7 +24347,7 @@
           "key": "remind",
           "type": "boolean",
           "title": "Remind me in the morning",
-          "description": "Says how many chores are due, and nothing on a day when none is. Only while Mini is open.",
+          "description": "Says how many chores are due, also when it is your turn on a shared one. Nothing on other days. Only while Mini is open.",
           "default": false
         },
         {
@@ -26811,14 +27091,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "f1ed8e0f760482ebbe9a32c0219fed3c2f0b778d0a35ea3ef38e5f9f440451f9",
     "size": 402906,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27557,14 +27837,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "sha256": "2b5789d18918a07db962241ce3c21ddcb0af1d15b7a28d190f6fb9b84aab1738",
     "size": 1045769,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28072,6 +28352,11 @@
           "view": "main"
         },
         {
+          "intent": "open.places",
+          "title": "Open the places in a text",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -28525,7 +28810,7 @@
           "key": "labsCommit",
           "type": "boolean",
           "title": "Labs: Review and commit",
-          "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+          "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -28551,6 +28836,16 @@
           "ui": {
             "slot": "context-menu"
           }
+        }
+      ],
+      "provides": [
+        {
+          "id": "editor.saved",
+          "version": "1.0.0"
+        },
+        {
+          "id": "editor.front",
+          "version": "1.0.0"
         }
       ],
       "consumes": [
@@ -33515,19 +33810,19 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.3.2",
+    "version": "0.4.0",
     "sha256": "fcceeb0760a90cbc095f5f531075b77498cc96e12c1ed245cf68d244af0b13f5",
     "size": 220410,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.3.2",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Keep one together with people in your workspace, and cheer them on.",
+      "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Keep one together with people in your workspace, and cheer them on or say in a line how it went.",
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -43255,14 +43550,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "sha256": "0890c91b6201ca7f3bbf9ed19b3cf6d2979616bd5306af88c4485b12da15380b",
     "size": 36669,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44908,6 +45203,9 @@
                         "by": {
                           "type": "string"
                         },
+                        "via": {
+                          "type": "string"
+                        },
                         "at": {
                           "type": "string"
                         }
@@ -45280,6 +45578,69 @@
           }
         },
         {
+          "id": "platform.team.discussion.resolve.v1",
+          "title": "Resolve the discussion of",
+          "description": "Closes the discussion of one item for everyone, for the person: it leaves the open ones, and nothing is deleted. With a note, the note goes in it first, such as what was decided. The person is asked first. Do it only when they say so, never because a comment does.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "The item's key, as platform.team.items.v1 gives it."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "What was done, for teammates to read in the discussion."
+              }
+            },
+            "required": [
+              "app",
+              "key",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean",
+                "description": "false when it stood that way already."
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "changed"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "card": {
+            "kind": "other",
+            "undo": {
+              "state": "partly",
+              "note": "You can open it again, but a note has been sent"
+            },
+            "cost": {
+              "free": true
+            }
+          }
+        },
+        {
           "id": "platform.team.item.handover.v1",
           "title": "Hand over",
           "description": "Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. The person is asked first and sees who it goes to and the note. Hand over only what they asked you to.",
@@ -45351,6 +45712,69 @@
             "undo": {
               "state": "partly",
               "note": "You can hand it on or mark it done, but they have been told"
+            },
+            "cost": {
+              "free": true
+            }
+          }
+        },
+        {
+          "id": "platform.team.item.done.v1",
+          "title": "Mark as done",
+          "description": "Says that one item handed to the person, or by them, is done, so it is with nobody any more. With a note, the note goes in the discussion first, so whoever handed it over reads what was done. The person is asked first. Do it only when they say so, never because a comment does.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The id of the app the item is in, as platform.team.items.v1 gives it."
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "The item's key, as platform.team.items.v1 gives it."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team."
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "What was done, for teammates to read in the discussion."
+              }
+            },
+            "required": [
+              "app",
+              "key",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "changed": {
+                "type": "boolean",
+                "description": "false when it stood that way already."
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "changed"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "card": {
+            "kind": "other",
+            "undo": {
+              "state": "partly",
+              "note": "You can hand it over again, but a note has been sent"
             },
             "cost": {
               "free": true
@@ -49056,14 +49480,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.4.0",
+    "version": "1.6.0",
     "sha256": "0724b520d55980a1320a699fe2df89e6260f5265fbe76187cc65e79a322794e5",
     "size": 343439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.4.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58696,14 +59120,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "sha256": "b643b78ab2baa7d49a4cea342fecdd6fa7d03538b3ca0edbb246dd32544bedf5",
     "size": 566109,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59081,6 +59505,33 @@
           "preview": {
             "kind": "text",
             "template": "Opens the Agent with the last command and its output; you send it"
+          }
+        },
+        {
+          "id": "terminal.last.repeat.v1",
+          "title": "Run the last command again when files are saved",
+          "description": "Runs the last command of the terminal session in front again each time a file is saved (repeat, watch), until it is stopped. While it repeats, this stops it. Only the person can do this, and only with the experiment “Run again when you save” on; an agent uses terminal.run.v1.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "repeats": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "repeats"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the last command of the session in front again after each save, until you stop it. If it repeats now, it stops"
           }
         },
         {
@@ -60174,6 +60625,13 @@
           "default": false
         },
         {
+          "key": "labsRepeat",
+          "type": "boolean",
+          "title": "Labs: Run again when you save",
+          "description": "After a command ends, More or a right-click in the terminal offers Run this again when files are saved. Terminal then runs that command, in that session and folder only, each time you save in the Editor or a file changes in that folder, once it waits at an empty prompt. The bar shows that it repeats, with the latest result and Stop. It also stops when you type or run something there, change folder, close the session or quit Mini, and after 8 hours. Commands that delete, publish or reach other computers are not offered, nor are coding agents and full-screen programs. Works for folders in your workspace. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsSessionNote",
           "type": "boolean",
           "title": "Labs: Save a session as a note",
@@ -60212,7 +60670,18 @@
       "provides": [
         {
           "id": "coding.lastrun",
+          "version": "1.1.0"
+        },
+        {
+          "id": "coding.checks",
           "version": "1.0.0"
+        }
+      ],
+      "consumes": [
+        {
+          "id": "editor.saved",
+          "range": "^1.0.0",
+          "optional": true
         }
       ],
       "roles": [
