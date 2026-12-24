@@ -130,7 +130,8 @@ import { layoutWithHeld, withHeld } from "./shapeSource";
 import { LINKS_MAX, linkCards, linkSource, linksWords, pastedLinks, siteOf, wordsCard, type Link } from "./linkCards";
 import { useBoardDrops } from "./useBoardDrops";
 import { usePageDrop } from "./usePageDrop";
-import { AGENT_PANEL, agentParams, boardWords, notesParams, WORDS_MAX } from "./boardWords";
+import { askParams } from "./askSources";
+import { AGENT_PANEL, boardWords, notesParams, WORDS_MAX } from "./boardWords";
 import { scopeIds, type ExportScope } from "./exportScope";
 import { diagramOn } from "./diagramAsk";
 import { useMindMap } from "./mindmap";
@@ -2612,11 +2613,12 @@ export function App() {
     const ids = whole ? scopeIds(doc, tree, { kind: "board" }) : scope?.kind === "frame" ? [scope.id] : [...(scope?.kind === "selection" ? scope.ids : sel)];
     const words = readWords(ids, to === "notes" ? WORDS_MAX.note : WORDS_MAX.agent, whole ? { title: boards.title || boardPlace(roomRef.current?.scope, copyBoard) } : {});
     if (!words) { setToast(whole ? "There are no words on this board yet." : "Select a frame or shapes with words on them, then try again."); return; }
-    const sent = await sendTo(to, to === "notes" ? notesParams(words) : agentParams(words), {
+    const ask = to === "agent" ? askParams(words, boards.title || boardPlace(roomRef.current?.scope, copyBoard)) : null;
+    const sent = await sendTo(to, ask ? ask.params : notesParams(words), {
       request: (m, path) => mini.request(m, path),
       openView: (o) => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
     }, to === "notes" ? { view: "capture", slot: "pane" } : AGENT_PANEL);
-    if (current() && !sent.ok) setToast(sent.message);
+    if (current() && (!sent.ok || ask?.left)) setToast(sent.ok ? ask?.left ?? "" : sent.message);
   };
   const wordsRef = useRef(sendWords);
   wordsRef.current = sendWords;

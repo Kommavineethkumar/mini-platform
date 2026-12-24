@@ -23,11 +23,14 @@
 // An attachment (and `page`) may say where its words came from in `from`, a `SourceRef` (docs/design/sources.md): it stays with
 // the message as a source of the answer.
 //
+//   Ask about these: { attachments, askedIn, source: "sources" }  (Notes and Canvas, `askSources` of the SDK: the sources gathered
+//                  there, each with `from` and `part`; a new chat, never sent, answered from them alone; core/askSet.ts)
+//
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
-import { parseSource } from "@mini/sdk";
+import { ASKED_PARTS, parseAskedIn, parseSource, type AskedIn } from "@mini/sdk";
 import { crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand } from "./types";
 import { normalizedImageType } from "./vision";
@@ -52,6 +55,8 @@ export interface Launch {
   crossing?: Crossing;
   /** `ask.agent` for a chat that began here: its id, or `NEW_CHAT` for one of its own. The chat is looked up before it is used. */
   chat?: string;
+  /** "Ask about these": where the attached sources were gathered (core/askSet.ts). */
+  askedIn?: AskedIn;
 }
 
 export const NEW_CHAT = "new";
@@ -140,7 +145,8 @@ function attachmentOf(v: unknown): ContextAttachment | undefined {
   const kind = KINDS.includes(v.kind as ContextAttachment["kind"]) ? (v.kind as ContextAttachment["kind"]) : "text";
   const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
   const ran = kind === "terminal" ? ranOf(v.ran) : undefined;
-  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body), ...placeOf(v, body), ...(ran ? { ran } : {}) };
+  const part = ASKED_PARTS.find((x) => x === v.part);
+  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body), ...placeOf(v, body), ...(ran ? { ran } : {}), ...(part ? { part } : {}) };
 }
 
 /** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
@@ -196,13 +202,16 @@ export function parseLaunch(params: unknown): Launch {
   const recipe = typeof p.recipe === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(p.recipe) ? p.recipe : undefined;
   // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say; so
   // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
-  const send = !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
+  // Sources gathered elsewhere come with no question, so there is nothing to send yet.
+  const askedIn = attachments.length ? parseAskedIn(p.askedIn) : null;
+  const send = !askedIn && !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
   // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
   const crossing = crossingOf(p, prefill);
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
   // Only the intent names a chat of its own; it stays a draft there.
   const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: send && !chat, source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
+  const taken = attachments.slice(0, MAX_ATTACHMENTS).map(({ part, ...a }) => (askedIn ? { ...a, askedIn, ...(part ? { part } : {}) } : a));
+  return { prefill, attachments: taken, send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */

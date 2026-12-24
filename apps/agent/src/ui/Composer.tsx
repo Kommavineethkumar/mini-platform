@@ -1,5 +1,6 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
+import { PART_WORDS } from "../core/askSet";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
@@ -1034,7 +1035,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         return src ? (
           <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : name}</Chip>
         );
       })}
     </>

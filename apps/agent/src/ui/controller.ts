@@ -123,6 +123,7 @@ import { EFFORT_INFO, EFFORT_KEY, EFFORT_LEVELS, effortFor, isEffort, thinkingFo
 import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
+import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
@@ -1891,6 +1892,15 @@ export class Controller {
     }
   }
 
+  /** Reads what a chip stands for and puts it in that chip's place (askSetReads.ts). One taken off meanwhile stays off; one that cannot be used goes, with the words `read` throws. */
+  async replaceRead(chip: ContextAttachment, read: () => Promise<ContextAttachment>): Promise<void> {
+    const reading = this.startAttachmentRead(chip.kind === "file" ? "file" : "doc");
+    let next: ContextAttachment[] = [], error: string | undefined;
+    try { next = [await read()]; } catch (e) { error = errMessage(e); }
+    if (reading.current()) this.set({ attachments: this.state.attachments.flatMap((a) => (a === chip ? next : [a])) });
+    reading.finish(error);
+  }
+
   /**
    * Reads one context source into the message. `tab` is an open tab picked from the "@" list: that tab's page is read by its
    * id, as a page like "This page" (so it is wrapped as untrusted and cut the same), and the Browser's own approval for a
@@ -2312,7 +2322,8 @@ export class Controller {
     if (!hasLaunch(l)) return;
     // Customs (labs), round fifty-nine: a chat that came across the wall says where from, over its message box.
     if (l.crossing) this.set({ customsArrival: { ...(l.crossing.from ? { from: l.crossing.from } : {}), chars: l.crossing.chars, fresh: l.crossing.fresh } });
-    const attachments = mergeAttachments(this.state.attachments, l.attachments);
+    // Sources asked about together are their own set: another set still waiting on the message gives way to it.
+    const attachments = mergeAttachments(l.askedIn ? this.state.attachments.filter((a) => !a.askedIn) : this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
     // Stain (labs): another view's words are not the person's own, except what they typed in the palette or said aloud.
@@ -2325,6 +2336,7 @@ export class Controller {
     // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
     const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
+    if (l.askedIn) void readGathered(this);
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -2595,6 +2607,10 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
+        } else if (launch.askedIn) {
+          // Sources gathered in a note or on a board get a chat of their own: what was said in another is not among them.
+          if (this.openId()) { this.enterNewChat(false); void this.loadTemplates(); void this.restoreReview(undefined); }
+          this.applyLaunch(launch);
         } else if (launch.chat) void this.launchInChat(launch);
         else this.applyLaunch(launch);
       }

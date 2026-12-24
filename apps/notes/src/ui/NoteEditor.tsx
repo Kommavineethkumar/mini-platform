@@ -55,6 +55,7 @@ import { useAgainWeekly } from "../todos/againWeekly";
 import { tickedCount } from "../todos/listAgain";
 import { SourceBar } from "../sources/SourceBar";
 import { hasBody, noteBoard, putNoteOnBoard } from "../sources/board";
+import { askAbout, fromGathered, fromListed } from "../askset/ask";
 import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { useGatherPanel } from "../gather/useGatherPanel";
 import { TableBar } from "../tables/TableBar";
@@ -234,8 +235,15 @@ export function NoteEditor({
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
   const folds = useFolds({ on: noteParts, noteId: sel.kind === "note" ? sel.id : null, workspace: workspace.current, text: previewDraft, mode, looking: find?.open ? { key: `find ${find.open}`, words: () => [find.last.query] } : found ? { key: `${found.times} ${found.query}`, words: () => found.query.split(/\s+/) } : null, previewRef });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
-  const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
-  const gather = useGatherPanel({ sel, notes, draft, text: previewDraft, mode, setMode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited });
+  /** Ask about these: a note still being written is saved first, so the answer can come back to it. */
+  const askFrom = async () => {
+    const title = draftTitle, ws = workspace.current;
+    await flush();
+    const now = selRef.current;
+    return ws !== workspace.current ? null : { title, ...(now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? { id: now.id } : {}) };
+  };
+  const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited, onAsk: (list) => askAbout(askFrom, fromListed(list)) });
+  const gather = useGatherPanel({ sel, notes, draft, text: previewDraft, mode, setMode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, onAsk: (rows) => askAbout(askFrom, fromGathered(rows)) });
   // The two do not both fit beside the text: the outline is behind its button meanwhile.
   const outlineShown = gather.column && outline.shown ? { ...outline, shown: "button" as const } : outline;
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });

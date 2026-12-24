@@ -90,7 +90,7 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
   const read = shownSources(run).read;
   const docs = read.filter((s) => s.ref).map(sourceName);
   const hosts = [...sourceHosts(read), ...docs];
-  if (!files.length && !hosts.length) return null;
+  if (!files.length && (!hosts.length || run.askedIn)) return null;
   const inspect = () => openRun(c, run.id);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
@@ -98,7 +98,8 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
       {files.length > 0 && (
         <Card kind="files" lead={<Icon name="file" size={13} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
-      {hosts.length > 0 && (
+      {/* An answer about sources a person gathered names each of them under it, as something to open (PutBack.tsx). */}
+      {hosts.length > 0 && !run.askedIn && (
         <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
     </div>
