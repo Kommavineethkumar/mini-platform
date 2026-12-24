@@ -36,6 +36,6 @@ A side effect: a serial number of 13 digits or more (a phone's IMEI) looks like 
 
 - Nothing reads a PDF by itself: open it in the Reader and add it from there.
 - A receipt in another currency needs its amount typed.
-- Bots, helpers and scheduled runs do not have the tool: nobody is there to check the card.
+- Bots, helpers and scheduled runs do not have the tool: nobody is there to check the card. Neither does a chat in a Room (Customs), where what one app holds must not reach another: the check reads three apps in one call.
 
 Tests: `apps/agent/test/receipt*.test.ts(x)`, and "sort a receipt" in the task score (`pnpm eval:agent`). All of them use made-up receipts and a scripted model.
