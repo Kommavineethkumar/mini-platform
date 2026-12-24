@@ -1177,7 +1177,8 @@ sentence and keeps every number one press away.
 - Voice side: a new shell command `voice.sayit {on}` (sdk/types/sayIt.ts). While on, Voice publishes the words as `heard` in its
   `voice.session` state and rests in "ready": no Agent hand-off, no headless ask, nothing said aloud. Off again when the bar closes,
   and forgotten when Voice's session ends, so ordinary voice goes to the Agent as before. Only the Voice app's own session frame is
-  told; the retired Voice Island app (which would send the words on) never is.
+  told; the retired Voice Island app (which would send the words on) never is. `{on, recorded: true}` is the menu bar window's talk (D159):
+  the words come from a recording made there, never from the browser's recogniser.
 - Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
   next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
   explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.

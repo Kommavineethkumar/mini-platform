@@ -1,6 +1,7 @@
 // What floats over a window's panes: dialogs, sheets, the palette, toasts and the two live regions. The main window's frame
 // (Frame.tsx) and a runtime window (PopWindow.tsx) both mount it, so it lives apart from either: a runtime window's chunk
 // then does not pull the main frame in, and the frame does not pull the runtime window in.
+import { useEffect } from "preact/hooks";
 import { lazyComponent } from "./lazy";
 import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
 import { updateReview } from "../state/updates";
@@ -12,6 +13,9 @@ import { launcherOpen } from "../state/launcher";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
+import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
+import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
 import { PassingPaperMount } from "./PassingPaper";
@@ -60,7 +64,21 @@ const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
+const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
+const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
+
+/** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
+function DiscussionMount() {
+  useEffect(() => whenIdle(wireDiscussions), []);
+  return discussionSheet.value ? <ItemDiscussion /> : null;
+}
+
+/** The team shelf, in any window. What is on it is read once the window is quiet. */
+function ShelfMount() {
+  useEffect(() => whenIdle(wireShelf), []);
+  return shelfSheet.value ? <TeamShelf /> : null;
+}
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */
 function LiveRegions() {
@@ -83,6 +101,8 @@ export function Overlays() {
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <Launcher />}
+      <DiscussionMount />
+      <ShelfMount />
       {shortcutsOpen.value && <ShortcutsSheet />}
       {stainKeptAsk.value && <StainKeptAskSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}

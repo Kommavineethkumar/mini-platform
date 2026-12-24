@@ -9,4 +9,3 @@ export { notAName } from "./rename";
 export { tryOut } from "./trial";
 export { linesOf, placesOf } from "./uses";
 export { type Engine, type Uses, makeEngine } from "./engine";
-export { lineNow } from "./trail";

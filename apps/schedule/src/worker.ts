@@ -3,14 +3,17 @@
 // `storage.kv` keys the app writes through its collab rooms (see widgets.ts). It never reads or writes a team's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
+import { tellRoutines } from "@mini/sdk/routineEvents";
+import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents } from "./agentEvents";
 import { withText } from "./eventsText";
+import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
 import type { Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
+import { carried, readAnswers as readTimeAnswers } from "./whichTime";
 import { BUSY_DEVICE_KEY, readBusy, readDevice, type BusyEntry, type SharedBusy } from "./busy";
-import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
+import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
@@ -22,6 +25,7 @@ export type ScheduleActions = {
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
+  "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
@@ -106,15 +110,24 @@ async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}):
   return { events: perRoom.flat(), capped, keys };
 }
 
-/** What people answered to these events, from this device's copy; nothing when there is no copy, or more than one refresh reads. */
-async function readAnswers(ctx: WorkerCtx, keys: string[], eventIds: string[]): Promise<Map<string, Said[]> | undefined> {
-  const prefix = repliesRoom(keys, scheduleRooms(keys, ctx.context));
-  if (!prefix || eventIds.length === 0) return undefined;
-  const wanted = keys.filter((k) => eventIds.some((id) => k.startsWith(`${prefix}/e/${id}~`)));
-  if (wanted.length > READ_CAP) return undefined;
-  const read = await Promise.all(wanted.map(async (k) => ({ id: k.slice(prefix.length + 3), record: await readKv(ctx, k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined })));
-  return readReplies(read.flatMap(({ id, record: r }) =>
-    r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []));
+/** What people answered to these events, from this device's copies; nothing when there is no copy, or more than one refresh reads. */
+async function readAnswers(ctx: WorkerCtx, keys: string[], events: Stored[], eventIds: string[]): Promise<Map<string, Said[]> | undefined> {
+  const rooms = scheduleRooms(keys, ctx.context);
+  const prefix = repliesRoom(keys, rooms), times = whichRoom(keys, rooms);
+  if ((!prefix && !times) || eventIds.length === 0) return undefined;
+  const entriesOf = async (room: string | null, starts: (id: string) => string) => {
+    const wanted = room ? keys.filter((k) => eventIds.some((id) => k.startsWith(`${room}/e/${starts(id)}`))) : [];
+    if (!room || wanted.length > READ_CAP) return room ? null : [];
+    const read = await Promise.all(wanted.map(async (k) => ({ id: k.slice(room.length + 3), record: await readKv(ctx, k) as { value?: unknown; by?: unknown; seq?: unknown; tomb?: unknown } | null | undefined })));
+    return read.flatMap(({ id, record: r }) =>
+      r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []);
+  };
+  const [replies, before] = await Promise.all([entriesOf(prefix, (id) => `${id}~`), entriesOf(times, (id) => `a~${id}~`)]);
+  if (!replies || !before) return undefined;
+  // What someone said of the time before it was an event counts until they answer the event itself.
+  const out = carried(readTimeAnswers(before), (id) => events.find((s) => !s.private && s.id === id)?.value);
+  for (const [id, said] of readReplies(replies)) out.set(id, [...(out.get(id) ?? []), ...said]);
+  return prefix || out.size > 0 ? out : undefined;
 }
 
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
@@ -167,7 +180,7 @@ export default defineWorker<ScheduleActions>({
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));
       const ids = [...new Set(list.events.flatMap((e) => (e.id && shared.has(e.id) ? [e.id] : [])))];
       const [replies, busy] = await Promise.all([
-        readAnswers(ctx, keys, ids).catch(() => undefined),
+        readAnswers(ctx, keys, events, ids).catch(() => undefined),
         readOthersBusy(ctx, keys, events, now).catch(() => []),
       ]);
       return withText(replies || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy }) : list);
@@ -190,6 +203,15 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
     return plannedFor(events, input, Date.now(), capped);
+  },
+
+  // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
+  async "schedule.blocks.list.v1"(input, ctx) {
+    mayReadBlocks(ctx.actor, ctx.task);
+    const now = Date.now();
+    listBlocks([], input, now); // a day that is not one is refused before anything is read
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
+    return listBlocks(events, input, now, capped);
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.
@@ -232,6 +254,8 @@ export default defineWorker<ScheduleActions>({
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
         await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start, via });
+        // a routine can wait for this (docs/design/cross-app-flow.md); a private event says no more than its card does
+        for (const d of due) await tellRoutines(ctx, "dev.mini.schedule", "schedule.event.starting", { ...(d.o.private ? { title: PRIVATE_TITLE } : { eventId: d.o.eventId, title: clean(d.o.value.title, 120) || "An event" }), startsAt: d.start });
         return { told: due.length };
       }
       if (told.shown !== undefined && told.shown <= now) await clearNote(ctx, told);

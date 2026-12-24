@@ -10,7 +10,9 @@ import { baseExtensions } from "../../src/cm";
 import { namesCardUp, namesIn, showNamesCard } from "../../src/names/namesField";
 import { type ProblemsCallbacks, showProblems } from "../../src/problems/problemsField";
 import { type RunError, sameMistake } from "../../src/run/model";
-import { openRunError, showRun, stopsNow } from "../../src/run/runField";
+import { openRunError, showRun } from "../../src/run/runField";
+import { nextStop, putCardsAway, stopsNow } from "../../src/run/stops";
+import { goToRunError, type RunMark, runPlace, showRunErrors } from "../../src/runerrors/runErrorsField";
 
 const TEXT = "const n: number = greet();\nn.toFixd(2);\nconst c = 3;\n";
 const calls: ProblemsCallbacks = { onShow: () => {}, onFixed: () => {}, onStep: () => {}, onNothing: () => {}, key: "Ctrl+.", buttonsKey: "Alt+Enter", onAsk: () => {} };
@@ -57,6 +59,35 @@ it("a mistake that the run and Code help both name is shown once, with Code help
   expect(document.activeElement?.textContent).toBe("Ask the agent to fix");
   showProblems(view, null, calls);
   expect(stopsNow(view).map((s) => s.from)).toEqual([13, 34]);
+});
+
+it("the last run in Terminal is a part of the same walk: a mistake that Code help or a run here also names is shown once, one card at a time", () => {
+  const mark = (i: number, line: number, words: string, column?: number, more: Partial<RunMark> = {}): RunMark => ({ i, file: "a.ts", line, words, warning: false, ...(column ? { column } : {}), ...more });
+  showRunErrors(view, { id: "r", marks: [mark(0, 1, "Type 'string' is not assignable to type 'number'. (TS2322)", 7), mark(1, 2, "expected 1 to be 2", 1), mark(2, 3, "'c' is never used", 7, { warning: true, pass: true })] }, { onGone: () => {}, onShow: () => {} });
+  const under = () => [...view.dom.querySelectorAll(".cm-lastrun-mark")].map((e) => e.textContent), last = () => stopsNow(view).map((s) => [s.from, s.last]);
+  expect(under()).toEqual(["n", "n", "c"]);
+  expect(last()).toEqual([[6, 0], [27, 1]]);
+  showProblems(view, found, calls);
+  expect(under()).toEqual(["n", "c"]);
+  expect(last()).toEqual([[6, undefined], [27, 1]]);
+  goToRunError(view, 0); // from its list: Code help's own card, and it is known where the person is
+  expect(cards()).toEqual([["code", "This is string, but number is needed here."]]);
+  expect(runPlace(view)?.open).toBe(0);
+  nextStop(view, stopsNow(view), 1)?.go();
+  expect(cards()).toEqual([["code", "expected 1 to be 2"]]);
+  expect(nextStop(view, stopsNow(view), 1)).toBeUndefined();
+  nextStop(view, stopsNow(view), -1)?.go();
+  expect(cards()).toEqual([["code", "This is string, but number is needed here."]]);
+  // A run started here says the second one too.
+  showRun(view, { run: 1, errors: ERRORS }, { onShow: () => {}, onAsk: () => {} });
+  expect(under()).toEqual(["c"]);
+  expect(last()).toEqual([[6, undefined], [27, undefined]]);
+  goToRunError(view, 1);
+  expect(cards()).toEqual([["run", "expected 1 to be 2"]]);
+  goToRunError(view, 2);
+  expect(cards()).toEqual([["code", "'c' is never used"]]);
+  putCardsAway(view);
+  expect(cards()).toEqual([]);
 });
 
 it("tells the same mistake by its words or its number, and by the exact place only for rustc", () => {

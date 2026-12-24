@@ -3,7 +3,7 @@
 // when that is left, when access is taken back, or after a while without a question. With the switch off none of it is there.
 import type { RefObject } from "preact";
 import { flushSync } from "preact/compat";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
@@ -12,7 +12,7 @@ import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx } from "../files";
 import { loadLang } from "../lang";
 import { useLabSwitch } from "../labSwitch";
-import { IGNORE_DIRS, langOf } from "../paths";
+import { basename, IGNORE_DIRS, langOf } from "../paths";
 import type { Exact } from "../code/engine";
 import type { PlanFile } from "../replace/model";
 import type { SheetGroup } from "../replace/Sheet";
@@ -22,9 +22,10 @@ import type { Answer, Spot } from "./find";
 import type { Engine, Uses } from "./engine";
 import { LateFind } from "./lists";
 import { type Place, familyOf } from "./model";
-import { type Stop, Trail } from "./trail";
 import type { Report } from "./trial";
 
+/** The place Back goes to, as the status bar says it. */
+export interface Stop { path: string; name: string; line: number }
 interface OpenTab { path: string; name: string; kind: string; draft?: boolean }
 export interface NamesParts {
   view: RefObject<EditorView>;
@@ -51,6 +52,9 @@ export interface NamesParts {
   editing(): boolean;
   /** Code help says what a name is wherever the pointer rests, so no second card comes for it. */
   explained(): boolean;
+  /** Back and forward are the Editor's own (../trail): a jump from here is one of its jumps. */
+  back(): void;
+  before(): Stop | null;
   /** Another list is about to give way to one of these. */
   clearWay(): void;
 }
@@ -74,7 +78,6 @@ const IDLE_MS = 10 * 60_000;
 /** Reading steps back this long after a key. */
 const TYPING_MS = 600;
 let typedAt = -TYPING_MS;
-const near = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 export type Names = ReturnType<typeof useNames>;
 export function useNames(parts: NamesParts) {
@@ -83,9 +86,10 @@ export function useNames(parts: NamesParts) {
   const now = useRef(parts); now.current = parts;
   const [panel, setPanel] = useState<Panel | null>(null);
   const panelRef = useRef(panel); panelRef.current = panel;
-  const [before, setBefore] = useState<Stop | null>(null);
+  /** A jump from here was made: the status bar offers the way back, for as long as there is one. */
+  const [jumped, setJumped] = useState(false), [, again] = useReducer((n: number) => n + 1, 0);
   const me = useMemo(() => {
-    const trail = new Trail(), p = () => now.current;
+    const p = () => now.current;
     let held: { key: string; engine: Engine } | null = null, asked = 0, idle: ReturnType<typeof setTimeout> | undefined;
     const key = () => `${p().seq.current}:${p().turns.current}`;
     const load = () => import("./load");
@@ -127,35 +131,15 @@ export function useNames(parts: NamesParts) {
       for (let i = 0; !tree && familyOf(named) === "js" && i < 30; i++) { await new Promise((ok) => setTimeout(ok, 50)); if (p().view.current !== view || p().active.current !== path) return null; tree = core.treeOf(view.state); }
       return { spot: { path: named, text: view.state.doc.toString(), pos: Math.min(Math.max(pos, span.from), span.to), tree }, name: view.state.sliceDoc(span.from, span.to), from: span.from, to: span.to, path, view };
     };
-    const stop = (): Stop | null => {
-      const v = p().view.current, path = p().active.current;
-      if (!v || !path) return null;
-      const l = v.state.doc.lineAt(v.state.selection.main.head);
-      return { path, name: p().tabs.current?.find((t) => t.path === path)?.name ?? near(path), line: l.number, col: v.state.selection.main.head - l.from + 1, text: l.text.trim() };
-    };
     const card = (view: EditorView, at: { from: number; to: number }, dom: (() => HTMLElement) | null, hover = false) => { let made: HTMLElement | undefined; loadedEditorCore()?.showNamesCard(view, dom && { pos: at.from, end: at.to, hover, dom: () => (made ??= dom()) }); };
 
-    /** Go there, and remember where that was from. `draftPath`: the draft in front, whose answers name it by its title. */
+    /** Go there. `draftPath`: the draft in front, whose answers name it by its title. */
     const jump = async (to: Pick<Place, "path"> & Partial<Place>, asPath?: { named: string; path: string }): Promise<void> => {
-      const from = stop(), path = asPath && to.path === asPath.named ? asPath.path : to.path;
+      const path = asPath && to.path === asPath.named ? asPath.path : to.path;
       setPanel(null);
       try { await p().openFile(path, to.line ? { line: to.line, column: to.col } : undefined); } catch { return; } // the Editor has said why
-      if (from) trail.leave(from);
-      setBefore(trail.peek());
+      setJumped(true);
     };
-    const step = async (dir: -1 | 1): Promise<void> => {
-      const next = trail.step(dir, stop());
-      if (!next) return;
-      setBefore(trail.peek());
-      const { lineNow } = await load(), known = p().docOf(next.path);
-      const go = (line: number) => p().openFile(next.path, { line, column: next.col });
-      try {
-        await go(known ? lineNow(known.toString(), next) : next.line);
-        const doc = known ? undefined : p().docOf(next.path), line = doc ? lineNow(doc.toString(), next) : next.line;
-        if (line !== next.line) await go(line);
-      } catch { trail.drop(next.path); setBefore(trail.peek()); }
-    };
-
     const none = (view: EditorView, at: { from: number; to: number }, words: string, look?: string) => {
       void load().then(({ wordsCard }) => card(view, at, () => wordsCard(words, look ? [{ label: "Find in files", run: () => { card(view, at, null); p().find(look); } }] : [])));
     };
@@ -350,7 +334,7 @@ export function useNames(parts: NamesParts) {
     };
     /** The syntax tree of a JavaScript or TypeScript file that may not be open. */
     const treeIn = async (path: string, text: string) => {
-      const core = loadedEditorCore(), lang = core ? await loadLang(langOf(near(path))) : null;
+      const core = loadedEditorCore(), lang = core ? await loadLang(langOf(basename(path))) : null;
       return core && lang ? core.treeOf(core.EditorState.create({ doc: text, extensions: lang })) : null;
     };
     /** Try the ticked changes out in the program's own copies. Null when it can't say. */
@@ -372,15 +356,14 @@ export function useNames(parts: NamesParts) {
     };
     const close = (): void => { if (p().host.state().busy) return; asked++; setPanel(null); p().view.current?.focus(); };
     return {
-      define, uses, peek, rename, tryNew, find, close, engine, step: (dir: -1 | 1) => void step(dir),
+      define, uses, peek, rename, tryNew, find, close, engine, step: () => p().back(), moved: () => again(undefined),
       goTo: (to: Pick<Place, "path"> & Partial<Place>) => { asked++; const tab = p().tabs.current?.find((t) => t.path === p().active.current); void jump(to, tab?.draft ? { named: tab.name, path: tab.path } : undefined); },
       /** Files of a watched folder changed on disk. */
       changed: (dir: string, changes: readonly { name?: string; kind: string }[]) => held?.engine.changed(dir, changes),
       putAway: () => { asked++; },
       host: () => p().host, ask: (what: PlacesAsk) => { close(); p().ask(what); },
       /** The workspace was left, or the switch turned off. */
-      clear: () => { drop(); trail.clear(); setBefore(null); setPanel(null); },
-      renamed: (from: string, to: string) => trail.renamed(from, to),
+      clear: () => { drop(); setJumped(false); setPanel(null); },
     };
   }, []);
 
@@ -399,7 +382,7 @@ export function useNames(parts: NamesParts) {
   // lists: Mini's own card for selected text stays away from both.
   useEffect(() => (on ? mini.ui.selectionFrom?.(() => (document.activeElement?.closest(".ed-name-card, .qo") ? { private: true } : null)) : undefined), [on]);
 
-  // The keys, heard before the text's own (Alt with an arrow moves by syntax there) and wherever the keyboard is in the Editor.
+  // The keys, heard before the text's own and wherever the keyboard is in the Editor.
   useEffect(() => {
     if (!on) return;
     const apple = isApplePlatform();
@@ -414,16 +397,12 @@ export function useNames(parts: NamesParts) {
       if (e.key === "F12" && !meta && !ctrl && !(alt && shift)) run = text ? () => void (shift ? me.uses() : alt ? me.peek() : me.define()) : () => {};
       else if (e.key === "F2" && !meta && !ctrl && !alt && !shift && text && now.current.view.current?.hasFocus) run = () => void me.rename();
       else if (mod && !alt && !shift && (e.code === "KeyT" || (!e.code && e.key.toLowerCase() === "t"))) run = () => { if (free) me.find(); };
-      else if (apple ? ctrl && !meta && !alt && e.code === "Minus" : alt && !ctrl && !meta && !shift && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { const dir = apple ? (shift ? 1 : -1) : e.key === "ArrowLeft" ? -1 : 1; run = () => { if (free) me.step(dir); }; }
       if (!run) return;
       e.preventDefault(); e.stopPropagation();
       if (!e.repeat) run();
     };
-    // The side buttons of a mouse; a browser would leave the page for them.
-    const side = (e: MouseEvent) => { if (e.button !== 3 && e.button !== 4) return; e.preventDefault(); if (e.type === "mouseup" && !panelRef.current) me.step(e.button === 3 ? -1 : 1); };
     window.addEventListener("keydown", key, true);
-    window.addEventListener("mousedown", side, true); window.addEventListener("mouseup", side, true);
-    return () => { window.removeEventListener("keydown", key, true); window.removeEventListener("mousedown", side, true); window.removeEventListener("mouseup", side, true); };
+    return () => { window.removeEventListener("keydown", key, true); };
   }, [on, me]);
 
   /** The one name that is selected, or null: what the bar over a selection offers to look up. */
@@ -433,7 +412,7 @@ export function useNames(parts: NamesParts) {
     const span = core.nameSpan(s, m.from), word = s.sliceDoc(m.from, m.to);
     return span?.from === m.from && span.to === m.to && /^[\p{L}\p{N}_$-]+$/u.test(word) ? word : null;
   }, [on]);
-  return { ...me, on, panel: on ? panel : null, before: on ? before : null, picked };
+  return { ...me, on, panel: on ? panel : null, before: on && jumped ? parts.before() : null, picked };
 }
 
 const requestIdle = (fn: () => void): void => { if (typeof requestIdleCallback === "function") requestIdleCallback(fn, { timeout: 60 }); else setTimeout(fn, 0); };

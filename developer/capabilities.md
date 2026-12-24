@@ -273,7 +273,7 @@ With no provider configured the call fails with `not_found` and a message tellin
 
 ## condense
 
-Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening is all you need.
+Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening or translating is all you need.
 
 ```json
 { "id": "condense", "reason": "Shorten long messages on screen when you pinch" }
@@ -286,6 +286,15 @@ view.textContent = r.text; // r.unchanged is true when the source was kept as it
 ```
 
 `level` is `short` (about a fifth of the words, in the text's own words) or `line` (one sentence). `kind` is `reply`, `article`, `mail`, `message`, `trace` or `text`. `keep` lists passages that must survive `short` word for word (a quote, a highlight, a code block; at most 20 of at most 600 characters, each found in the text); the host puts back any the model dropped. One call takes at most 100,000 characters (`invalid_input` with `detail.maxChars` beyond that). `mini.condense` keeps answers in memory by text and level and shares one call among everyone asking for the same text. For the shrink and expand itself, `@mini/kit` has `ZoomRegion`, `Condensed` and `ZoomControl` (docs/design/semantic-zoom.md). Ask before shortening anything the person marked private: `Condensed` does that with `locked`. The call is `external` like `model`.
+
+`mini.condense.translate` puts passages into another language on the same terms: you give the passages and a language, the host writes the prompt.
+
+```ts
+const { texts } = await mini.condense.translate({ texts: ["Bonjour", "À bientôt"], to: "en", from: "fr" });
+texts.forEach((t, i) => { if (t !== null) rows[i].textContent = t; }); // null: the model lost that passage, keep the original
+```
+
+`to` and `from` are codes from `TRANSLATE_LANGUAGES` in `@mini/types`; anything else is `invalid_input`. One call takes 1 to 40 passages, each at most 4,000 characters and 12,000 together. Markers such as `⟦1⟧word⟦/1⟧` and `⟦2/⟧` are copied through so you can find your links and bold words again; check them, and the numbers, before you show the answer.
 
 ## actions.invoke
 

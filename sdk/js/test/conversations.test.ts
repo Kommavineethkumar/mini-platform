@@ -5,7 +5,7 @@ import type { Address, ChatMessage, MailItem, Message } from "@mini/types";
 import {
   outsideHosts,
   addressLabel, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, mentionPeople, mentionQuery, mergeOlder,
-  olderPage, oldestSeq, previewText, resolveRecipient, segments, suggest, unreadOf, upsert, whoText, type Names, type Person,
+  olderPage, oldestSeq, previewText, resolveRecipient, segments, splitItems, suggest, withItems, unreadOf, upsert, whoText, type Names, type Person,
 } from "../src/conversations";
 
 const me = "user:amy" as Address;
@@ -42,6 +42,8 @@ describe("addresses", () => {
 describe("conversations", () => {
   it("titles a channel, a DM by the other person, and mail by its subject", () => {
     expect(conversationTitle(conv({ kind: "channel", title: "design" }), names, me)).toBe("design");
+    expect(conversationTitle(conv({ kind: "channel", title: "comments:dev.mini.notes:Plans/q3.md" }), names, me)).toBe("Discussion in Notes");
+    expect(conversationTitle(conv({ kind: "channel", title: "canvas:room-1" }), names, me)).toBe("Canvas chat");
     expect(conversationTitle(conv({ kind: "dm", members: [me, "user:bea@other.example" as Address] }), names, me)).toBe("bea@other.example");
     expect(conversationTitle(conv({ kind: "mail", title: "Launch", last: { id: "x", seq: 1, from: me, at: 1, preview: "", subject: "Launch notes" } }), names, me)).toBe("Launch notes");
     expect(conversationTitle(conv({ kind: "mail" }), names, me)).toBe("(no subject)");
@@ -67,6 +69,38 @@ describe("conversations", () => {
     expect(lastLine(msg(1, { body: "ok @{user:amy}" }), names, me)).toBe("Bea Lund: ok @Amy");
     const notice = { ...msg(2), from: "system:federation", notice: { code: "not_delivered", message: "m1", to: ["user:zed@other.example"], reasons: [{ to: "user:zed@other.example", code: "federation_denied" }] } } as unknown as ChatMessage;
     expect(lastLine(notice, names, me)).toBe("Portal: Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
+  });
+});
+
+describe("items in a message", () => {
+  const task = { kind: "task", id: "t_1" } as const, project = { kind: "project", id: "p-2" } as const;
+
+  it("sends them as links under what is written, and reads them back", () => {
+    const body = withItems("Can you look?\n", [task, project]);
+    expect(body).toBe("Can you look?\nmini://open?app=dev.mini.teamboard&view=main&task=t_1\nmini://open?app=dev.mini.portal&view=main&project=p-2");
+    expect(splitItems(body)).toEqual({ text: "Can you look?", items: [task, project] });
+    expect(splitItems(withItems("", [task]))).toEqual({ text: "", items: [task] });
+  });
+
+  it("leaves text alone: a link in a sentence, above other words, for another app, or with more in it", () => {
+    for (const body of ["see mini://open?app=dev.mini.teamboard&view=main&task=t_1", `${withItems("", [task])}\nwhat about this`, "mini://open?app=dev.mini.portal&view=main&task=t_1",
+      "mini://open?app=dev.mini.teamboard&view=main&task=t_1&workspace=w", "mini://open?app=dev.mini.teamboard&view=main&task=../x", "just words\n"]) expect(splitItems(body)).toEqual({ text: body, items: [] });
+    expect(withItems("hi", [{ kind: "task", id: "a b&c=d" }])).toBe("hi");
+  });
+
+  it("shows one named twice once, and carries five at most", () => {
+    expect(splitItems(withItems("x", [task, task])).items).toEqual([task]);
+    expect(splitItems(withItems("x", [1, 2, 3, 4, 5, 6, 7].map((n) => ({ kind: "task", id: `t${n}` })))).items).toHaveLength(5);
+  });
+
+  it("previews what was written, or says what was shared without naming it", () => {
+    expect(previewText(withItems("Can you look?", [task]), names)).toBe("Can you look?");
+    expect(previewText(withItems("", [task]), names)).toBe("Shared a task");
+    expect(previewText(withItems("", [project, { kind: "project", id: "p3" }]), names)).toBe("Shared 2 projects");
+    expect(lastLine(msg(1, { body: withItems("", [task, project]) }), names, me)).toBe("Bea Lund: Shared 2 items");
+    // a mail's preview arrives cut to a length
+    expect(previewText("Can you look?\nmini://open?app=dev.mini.teamb", names)).toBe("Can you look?");
+    expect(previewText("It is at\nmini://settings", names)).toBe("It is at mini://settings");
   });
 });
 

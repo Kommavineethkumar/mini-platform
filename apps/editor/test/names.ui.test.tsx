@@ -68,7 +68,7 @@ it("off: the keys are not taken, nothing shows and no other file is read", async
   mocks.read.mockClear(); mocks.list.mockClear();
   expect(await press("F12")).toBe(false);
   // F2 is left to renaming the file, as without the lab.
-  expect(await press("ArrowLeft", { altKey: true })).toBe(false);
+  // Back and forward are the Editor's own, with or without the lab (trail.ui.test.tsx).
   expect([card(), panel()]).toEqual([null, null]);
   expect(mocks.read).not.toHaveBeenCalled();
   expect(mocks.list).not.toHaveBeenCalled();

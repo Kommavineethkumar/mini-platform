@@ -210,8 +210,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
         const p = now.current, v = p.view.current, core = loadedEditorCore(), found = deskRef.current?.state().result?.found;
         const here = p.shows.current && v && core ? p.front.current : null;
         const stops = here && v && core ? core.stopsNow(v) : [];
-        const head = v?.state.selection.main.head ?? 0, at = stops.findIndex((s) => s.open);
-        const next = at >= 0 ? stops[at + dir] : dir > 0 ? stops.find((s) => s.from >= head) : [...stops].reverse().find((s) => s.from <= head);
+        const next = v && core ? core.nextStop(v, stops, dir) : undefined;
         if (next) { next.go(); return; }
         void import("./model").then(({ nextFile }) => {
           const path = nextFile(found?.files ?? [], here, dir), file = found?.files.find((f) => f.inside && f.path === path);

@@ -25,8 +25,10 @@ document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : di
 let root: HTMLDivElement;
 const disk: Record<string, string> = { "a.txt": "a\nb\n", "long.txt": Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n") };
 const leaf = (p: string) => p.split("/").pop() ?? "";
+// The text's own part loads when the first file opens, so opening a file waits for the text and not for a fixed time.
+const settle = async () => { await vi.waitFor(async () => { await flush(); expect(root.querySelector(".cm-editor")).toBeTruthy(); }, 5_000); };
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
-const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); if (selector.startsWith(".trow")) await settle(); };
 const view = (): EditorView => {
   const dom = root.querySelector<HTMLElement>(".cm-editor"), v = dom && EditorView.findFromDOM(dom);
   if (!v) throw new Error("the editor is not on screen");

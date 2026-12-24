@@ -5,7 +5,7 @@
 import { type ChangeSet, Compartment, type EditorState, type Extension, Prec, RangeSet, StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, gutterLineClass, hoverTooltip, keymap, showTooltip, type Tooltip, ViewPlugin } from "@codemirror/view";
 import type { Problem } from "../problems/list";
-import { closeProblem, openProblem, problemOpened, problemsField, problemsNow, toButtons } from "../problems/problemsField";
+import { openProblem, problemOpened, problemsField, problemsNow, toButtons } from "../problems/problemsField";
 import type { DiskText } from "./desk";
 import { linesMoved, partOf, type RunError, sameMistake } from "./model";
 
@@ -27,7 +27,9 @@ interface Shown { run: number; list: readonly Placed[]; lines: RangeSet<GutterMa
 
 export const runSlot = new Compartment();
 const laid = StateEffect.define<{ run: number; list: readonly Placed[] }>();
-const opened = StateEffect.define<number | null>();
+/** The one whose words are open, by its id, or null: also how ../runerrors knows to put its own card away. */
+export const runCard = StateEffect.define<number | null>();
+const opened = runCard;
 
 class LineMark extends GutterMarker {
   override elementClass: string;
@@ -129,6 +131,7 @@ const field = StateField.define<Shown>({
     showTooltip.from(f, (v) => { const p = v.open === null ? undefined : v.list.find((x) => x.error.id === v.open); return p ? tip({ pos: p.from }, [p], calls) : null; }),
   ],
 });
+export { field as runField };
 const shown = (state: EditorState): Shown | undefined => state.field(field, false);
 /** What Code help says now about the same mistake: it follows the text and has the repairs, so it is the one that is shown. */
 function twinOf(state: EditorState, p: Placed, problems = problemsNow(state).list): Problem | undefined {
@@ -183,23 +186,11 @@ export function showRun(view: EditorView, marks: RunMarks | null, cb: RunCallbac
 /** What is marked in a buffer now, in the order of the text. */
 export const runNow = (state: EditorState): { list: readonly Placed[]; open: number | null } => { const s = shown(state); return s ? { list: s.list, open: s.open } : { list: [], open: null }; };
 
-/** What F8 stops at in this file, in the order of the text: the problems it has now, and what only the run told of. */
-export function stopsNow(view: EditorView): { from: number; open: boolean; go(): void }[] {
-  const { state } = view, problems = problemsNow(state), run = shown(state)?.open ?? null;
-  return [
-    ...problems.list.map((p) => ({ from: p.from, open: p === problems.open, go: () => { openProblem(view, p); } })),
-    ...own(state).map((p) => ({ from: p.from, open: p.error.id === run, go: () => { openRunError(view, p.error.id); } })),
-  ].sort((a, b) => a.from - b.from);
-}
+/** What F8 stops at here because of the run alone. */
+export const runStops = (view: EditorView): { id: number; from: number; open: boolean }[] => own(view.state).map((p) => ({ id: p.error.id, from: p.from, open: p.error.id === shown(view.state)?.open }));
 
-/**
- * Another file is about to take this one's place in the view: what is open over the text goes first. CodeMirror may still have a
- * look at where to draw it waiting for the next frame, and that place is not in the other file.
- */
-export function putCardsAway(view: EditorView): void {
-  closeProblem(view);
-  if (shown(view.state)?.open != null) view.dispatch({ effects: opened.of(null) });
-}
+/** The words over the text go. */
+export function closeRunError(view: EditorView): void { if (shown(view.state)?.open != null) view.dispatch({ effects: opened.of(null) }); }
 
 /** Go to an error and show what was said there. False when its line is gone. */
 export function openRunError(view: EditorView, id: number): boolean {

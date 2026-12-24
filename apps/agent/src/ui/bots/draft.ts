@@ -34,8 +34,8 @@ export interface BotTemplate {
   /** The line shown under the title. */
   tagline: string;
   /**
-   * What a ready-to-run template brings besides its settings, in plain words ("Ready to run: works on a schedule and
-   * remembers between runs"). The quietest line of its row.
+   * What a ready-to-run template brings besides its settings, in a few plain words ("Works on a schedule"): one line, so the cards keep one
+   * height. The quietest line of its row; the rest of it is in the tooltip.
    */
   brings?: string;
   /** The same, exactly, for a tooltip ("1 trigger, 1 test case and starter memory"). */
@@ -77,7 +77,7 @@ function bringsDetail(a: BotPackBotSpec): string | undefined {
  * The same in a person's words (docs/dev/SIMPLE_FIRST.md, rule 4: plain words in front, exact words behind). Only the
  * triggers it starts with switched on count: a schedule "works on a schedule", an event or a call from another app
  * "works when something happens" (the words the Bots page uses for what a bot is); being asked by name is what every
- * bot does, so it is not said. Starter memory "remembers between runs".
+ * bot does, so it is not said. Starter memory ("Remembers between runs") is said when nothing starts it by itself.
  */
 export function bringsWords(a: Pick<BotPackBotSpec, "triggers" | "starterState">): string | undefined {
   const on = (a.triggers ?? []).filter((t) => t.enabled !== false);
@@ -85,11 +85,8 @@ export function bringsWords(a: Pick<BotPackBotSpec, "triggers" | "starterState">
     ...(on.some((t) => t.kind === "schedule" || t.kind === "heartbeat") ? ["on a schedule"] : []),
     ...(on.some((t) => t.kind === "event" || t.kind === "webhook") ? ["when something happens"] : []),
   ];
-  const parts = [
-    ...(when.length ? [`works ${when.join(" and ")}`] : []),
-    ...(a.starterState && Object.keys(a.starterState).length ? ["remembers between runs"] : []),
-  ];
-  return parts.length ? `Ready to run: ${listed(parts)}` : undefined;
+  if (when.length) return `Works ${when.join(" and ")}`;
+  return a.starterState && Object.keys(a.starterState).length ? "Remembers between runs" : undefined;
 }
 
 /** Blank, then the blueprints (settings to start from), then the archetypes (ready to run, with triggers and tests). */

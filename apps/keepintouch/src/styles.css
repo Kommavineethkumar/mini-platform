@@ -21,9 +21,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
 .kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .kt-count { color: var(--muted); font-weight: var(--fw-regular); }
-.kt-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.kt-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
+.kt-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
+.kt-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
 .kt-card > li + li { border-top: 1px solid var(--hair-0); }
-.kt-card .mini-lr, .kt-card .mini-lr-main { border-radius: 0; }
+.kt-card .mini-lr, .kt-card .mini-lr-main { border-radius: inherit; }
 .kt-card .mini-lr-main, .kt-card button.mini-lr { padding-block: var(--sp-2); }
 .kt-more { margin-top: var(--sp-1); }
 /* Under "Say hello" the button is what people come for, so it never waits for a hover; in the long list it does. */
@@ -42,7 +45,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The day as a leaf of a calendar. */
 .kt-leaf { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; min-width: calc(34px * var(--text-scale)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-tight); }
 .kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.kt-leaf[data-today] { background: var(--accent-wash); color: var(--accent-ink); }
+.kt-leaf[data-today] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); }
 .kt-leaf[data-today] b { color: inherit; }
 
 /* ---------------------------------------------------------------- one person */
@@ -75,6 +78,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- forms */
 .kt-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.kt-form .hint { margin: 0; }
+.kt-two { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.kt-two > * { flex: 1 1 130px; min-width: 0; }
 .kt-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
 .kt-field > * { max-width: 100%; }
 .kt-field > .lbl { margin-bottom: 0; padding: 0; }
