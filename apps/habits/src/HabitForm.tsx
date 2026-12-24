@@ -17,10 +17,10 @@ const TIMES = ["1", "2", "3", "4", "5", "6", "7"].map((n) => ({ value: n, label:
 
 /** `save` answers what went wrong, or nothing when it is saved. `team` is there for a new habit where the person can keep one together
  *  with others: `whose` are the people who keep one of that name there already, whom they would join. */
-export function HabitForm({ habit, today, team, save, onClose }: { habit?: HabitView; today: string; team?: { place: string; whose: (name: string) => string }; save: (d: Details, together: boolean) => Promise<string>; onClose: () => void }) {
-  const [name, setName] = useState(habit?.name ?? ""), [every, setEvery] = useState<Every>(habit?.every ?? "day");
-  const [days, setDays] = useState<DayId[]>(habit?.days.length ? habit.days : ["mon", "wed", "fri"]), [times, setTimes] = useState(String(habit?.times || 3));
-  const [amount, setAmount] = useState<number | null>(habit?.amount ?? 1), [unit, setUnit] = useState(habit?.unit ?? ""), [from, setFrom] = useState(habit?.from ?? today);
+export function HabitForm({ habit, start, today, team, save, onClose }: { habit?: HabitView; /** What a new one is filled in with. */ start?: Details; today: string; team?: { place: string; whose: (name: string) => string }; save: (d: Details, together: boolean) => Promise<string>; onClose: () => void }) {
+  const [name, setName] = useState(habit?.name ?? start?.name ?? ""), [every, setEvery] = useState<Every>(habit?.every ?? start?.every ?? "day");
+  const [days, setDays] = useState<DayId[]>(habit?.days.length ? habit.days : start?.days as DayId[] | undefined ?? ["mon", "wed", "fri"]), [times, setTimes] = useState(String(habit?.times || start?.times || 3));
+  const [amount, setAmount] = useState<number | null>(habit?.amount ?? start?.amount ?? 1), [unit, setUnit] = useState(habit?.unit ?? start?.unit ?? ""), [from, setFrom] = useState(habit?.from ?? today);
   const there = useTickers(), had = habit?.ticksWith?.app, tickers = (Object.keys(TICKS) as Ticker[]).filter((t) => t === had || there.includes(t));
   const [ticker, setTicker] = useState<Ticker | "none">(had ?? "none"), [only, setOnly] = useState(habit?.ticksWith?.name ?? "");
   const [nameError, setNameError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -58,7 +58,7 @@ export function HabitForm({ habit, today, team, save, onClose }: { habit?: Habit
           ))}
         </fieldset>
         {team && <Checkbox checked={together} onChange={setTogether} label={`Keep it together with people in ${team.place}`} sub={!together ? undefined : whose ? `${whose} already. You join in, and they see the days you do it from today on.` : "They see its name, how often it is, that you keep it, and the days you do it from today on."} />}
-        <Disclosure title="More details" defaultOpen={!!habit && (habit.amount > 1 || !!habit.unit || habit.from > today || !!had)}>
+        <Disclosure title="More details" defaultOpen={(start?.amount ?? 1) > 1 || !!habit && (habit.amount > 1 || !!habit.unit || habit.from > today || !!had)}>
           <div class="more-fields">
             <div class="pair">
               <NumberField label="Amount for a day" value={amount} min={1} max={999} steppers onInput={setAmount} />

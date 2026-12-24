@@ -209,6 +209,8 @@ export async function putBack(p: UndoPlatform, made: MadeChange, ctx: RunContext
       const why = r.conflicts.length ? "It was changed again since." : r.errors[0] ?? r.plan.find((s) => s.op === "skip" && !s.already)?.reason;
       return why ? { ok: false, reason: oneLine(why, MAX_REASON) } : { ok: true };
     }
+    // `undo: null` is an app's word that nothing was changed (it was so already).
+    if (isObj(made.output) && made.output.undo === null) return { ok: true };
     const hint = sameAppHint(made.action, made.output);
     if (!hint) return { ok: false, reason: `${made.app} has no way to put it back.` };
     const back = await wayBack(p, made.action, hint, made.app);

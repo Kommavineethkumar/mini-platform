@@ -40,9 +40,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); white-space: nowrap; }
+.schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); min-width: 0; text-wrap: balance; text-align: start; }
 /* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
-.schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
 .schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
 .schedule-app .range svg { flex: none; color: var(--muted); }
 .go-to-date { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
@@ -625,6 +625,23 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hold-line svg { flex: none; }
 .schedule-app .hold-said { flex: 1 1 16em; max-width: max-content; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
+/* "Days away" (Labs, DaysAwayView.tsx): the line above the week, the tick in an event's window, and the list both open. */
+.schedule-app .away-line .grow { flex: 1; }
+.away-tick { display: flex; flex-direction: column; gap: var(--sp-15); padding-block: var(--sp-15); }
+.away-list { display: flex; flex-direction: column; gap: var(--sp-4); }
+.away-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-sm); outline-offset: 2px; }
+.away-news:empty { position: absolute; }
+.away-said { min-width: 0; overflow-wrap: anywhere; }
+.away-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
+.away-list :is(.away-head h3, ul) { margin: 0; }
+.away-list ul { padding: 0; list-style: none; }
+.away-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
+.away-row + .away-row { border-top: 1px solid var(--hair-0); }
+.away-words { display: flex; flex: 1 1 14em; flex-direction: column; min-width: 0; }
+.away-title { overflow-wrap: anywhere; }
+.away-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.away-done > .mini-disc-head { width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); }
+.away-done > .mini-disc-body { padding: 0; }
 /* A meeting that landed on planned time (LandedLine.tsx): the same line, and in the dialog under the date. */
 .landed-name { color: var(--ink); font-weight: var(--fw-medium); }
 .landed-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -765,6 +782,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known .ow-fact { color: var(--muted); font-size: var(--fs-sm); }
 .known .ow-put { display: flex; flex: none; align-items: center; }
 .known .ow-listed { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.known .ow-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
 .known .ow-said { flex: 1 0 100%; margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */
@@ -839,6 +857,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
 /* "Catch up on meetings" (CatchUpDialog.tsx): each meeting is a small heading with its lines under it. */
 .catch-up { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.catch-up > .mini-empty-panel { align-self: stretch; }
 .cu-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
 .cu-meeting { padding: var(--sp-3) 0; }
 .cu-meeting + .cu-meeting { border-top: 1px solid var(--hair-0); }
@@ -1116,9 +1135,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dates from your apps (Labs: labsAppDates) */
 .ad-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: var(--sp-2) 0; }
+.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) 0; }
 .ad-row + .ad-row { border-top: 1px solid var(--hair); }
-.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); }
+.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }
 .ad-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

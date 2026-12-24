@@ -27,6 +27,8 @@ export interface ShopList {
   tick: (id: string, ticked: boolean) => Promise<string>;
   change: (id: string, to: { name?: string; amount?: string; group?: GroupId }) => Promise<Done>;
   remove: (what: { ids: string[] } | { ticked: true } | { everything: true }) => Promise<Done>;
+  /** On a shared list: says that the person gets these things, or no longer does. */
+  get?: (ids: readonly string[], on: boolean) => Promise<Done>;
 }
 
 /** Seven days the page can draw and change: the person's own, or those of the team in front. */
@@ -45,6 +47,8 @@ export interface WeekPlan {
   readyAt?: (m: Planned, at: string) => Promise<Done>;
   /** "I'm in" or not for a shared dinner; null takes one's word back. Only on the shared week. */
   eat?: (m: Planned, yes: boolean | null) => Promise<Done>;
+  /** On the shared week: how many people from outside the workspace this person brings. With any, this person is in too. */
+  guests?: (m: Planned, n: number) => Promise<Done>;
   /** On the shared week: what this person brings along. Nothing when `what` is empty. */
   bring?: (m: Planned, what: string) => Promise<Done>;
   /** On the shared week: what is left over of the last dinners. */

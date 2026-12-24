@@ -9,7 +9,7 @@ mod util;
 
 pub use listen::stop_owned_by as stop_owned_listeners;
 pub use process::{holds_commands_in, kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
-pub use roots::file_within;
+pub use roots::{file_within, grants_workspace, workspace_root};
 
 pub mod agent_cli;
 pub mod agent_status;

@@ -85,6 +85,8 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const inside = useInside(host, query);
   const within = useMemo(() => rows.filter((r) => inside.hits.has(r.id) && !shown.includes(r)), [rows, inside.hits, shown]);
   const q = query.trim().toLowerCase();
+  // A search goes by what fits, so nothing stands above it then.
+  const above = q ? [] : [...host.top.keys()].flatMap((id) => shown.filter((r) => r.id === id)), below = above.length ? shown.filter((r) => !host.top.has(r.id)) : shown;
   const questions = q ? asks.filter((a) => `${a.text}\n${a.by.name}`.toLowerCase().includes(q)) : asks;
   const ask = asks.find((a) => a.id === pick), asked = pick !== undefined && isAskKey(pick);
   const chat = rows.find((r) => r.id === pick);
@@ -100,7 +102,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const pane = useRef<HTMLElement>(null);
   const jump = useRef<"pane" | "row">();
   const from = useRef<string>();
-  useListMotion(list, [...questions, ...shown, ...within].map((r) => r.id));
+  useListMotion(list, [...questions, ...above, ...below, ...within].map((r) => r.id));
 
   // Mini shows who else reads this one, and keeps its discussion. Only what its owner shared is ever named here.
   const shared = c.mini.shared;
@@ -174,8 +176,10 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
                     {questions.length > 0 && <li class="tc-rows-head"><h2>Questions</h2></li>}
                     {questions.map((a) => <AskRow key={a.id} desk={desk} ask={a} now={now} picked={a.id === pick} onPick={() => choose(a.id)} />)}
-                    {(questions.length > 0 || q) && shown.length > 0 && <li class="tc-rows-head"><h2>Chats</h2></li>}
-                    {shown.map((r) => row(r))}
+                    {above.length > 0 && <li class="tc-rows-head"><h2>At the top</h2></li>}
+                    {above.map((r) => row(r))}
+                    {(questions.length > 0 || above.length > 0 || q) && below.length > 0 && <li class="tc-rows-head"><h2>Chats</h2></li>}
+                    {below.map((r) => row(r))}
                     {within.length > 0 && <li class="tc-rows-head"><h2>In messages</h2></li>}
                     {within.map((r) => row(r, inside.hits.get(r.id)))}
                   </ul>
@@ -270,6 +274,18 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     finally { if (alive.current) setTelling(false); }
   };
 
+  const top = host.top.get(chat.id);
+  const keeping = useRef(false);
+  const keep = async () => {
+    // Not greyed out meanwhile: that would take the keyboard away from it.
+    if (keeping.current) return;
+    keeping.current = true;
+    setError("");
+    try { await host.keep(chat, !top); }
+    catch (e) { if (alive.current) setError(shareWords(e)); }
+    finally { keeping.current = false; }
+  };
+
   // This one goes on from a chat this person shared: what a teammate added can go back into the chat it came from.
   const before = host.from(chat), after = host.on(chat);
   const [origin, setOrigin] = useState<string>();
@@ -296,8 +312,9 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{chat.title}</h2>
-        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}</p>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
       </div>
+      {may && <IconButton icon="pin" pressed={!!top} active={!!top} label={`Keep at the top for ${host.team}`} title={top ? "Take it off the top" : `Keep at the top for everyone in ${host.team}`} disabled={!host.topLive} onClick={() => void keep()} />}
     </header>
     {chat.note && <p class="tc-why">{chat.note}</p>}
     {before && <p class="tc-note"><span>Continues {before.by.id === host.me?.id ? "a chat you shared" : `a chat from ${before.by.name}`}: <LinkButton size="sm" onClick={() => onPick(before.id)}>{before.title}</LinkButton></span></p>}

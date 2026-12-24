@@ -183,3 +183,26 @@ it("another workspace: nothing of the run shows any more, and a late answer goes
   expect(h.desk.state().phase).toBe("idle");
   expect(h.of("task.run")).toHaveLength(1);
 });
+
+const ONE: Runnable = { name: "adds", command: "npx vitest run a.test.ts -t '^adds$'", folder: "web", kind: "test" }, TWO: Runnable = { ...ONE, name: "takes", command: "npx vitest run a.test.ts -t '^takes$'" };
+it("the single tests of a folder take turns in one Terminal tab, and a run on save stays with its own test", async () => {
+  const h = setup();
+  await go(h, ONE); await h.say("task.follow", ended(1, "a.test.ts:1:1: error: no"));
+  h.desk.setOnSave(true);
+  h.desk.saved(); await vi.advanceTimersByTimeAsync(SAVE_PAUSE_MS);
+  expect(h.of("task.run")[1]?.input).toEqual({ command: ONE.command, cwd: `${WORKSPACE}/web`, sessionId: "pty_1", onlyThere: true });
+  await h.say("task.run", started()); await h.say("task.follow", ended(0));
+  await go(h, TWO);
+  expect(h.of("task.run")[2]?.input).toEqual({ command: TWO.command, cwd: `${WORKSPACE}/web`, sessionId: "pty_1", earlier: ONE.command });
+  await h.say("task.follow", ended(0));
+  await go(h, { ...TWO, folder: "" });
+  expect(h.of("task.run")[3]?.input).toEqual({ command: TWO.command, cwd: WORKSPACE });
+});
+
+it("a single test that was not found is not a pass", async () => {
+  const h = setup();
+  await go(h, ONE); await h.say("task.follow", ended(0, "      Tests  2 skipped (2)"));
+  expect(h.desk.state()).toMatchObject({ phase: "refused", note: expect.stringMatching(/^No test ran/), said: { words: "“adds” was not run" } });
+  await go(h); await h.say("task.follow", ended(0, "      Tests  2 skipped (2)")); // the whole suite is what the project says it is
+  expect(h.desk.state().phase).toBe("passed");
+});

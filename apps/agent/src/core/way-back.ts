@@ -18,7 +18,7 @@ const NAMES_ITS_UNDO: Readonly<Record<string, string>> = {
   files: "bookmark.add bookmark.remove checkpoint.restore copy create folder.checkpoint.restore folder.create move page.keep rename tidy.apply trash write.many.undo write.many write",
   flashcards: "cards.add deck.delete import",
   focus: "session.cancel session.extend session.pause session.rename session.restore session.resume session.start together.start",
-  habits: "add delete import",
+  habits: "add delete import skip tick",
   keepintouch: "entry.remove gift.add gift.update note.add note.update notnow people.import person.add person.delete person.restore person.update talk.update talked",
   notes: "append copy create delete import.add line.add restore revisions.restore todo.add todo.reword todo.set",
   people: "add",

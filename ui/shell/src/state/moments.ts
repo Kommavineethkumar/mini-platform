@@ -28,6 +28,12 @@ import {
   activeWorkspaceId, agentApp, appById, boot, eventTaps, firstRun, firstRunShown, focused, isAuxiliaryWindow, isRuntimeWindow, layout, maxPanes, paletteOpen,
   sidebarSheet, toasts, windowAttended,
 } from "./store";
+import type { WidgetData } from "@mini/types";
+import { usageInfo } from "./usage";
+import { WIDGET_SETS } from "./widgetSets";
+import { ticks } from "./widgetsFind";
+import { sidebarFull, sidebarWidgets } from "./widgets";
+import { MINIS_OWN } from "./widgetsModel";
 import {
   EMPTY_MOMENTS, EMPTY_TRACK, MOMENTS_KEY, dayOf, gateVerdict, markDone, markShown, momentNow, momentWords, noteAlert, noteFront, noteOpened, noteSet,
   parseMoments, serializeMoments, setKey, type GateVerdict, type Moment, type MomentId, type MomentMemory, type Scene, type Track,
@@ -80,12 +86,26 @@ export const paneApps = computed<string[]>(() => {
   return on.some((i) => i.appId === CORE) ? [] : [...new Set(on.map((i) => i.appId))];
 });
 
+/** The sidebar widget of `app` that ticks things off, when the person has none of that app's and there is room for one: of several,
+ *  the one the ready-made sets name first. */
+export function tickWidget(app: string | null): { id: string; title: string } | null {
+  if (!app || sidebarFull.peek() || sidebarWidgets.peek().some((w) => w.app === app)) return null;
+  const known = WIDGET_SETS.flatMap((s) => s.widgets);
+  const rank = (id: string) => { const i = known.indexOf(`${app}/${id}`); return i < 0 ? known.length : i; };
+  const w = (appById.peek().get(app)?.manifest.widgets ?? []).filter((x) => x.placements?.includes("sidebar") && ticks(x.preview as WidgetData | undefined))
+    .sort((a, b) => rank(a.id) - rank(b.id))[0];
+  return w ? { id: w.id, title: w.title } : null;
+}
+const opensOf = (app: string): number => usageInfo.peek()?.enabled ? usageInfo.peek()?.apps.find((x) => x.app === app)?.opens ?? 0 : 0;
+
 /** What the shell shows now, as the model reads it. */
 export function sceneNow(now = Date.now()): Scene {
   const rows = openRows.peek();
   const usable = (id: string | null): string | null => (id && appById.peek().get(id)?.enabled ? id : null);
   const front = usable(frontApp.peek());
+  const widget = tickWidget(front);
   return {
+    widget: front && widget ? { ...widget, opens: opensOf(front) } : null,
     now, front, panes: paneApps.peek(), roomBeside: maxPanes.peek() >= 2,
     pinned: pinnedNow.peek(), pinnedSelf: launcher.pinned.peek() !== null, savedLayouts: savedLayouts.peek().length, dnd: dnd.peek(),
     last: usable(lastApp(rows, front)), lastHasKey: !!keyFor(LAST_APP),
@@ -228,6 +248,8 @@ export function wireMoments(act: (m: Moment) => void): void {
     effect(() => { if (dnd.value) { momentKnown("quiet"); endMoment(); } }),
     effect(() => { if (launcher.pinned.value !== null) momentKnown("pin"); }),
     effect(() => { if (savedLayouts.value.length) momentKnown("arrangement"); }),
+    // Two widgets of their own: they know where widgets are.
+    effect(() => { if (sidebarWidgets.value.filter((w) => w.id !== MINIS_OWN).length >= 2) momentKnown("widget"); }),
     effect(() => { if (appsClosedByRow.value) momentKnown("closeUnused"); }),
     () => {
       clearTimeout(stay); clearTimeout(timer);

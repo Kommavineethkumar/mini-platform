@@ -3,7 +3,7 @@
 //
 // Sending never fails out loud: a heartbeat that does not arrive is followed by the next one, and a Portal that refuses the room is
 // left alone until the person goes somewhere else or comes back to the window.
-import { batch, computed, effect, signal, untracked } from "@preact/signals";
+import { batch, computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals";
 import { COLLAB_LIMITS, type CollabScope, type MiniEvent } from "@mini/types";
 import { HostError, api } from "../api/client";
 import { announce } from "./announce";
@@ -14,9 +14,9 @@ import { teammatesOnline } from "./inbox";
 import type { PresenceEvent } from "./inboxLogic";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { PREVIEW } from "./packPreview";
-import { ALONE_MAX, applyPeople, followFront, followNext, followSays, idleWait, liveOf, peopleIn, prunePeople, reachedIn, refOf, startFollowing, wasLed, type Following, type Front, type Live, type PeopleBook, type Person } from "./peopleHereLogic";
+import { ALONE_MAX, applyPeople, followFront, followNext, followSays, idleWait, liveOf, peopleIn, prunePeople, reachedIn, refOf, shownAs, startFollowing, wasLed, type Following, type Front, type Live, type PeopleBook, type Person } from "./peopleHereLogic";
 import { openShared, sharedViews } from "./sharedItems";
-import { appById, contexts, eventTaps, failToast, focused, readSetting } from "./store";
+import { appById, connection, contexts, eventTaps, failToast, focused, readSetting } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { ALONE_MS, aloneFrom, followersIn, type Follower } from "./withYouLogic";
 
@@ -50,14 +50,27 @@ const book = signal<PeopleBook>(new Map());
 const now = signal(Date.now());
 const appOf = (id: string) => { const a = appById.value.get(id); return a && { enabled: a.enabled, name: a.manifest.name }; };
 
+/**
+ * A list made again with every heartbeat, given on only when it says something else (`says`): 25 people send 75 a minute, and
+ * whatever shows them would be drawn as often.
+ */
+function steady<T>(of: () => T, says: (v: T) => string): ReadonlySignal<T> {
+  let was: { v: T; said: string } | undefined;
+  return computed(() => {
+    const v = of(), said = says(v);
+    if (was?.said !== said) was = { v, said };
+    return was.v;
+  });
+}
+
 /** Teammates in the team place in front, with what they have open. */
-export const peopleHere = computed<Person[]>(() => peopleIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), appOf, teammatesOnline.value));
+export const peopleHere = steady<Person[]>(() => peopleIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), appOf, teammatesOnline.value), shownAs);
 /** Of them, the ones heard from in exactly this place (`reachedIn`). */
-export const peopleReached = computed<ReadonlySet<string>>(() => reachedIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value))));
+export const peopleReached = steady<ReadonlySet<string>>(() => reachedIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value))), (ids) => JSON.stringify([...ids].sort()));
 const myId = computed(() => { const at = contexts.value?.active; return contexts.value?.accounts.find((a) => a.id === at?.account)?.user.id; });
 /** Who follows this person now, and who asked them to go on alone (state/withYou.ts). */
-export const followersHere = computed<readonly Follower[]>(() => followersIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value));
-export const leftAloneBy = computed<readonly Follower[]>(() => aloneFrom(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value));
+export const followersHere = steady<readonly Follower[]>(() => followersIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value), JSON.stringify);
+export const leftAloneBy = steady<readonly Follower[]>(() => aloneFrom(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value), JSON.stringify);
 /** The clock ticks every 15 s, and an entry can be newer than that. */
 const latest = (b: PeopleBook): number => { let at = 0; for (const s of b.values()) at = Math.max(at, s.seenAt); return at; };
 
@@ -75,6 +88,10 @@ const frontOf = (p: typeof paneInFront.value): Front | null => p && { pane: p.pa
 /** This window in the room. Each window is one: a person shows the one they used last. */
 const session = `shell_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
 const CHANGE_MS = 1000;
+/** After this many changes told in `SPAN_MS` the next ones wait longer: an app that changes its title every second must not make a
+ *  heartbeat a second for everybody. */
+const QUICK_MAX = 6, SPAN_MS = 20_000, SLOW_MS = 5000;
+let quick: number[] = [];
 let since = Date.now();
 let place = "";
 /** Where the last heartbeat went, whether it named anything, and what it said. */
@@ -89,6 +106,12 @@ const team = (s: CollabScope | null | undefined): CollabScope | null => (s && s.
 export const peopleScope = computed<CollabScope | null>(() => { const s = team(scopeFor(contexts.value)); return s && s.key !== refused.value ? s : null; });
 /** The shared item in front, when it is one of the active place's: the one a teammate can be asked to (state/joinMe.ts). */
 export const itemInFront = computed(() => { const v = paneInFront.value?.view; return v && v.scope.key === peopleScope.value?.key ? v : null; });
+
+/** Whether the Portal of this place can be told anything now, as far as this window knows. */
+const inReach = (s: CollabScope): boolean => {
+  const at = contexts.value?.accounts.find((a) => a.id === s.account);
+  return connection.value === "online" && at?.status !== "offline" && at?.status !== "signed_out";
+};
 
 /** What Mini says in `live` beside where the person is: asks and answers (state/joinMe.ts), for one scope only. Said even when the choice above is off, because the person said it. */
 let extras: (scopeKey: string) => Record<string, unknown> | null = () => null;
@@ -128,14 +151,18 @@ async function send(): Promise<boolean> {
   clearTimeout(changeTimer); changeTimer = undefined;
   const beat = untracked(beatNow);
   if (sent && sent.scope.key !== beat?.scope.key) leave();
-  if (!beat || beat.scope.key === refused.peek()) return false;
+  if (!beat || beat.scope.key === refused.peek() || !untracked(() => inReach(beat.scope))) return false;
   sent = { scope: beat.scope, named: !!beat.live?.app, said: JSON.stringify(beat.live ?? null) };
   try {
     await beatCoreRoom(beat.scope, "people", { session, ...(beat.live ? { live: { ...beat.live } } : {}) });
     return true;
   } catch (e) {
     // The Portal is older, or this person may not: asking again every 20 s would change nothing.
-    if (e instanceof HostError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) refused.value = beat.scope.key;
+    // The others here say nothing about the room: signed in again soon, too slow, too long this once, too many at once.
+    if (e instanceof HostError && e.status >= 400 && e.status < 500 && ![401, 408, 413, 429].includes(e.status)) {
+      if (sent?.scope.key === beat.scope.key) sent = null;
+      refused.value = beat.scope.key;
+    }
     return false;
   }
 }
@@ -158,9 +185,14 @@ function changed(): void {
   if (at !== place) { place = at; if (!wasLed(following.value, frontOf(f))) since = Date.now(); }
   if (refused.peek() && beat?.scope.key !== refused.peek()) refused.value = null;
   if (!beat) { leave(); return; }
+  // Out of reach: nothing is sent, and where the person is goes out again once somebody can be told.
+  if (!inReach(beat.scope)) { clearTimeout(changeTimer); changeTimer = undefined; sent = null; return; }
   if (sent && (sent.scope.key !== beat.scope.key || (sent.named && !beat.live?.app))) { void send(); return; }
   if (sent?.said === JSON.stringify(beat.live ?? null)) return;
-  changeTimer ??= setTimeout(() => void send(), CHANGE_MS);
+  if (changeTimer !== undefined) return;
+  const nowAt = Date.now();
+  quick = quick.filter((t) => nowAt - t < SPAN_MS);
+  changeTimer = setTimeout(() => { quick.push(Date.now()); void send(); }, quick.length < QUICK_MAX ? CHANGE_MS : SLOW_MS);
 }
 
 // ------------------------------------------------------------------ following
@@ -298,6 +330,8 @@ export function wirePeopleHere(): void {
   const back = (e: PageTransitionEvent) => { if (e.persisted) untracked(changed); };
   const tap = (ev: MiniEvent) => {
     if (ev.type === "settings.changed") void loadShowOpen();
+    // The Portal was away and may be another version now, or have let this person in.
+    else if (ev.type === "portal.resync") refused.value = null;
     else if (ev.type === "portal.collab.presence") { const next = applyPeople(book.peek(), ev as unknown as PresenceEvent, Date.now()); if (next !== book.peek()) book.value = next; }
   };
   now.value = Date.now();
@@ -327,6 +361,6 @@ export function __resetPeopleHereForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null;
   clearTimeout(changeTimer); clearTimeout(idleTimer); changeTimer = idleTimer = undefined;
-  sent = null; refused.value = null; place = ""; said = ""; lastInputAt = 0; lastTalkAt = 0; waiting = { ref: "", since: 0 }; since = Date.now(); alone = { ids: [], until: 0 };
+  sent = null; quick = []; refused.value = null; place = ""; said = ""; lastInputAt = 0; lastTalkAt = 0; waiting = { ref: "", since: 0 }; since = Date.now(); alone = { ids: [], until: 0 };
   batch(() => { book.value = new Map(); following.value = null; peopleOpen.value = false; showOpen.value = null; windowShown.value = false; now.value = Date.now(); });
 }

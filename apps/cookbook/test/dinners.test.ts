@@ -1,6 +1,6 @@
 // The rules of the shared week, without a page or a room.
 import { describe, expect, it } from "vitest";
-import { haveKey, leftKey, leftOvers, bringKey, bringsText, cookingText, cookKey, cooksText, eaters, eatKey, eatsText, type Dinner, dinnerKey, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersValue, DISH_BYTES, dishKey, lostOps, neededOf, planOps, readDinners, removeOps, roomFor, shoppedKey, toShare } from "../src/dinners";
+import { haveKey, leftKey, leftOvers, bringKey, bringsText, cookingText, cookKey, cooksText, eaters, eatKey, eatsText, type Dinner, dinnerKey, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersValue, DISH_BYTES, dishKey, lostOps, neededOf, planOps, readDinners, removeOps, roomFor, shoppedKey, tooFew, toShare } from "../src/dinners";
 import type { Dish } from "../src/dish";
 
 const TODAY = "2026-12-24";
@@ -87,6 +87,11 @@ describe("reading it", () => {
     const p = (l: string) => l.split(" ").filter(Boolean).map((name) => ({ id: name.toLowerCase(), name }));
     const say = (yes: string, no = "", cooks = "") => eatsText({ cooks: p(cooks), eats: { yes: p(yes), no: p(no) } }, "ben");
     expect([say(""), say("Ben"), say("Asha"), say("Asha Ben", "Kim"), say("Asha", "Ben"), say("", "Kim Vic"), say("", "Ben"), say("Asha Kim", "", "Asha"), say("Asha Kim Vic Lou")]).toEqual(["", "You are in", "Asha is in", "You and Asha are in, Kim is not", "Asha is in, you are not", "Kim and Vic are not in", "You are not in", "Kim is in", "Asha, Kim and 2 others are in"]);
+    const guests = { cooks: p("Asha"), eats: { yes: [{ id: "asha", name: "Asha", guests: 2 }, { id: "kim", name: "Kim", guests: 1 }], no: p("Vic") } };
+    expect(eatsText(guests, "ben")).toBe("Kim is in, Vic is not, 3 guests come too"); expect(eaters(guests)).toBe(5);
+    expect(eatsText({ cooks: p("Asha"), eats: { yes: [{ id: "asha", name: "Asha", guests: 1 }], no: [] } }, "ben")).toBe("1 guest comes too");
+    expect(tooFew({ ...guests, serves: 4, date: "2026-12-24" }, "2026-12-24")).toBe("5 people are in, and it is for 4");
+    expect(tooFew({ ...guests, serves: 5, date: "2026-12-24" }, "2026-12-24")).toBe(""); expect(tooFew({ ...guests, serves: 4, date: "2026-12-23" }, "2026-12-24")).toBe("");
     expect(eaters({ cooks: p("Asha"), eats: { yes: p("Asha Kim"), no: p("Vic") } })).toBe(2);
   });
   it("shows a web page only when it can be one", () => {

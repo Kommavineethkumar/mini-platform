@@ -66,9 +66,9 @@ export function List(props: JSX.HTMLAttributes<HTMLUListElement>) {
   return <ul role="list" {...props} />;
 }
 
-/** `Rows` around a kit Table. */
-export function TableRows({ keys, view, children }: { keys: readonly string[]; view?: string; children?: ComponentChildren }) {
-  return <Rows as="div" class="portal-tablerows" rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
+/** `Rows` around a kit Table. `lead`: the first column takes the room the others leave, and cuts a long name with an ellipsis. */
+export function TableRows({ keys, view, lead, children }: { keys: readonly string[]; view?: string; lead?: boolean; children?: ComponentChildren }) {
+  return <Rows as="div" class={`portal-tablerows${lead ? " pt-lead-col" : ""}`} rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
 }
 
 /** `ref` settles when the person's press put something else in it. `shows` is empty while nothing is there yet: the first thing to arrive is not a change. */

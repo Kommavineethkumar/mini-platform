@@ -21,6 +21,11 @@
 .creative-app .helper-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
 .creative-app .helper-note.prompt .helper-text { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .creative-app .helper-actions { display: inline-flex; align-items: center; gap: var(--sp-05); }
+/* On a phone the helper's words take the line's width and its buttons stand under them, rather than squeezing a note to a few words a line. */
+@media (max-width: 480px) {
+  .creative-app .helper-strip { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--sp-1); }
+  .creative-app .helper-actions { grid-column: 2; margin-inline-start: calc(-1 * var(--sp-2)); }
+}
 
 /* Earlier notes lie as a stack of thin sheets under the line, one or two edges showing; "Earlier" fans them out below,
    each sliding out from behind the one above it. */
