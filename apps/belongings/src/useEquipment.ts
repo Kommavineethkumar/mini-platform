@@ -85,10 +85,11 @@ function showing(r: Room, item: string, url: string): Op[] {
   if ((had?.kind === "picture" ? had.url : "") === url) return [];
   return [url ? { op: "set", id, value: { kind: "picture", url } } : { op: "del", id }];
 }
-/** Sends the thing and its picture together. Answers with the thing's new number. */
+/** Sends the thing, and then its picture: when somebody was quicker, neither is changed. Answers with the thing's new number. */
 async function both(r: Room, item: Op, picture: Op[]): Promise<number> {
   let seq = 0;
-  await r.batch([item, ...picture], { onApplied: (i, n) => { if (i === 0) seq = n; } });
+  await r.batch([item], { onApplied: (_, n) => { seq = n; } });
+  if (picture.length) await r.batch(picture);
   return seq;
 }
 /** The thing first: when somebody changed it meanwhile it stays, with its picture. */
@@ -260,12 +261,14 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       await r.batch(ops);
       const [one] = all, words = "asked for someone else to look after";
       if (all.length === 1 && one) did(one.key, one.item, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} things`);
-      return () => run(async (q) => { for (const op of ops) if (q.get(op.id)) await q.remove(op.id); if (all.length === 1 && one) did(one.key, one.item, UNDID); });
+      const put = new Map(ops.map((op) => [op.id, r.get(op.id)?.seq]));
+      // Whoever asked for one of them since asks for themselves.
+      return () => run(async (q) => { for (const [at, seq] of put) if (seq && q.get(at)?.seq === seq) await q.remove(at, { ifSeq: seq }); if (all.length === 1 && one) did(one.key, one.item, UNDID); });
     }),
     endOffer: (row) => run(async (r) => {
       const id = offerKey(row.key), was = r.get(id)?.value;
       if (was) await r.remove(id);
-      return async () => { if (was) await run((q) => q.update(id, was, { ifSeq: q.get(id)?.seq ?? 0 })); };
+      return async () => { if (was) await run((q) => q.update(id, was, { ifSeq: 0 })); };
     }),
     // The thing first: when a teammate was quicker, the ask that they answered is theirs to have cleared away.
     lookAfter: async (row) => {

@@ -186,7 +186,9 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     const thanks = own.filter((x) => x.key.kind === "h");
     const past = f.log.filter((d) => isDay(d) && d <= today);
     const days = [...new Set([...past, ...dones.map((x) => (x.key.day > today ? today : x.key.day))])].sort();
-    const chore = readChore({ ...f, id, log: days, logNotes: {} });
+    // Whole, also when it is tomorrow already where somebody did it: everybody has to mean the same time.
+    const round = [...past, ...dones.map((x) => x.key.day)].sort().pop() ?? "", putOff = f.putOff && round && f.putOff.from === round ? { ...f.putOff, from: days[days.length - 1] ?? null } : f.putOff;
+    const chore = readChore({ ...f, putOff, id, log: days, logNotes: {} });
     if (!chore) return [];
     const history: SharedDone[] = [
       ...dones.map((x) => ({
@@ -195,7 +197,6 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
       })),
       ...past.filter((d) => !dones.some((x) => x.key.day === d)).map((day) => ({ day, mine: false, thanks: [] })),
     ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-    const round = days[days.length - 1] ?? "";
     const turns = own.filter((x) => x.key.kind === "t");
     const line = lineOf(turns.map((x) => ({ ...person(x), since: (x.e.value as TurnValue).since })), dones.map((x) => ({ day: x.key.day, who: x.key.who, with: helpers(x).map((p) => p.id) })), away);
     const back = new Map(line.flatMap((p) => { const t = awayOn(away.get(p.id), today); return t ? [[p.id, t.until] as const] : []; })), here = line.filter((p) => !back.has(p.id));
@@ -275,6 +276,10 @@ export function factsOf(c: Chore): FactsValue {
   const { v, name, every, unit, place, notes, months, putOff, log } = c;
   return { v, name, every, unit, log: log.slice(-PAST_KEPT), ...(place ? { place } : {}), ...(notes ? { notes } : {}), ...(months ? { months } : {}), ...(putOff ? { putOff } : {}) };
 }
+
+const KNOWN: ReadonlySet<string> = new Set(["v", "name", "every", "unit", "place", "notes", "months", "putOff", "log", "gone", "parts"]);
+/** What a newer version wrote there: it stays when this one changes the rest. */
+export const unknownOf = (f: FactsValue): object => Object.fromEntries(Object.entries(f).filter(([k]) => !KNOWN.has(k)));
 
 export function checkRoom(have: number, adding = 1): void {
   if (have + adding > SHARED_MAX) throw problem(`At most ${SHARED_MAX} chores can be shared in one place. Take one off the shared list first.`, "conflict");

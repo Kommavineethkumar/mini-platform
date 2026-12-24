@@ -70,16 +70,15 @@ type Room = CollabRoom<Value, never>;
 /** What is kept beside a subscription, in entries of their own. */
 type Beside = Pick<Row, "past" | "seats">;
 const NOTHING: Beside = { past: [] };
-/** Writes the subscription and what is beside it together. Answers with the subscription's new number. */
+/** Writes the subscription, and then what is beside it: when somebody was quicker, nothing of either is changed. Answers with the subscription's new number. */
 async function write(r: Room, key: string, value: Sub | Wish, ifSeq: number, { past, seats }: Beside): Promise<number> {
-  const ops: CollabOp<Value, never>[] = [{ op: "set", id: key, value, ifSeq }];
+  const { seq } = await r.update(key, value, { ifSeq }), ops: CollabOp<Value, never>[] = [];
   for (const [id, next] of [[pricesKey(key), past.length ? { kind: "prices", past } : null], [seatsKey(key), seats ? { kind: "seats", count: seats } : null]] as [string, Value | null][]) {
     const now = r.get(id);
     if (next ? now && sameValue(now.value, next) : !now) continue;
     ops.push(next ? { op: "set", id, value: next } : { op: "del", id });
   }
-  let seq = 0;
-  await r.batch(ops, { onApplied: (i, n) => { if (i === 0) seq = n; } });
+  if (ops.length) await r.batch(ops);
   return seq;
 }
 
@@ -158,12 +157,15 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     // Someone may have decided about it while its words were being typed: that is no reason to type them again.
     change: (row, told) => {
       const now = room?.get(row.key), on = now?.value.kind === "sub" && sameWords(now.value, row.sub) ? { key: row.key, seq: now.seq, sub: now.value } : row;
-      const next = tell(on.sub, told, today), past = pastAfter(row, told, today);
-      if (past === row.past && told.seats === row.seats) return put({ key: on.key, seq: on.seq, is: on.sub }, next, "changed what it says");
+      // What is kept beside it is as it stands now. Two people who both change the seats: the second one hears of the first.
+      const beside: Beside = (room && rowsOf(room.entries(), today).find((x) => x.key === row.key)) || row, seats = told.seats === row.seats ? beside.seats : told.seats;
+      const next = tell(on.sub, told, today), past = pastAfter({ sub: on.sub, past: beside.past }, told, today);
+      if (seats !== beside.seats && beside.seats !== row.seats) return Promise.reject(why({ collabCode: "collab_conflict" }));
+      if (past === beside.past && seats === beside.seats) return put({ key: on.key, seq: on.seq, is: on.sub }, next, "changed what it says");
       return run(async (r) => {
-        const seq = await write(r, row.key, next, seqOf(r, { key: on.key, seq: on.seq, is: on.sub }), { past, seats: told.seats });
-        did(row.key, next, past === row.past ? "changed how many seats there are" : "changed the price");
-        return () => run(async (q) => { await write(q, row.key, on.sub, seq, row); did(row.key, on.sub, UNDID); });
+        const seq = await write(r, row.key, next, seqOf(r, { key: on.key, seq: on.seq, is: on.sub }), { past, seats });
+        did(row.key, next, past === beside.past ? "changed how many seats there are" : "changed the price");
+        return () => run(async (q) => { await write(q, row.key, on.sub, seq, beside); did(row.key, on.sub, UNDID); });
       });
     },
     keep: (row) => put(seen(row), planned(row, "keep", me), "decided to keep it"),
@@ -201,9 +203,11 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     }),
     question: (row, on) => run(async (r) => {
       const id = questionKey(row.key), was = r.get(id), { question: q } = row;
-      if (on) await r.update(id, { kind: "question", by: { id: me.id, name: me.name }, on: today }, { ifSeq: was?.seq ?? 0 }); else await r.remove(id);
+      if (!on && !was) return async () => {};
+      const seq = on ? (await r.update(id, { kind: "question", by: { id: me.id, name: me.name }, on: today }, { ifSeq: was?.seq ?? 0 })).seq : 0;
+      if (!on && was) await r.remove(id, { ifSeq: was.seq });
       if (on) did(row.key, row.sub, "asked who uses it");
-      return () => run(async (p) => { if (on) await p.remove(id); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }); });
+      return () => run(async (p) => { if (on) await p.remove(id, { ifSeq: seq }); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }, { ifSeq: p.get(id)?.seq ?? 0 }); });
     }),
     // Not told in "What changed": twelve people answering is no news, and whoever decides sees the count on the row.
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),

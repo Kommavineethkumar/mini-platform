@@ -218,6 +218,14 @@ describe("parts", () => {
   });
 });
 
+describe("a teammate where it is tomorrow already", () => {
+  const T = "2026-12-25", tick = entry(partsId(C, "Ben"), { name: "Ben", round: T, parts: ["Floor"] }, "Ben");
+  const both = (today: string) => { const c = readShared([entry(factsId(C), facts({ parts: ["Floor", "Bin"], putOff: { to: "2027-01-05", from: T } }), "Asha"), did("Asha", T), tick], "Ben", today)[0]; if (!c) throw new Error("no chore"); return c; };
+  it("means the same time, so a part ticked and a day put off count on both sides", () => {
+    for (const today of [TODAY, T]) expect(both(today), today).toMatchObject({ round: T, parts: [{ by: [{ id: "Ben" }] }, { by: [] }], row: { due: "2027-01-05" } });
+  });
+});
+
 describe("thanks", () => {
   const thanked = (who: string, day: string) => entry(thanksId(C, day, who), { name: who }, who);
   it("is offered for the newest time someone else did it, once, for a week", () => {

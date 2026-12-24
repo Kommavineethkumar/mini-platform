@@ -25,7 +25,7 @@ import { LIST, show } from "./told";
 import { useWide } from "./useChores";
 import type { Shared } from "./useShared";
 
-type Open = { kind: "add" } | { kind: "ideas" } | { kind: "edit"; id: string } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "remind" };
+type Open = { kind: "add" } | { kind: "ideas" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "remind" };
 
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
@@ -75,7 +75,8 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     hold(row.id);
     const c = find(row.id);
     if (!c || what === "pause" || what === "share") return;
-    if (what === "done-on" || what === "put-off" || what === "edit" || what === "ask-hand" || what === "note") { setDialog({ kind: what, id: row.id }); return; }
+    if (what === "edit") { setDialog({ kind: what, id: row.id, was: c }); return; }
+    if (what === "done-on" || what === "put-off" || what === "ask-hand" || what === "note") { setDialog({ kind: what, id: row.id }); return; }
     void attempt(async () => {
       if (what === "help") { say(helping(c), undefined, await shared.help(c, true)); return; }
       if (what === "delete") {
@@ -91,6 +92,10 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   }
   /** Runs a dialog's change, then closes it; a problem stays in the dialog. */
   const save = async (text: string, work: Promise<() => Promise<void>>) => { const back = await work; setDialog(null); say(text, undefined, back); };
+  /** Refused because somebody changed the same: what was typed stays, and the next time it goes over what is there now. */
+  const edit = async (was: SharedChore, changed: Parameters<Shared["edit"]>[1]) => {
+    try { return await shared.edit(was, changed); } catch (e) { const id = was.chore.id, now = find(id); if (now) setDialog({ kind: "edit", id, was: now }); throw e; }
+  };
   async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, `Everyone in ${shared.place} sees it.`, r.back); }
   async function addIdeas(ideas: Idea[]) {
     const r = await shared.addMany(ideas);
@@ -114,7 +119,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team onClose={shut} onSave={async (next) => { await setReminder(next); shut(); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : dialog.kind === "gone" ? <DeletedDialog title="Taken off the shared list" load={async () => shared.gone.map((g) => ({ id: g.id, name: g.name, when: `taken off ${doneWhen(g.on, today)}` }))} onRestore={shared.bringBack} onClose={shut} />
     : !at ? null
-    : dialog.kind === "edit" ? <ChoreForm row={at.row} parts={at.parts.map((p) => p.name).join("\n")} sub={`Changes it for everyone in ${shared.place}.`} places={places} today={today} onSave={(v, changed) => save(`Saved: ${v.name.trim()}`, shared.edit(at, changed))} onClose={shut} />
+    : dialog.kind === "edit" ? <ChoreForm row={at.row} parts={at.parts.map((p) => p.name).join("\n")} sub={`Changes it for everyone in ${shared.place}.`} places={places} today={today} onSave={(v, changed) => save(`Saved: ${v.name.trim()}`, edit(dialog.was, changed))} onClose={shut} />
     : dialog.kind === "done-on" ? <EntryDialog name={at.chore.name} today={today} onSave={(day, note) => save(`Marked done: ${at.chore.name}`, shared.done(at, day, note))} onClose={shut} />
     : dialog.kind === "put-off" ? <PutOffDialog row={at.row} today={today} onSave={(to) => save(`Put off for everyone: ${at.chore.name}`, shared.putOff(at, { to }))} onClose={shut} />
     : dialog.kind === "ask-hand" ? <HandDialog name={at.chore.name} place={shared.place} onSave={(note) => save(`You asked for a hand: ${at.chore.name}`, shared.askForHand(at, note))} onClose={shut} />
