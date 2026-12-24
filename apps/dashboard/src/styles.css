@@ -275,6 +275,13 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .g-back-s { flex: none; font-size: var(--fs-sm); }
 .g-back-s::before { content: "· "; }
 .w[data-size="m"] .g-back-s { display: none; }
+/* The greeting stands in one row from 600px on (gridctl.ts ONE_LINE_W), so its line never wraps there: the date and the place give way. */
+@container (min-width: 560px) and (max-width: 900px) {
+  .w[data-size="xl"] .g-top { flex-wrap: nowrap; }
+  .w[data-size="xl"] .g-hello { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .w[data-size="xl"] .g-date { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .w[data-size="xl"] .g-back-s { display: none; }
+}
 
 /* ---- Pin to Dashboard (ui/PinTiles.tsx): what other apps sent here. A list row keeps its depth, a box its line. */
 .pin-li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-05) 0 var(--sp-05) calc(var(--depth, 0) * var(--sp-5)); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; }
