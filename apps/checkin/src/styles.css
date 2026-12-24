@@ -22,6 +22,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   border-bottom: 1px solid var(--hair);
 }
 .composer-foot { justify-content: space-between; }
+/* The word count and the key hint sit on the button's middle, not on its bottom edge. */
+.composer-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
 
 .entry {
   border: 0;
