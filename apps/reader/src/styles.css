@@ -252,7 +252,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
   .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
-  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
+  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
   .reader:has(.side) .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
 }
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
@@ -522,7 +522,9 @@ button.reader-at:hover { background: var(--hover); }
 .reader-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-where { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .readers .note-status { margin: 0; }
-.news-bar { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); margin: 0; padding: var(--sp-1) 0; background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
+/* One row for both, so that nothing below it moves when "Show 2 new" comes and goes. */
+.news-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-1) 0; }
+.news-bar[data-new] { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
 .note-new { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .note-new::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: var(--r-pill); background: var(--accent); vertical-align: 1px; }
 
