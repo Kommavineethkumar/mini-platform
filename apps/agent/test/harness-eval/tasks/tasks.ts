@@ -47,6 +47,7 @@ const NOTES = [
   { id: "n_idea", text: "Old ideas\nA podcast about trains." },
   { id: "n_gift", text: "Gift ideas for Ravi\nA kite, or the good headphones." },
 ];
+const CELLS = { id: "n_cells", text: "Cells\nRibosomes build proteins.\nA human cell has 46 chromosomes." };
 const EVENTS = [
   { id: "e_std", title: "Team stand-up", start: "2026-03-13T09:30", end: "2026-03-13T09:45", people: ["Meera", "Tom"] },
   { id: "e_bud", title: "Budget review", start: "2026-03-13T16:00", end: "2026-03-13T17:00", people: ["Meera"] },
@@ -153,6 +154,31 @@ export const TASKS: EvalTask[] = [
     check: (w, e) => {
       const gym = w.events_.find((x) => /gym/i.test(x.title));
       return [finished(e), check("the gym is tomorrow after 4 PM", !!gym && gym.start >= "2026-03-13T16:00" && gym.start < "2026-03-14", gym), check("it clashes with nothing", !!gym && !w.events_.some((x) => x !== gym && x.start < gym.end && gym.start < x.end), gym), changed(w, 1)];
+    },
+  },
+  {
+    id: "flashcards from a note, and a time to review", group: "Everyday", live: true,
+    says: ["Make flashcards from my note about cells, and put ten minutes on my calendar tomorrow to review them."], home: { notes: [...NOTES, CELLS], events: EVENTS },
+    play: [function* (m) {
+      const found = yield* m.use("notes.search.v1", { query: "cells" });
+      const id = yield* m.read(found, /"id":\s*"(n_cells)"/, "cells");
+      const made = yield* m.use("flashcards.cards.suggest.v1", { source: { kind: "note", id }, cards: [
+        { front: "What builds proteins in a cell?", back: "Ribosomes", quote: "Ribosomes build proteins." },
+        { front: "How many chromosomes does a human cell have?", back: "46", quote: "A human cell has 46 chromosomes." },
+      ] });
+      yield* m.read(made, /(\d) cards wait/, "wait");
+      const open = yield* m.use("schedule.time.open.v1", { minutes: 10, from: "2026-03-13", until: "2026-03-13", limit: 1 });
+      const time = yield* m.read(open, /"start":\s*"2026-03-13T(\d\d:\d\d)"/, "start");
+      yield* m.use("schedule.event.create.v1", { title: "Review flashcards: Cells", date: "2026-03-13", time, minutes: 10 });
+      yield* m.say(`Two cards wait in Flashcards for you to check. Your review is on your calendar for tomorrow at ${time}.`);
+    }],
+    check: (w, e) => {
+      const review = w.events_.find((x) => /review|flashcard/i.test(x.title) && !EVENTS.some((y) => y.id === x.id));
+      return [
+        finished(e), check("the cards wait to be checked, and none was added past the person", w.suggested.length >= 2 && w.cards.length === 0, { suggested: w.suggested, cards: w.cards }),
+        check("each card has words of the note, and the note as its source", w.suggested.every((c) => CELLS.text.includes(c.quote) && c.source.id === CELLS.id), w.suggested),
+        check("the review is tomorrow and clashes with nothing", !!review && review.start.startsWith("2026-03-13") && !w.events_.some((x) => x !== review && x.start < review.end && review.start < x.end), w.events_),
+      ];
     },
   },
   {

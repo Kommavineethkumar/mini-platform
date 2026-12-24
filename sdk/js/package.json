@@ -97,6 +97,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./quoteCheck": {
+      "types": "./src/quoteCheck.ts",
+      "default": "./src/quoteCheck.ts"
+    },
     "./cite": {
       "types": "./src/cite.ts",
       "default": "./src/cite.ts"

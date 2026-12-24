@@ -5,7 +5,7 @@ import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
   addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
-  findCards, learnMore, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
+  findCards, learnMore, loadAhead, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { capital, counted, dateText } from "./days";
@@ -15,6 +15,9 @@ import { keptList } from "./kept";
 import { cardsFromNote, deckNameFrom, type NoteCards } from "./noteCards";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
+import { askedSource, sourceKey, type SourceRef } from "./source";
+import type { Waiting } from "./suggest";
+import { dismiss, keep, type KeptAnswer, look, type Look, type SourceState, sourcesOf, suggest, type Suggested, takeBack, waiting } from "./suggestRun";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
 import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
 
@@ -25,15 +28,23 @@ const IDS_MAX = 2 * ADD_MAX;
 
 interface DeckName { id: string; name: string }
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
-export interface FoundCard { id: string; deck: string; deckName: string; front: string; back: string; paused: boolean; comesBack: string }
+export interface FoundCard { id: string; deck: string; deckName: string; front: string; back: string; paused: boolean; comesBack: string; source?: SourceRef }
 
 export type Actions = {
   "flashcards.decks.list.v1": { input: Record<string, never>; output: { decks: DeckRow[]; /** The deck used last. */ latest: string | null; ready: number; next: string | null; changesAt: number } };
   "flashcards.due.v1": { input: { deck?: string }; output: { ready: number; decks: (DeckName & { ready: number })[]; next: string | null; text: string } };
   "flashcards.answered.v1": { input: Record<string, never>; output: { days: { date: string; answers: number; decks: (DeckName & { answers: number })[] }[] } };
-  "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number }; output: { cards: FoundCard[]; total: number } };
+  "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number; source?: Partial<SourceRef> }; output: { cards: FoundCard[]; total: number } };
   "flashcards.cards.read.v1": { input: { text: string; title?: string }; output: NoteCards & { deck: string } };
   "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
+  "flashcards.cards.suggest.v1": { input: { source: Partial<SourceRef>; deck?: string; cards: (Pair & { quote: string; page?: number; replaces?: { deck: string; card: string } })[] }; output: Suggested };
+  "flashcards.suggested.list.v1": { input: Record<string, never>; output: { waiting: Waiting[] } };
+  "flashcards.suggested.get.v1": { input: { id: string }; output: Look };
+  "flashcards.suggested.keep.v1": { input: { id: string; deck?: string; items: { n: number; front?: string; back?: string }[] }; output: KeptAnswer };
+  "flashcards.suggested.dismiss.v1": { input: { id: string }; output: { id: string } };
+  "flashcards.suggested.undo.v1": { input: { id: string }; output: { id: string; stayed: number } };
+  "flashcards.sources.check.v1": { input: { deck: string }; output: { sources: SourceState[] } };
+  "flashcards.review.days.v1": { input: { deck?: string; days?: number }; output: { days: { date: string; cards: number; minutes: number }[] } };
   "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean }; output: { card: Card } };
   "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[] } };
   "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean } };
@@ -154,12 +165,13 @@ export default defineWorker<Actions>({
   async "flashcards.cards.search.v1"(input, ctx) {
     const t = now();
     const limit = Math.min(FIND_MAX, Math.max(1, Math.round(Number(input.limit)) || 20));
-    const cards: FoundCard[] = [];
+    const cards: FoundCard[] = [], source = input.source === undefined ? null : askedSource(input.source), key = source && sourceKey(source);
+    if (input.source !== undefined && !key) throw new Refusal("Name the source as a note by its id, a web page by its url, or a PDF by its path.");
     let total = 0;
     for (const d of (await decksOf(ctx, input.deck)).sort(byName)) {
-      const found = findCards(allCards(await readBook(ctx, d.id)), text(input.query));
+      const all = allCards(await readBook(ctx, d.id)), found = findCards(key ? all.filter((c) => c.source && sourceKey(c.source) === key) : all, text(input.query));
       total += found.length;
-      for (const c of found.slice(0, limit - cards.length)) cards.push({ id: c.id, deck: d.id, deckName: d.name, front: c.front, back: c.back, paused: !!c.paused, comesBack: comesBack(c.plan, t) });
+      for (const c of found.slice(0, limit - cards.length)) cards.push({ id: c.id, deck: d.id, deckName: d.name, front: c.front, back: c.back, paused: !!c.paused, comesBack: comesBack(c.plan, t), ...(c.source ? { source: c.source } : {}) });
     }
     return { cards, total };
   },
@@ -181,6 +193,20 @@ export default defineWorker<Actions>({
     });
     const undo: Undo = { action: "flashcards.cards.delete.v1", input: { deck: deck.id, cards: done.ids, ...(create ? { emptyDeckToo: true } : {}) }, title: `Take ${counted(done.ids.length, "card")} back out of ${deck.name}` };
     return { deck: { ...named(deck), created: create }, added: done.ids.length, skipped: done.skipped, ...(done.ids.length ? { undo } : {}) };
+  },
+
+  async "flashcards.cards.suggest.v1"(input, ctx) { return suggest(ctx, input ?? {}); },
+  async "flashcards.suggested.list.v1"(_input, ctx) { return { waiting: await waiting(ctx) }; },
+  async "flashcards.suggested.get.v1"(input, ctx) { return look(ctx, input?.id); },
+  /** What becomes a card is the person's to say. */
+  async "flashcards.suggested.keep.v1"(input, ctx) { onlyThePerson(ctx); return keep(ctx, input ?? {}); },
+  async "flashcards.suggested.dismiss.v1"(input, ctx) { return dismiss(ctx, input?.id); },
+  async "flashcards.suggested.undo.v1"(input, ctx) { onlyThePerson(ctx); return takeBack(ctx, input?.id); },
+  async "flashcards.sources.check.v1"(input, ctx) { return { sources: await sourcesOf(ctx, (await deckOf(ctx, input?.deck)).id) }; },
+
+  async "flashcards.review.days.v1"(input, ctx) {
+    const n = Math.min(14, Math.max(1, Math.round(Number(input?.days)) || 7));
+    return { days: loadAhead(await decksOf(ctx, input?.deck), now(), perDay(ctx.settings), n).map(({ day, ...d }) => ({ date: dateText(day), ...d })) };
   },
 
   async "flashcards.cards.update.v1"(input, ctx) {

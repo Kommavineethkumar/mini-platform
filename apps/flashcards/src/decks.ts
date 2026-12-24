@@ -6,6 +6,7 @@
 // A side of a card holds at most TEXT_MAX characters, so a full chunk of the longest cards stays well under the 1 MB of a value.
 import { counted, dayOf, grouped, inMinutes, nextMidnight, onDay } from "./days";
 import { type At, cleanPlan, isReady, learnReady, MINUTE, NEW_PLAN, type Plan } from "./schedule";
+import { keptSource, type SourceRef } from "./source";
 import { cleanMark, cleanTeam, type Mark, type News, putBack, takenOut, type TeamLink, touched } from "./team";
 
 export const TEXT_MAX = 1000;
@@ -20,8 +21,9 @@ export const MORE_NEW = 10;
 /** The deck a card goes to when there is none yet and none was named. */
 export const FIRST_DECK = "My cards";
 
-/** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). */
-export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark }
+/** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). `source`: where it came from, with the words
+ *  it is from (source.ts), and `made`, what it said then. */
+export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark; source?: SourceRef; made?: string }
 /** A card as its deck is read. `news`: what somebody else did to it since the person last looked. */
 export interface CardRow extends Card { news?: keyof News }
 export interface Pair { front: string; back: string }
@@ -143,8 +145,8 @@ export function cleanCards(v: unknown): Card[] {
   const list = isObj(v) && Array.isArray(v.cards) ? v.cards : [];
   return list.flatMap((c: unknown) => {
     if (!isObj(c) || typeof c.id !== "string") return [];
-    const front = tidy(c.front), back = tidy(c.back), shared = cleanMark(c.shared);
-    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan), ...(shared ? { shared } : {}) }] : [];
+    const front = tidy(c.front), back = tidy(c.back), shared = cleanMark(c.shared), source = keptSource(c.source);
+    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan), ...(shared ? { shared } : {}), ...(source ? { source, ...(typeof c.made === "string" ? { made: c.made } : {}) } : {}) }] : [];
   });
 }
 
@@ -319,6 +321,30 @@ export function nextUp(decks: readonly Deck[], now: At, limit: number): Next | n
     if (fresh > 0) on(now.day + 1, fresh);
   }
   return count ? { count, when: onDay(first, now.day) } : null;
+}
+
+export interface DayLoad { day: number; cards: number; minutes: number }
+/** Looks at a card take about this long, a new one twice. */
+const SECONDS_A_LOOK = 20;
+/**
+ * How many cards a person has to look at on each of the next `days` days, today first, and about how long it takes. New cards are
+ * counted on the days they will be shown, and once more the day after, when most of them come back. What a review moves further
+ * on is not known yet, so the days after tomorrow are a good guess and no more.
+ */
+export function loadAhead(decks: readonly Deck[], now: At, limit: number, days: number): DayLoad[] {
+  const looks = Array.from({ length: days + 1 }, () => ({ cards: 0, looks: 0 }));
+  const add = (i: number, n: number, each = 1) => { const at = looks[i]; if (at && n > 0) { at.cards += n; at.looks += n * each; } };
+  for (const d of decks) {
+    let left = d.fresh;
+    for (let i = 0; i < days; i++) {
+      const fresh = i === 0 ? newLeft(d, now, limit) : Math.min(left, newADay(d, { ...now, day: now.day + i }, limit));
+      left -= fresh;
+      add(i, fresh, 2); add(i + 1, fresh);
+    }
+    add(0, d.learn.length);
+    for (const day in d.days) if (+day < now.day + days) add(Math.max(0, +day - now.day), d.days[day] ?? 0);
+  }
+  return looks.slice(0, days).map((l, i) => ({ day: now.day + i, cards: l.cards, minutes: l.cards ? Math.max(5, Math.ceil((l.looks * SECONDS_A_LOOK) / 300) * 5) : 0 }));
 }
 
 /** "3 cards tomorrow", "1 card in 8 min". */

@@ -51,6 +51,18 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .news { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .news > p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
+/* Cards made from a source, before they are kept: the question beside its box, and what it is from under the answer. */
+.waiting { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); }
+.suggestions > li + li { border-top: var(--bw) solid var(--hair-0); }
+.suggested { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-3) 0; }
+.suggested .mini-check { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.suggested .says { grid-column: 1 / -1; display: grid; gap: var(--sp-1); padding-inline-start: calc(16px + var(--sp-2)); overflow-wrap: anywhere; }
+.suggested .says > p { font-size: var(--fs-sm); }
+.suggested[data-off] .says > .words { color: var(--muted); }
+.suggested blockquote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); font-size: var(--fs-sm); color: var(--muted); }
+.warn { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
+.times { display: grid; gap: var(--sp-3); }
+
 /* Adding */
 .form { display: flex; flex-direction: column; gap: var(--sp-4); }
 .deck-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); }

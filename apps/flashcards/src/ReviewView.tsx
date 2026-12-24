@@ -2,7 +2,7 @@ import { Button, Empty, ErrorNote, IconButton, Kbd, Skeleton, useDelayed, useLis
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
-import { call, words } from "./api";
+import { call, openSource, words } from "./api";
 import { AskCheck, CheckLine, sharedCard } from "./CheckView";
 import { isAsked } from "./checks";
 import { counted } from "./days";
@@ -11,6 +11,7 @@ import { EditCard } from "./dialogs";
 import { CountDone, Counted, useChanged, useSettled } from "./motion";
 import { More, useEscape, Words } from "./parts";
 import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./schedule";
+import { kindWord } from "./source";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
 import { LeaveWay, WayList } from "./WaysView";
@@ -199,6 +200,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         <div class="side" id="card-front" data-size={sizeOf(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
         {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && card.source && <Button kind="ghost" size="sm" onClick={() => card.source && openSource(card.source, tell)}>{`See it in the ${kindWord(card.source)}`}</Button>}
         {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
         {shown && (left.length > 0 || mayLeave) && (
           <div class="ways-in">

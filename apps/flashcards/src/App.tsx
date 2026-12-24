@@ -18,6 +18,10 @@ import { RoundView } from "./RoundView";
 import { OwnRounds, OwnRoundView } from "./OwnRound";
 import { newTag } from "./teamRoom";
 import { RoundPlans } from "./RoundPlans";
+import { reviewAsked } from "./study";
+import type { Waiting } from "./suggest";
+import { SuggestView } from "./SuggestView";
+import { SetTime, useNear } from "./TimeView";
 import { deckOfOwn, deckOfRound, ownKey, questions, roundKey } from "./round";
 import { LiveRounds, SharedDecks } from "./TeamView";
 import { Follow, useTeamDecks } from "./useTeamDecks";
@@ -28,7 +32,10 @@ export type Tell = (text: string, undo?: () => Promise<unknown>) => void;
 
 type Page =
   | { at: "decks" }
-  | { at: "deck"; id: string }
+  /** `kept`: cards made from a source were just added to it. */
+  | { at: "deck"; id: string; kept?: boolean }
+  /** Cards made from a source, to be checked before they are kept. `from`: the deck to go back to. */
+  | { at: "check"; id: string; from?: string }
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
   | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
   /** A live round of the shared deck `id`. */
@@ -56,6 +63,9 @@ export function App() {
   const draft = useRef<Draft>(EMPTY_DRAFT);
   /** Handed over by another app. It waits here for the decks to be read, and for an answer when a card is half written. */
   const [sent, setSent] = useState<Sent | null>(null);
+  /** Cards that wait to be checked, by their source. */
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  const near = useNear(), [settingTime, setSettingTime] = useState(false);
   const asked = useRef(0);
   const workspace = useRef(mini.context?.workspace);
 
@@ -65,6 +75,8 @@ export function App() {
       const next = await call("flashcards.decks.list.v1", {});
       if (mine !== asked.current) return;
       setLibrary(next); setStamp((n) => n + 1); setError("");
+      const made = await call("flashcards.suggested.list.v1", {}).catch(() => null);
+      if (made && mine === asked.current) setWaiting(made.waiting);
     } catch (e) { if (mine === asked.current) setError(words(e)); }
   }, []);
 
@@ -93,14 +105,14 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), 120); };
     const offs = [
-      mini.on("storage.changed", (e) => { if (typeof e.key === "string" && e.key.startsWith("deck:")) soon(); }),
+      mini.on("storage.changed", (e) => { if (typeof e.key === "string" && /^(?:deck|suggest):/.test(e.key)) soon(); }),
       mini.on("events.lagged", soon),
       mini.on("context", (c) => {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
         draft.current = EMPTY_DRAFT;
-        setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); go({ at: "decks" }); void refresh();
+        setLibrary(null); setWaiting([]); setLastDeck(null); setToasts([]); setSent(null); go({ at: "decks" }); void refresh();
       }),
       mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("settings", (s) => { setLimit(perDay(s)); soon(); }),
@@ -108,6 +120,9 @@ export function App() {
         const given = readSent(params);
         // A pane that was drawn again is told what it was opened with once more: that text has been here already.
         if (given) { if (!handoff?.resume) setSent(given); }
+        else if (typeof params.check === "string") go({ at: "check", id: params.check });
+        // A time to review that was pressed in Schedule.
+        else if (reviewAsked(params.task)) review(reviewAsked(params.task)?.deck);
         else if (params.review === true) review(typeof params.deck === "string" ? params.deck : undefined);
         else if (typeof params.deck === "string") go({ at: "deck", id: params.deck });
       }),
@@ -224,11 +239,16 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onSample={addSample} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}
+          waiting={waiting} onCheck={(id) => go({ at: "check", id })} onTime={near.plan && library?.decks.length ? () => setSettingTime(true) : undefined}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onOwn={startOwn} onTake={(r) => toOwn(r.id, r.name, page.id)} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })} />
+          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onOwn={startOwn} onTake={(r) => toOwn(r.id, r.name, page.id)} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })}
+          waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} />
+      )}
+      {page.at === "check" && (
+        <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}
@@ -251,6 +271,7 @@ export function App() {
       </div>
       {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
+      {settingTime && <SetTime ready={library?.ready ?? 0} near={near} tell={tell} onReview={() => { setSettingTime(false); review(); }} onSet={() => {}} onClose={() => setSettingTime(false)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));
         setAskingLimit(false);

@@ -1,8 +1,8 @@
 {
-  "passed": 35,
-  "modelCalls": 261,
-  "toolCalls": 208,
-  "usd": 2.2982,
+  "passed": 36,
+  "modelCalls": 269,
+  "toolCalls": 215,
+  "usd": 2.3553,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -27,6 +27,12 @@
       "modelCalls": 5,
       "toolCalls": 4,
       "usd": 0.0386
+    },
+    "flashcards from a note, and a time to review": {
+      "passed": true,
+      "modelCalls": 8,
+      "toolCalls": 7,
+      "usd": 0.0571
     },
     "write it down, then correct it": {
       "passed": true,

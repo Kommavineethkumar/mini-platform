@@ -394,7 +394,7 @@ describe("asking the Agent", () => {
   });
   it("opens the Agent with the question filled in, and says when it could not", async () => {
     await open(); await press(ASK);
-    expect(h.sent).toEqual([{ intent: "ask.agent", data: { prompt: expect.stringContaining("Read my notes about …") } }]);
+    expect(h.sent).toEqual([{ intent: "ask.agent", data: { prompt: expect.stringContaining("Read my note about …") } }]);
     h.reply = { ok: false, status: "denied", error: { message: "Mini did not allow it." } }; await press(ASK);
     expect(text()).toContain("Mini did not allow it.");
   });

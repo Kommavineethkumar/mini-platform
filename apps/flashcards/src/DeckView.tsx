@@ -1,8 +1,8 @@
 import { Button, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
-import { AskAgent } from "./AskAgent";
-import { call, words } from "./api";
+import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
+import { call, openSource, words } from "./api";
 import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView";
 import { isAsked } from "./checks";
 import { capital, counted, dayOf } from "./days";
@@ -18,6 +18,11 @@ import { OwnRounds, OwnUntil } from "./OwnRound";
 import { PlanRound, RoundPlans } from "./RoundPlans";
 import { moveRows, useRowStops } from "./rowStops";
 import { comesBack } from "./schedule";
+import { kindWord, sourceTitle } from "./source";
+import type { SourceState } from "./suggestRun";
+import type { Waiting } from "./suggest";
+import { WaitingLine } from "./SuggestView";
+import { plannedWords, SetTime, useNear, usePlanned } from "./TimeView";
 import { LiveRounds, SharedNote, ShareDeck, StopSharing } from "./TeamView";
 import type { TeamDecks } from "./useTeamDecks";
 import { Together, type Way } from "./TogetherView";
@@ -25,7 +30,7 @@ import { useWays } from "./useWays";
 import { AnswerCards, WantedLine } from "./WantedView";
 import { LeaveWay } from "./WaysView";
 
-type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" } | null;
+type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" | "time" } | null;
 /** From this many cards on, a deck has a search box. */
 const SEARCH_FROM = 8;
 
@@ -33,8 +38,9 @@ const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined
 const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport }: {
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept }: {
   id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
+  /** Cards for this deck that wait to be checked. */ waiting: readonly Waiting[]; onCheck: (id: string) => void; /** Cards were just made from a source: a time to review them is offered. */ justKept?: boolean;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
   const [error, setError] = useState("");
@@ -55,6 +61,16 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     call("flashcards.deck.get.v1", { deck: id }).then((d) => { if (live) { setData(d); setError(""); } }, (e: unknown) => { if (live) { setData(null); setError(words(e)); } });
     return () => { live = false; };
   }, [id, stamp]);
+
+  // A note a card is from is read again when the deck opens: what it no longer says is worth a look.
+  const [sources, setSources] = useState<SourceState[]>([]), fromNotes = !!data?.cards.some((c) => c.source?.kind === "note" && c.source.quote);
+  useEffect(() => {
+    if (!fromNotes) { setSources([]); return; }
+    let live = true;
+    call("flashcards.sources.check.v1", { deck: id }).then((r) => { if (live) setSources(r.sources); }, () => {});
+    return () => { live = false; };
+  }, [id, stamp, fromNotes]);
+  const near = useNear(), [times, setTimes] = useState(0), planned = usePlanned(near, id, times);
 
   const standing = data ? team?.of(data.deck) : undefined, news = useNews(id, data?.cards, standing);
   const asked = useAsked(data?.deck.team && { id: data.deck.team.id, name: data.deck.name }, data?.cards, ways, team, !standing || standing.behind);
@@ -124,6 +140,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   ];
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
 
+  // One line at a time: cards that wait come before a note that changed.
+  const changed = waiting.length ? undefined : sources.find((s) => s.stale?.length), stale = changed?.stale?.length ?? 0;
   const needed = <WantedLine wanted={wanted} me={ways?.me ?? ""} mayWrite={!!ways?.mayWrite} onOpen={() => setOpen({ kind: "answer" })} />;
 
   return (
@@ -134,12 +152,14 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
+          ...(inUse && near.plan ? [{ label: "Set a time to review", icon: "clock" as const, onSelect: () => setOpen({ kind: "time" }) }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
           ...withTeam.map((m, i) => (i ? m : { ...m, apart: true })),
           { label: "Delete deck", icon: "trash", danger: true, onSelect: removeDeck },
         ]} />
       </Top>
       <SharedNote deck={deck} team={team} />
+      <WaitingLine waiting={waiting} onCheck={onCheck} />
       {team && deck.team?.place === team.key && <LiveRounds team={team} only={deck.team.id} onJoin={onJoin} />}
       {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="today" tell={tell} onStart={() => (mayStart ? () => run(() => onRound(deck)) : undefined)} />}
       {team && deck.team?.place === team.key && <OwnRounds team={team} only={deck.team.id} tell={tell} onOpen={onTake} onChange={() => setOpen({ kind: "own" })} />}
@@ -151,7 +171,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           <section class="due-now" aria-label="Ready to review">
             <div>
               <p class="due-title">{deck.ready ? "Ready to review" : "Nothing to review now"}</p>
-              <p class="muted">{[deck.next ? `${deck.ready ? "After that, " : "Next: "}${deck.next}.` : "", !deck.ready && deck.newWaiting ? `${counted(deck.newWaiting, "new card")} left to begin.` : ""].filter(Boolean).join(" ")}</p>
+              <p class="muted">{[deck.next ? `${deck.ready ? "After that, " : "Next: "}${deck.next}.` : "", planned ? `Time to review set for ${plannedWords(planned)}.` : "", !deck.ready && deck.newWaiting ? `${counted(deck.newWaiting, "new card")} left to begin.` : ""].filter(Boolean).join(" ")}</p>
             </div>
             {deck.ready > 0 ? <Button kind="primary" size="lg" onClick={onReview}>{`Review ${counted(deck.ready, "card")}`}</Button>
               : deck.newWaiting > 0 ? <Button size="lg" onClick={more}>{`Learn ${Math.min(MORE_NEW, deck.newWaiting)} more now`}</Button>
@@ -159,6 +179,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           </section>
           {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="later" tell={tell} />}
           {team && deck.team?.place === team.key && <KnowByLine deck={deck} team={team} limit={limit} tell={tell} refresh={refresh} onChange={() => setOpen({ kind: "by" })} />}
+          {justKept && near.plan && !planned && !waiting.length && <div class="news"><p>Do you want a time to review these cards?</p><Button size="sm" onClick={() => setOpen({ kind: "time" })}>Set a time</Button></div>}
+          {changed && <div class="news"><p role="status"><Words>{`“${sourceTitle(changed.source)}”`}</Words>{` changed. ${counted(stale, "card")} may be out of date.`}</p><Button size="sm" onClick={() => askAgent(updatePrompt(sourceTitle(changed.source), deck.name), tell)}>Ask the Agent to update</Button></div>}
           {news && <NewsLine news={news} all={cards.length} only={only === "news"} onOnly={(on) => setPart(on ? "news" : null)} />}
           {needed}
           <AskedLine asked={asked} me={ways?.me ?? ""} all={cards.length} only={only === "asked"} onOnly={(on) => setPart(on ? "asked" : null)} />
@@ -177,6 +199,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
                   onClick={() => setOpen({ kind: open && ways?.mayWrite ? "check" : "edit", card: c })}
                   actions={<span data-col="menu"><More label={`More for ${c.front}`} items={[
                     { label: "Edit card", icon: "edit", onSelect: () => setOpen({ kind: "edit", card: c }) },
+                    ...(c.source ? [{ label: `See it in the ${kindWord(c.source)}`, icon: "link" as const, onSelect: () => c.source && openSource(c.source, tell) }] : []),
                     ...(ways?.mayWrite && c.shared ? [{ label: "A way to remember it", icon: "chat" as const, onSelect: () => setOpen({ kind: "way", card: c }) }, ...(open ? [] : [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setOpen({ kind: "ask", card: c }) }])] : []),
                     { label: c.paused ? "Show again" : "Pause card", icon: c.paused ? "play" : "pause", onSelect: () => pause(c) },
                     ...(others.length && !deck.team ? [{ label: "Move to another deck", icon: "move" as const, onSelect: () => setOpen({ kind: "move", card: c }) }] : []),
@@ -214,6 +237,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         if (r.before !== name) tell(`Renamed to ${r.deck.name}.`, () => call("flashcards.deck.rename.v1", { deck: id, name: r.before }));
         await refresh();
       }} />}
+      {open?.kind === "time" && <SetTime deck={{ id, name: deck.name }} ready={deck.ready} near={near} tell={tell} onReview={onReview} onSet={() => setTimes((n) => n + 1)} onClose={() => setOpen(null)} />}
       {open?.kind === "answer" && ways && <AnswerCards deck={id} wanted={wanted} ways={ways} tell={tell} refresh={refresh} onClose={() => setOpen(null)} />}
       {open?.kind === "together" && <Together name={deck.name} ways={together} onClose={() => setOpen(null)} />}
       {open?.kind === "plan" && team && deck.team && <PlanRound team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}

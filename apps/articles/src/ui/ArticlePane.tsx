@@ -13,6 +13,7 @@ import { FindBar, useFinding } from "./FindBar";
 import { ListenBar, ListenLight } from "./ListenBar";
 import { canListen, Listener, passagesOf, useListening } from "./listening";
 import { makeAppFrom } from "./makeAppFrom";
+import { askForCards, MAKE_CARDS_LABEL, makeCardsFrom } from "./makeCards";
 import { Sun } from "./marks";
 import { MoreMenu, MoreRows } from "./Menu";
 import { growTitle, type From } from "./motion";
@@ -176,6 +177,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const bare = got?.short === "bare";
   useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);
   const copy = async () => { try { await navigator.clipboard.writeText(url); store.toast({ text: "Link copied." }); } catch { store.toast({ text: "Could not copy the link.", kind: "danger", icon: "warn" }); } };
+  const cards = useMemo(() => (got && !got.short ? makeCardsFrom(url, name, got.blocks) : null), [got, name, url]);
   const makesApp = useMakeApp(), seed = useMemo(() => (makesApp && got ? makeAppFrom(reading, name, got.blocks) : null), [makesApp, got, name]);
   const makeApp = () => {
     const failed = (e: unknown) => store.failed("Could not make an app from this article.", e);
@@ -200,8 +202,9 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
           {marked > 0 && <MenuItem icon="edit" sub={String(marked)} onClick={() => { close(); onHighlights(); }}>Highlights</MenuItem>}
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
-          <MoreRows long={makesApp && [tight, post, canListen(), post && site, true, marked > 0, true, savedHere, true, true, true].filter(Boolean).length > MENU_MOST}>
+          <MoreRows long={[tight, post, canListen(), post && site, true, marked > 0, true, true, savedHere, makesApp, true, true].filter(Boolean).length > MENU_MOST}>
             {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
+            <MenuItem icon="layers" disabled={!cards} onClick={() => { close(); if (cards) void askForCards(store, cards); }}>{MAKE_CARDS_LABEL}</MenuItem>
             {makesApp && <MenuItem icon="puzzle" disabled={!seed} onClick={() => { close(); makeApp(); }}>{MAKE_APP_LABEL}</MenuItem>}
           </MoreRows>
           <MenuSep />
