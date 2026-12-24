@@ -441,6 +441,12 @@ export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: s
  */
 export interface RanCommand { command: string; cwd?: string; session?: string }
 
+/**
+ * The app that handed this over and what it can take back: "Use as commit message" sends the answer there on the person's press
+ * (core/commitMessage.ts). `ref` is the app's own word for what it was about and goes back as it came. Not part of the prompt.
+ */
+export interface ReplyTo { app: string; intent: string; ref?: string }
+
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
   kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc" | "chat";
@@ -469,6 +475,8 @@ export interface ContextAttachment {
   untrusted?: true;
   /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
   ran?: RanCommand;
+  /** Who waits for the answer (ui/answerBack.tsx). */
+  reply?: ReplyTo;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
   updatedAt?: number;
 }
@@ -477,7 +485,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };

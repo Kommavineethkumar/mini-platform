@@ -2,8 +2,9 @@
 // for the categories a person cares about, what this week gave each of them, and what would get there, in words. Pure:
 // WantedHours.tsx draws it, and planning offers the one that is furthest from it. It describes and never grades: being under is
 // not an error, so nothing here warns.
+import { NO_WORKING_DAYS, type WorkingDays } from "@mini/kit";
 import { categories, type Row } from "./core";
-import { DAY, HOUR, minutesOf, takenStarts } from "./dayTime";
+import { DAY, HOUR, minutesOf, workOn } from "./dayTime";
 import { backlogIdeas, type Idea, notYetToday, openStarts, rec, title } from "./planDay";
 import { addDays } from "./planTimes";
 import { topIntentions } from "./todayGlanceModel";
@@ -56,7 +57,7 @@ export interface Week {
   today: string;
 }
 
-export function weekNow(targets: Targets, hours: readonly Row[], today: string, now: Date, firstDay: number): Week {
+export function weekNow(targets: Targets, hours: readonly Row[], today: string, now: Date, firstDay: number, known: WorkingDays = NO_WORKING_DAYS): Week {
   const days = daysOf(today, firstDay), last = days[6] ?? today, at = minutesOf(now);
   const closed = closedIn(hours, days[0] ?? today, last);
   const clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -75,8 +76,9 @@ export function weekNow(targets: Targets, hours: readonly Row[], today: string, 
     const name = (categories as readonly string[]).includes(c) ? c : OTHER;
     others.set(name, (others.get(name) ?? 0) + 1);
   }
-  const free = days.filter(d => d >= today).map(day => ({ day, hours: day === today ? openStarts(hours, day, at).length : Math.max(0, 10 - takenStarts(hours, day).filter(m => m >= 8 * HOUR && m < 18 * HOUR).length) })).filter(d => d.hours > 0);
-  const workdays = free.filter(d => ![0, 6].includes(weekday(d.day)));
+  // The person's own working hours, when Schedule says them; else the common ones, where a weekend counts only once the working days are over.
+  const free = days.filter(d => d >= today).map(day => ({ day, hours: openStarts(hours, day, day === today ? at : 0, [], workOn(known, day)).length })).filter(d => d.hours > 0);
+  const workdays = known.size ? free : free.filter(d => ![0, 6].includes(weekday(d.day)));
   return { days, rows, rest: [...others].map(([name, n]) => ({ name, hours: n })).sort((a, b) => Number(a.name === OTHER) - Number(b.name === OTHER) || b.hours - a.hours), free: workdays.length ? workdays : free, today };
 }
 /** When a planned hour ends, as "HH:mm"; one that runs past midnight, or has no time, counts until the day is over. */

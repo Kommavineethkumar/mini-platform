@@ -2,9 +2,10 @@
 import { Button, LinkButton, NumberField } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { categories, type Row } from "./core";
+import { useLookedAt, useWorkingDay } from "./day/useDay";
 import { focusSoon } from "./focusSoon";
 import { cleanTargets, differenceWords, TARGET_MAX, type Targets, totalOf, usualHours, weekNow, wentWords } from "./hourTargets";
-import { firstWeekday } from "./weekPlan";
+import { firstWeekday, weekOf } from "./weekPlan";
 import "./wantedHours.css";
 
 const hoursWord = (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`;
@@ -12,7 +13,8 @@ const dayWords = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString
 
 export function WantedHours({ targets, hours, today, now, onSave, onEditing }: { targets: Targets; hours: Row[]; today: string; now: Date; onSave: (targets: Targets) => Promise<boolean>; /** The form opened or closed. */ onEditing?: (on: boolean) => void }) {
   const start = firstWeekday();
-  const week = useMemo(() => weekNow(targets, hours, today, now, start), [targets, hours, today, now, start]);
+  const days = weekOf([], today, start), known = useWorkingDay(today, useLookedAt(), days[6]?.date);
+  const week = useMemo(() => weekNow(targets, hours, today, now, start, known), [targets, hours, today, now, start, known]);
   const [editing, setEditing] = useState(false);
   // The last change of what is wanted, with its way back, until this page closes.
   const [before, setBefore] = useState<Targets | null>(null), [problem, setProblem] = useState(false);

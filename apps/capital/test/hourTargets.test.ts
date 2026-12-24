@@ -69,6 +69,15 @@ describe("the difference in words", () => {
   });
 });
 
+describe("the person's own working hours", () => {
+  it("say which days still have room", () => {
+    const part = [{ from: 9 * 60, to: 13 * 60 }], known = new Map([["2026-12-23", { parts: [] }], ["2026-12-26", { parts: part }]]) as unknown as Parameters<typeof weekNow>[5];
+    const w = weekNow({ Learning: 1 }, [], "2026-12-25", now(18, 0, "2026-12-25"), 1, known);
+    expect(w.free.map(d => [d.day, d.hours])).toEqual([["2026-12-26", 4], ["2026-12-27", 10]]);
+    expect(weekNow({ Learning: 1 }, [], today, now(9), 1, known).free[0]?.day).toBe("2026-12-24");
+  });
+});
+
 describe("what planning offers first", () => {
   const targets: Targets = { Learning: 4, "Artifact Creation": 4, "Reflection & Optimization": 1 };
   it("is the category furthest from what was wanted, counting what is planned", () => {

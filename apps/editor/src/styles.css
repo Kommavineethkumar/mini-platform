@@ -333,8 +333,14 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-change-removed:hover::before { width: 9px; }
 .ed .ed-changes-count { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 /* A narrow status bar has room for the count or the language's name, not both. */
-.ed.compact .status:has(.ed-changes-count) .sb:is(.pick, :not(button, .num, .sel, .unsaved, .saved)) { display: none; }
-.ed.compact .status:has(.ed-changes-count) .sb { white-space: nowrap; }
+.ed.compact .status:has(.ed-changes-count) .sb:is(.pick, :not(button, .num, .sel, .unsaved, .saved, .ed-lastrun, .ed-conflicts)) { display: none; }
+/* Whether the text is saved stays in sight whatever else the bar holds; in a narrow one errors and conflicts come before the rest. */
+.ed .status { container: ed-status / inline-size; }
+.ed .status .sb:is(.saved, .unsaved) { position: sticky; right: 0; margin-right: calc(var(--sp-3) * -1); padding-right: var(--sp-3); padding-left: var(--sp-1); background: var(--ground); }
+@container ed-status (max-width: 640px) {
+  .ed .status:has(.ed-lastrun, .ed-conflicts, .ed-run[data-phase]) :is(.sb.lines, .sb.pick, .ed-changes-count) { display: none; }
+  .ed .status:has(.ed-conflicts) :is(.sb.num, .ed-run, .ed-lastrun) { display: none; }
+}
 .ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 /* The card (in a portal, so not under .ed). */

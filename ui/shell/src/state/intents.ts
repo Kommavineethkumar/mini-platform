@@ -212,6 +212,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
   "find.text": { verb: "Find in", noun: "text to find", one: "text to find", doing: "finding text in files" },
+  "commit.message": { verb: "Use in", noun: "commit messages", one: "a commit message", doing: "using commit messages" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },

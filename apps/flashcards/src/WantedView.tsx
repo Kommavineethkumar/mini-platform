@@ -56,6 +56,7 @@ export function AnswerCards({ deck, wanted, ways, tell, refresh, onClose }: { de
     void run(async () => {
       // Off the list first: when that cannot be sent, nothing has happened and the answer is still in the field.
       const undo = await ways.unwant(w), added = await addAll(deck, [pair], false).catch(async (e) => { await undo(); throw e; });
+      ways.did("answered a question");
       tell(`Added for everyone in ${ways.place}.`, async () => { await takeBack(added.undo); await undo(); });
     });
   };
