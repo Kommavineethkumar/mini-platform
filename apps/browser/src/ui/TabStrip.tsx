@@ -403,6 +403,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
   const tabIndex = inTabOrder ? 0 : -1;
   const name = useTabName(t, g, asking);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the box only takes the mouse for the whole chip; the tab and the buttons in it take the keyboard
     <div role="presentation" data-flip-key={t.id} data-selected={selected ? "" : undefined} class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
@@ -474,7 +475,8 @@ function AskMark({ line }: { line: string }) {
 
 /**
  * The tab's sound control. While the host has not confirmed a mute it shows the request as pending (the page may still
- * play); when the host refused it, it says so and a click asks again for the same state instead of toggling.
+ * play); when the host refused it, it says so and a click asks again for the same state instead of toggling. Its name says what
+ * a press does, so it is no toggle as well ("Unmute, pressed" says the opposite); that the tab is muted is in the tab's name.
  */
 const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; tabIndex: 0 | -1 }) {
   // Per-tab computed signals isolate sound/mute updates to the single affected tab chip.
@@ -516,7 +518,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
   }
   const pending = status?.state === "pending";
   return (
-    <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
+    <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-busy={pending}
       title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); runSoundAction(e.currentTarget, false); }}>
       <span class={t.muted ? "br-chip-muted" : "br-chip-sound"}><Icon name="speaker" size={12} /></span>
     </button>

@@ -1906,9 +1906,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
             : folder === "all" ? <Empty icon="bookmark" title="No bookmarks yet" sub={`Press ${isApplePlatform() ? "⌘D" : "Ctrl+D"} on a page to bookmark it, or import the ones you have in another browser.`} />
               : folder === "none" ? <Empty icon="folder" title="Nothing unfiled" sub={b.items.length ? "Every bookmark is in a folder." : "Bookmarks that are in no folder show up here."} />
                 : <Empty icon="folder" title="This folder is empty" sub="Pick this folder on a bookmark's row to move it here." />)}</div>}
-          {visibleRows.length > 0 && <div role="list" aria-label={folderRecord?.name ?? "Bookmarks"}>
+          {visibleRows.length > 0 && <ul class="hist-rows" aria-label={folderRecord?.name ?? "Bookmarks"}>
           {visibleRows.map((x) => (
-            <div role="listitem" class={`hist-row${renaming?.kind === "bookmark" && renaming.id === x.id ? " renaming" : ""}`} key={x.id} data-flip-key={x.id}>
+            <li class={`hist-row${renaming?.kind === "bookmark" && renaming.id === x.id ? " renaming" : ""}`} key={x.id} data-flip-key={x.id}>
               {selecting && <span class="mini-check bm-tick" aria-hidden="true"><span class="box" data-checked={ticked.has(x.id) ? "" : undefined}>{ticked.has(x.id) && <Icon name="check" size={11} />}</span></span>}
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
@@ -1928,8 +1928,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               )}
               {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title || hostOf(x.url) || x.url}`} size={13} disabled={removing.has(x.id)} onClick={() => { removedRow.current = shownItems.indexOf(x); void removeBookmark(x.id); }} />}
               </span>}
-            </div>
-          ))}</div>}
+            </li>
+          ))}</ul>}
           <Told words={groupOpened ? [...told, groupOpened] : told} />
           </div>
           {items.length > shownItems.length && (

@@ -164,7 +164,7 @@ it("does not file a bookmark back over a move made elsewhere since", async () =>
 
 it("reads the bookmarks as a list, and says what was done from one line that was there before it", async () => {
   await open();
-  const rows = () => root.querySelectorAll('[role="list"][aria-label="Bookmarks"] > [role="listitem"]').length, many = rows();
+  const rows = () => root.querySelectorAll('ul[aria-label="Bookmarks"] > li').length, many = rows();
   expect(many).toBe(saved().items.length);
   const lines = [...root.querySelectorAll('[role="status"]')];
   await press(button("Remove bookmark Lamps"));

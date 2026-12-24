@@ -560,7 +560,7 @@ describe("TabStrip sound control", () => {
     expect(soundOf("a")).toBeUndefined();
     const b = must(soundOf("b"), "sound control");
     expect(b.getAttribute("aria-label")).toBe("Mute Tab");
-    expect(b.getAttribute("aria-pressed")).toBe("false");
+    expect(b.hasAttribute("aria-pressed")).toBe(false);
   });
 
   it("presents a pending mute as busy, without claiming the tab is quiet", async () => {
@@ -570,7 +570,7 @@ describe("TabStrip sound control", () => {
     await show();
     const b = must(soundOf("a"), "sound control");
     expect(b.getAttribute("aria-busy")).toBe("true");
-    expect(b.getAttribute("aria-pressed")).toBe("true");
+    expect(b.getAttribute("aria-label")).toBe("Unmute Tab");
     expect(b.title).toBe("Muting…");
     expect(b.className).toContain("mute-pending");
     // Confirmation lifts the busy state; the control stays to unmute.

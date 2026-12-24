@@ -2767,7 +2767,8 @@ export function App() {
       {answer && (
         <Dialog title={answer.title} sub="Answered by Mini's agent" width={620} onClose={() => { askSeq.current++; setAnswer(null); }}
           footer={<Button kind="primary" onClick={() => { askSeq.current++; setAnswer(null); }}>{answer.text === undefined ? "Stop waiting" : "Done"}</Button>}>
-          {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
+          <div class="sr-only" role="status">{answer.text === undefined ? "Asking the agent…" : "The agent has answered."}</div>
+          {answer.text === undefined ? <div class="asking"><Spinner label="" /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
       {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}

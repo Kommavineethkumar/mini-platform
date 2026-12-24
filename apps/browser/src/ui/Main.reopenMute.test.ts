@@ -50,7 +50,7 @@ it.each(["Reopen closed tab", "Undo"] as const)("retains the chosen mute when us
       await vi.waitFor(() => expect(tabs.peek().activeId).toBe(id));
     });
     expect(get(id)?.muted, "reopen should seed the tab's original mute intent").toBe(true);
-    expect(button(id, "Unmute Tab")?.getAttribute("aria-pressed")).toBe("true");
+    expect(button(id, "Unmute Tab")).not.toBeNull();
     expect(get(neighbor)?.muted).toBeUndefined();
     expect(button(neighbor, "Unmute Tab")).toBeNull();
     await vi.waitFor(async () => {
