@@ -82,7 +82,7 @@ export function PlanRound({ team, deck, was, tell, onClose }: { team: TeamDecks;
   async function keep(at: number) {
     const before = await team.planRound(deck.id, deck.name, at);
     onClose();
-    tell(`Live round set for ${whenWords(at, Date.now())}.`, async () => { await team.planRound(deck.id, deck.name, before); });
+    tell(`The live round is ${whenWords(at, Date.now())}.`, async () => { await team.planRound(deck.id, deck.name, before); });
   }
   const save = () => {
     const at = new Date(`${date}T${time}`).getTime(), now = Date.now();
@@ -93,7 +93,7 @@ export function PlanRound({ team, deck, was, tell, onClose }: { team: TeamDecks;
   return (
     <Ask title={was === undefined ? "Set a time for a live round" : "Change the time"} sub={deck.name} verb={was === undefined ? "Set the time" : "Save the time"} onClose={onClose} act={save}>
       {(submit) => <>
-        <div class="when" onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}><DateField label="Day" value={date} min={clockOf(Date.now()).date} onInput={setDate} /><TimeField label="Time" value={time} onInput={setTime} /></div>
+        <fieldset class="when" aria-label="When" onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}><DateField label="Day" value={date} min={clockOf(Date.now()).date} onInput={setDate} /><TimeField label="Time" value={time} onInput={setTime} /></fieldset>
         <p class="muted">Everyone in {team.place} sees it in Flashcards, in their own local time. Nobody gets a message.</p>
       </>}
     </Ask>
