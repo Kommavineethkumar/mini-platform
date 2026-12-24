@@ -205,10 +205,6 @@
         "type": "object",
         "properties": {}
       },
-      "preview": {
-        "kind": "text",
-        "template": "Changes only the fields you give on the planned hour {id}"
-      },
       "sideEffect": "local",
       "handler": "worker"
     },
