@@ -181,5 +181,5 @@ export function crewTitle(task: string, max = 42): string {
 /** What "Copy summary" puts on the clipboard: the summary, then each sub-agent's own one-line result. */
 export function copyText(summary: string, children: readonly Pick<FanoutChild, "task" | "status" | "summary">[]): string {
   const lines = children.map((c) => `- ${crewTitle(c.task, 80)}: ${c.summary?.trim() || PHASE_LABEL[crewPhase({ status: c.status })]}`);
-  return [summary.trim(), lines.length ? `Sub-agents:\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n");
+  return [summary.trim(), lines.length ? `Helpers:\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
