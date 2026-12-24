@@ -19,6 +19,9 @@ import {
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, SESSION_SHORTCUTS } from "./shortcuts";
+import { CardMedia } from "./CardMedia";
+import { mediaLab, type CardMedia as CardMediaValue } from "./media";
+import { useMediaDrop } from "./mediaDrop";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
@@ -661,6 +664,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       ) : stackMore > 0 && stackName && (
         <p class="stack-name"><span class="stack-name-mark" aria-hidden="true"><Icon name="layers" size={12} /></span><span>{stackName}</span></p>
       )}
+      {/* Pictures, links and files on the board (Labs; CardMedia.tsx): the card's preview, for everyone in the session. */}
+      <CardMedia media={card.media} at={card.at} words={card.text} />
       {draft === null ? (
         <>
           <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}>{card.text}</p>
@@ -2649,7 +2654,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // Cards added in the same moment (a pasted list) keep the order they were given in: each is written a little later.
   const lastAdd = useRef(0);
-  const add = useCallback((lane: string, text: string, about?: CardAbout) => {
+  const add = useCallback((lane: string, text: string, about?: CardAbout, media?: CardMediaValue) => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
@@ -2658,7 +2663,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
     const at = Math.max(Date.now(), lastAdd.current + 1);
     lastAdd.current = at;
-    const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}) };
+    const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}), ...(media ? { media } : {}) };
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
     void track(r.update(id, card)).then(() => { if (addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
@@ -2827,6 +2832,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
+  // Pictures, links and files on the board (Labs; mediaDrop.ts): a paste or a drop of files makes cards with previews.
+  const [mediaOn, setMediaOn] = useState(() => { try { return mediaLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setMediaOn(mediaLab(s))); } catch { return undefined; } }, []);
+  const mediaLaneIds = useMemo(() => board.lanes.map((l) => l.lane.id), [board.lanes]);
+  useMediaDrop({
+    on: mediaOn && ready && !rs.readOnly, lanes: lanesRef, laneIds: mediaLaneIds,
+    add: (lane, text, media) => add(lane, text, undefined, media),
+    say: (text) => setNotice({ tone: "ok", text }),
+  });
   // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
   // stops with the drop. Under reduced motion lists do not scroll on their own.
   useEffect(() => {
