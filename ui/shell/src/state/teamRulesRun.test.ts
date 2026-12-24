@@ -587,7 +587,7 @@ describe("a day that comes", () => {
 
 describe("a goal that is reached and a poll that closes", () => {
   const DAY = 864e5, SETTLE = END_SETTLE_MS + 1000;
-  const put = (room: string, id: string, value: unknown, by: string, at = Date.now()) => { const r = (portal.rooms[room] ??= {}); r[id] = { value, seq: ++portal.seq, by, at }; };
+  const put = (room: string, id: string, value: unknown, by: string, at = Date.now()) => { portal.rooms[room] = { ...portal.rooms[room], [id]: { value, seq: ++portal.seq, by, at } }; };
   const goal = (id: string, title: string, reached?: number, by = "u_priya") => put("goals", goalId(id), goalValue({ title, tasks: [], milestones: [], shelf: [], pos: 1, ...(reached ? { reached } : {}) }), by);
   const Q = { text: "Where do we meet?", answers: ["Here", "At the lake"], several: false };
   const poll = (o: { asked?: number; until?: number; closed?: { people: number }; via?: string } = {}, by = "u_priya", id = "p1") => put("asked", pollKey(id, by), pollValue({ question: Q, byName: "Priya", asked: Date.now(), ...o }), by);
