@@ -7,6 +7,7 @@ import type { GlanceAskTo } from "../../state/glanceChat";
 import { GLANCE_FILES_MAX, GLANCE_PASTE_LONG } from "../../state/glanceFiles";
 import * as presenter from "../../state/glancePresenter";
 import { ATTACH_WORDS, attachCopied, type Attachment } from "./attach";
+import { forgetPicture, pictureOffers, picturePending, receiveMenubarPicture } from "../../state/screenPicture";
 import { AskBox } from "./AskBox";
 
 const png = () => new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])], { type: "image/png" });
@@ -129,5 +130,76 @@ describe("what you copied, with a message to Mini", () => {
     expect((await attachCopied({ read: async () => [item({ "text/plain": new Blob(["alt"]), "image/png": png() })] } as never)).file.mimeType).toBe("image/png");
     await expect(attachCopied({ read: async () => [] } as never)).rejects.toThrow(ATTACH_WORDS.nothing);
     await expect(attachCopied({ readText: async () => " " } as never)).rejects.toThrow(ATTACH_WORDS.nothing);
+  });
+});
+
+describe("a picture of the screen, with a message to Mini", () => {
+  const sentToDesktop: string[] = [];
+  const PNG = "iVBORw0KGgoB";
+  const items = () => [...document.querySelectorAll<HTMLElement>("[role='menuitem']")];
+  const press = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
+  const answer = async (a: Record<string, unknown>) => { await act(() => { picturePending.value = true; receiveMenubarPicture({ what: "window", ...a }); }); await wait(); };
+  beforeEach(() => {
+    sentToDesktop.length = 0;
+    forgetPicture();
+    pictureOffers.value = ["window", "area", "screen"];
+    Object.assign(window, { __MINI__: { desktop: true }, ipc: { postMessage: (m: string) => sentToDesktop.push(m) } });
+  });
+  afterEach(() => { pictureOffers.value = []; });
+
+  it("the + offers what was copied and each picture; nothing is taken before a press", async () => {
+    await mount();
+    expect(button("Add what you copied")).toBeNull();
+    await press(button("Add to your message"));
+    expect(items().map((x) => x.textContent?.trim())).toEqual(["What you copied", "Picture of a window", "Picture of part of the screen", "Picture of the whole screen"]);
+    expect(sentToDesktop).toEqual([]);
+    await press(items()[2]);
+    expect(sentToDesktop).toEqual(['{"type":"menubar.picture","what":"area"}']);
+    expect(items()).toEqual([]);
+  });
+
+  it("the picture is shown large, is not sent by itself, and goes with the words", async () => {
+    await mount();
+    await answer({ ok: true, mime: "image/png", data: PNG });
+    expect(chips()).toEqual(["Your screen"]);
+    expect(root.querySelector(".mb-file[data-look] img")?.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
+    expect(send).not.toHaveBeenCalled();
+    await type("What does this error mean?");
+    await submit();
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "agent", text: "What does this error mean?", files: [{ name: "Your screen", mimeType: "image/png", data: PNG }] });
+  });
+
+  it("can be taken out again", async () => {
+    await mount();
+    await answer({ ok: true, mime: "image/png", data: PNG });
+    await press(button("Remove Your screen"));
+    expect(chips()).toEqual([]);
+  });
+
+  it("says where to allow it when macOS does not let Mini see the screen, and keeps the words", async () => {
+    await mount();
+    await type("Half a question");
+    await answer({ ok: false, reason: "not_allowed" });
+    expect(root.querySelector(".mb-unseen")?.textContent).toContain("Turn on Mini in System Settings");
+    expect(box().value).toBe("Half a question");
+    await press([...root.querySelectorAll("button")].find((b) => b.textContent === "Open System Settings"));
+    expect(sentToDesktop).toEqual(['{"type":"menubar.picture.settings"}']);
+    await press(button("Dismiss"));
+    expect(root.querySelector(".mb-unseen")).toBeNull();
+  });
+
+  it("giving up says nothing; a failure says so", async () => {
+    await mount();
+    await answer({ ok: false, reason: "cancelled" });
+    expect(root.querySelector("[role='alert']")).toBeNull();
+    await answer({ ok: false, reason: "failed" });
+    expect(root.querySelector("[role='alert']")?.textContent).toBe(ATTACH_WORDS.screen);
+  });
+
+  it("where no picture can be taken, the box has the plain copy button", async () => {
+    pictureOffers.value = [];
+    await mount();
+    expect(button("Add what you copied")).not.toBeNull();
+    expect(button("Add to your message")).toBeNull();
   });
 });

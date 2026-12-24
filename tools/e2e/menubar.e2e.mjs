@@ -33,7 +33,14 @@ async function relay(from, raw) {
   if (from === "main" && m.type === "glance.result") await run(menu, "glanceResult", { id: m.id, ok: m.ok, message: m.message });
   if (from !== "menubar") return;
   sent.push(m);
-  if (m.type === "menubar.ready") { await push(); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
+  if (m.type === "menubar.ready") { await push(); await run(menu, "menubarPictures", ["window", "area", "screen"]); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
+  if (m.type === "menubar.picture") {
+    // The desktop steps aside, takes it (crates/mini-desktop/src/screen_picture.rs) and comes back with it: here, a picture of Mini itself.
+    shown = false; await push();
+    const data = (await main.screenshot({ type: "jpeg" })).toString("base64");
+    shown = true; await push();
+    await run(menu, "menubarPicture", { ok: true, what: m.what, mime: "image/jpeg", data });
+  }
   if (m.type === "menubar.size") sizes.push(m.height);
   if (m.type === "menubar.keep") { kept = true; await push(); }
   if (m.type === "menubar.close") { kept = false; shown = false; await push(); }
@@ -149,6 +156,24 @@ try {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
       await until(async () => (await menu.locator(".mb-going").count()) === 0, "stopped");
     }
+  });
+
+  await check("chat: a picture of the screen is taken on a press, shown before it goes, and sent with the words", async () => {
+    await menu.getByRole("button", { name: "Add to your message" }).click();
+    await menu.waitForTimeout(250);
+    await snap(menu, "menubar-add");
+    const asked = model.calls.length;
+    await menu.getByRole("menuitem", { name: "Picture of a window" }).click();
+    await menu.getByAltText("The picture that goes with your message").waitFor({ timeout: 10000 });
+    assert.equal(model.calls.length, asked, "nothing is sent by taking it");
+    await box().fill("What is on my screen?");
+    await shot("menubar-picture");
+    await box().press("Enter");
+    await until(async () => (await menu.locator(".mb-file").count()) === 0, "the picture left the box with the message");
+    await until(() => model.calls.some((c) => /What is on my screen\?/.test(JSON.stringify(c.messages)) && /"image_url"/.test(JSON.stringify(c.messages))), "the model was given the picture", 30000);
+    await menu.getByText("Your screen").waitFor();
+    await until(async () => (await menu.locator(".mb-going").count()) === 0, "answered", 30000);
+    assert.doesNotMatch(JSON.stringify(latest), /[A-Za-z0-9+/]{400}/, "the picture is not in what Mini publishes");
   });
 
   await check("note: saved to Notes without leaving home", async () => {
