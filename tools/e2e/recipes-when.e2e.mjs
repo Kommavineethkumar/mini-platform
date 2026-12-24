@@ -63,6 +63,7 @@ try {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${H}/`);
     await page.waitForSelector("aside.sidebar", { timeout: 10_000 });
+    await sleep(1500); // a view asked for before the window listens is lost
     await api("POST", "/api/v1/views/open", { appId: "dev.mini.recipes", viewId: "main", params });
     // The window comes back with the view it had, which this one then takes the place of.
     await sleep(1500);
