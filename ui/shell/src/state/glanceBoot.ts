@@ -40,9 +40,9 @@ import { activeWorkspaceId, appById, islandEntries, islands, navigate, openCore,
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
-import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
+import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "./widgets";
 import { pressWidgetButton } from "./widgetButton";
-import { buttonAllowed, instanceKey, topbarChip } from "./widgetsModel";
+import { buttonAllowed, instanceKey, oldWords, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
 
 /** Opens the Customize menu bar dialog in the main window (it clears it). The popover's "Customize…" now opens Settings › Menu bar. */
@@ -210,7 +210,9 @@ export const glanceWidgets = computed(() => placed.value.widgets.flatMap((w) => 
   if (undo) return { ...w, text: undo.text, button };
   if (!(chip && unfoldedNow(w.appId, w.widget)) && (chip ? st?.data?.kind === "empty" || (!chosen && !chip.text) : !chosen)) return [];
   const endsAt = saysLeft(chip?.text) ? countsDownTo(st?.data) : null;
-  return { ...w, text: chip?.text ?? "", ...(endsAt === null ? {} : { endsAt }), ...(button ? { button } : {}) };
+  // Words that are not of now say how old they are.
+  const old = chip?.text ? oldWords(st, widgetNow.value) : "";
+  return { ...w, text: `${chip?.text ?? ""}${old && ` · ${old}`}`, ...(endsAt === null ? {} : { endsAt }), ...(button ? { button } : {}) };
 }));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : audienceContext.value.presenting ? "presenting" : dnd.value ? "dnd" : "open"));

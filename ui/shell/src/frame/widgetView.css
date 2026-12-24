@@ -82,9 +82,8 @@
 .sw-dot[aria-selected="true"]::before { width: var(--sp-4); background: var(--sb-label, var(--ink)); }
 .sw-dot:focus-visible, .sw-flip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (forced-colors: active) { .sw-dot::before { background: CanvasText; } .sw-dot[aria-selected="true"]::before { background: Highlight; } }
-.sw-status { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
-.sw-status .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sw-status-wrap { align-items: flex-start; } .sw-status-wrap .t { white-space: normal; overflow: visible; }
+.sw-status { display: flex; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
+.sw-status .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sw-status.warn { color: var(--warn-ink); } .sw-status.danger { color: var(--danger-ink); }
 .sw-status button { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
 .sw-fix { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }

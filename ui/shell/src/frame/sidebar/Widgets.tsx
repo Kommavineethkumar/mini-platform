@@ -70,10 +70,12 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const subtitle = paused ? "Paused" : (data && restLine(data)) ?? (drawn?.text && localKeys(drawn.text)) ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   // At rest the state line takes the detail line's place, so a card stays one row high: in full when there is something to do about
-  // it, after the detail when it only says how fresh that is. A line about a taken area is a sentence to read, so it keeps its own row.
+  // it, after what the card last said when there is something it said (then it only says how old that is, or that it is paused). A line
+  // about a taken area is a sentence to read, so it keeps its own row.
   const inline = !expanded && !taken ? line : null;
-  const detailText = inline?.action && !paused ? undefined : one?.why ?? subtitle;
-  const lineText = inline && !paused ? inline.text : undefined;
+  const last = one?.why ?? subtitle;
+  const detailText = inline?.action && !inline.brief && !paused ? undefined : last;
+  const lineText = inline && !paused ? (last && inline.brief) || inline.text : undefined;
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
     else if (def?.detailAction) { recordWidgetUse(w.app); setDetail(true); }
@@ -128,13 +130,14 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
           <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} unfold={{ open: all, toggle: () => setAll(!all) }}
             onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }} />
         ) : (
-          <div class="wv wv-empty">Loading</div>
+          <div class="wv wv-empty">{st.status === "error" || st.status === "paused" ? "Nothing to show yet." : "Loading"}</div>
         )}
-        {app && interactive && !(data?.footer?.open && !def?.detail && !def?.detailAction) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
+        {app && interactive && !paused && !(data?.footer?.open && !def?.detail && !def?.detailAction) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
       </div>}
       {line && !inline && (
-        <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>
-          <span class="t">{line.text}</span>
+        <div class={`sw-status ${line.tone}`} role="status" data-widget-taken={taken ? "" : undefined}>
+          {/* A program's own message is left out of the words, and kept here for whoever looks for it. */}
+          <span class="t" title={st?.status === "error" ? st.error : undefined}>{line.text}</span>
           {line.action && <button type="button" onClick={fix}>{line.actionLabel}</button>}
         </div>
       )}
