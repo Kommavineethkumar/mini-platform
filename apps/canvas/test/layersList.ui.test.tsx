@@ -5,13 +5,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, kv: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {}, get kv() { return mocks.kv; },
       view: { get params() { return mocks.params; } }, on: () => () => {}, handle: () => () => {},
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
@@ -61,6 +61,7 @@ const mount = async (params: Record<string, unknown> = {}) => { mocks.params = p
 beforeEach(async () => {
   kv = fakeKv();
   host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  mocks.kv = kv;
   const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
   mocks.setTitle = vi.fn();
@@ -198,5 +199,55 @@ describe("a row of Layers", () => {
     expect(stage().getAttribute("aria-label")).toContain("2 selected");
     await choose("Delete");
     expect([...(await shapes()).keys()].sort()).toEqual(["me1:3", "me1:4", "me1:5"]);
+  });
+});
+
+describe("a frame's fold", () => {
+  const fold = () => el.querySelector<HTMLButtonElement>('ul.layers [data-layer-fold="me1:3"]');
+  const press = async () => { await act(async () => { need(fold(), "fold").click(); }); await tick(); };
+  const listed = () => [...el.querySelectorAll<HTMLButtonElement>("ul.layers button[data-layer-id]")].map((b) => b.dataset.layerId);
+  beforeEach(async () => {
+    const shared = await room("canvas");
+    await shared.batch([{ op: "set", id: "me1:7", value: rect({ x: 400, text: "Inside", parent: { id: "me1:3", pos: "V" } }) }, { op: "set", id: "me1:8", value: rect({ x: 400, text: "Also inside", parent: { id: "me1:3", pos: "W" } }) }]);
+    shared.close();
+  });
+
+  it("puts a frame above what it holds, folds that away, and is remembered on this device", async () => {
+    await layers();
+    expect(listed().slice(3, 6)).toEqual(["me1:3", "me1:8", "me1:7"]);
+    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+    expect(el.querySelectorAll("[data-layer-fold]")).toHaveLength(1);
+    await press();
+    expect(listed()).not.toContain("me1:7");
+    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    expect(fold()?.getAttribute("aria-label")).toContain("2 layers inside");
+    expect(fold()?.textContent).toBe("2");
+    render(null, el);
+    await layers();
+    await vi.waitFor(() => expect(listed()).not.toContain("me1:7"));
+    await press();
+    expect(listed()).toContain("me1:7");
+  });
+
+  it("opens by itself for a selection inside, and a search looks inside without opening it for good", async () => {
+    await layers();
+    await press();
+    const find = need(el.querySelector<HTMLInputElement>(".layers-find input"), "search");
+    const search = async (text: string) => { await act(async () => { find.value = text; find.dispatchEvent(new InputEvent("input", { bubbles: true })); }); await tick(); };
+    await search("also");
+    expect(listed()).toEqual(["me1:8"]);
+    await search("");
+    expect(listed()).not.toContain("me1:8");
+    // Everything selected: the frame itself is, so nothing inside it is being looked for.
+    await key("a", { metaKey: true });
+    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    // A press on the shape inside, on the board (its view starts at -40, -40).
+    await key("Escape");
+    await act(async () => { for (const type of ["pointerdown", "pointerup"]) stage().dispatchEvent(new PointerEvent(type, { clientX: 460, clientY: 60, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true })); });
+    await tick();
+    expect(row("me1:8")?.getAttribute("aria-pressed")).toBe("true");
+    // Folded by hand with the selection inside, it stays folded.
+    await press();
+    expect(listed()).not.toContain("me1:8");
   });
 });
