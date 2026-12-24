@@ -187,8 +187,8 @@ function Editor({ draft }: { draft: CardDraft }) {
           <Field label="Or say what you want on it" placeholder="Order status and delivery day" value={want} onInput={setWant} disabled={busy} />
           <Button icon="agent" onClick={ask} disabled={busy || !want.trim()}>Ask the agent</Button>
         </div>}
-        <div class="sc-row"><span class="sc-line"><strong>Suggest cards by itself</strong><span>For a page you keep checking, at most once a day</span></span>
-          <Toggle on={!offers.value.off} label="Suggest cards by itself" onChange={(on) => void quietly(setOffersOn(on))} /></div>
+        <div class="sc-row"><span class="sc-line"><strong>Let Mini suggest cards</strong><span>For a page you keep checking, once a day at most</span></span>
+          <Toggle on={!offers.value.off} label="Let Mini suggest cards" onChange={(on) => void quietly(setOffersOn(on))} /></div>
         <p class="sc-note"><Icon name="shield" size={13} /> What the card reads stays on this device. It can't press anything or read what you type.</p>
         <details class="sc-more">
           <summary>Your other cards and ready-made ones</summary>

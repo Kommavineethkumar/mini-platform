@@ -112,3 +112,10 @@ describe("refreshing a card while its tab is asleep", () => {
     expect(setAwakeSite).toHaveBeenCalledWith("mail.example", false);
   });
 });
+it("has a switch for the cards Mini suggests, and says when a card is one", async () => {
+  const toggle = document.querySelector<HTMLElement>('[aria-label="Let Mini suggest cards"]');
+  expect(toggle).not.toBeNull();
+  await press("Pick a part of the page");
+  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: "mini" }; });
+  expect(text()).toContain("Mini suggested this card. Check it, then save it or close it.");
+});

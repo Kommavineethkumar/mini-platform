@@ -108,7 +108,7 @@ A longer visit is reading, not checking, and doesn't count. Neither does a press
 | Presses Not now | This page isn't suggested again for three months. After two in a row, Mini waits a week before the next suggestion, and after three a month. One line offers to stop them altogether. |
 | Doesn't answer | The suggestion goes after ten minutes, or with its tab, and the page waits a week |
 | Keeps a card | Back to one a day at most |
-| Turns "Suggest cards by itself" off in the card dialog | None, until it is on again |
+| Turns "Let Mini suggest cards" off in the card dialog | None, until it is on again |
 
 None is shown while Mini is locked, presenting or shared, in Do Not Disturb, in a focus block, or while the sidebar is put away.
 

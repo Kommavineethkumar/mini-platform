@@ -128,3 +128,18 @@ describe("a card the agent suggests", () => {
     expect(ask).toContain("I check the card before it is saved.");
   });
 });
+
+describe("a card Mini suggests by itself", () => {
+  const offer = { schema: "mini.siteCard/v1" as const, id: "o", name: "My order", match: { host: "shop.example" }, at: 1, look: "page" as const, parts: [{ id: "p", label: "Status", as: "text" as const, find: { path: "#a" } }] };
+  it("opens to be changed, and is not kept", async () => {
+    m.closeCardDraft();
+    expect(await m.openOfferDraft("t", offer)).toBe(true);
+    expect(must()).toMatchObject({ name: "My order", suggested: "mini", look: "page", changed: true, parts: offer.parts });
+    expect(saveSiteCard).not.toHaveBeenCalled();
+  });
+  it("never replaces a card the person is working on", async () => {
+    await add("#mine", part("a"));
+    expect(await m.openOfferDraft("t", offer)).toBe(false);
+    expect(must().parts[0]?.find.path).toBe("#mine");
+  });
+});
