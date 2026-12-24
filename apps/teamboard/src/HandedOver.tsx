@@ -137,7 +137,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
             </span>
             <Icon name="right" size={12} />
           </button>
-          {open && <HandedBack api={api} task={t} meId={meId} holder={holder} comments={said.of(t.id)} canWrite={may(t)} onSaid={(body) => said.add(t.id, meId, body)}
+          {open && <HandedBack api={api} task={t} meId={meId} holder={holder} comments={said.of(t.id)} canWrite={may(t)} onSaid={(body) => said.add(t.id, meId, body)} onRead={(rows) => said.put(t, rows)}
             onStuck={(on) => setStuck((was) => [...was.filter((x) => x.id !== t.id), ...(on ? [t] : [])])}
             onBack={() => { setTasks((was) => was.filter((x) => x.id !== t.id)); onBack(); }} />}
           </div>

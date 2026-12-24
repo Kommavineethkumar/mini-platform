@@ -3,7 +3,8 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { finishedBody, looksGoodBody, notYetBody, takeBody } from "@mini/briefs/handover";
+import { askHowBody, finishedBody, looksGoodBody, movedBody, notYetBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
+import { forgetAnswers } from "@mini/briefs/answer-store";
 import { MiniApiError } from "@mini/sdk";
 import type { OrgTask } from "./types";
 
@@ -36,18 +37,17 @@ const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => {
 const row = (id: string) => root.querySelector<HTMLElement>(`li[data-gave="${id}"]`);
 const button = (name: string | RegExp, scope: ParentNode = root) => [...scope.querySelectorAll("button")].find((b) => { const n = b.getAttribute("aria-label") ?? b.textContent ?? ""; return typeof name === "string" ? n === name : name.test(n); });
 const press = async (b: HTMLButtonElement | undefined) => { if (!b) throw new Error(`missing button in ${root.textContent}`); await act(async () => { b.click(); }); await settle(); };
-const box = () => { const i = root.querySelector("input"); if (!i) throw new Error("no box"); return i; };
 const portal = () => { const f = fx.request.getMockImplementation(); if (!f) throw new Error("no portal"); return f; };
-const type = async (text: string) => { const i = box(); await act(async () => { i.value = text; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const scrollTo = async () => { await act(async () => { for (const f of sight.splice(0)) f(); }); await settle(); };
 const show = async () => { await act(async () => { render(h(GaveOut, { today: "2026-12-24" }), root); }); await settle(); await scrollTo(); };
 const change = async () => { await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); }); await settle(); };
 
 beforeEach(() => {
-  setAccount("acct"); forgetSaid(); sight = []; fx.wsRole = "member"; fx.tasks = []; fx.comments = {};
+  setAccount("acct"); forgetSaid(); forgetAnswers(); sight = []; fx.wsRole = "member"; fx.tasks = []; fx.comments = {};
   fx.request.mockImplementation(async (_a: string, method: string, path: string, body?: { body: string }) => {
     if (path.startsWith("/orgs/")) return { tasks: fx.tasks };
     const id = path.split("/")[2] ?? "";
+    if (method === "GET" && path === `/tasks/${id}`) return { task: fx.tasks.find((t) => (t as OrgTask).id === id), comments: fx.comments[id] ?? [] };
     if (method === "GET") return { comments: fx.comments[id] ?? [] };
     return { comment: { id: "new", author: { id: "me", name: "Asha" }, body: body?.body, createdAt: Date.now() } };
   });
@@ -100,69 +100,99 @@ it("reads no comments before the list is on screen", async () => {
   expect(reads()).toEqual(["t1"]);
 });
 
-it("asks the person who has it once, however often Send is pressed, and then says so", async () => {
+const ASK = "Ask Ben how it is going: t1";
+it("asks the person who has it with one press, once however often it is pressed, and then says so", async () => {
   fx.tasks = [task("t1")];
   await show();
-  await press(button("Ask how it is going: t1"));
-  expect(box().value).toBe("");
-  expect(root.textContent).toContain("Ask Ben");
-  expect(root.textContent).toContain("Ben is told");
-  expect(button("Send to Ben")?.disabled).toBe(true);
-  await type("  Need a hand? ");
-  const send = button("Send to Ben");
-  await act(async () => { send?.click(); send?.click(); });
+  expect(row("t1")?.textContent).toContain("No news since");
+  const ask = button(ASK);
+  expect(ask?.textContent).toBe("Ask Ben how it is going");
+  await act(async () => { ask?.click(); ask?.click(); });
   await settle();
-  expect(posts()).toEqual([["acct", "POST", "/tasks/t1/comments", { body: "@{ben} Need a hand?" }]]);
-  expect(root.querySelector("input")).toBeNull();
+  expect(posts()).toEqual([["acct", "POST", "/tasks/t1/comments", { body: askHowBody("ben") }]]);
   expect(row("t1")?.textContent).toContain("You asked today. No answer yet");
-  expect(button(/^Ask how/)).toBeUndefined();
+  expect(button(/^Ask Ben/)).toBeUndefined();
+  render(null, root);
+  await show();
+  expect(row("t1")?.textContent).toContain("You asked today");
+  expect(button(/^Ask Ben/)).toBeUndefined();
 });
 
-it("keeps the words when the portal refuses or does not answer, and says which it was", async () => {
+it("shows the answer where it was asked", async () => {
+  const said = (body: string) => { fx.tasks = [task("t1", { commentCount: fx.tasks.length + ++n })]; fx.comments.t1 = [comment("me", askHowBody("ben"), 1), comment("ben", body, 0)]; };
+  let n = 0;
+  said(trackBody("me"));
+  await show();
+  expect(row("t1")?.textContent).toContain("Ben, today: On track");
+  said(stuckBody("me", "waiting for the printer"));
+  await change();
+  expect(row("t1")?.textContent).toContain("Ben, today: Stuck: waiting for the printer");
+  said(movedBody("me", "2027-01-04", "2027-01-08"));
+  await change();
+  expect(row("t1")?.textContent).toContain("Ben, today: Moved to Friday 8 January, was Monday 4");
+  expect(button(/^Ask Ben/)).toBeUndefined();
+});
+
+it("claims nothing when the portal refuses or does not answer, says which it was, and sends the next press once", async () => {
   fx.tasks = [task("t1")];
   await show();
-  await press(button(/^Ask how/));
-  await type("Any news?");
-  const answer = portal();
-  const failWith = (e: Error) => fx.request.mockImplementation(async (...a: unknown[]) => { if (a[1] === "POST") throw e; return answer(...a); });
-  failWith(Object.assign(new MiniApiError("forbidden", "no"), { status: 403 }));
-  await press(button("Send to Ben"));
-  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Ben was not asked. You can no longer comment on this task.");
-  expect(root.querySelector("input")?.value).toBe("Any news?");
-  failWith(new Error("socket closed"));
-  await press(button("Send to Ben"));
-  expect(root.querySelector('[role="alert"]')?.textContent).toContain("could not confirm that this was sent");
-  expect(root.querySelector("input")?.value).toBe("Any news?");
+  const answer = portal(), failWith = (e: unknown) => fx.request.mockImplementation(async (...a: unknown[]) => { if (a[1] === "POST") throw e; return answer(...a); });
+  failWith(new MiniApiError("forbidden", "You can no longer comment on this task.", 403));
+  await press(button(ASK));
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Not sent. You can no longer comment on this task.");
   expect(row("t1")?.textContent).not.toContain("You asked");
+  failWith(new Error("socket closed"));
+  await press(button(ASK));
+  expect(row("t1")?.textContent).not.toContain("You asked");
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("did not arrive");
+  fx.request.mockImplementation(answer);
+  await press(button(ASK));
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(row("t1")?.textContent).toContain("You asked today");
 });
 
-it("gives the keyboard back to the words when they were not sent", async () => {
+it("sends nothing when the answer came, or the task moved on, between the look and the press", async () => {
   fx.tasks = [task("t1")];
   await show();
-  await press(button(/^Ask how/));
-  await type("Any news?");
-  const answer = portal();
-  let fail = () => {};
-  fx.request.mockImplementation((...a: unknown[]) => (a[1] === "POST" ? new Promise((_, no) => { fail = () => no(new Error("socket closed")); }) : answer(...a)));
-  await press(button("Send to Ben"));
-  // As a browser does: a field that is turned off loses the keyboard (happy-dom leaves it there).
-  expect(box().disabled).toBe(true);
-  box().removeAttribute("disabled"); box().blur(); box().setAttribute("disabled", "");
-  await act(async () => { fail(); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
-  expect(root.querySelector('[role="alert"]')).not.toBeNull();
-  expect(document.activeElement).toBe(box());
+  fx.comments.t1 = [comment("ben", trackBody("me"), 0)];
+  await press(button(ASK));
+  expect(posts()).toEqual([]);
+  expect(row("t1")?.textContent).toContain("Ben, today: On track");
+  render(null, root); forgetSaid(); forgetAnswers();
+  fx.comments.t1 = [];
+  await show();
+  const listed = fx.tasks;
+  fx.request.mockImplementation(((answer) => async (...a: unknown[]) => (a[2] === "/tasks/t1" ? { task: task("t1", { assignee: "user:cy" as never, assigneeLabel: "Cy" }), comments: [] } : answer(...a)))(portal()));
+  await press(button(ASK));
+  fx.tasks = listed;
+  expect(posts()).toEqual([]);
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Cy has this task now, so Ben was not asked.");
 });
 
-it("offers no question to someone who may only look", async () => {
+it("is not offered on the day there was news, nor to someone who may only look", async () => {
+  fx.tasks = [task("t1", { updatedAt: Date.now() })];
+  await show();
+  expect(button(/^Ask Ben/)).toBeUndefined();
+  render(null, root);
   fx.tasks = [task("t1")];
   fx.wsRole = "viewer";
   await show();
-  expect(row("t1")).not.toBeNull();
-  expect(button(/^Ask how/)).toBeUndefined();
+  await change();
+  expect(row("t1")?.textContent).toContain("No news since");
+  expect(button(/^Ask Ben/)).toBeUndefined();
 });
 
-it("keeps what is being typed when the task moves on meanwhile, and does not show an older answer over a newer one", async () => {
+it("asks about a task whose comments the list did not read, and reads them first", async () => {
+  fx.tasks = Array.from({ length: 7 }, (_, i) => task(`t${i}`, { updatedAt: Date.now() - (20 - i) * DAY }));
+  await show();
+  await press(button("Show all (7)"));
+  expect(reads()).not.toContain("t6");
+  await press(button("Ask Ben how it is going: t6"));
+  expect(posts()).toHaveLength(1);
+  expect(row("t6")?.textContent).toContain("You asked today");
+});
+
+it("does not show an older answer over a newer one", async () => {
   fx.tasks = [task("t1")];
   let late: (v: unknown) => void = () => {};
   const answer = portal();
@@ -172,8 +202,6 @@ it("keeps what is being typed when the task moves on meanwhile, and does not sho
     return answer(...a);
   });
   await show();
-  await press(button(/^Ask how/));
-  await type("Half a sent");
   fx.tasks = [task("t1", { columnName: "Done", done: true, updatedAt: Date.now(), commentCount: 2 })];
   fx.comments.t1 = [comment("ben", "Finished. @{me}\nLive since noon", 0)];
   await change();
@@ -181,7 +209,6 @@ it("keeps what is being typed when the task moves on meanwhile, and does not sho
   await settle();
   expect(root.textContent).toContain("Finished lately");
   expect(row("t1")?.textContent).toContain("Ben: Live since noon");
-  expect(root.querySelector("input")?.value).toBe("Half a sent");
 });
 
 it("says that finished work waits to be looked over, until it is answered, and opens the task for it", async () => {

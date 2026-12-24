@@ -237,7 +237,7 @@ describe("the person who gets it", () => {
     await act(async () => { have.click(); have.click(); await settle(); });
     expect(w.p.writes()).toEqual([["POST", "/tasks/t1/comments", takeBody("a")]]);
     expect(root.querySelector(".ho-card")).toBeNull();
-    expect(root.querySelector(".ho-line")?.textContent).toBe("You have this");
+    expect(root.querySelector(".ho-line")?.textContent).toBe("You have this. Say how it is going");
   });
   it("keeps the card when the answer does not go through", async () => {
     const w = given();
@@ -246,7 +246,7 @@ describe("the person who gets it", () => {
     await press("I have this");
     expect(root.querySelector(".ho-card")?.textContent).toContain("The portal could not be reached.");
     await press("I have this");
-    expect(root.querySelector(".ho-line")?.textContent).toBe("You have this");
+    expect(root.querySelector(".ho-line")?.textContent).toBe("You have this. Say how it is going");
   });
   it("gives it back with a reason, which the giver then reads", async () => {
     const w = given();

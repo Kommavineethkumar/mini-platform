@@ -83,9 +83,9 @@ it("looks at tasks somebody finished lately, with something written on them, ten
 });
 it("says how many finished tasks wait for a word, also while it is closed, and opens the task to answer", async () => {
   on.write = true;
-  on.list.mockReturnValue([finished("waits"), finished("answered"), finished("quiet"), row("open", "user:b", "user:a", { commentCount: 1, updatedAt: 1 })]);
+  on.list.mockReturnValue([finished("waits"), finished("answered"), finished("quiet"), row("open", "user:b", "user:a", { commentCount: 1, updatedAt: Date.now() })]);
   on.said = { waits: [note("b", "Ben", finishedBody(["a"], "Two images"), 5)], answered: [note("b", "Ben", finishedBody(["a"]), 5), note("a", "Asha", looksGoodBody("b"), 6)], quiet: [note("b", "Ben", "A thought", 5)],
-    open: [note("b", "Ben", finishedBody(["a"]), 5), note("a", "Asha", notYetBody("b", "The caption"), 6)] };
+    open: [note("b", "Ben", finishedBody(["a"]), Date.now() - 2), note("a", "Asha", notYetBody("b", "The caption"), Date.now() - 1)] };
   await show();
   await vi.waitFor(() => expect(fold()?.querySelector("summary")?.textContent).toBe("Handed to others21 to look over"));
   expect(on.reads.sort()).toEqual(["answered", "quiet", "waits"]); // the open one only once the list is open

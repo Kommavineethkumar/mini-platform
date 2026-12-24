@@ -14,8 +14,11 @@
     "./answer": "./src/answer.ts",
     "./answer-store": "./src/answerStore.ts",
     "./day": "./src/day.ts",
+    "./going": "./src/going.ts",
     "./handover": "./src/handover.ts",
-    "./look-over": "./src/lookOver.ts"
+    "./how-answer": "./src/HowAnswer.tsx",
+    "./look-over": "./src/lookOver.ts",
+    "./use-ask-how": "./src/useAskHow.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

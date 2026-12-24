@@ -1,5 +1,5 @@
 // Answers in the rows of Home's "Needs you", so a person answers where they see it: reply to a mention, say "I have this" to
-// whoever handed them a task or ask them something, and approve a task or send it back (TaskApproval.tsx). Each row draws at most
+// whoever handed them a task or ask them something, say how it is going (SayHow.tsx), and approve a task or send it back (TaskApproval.tsx). Each row draws at most
 // one main and one quiet button beside its own Open, and only for somebody who may write or decide there.
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
@@ -7,7 +7,7 @@ import { Button } from "@mini/kit";
 import { canWrite } from "@mini/sdk/conversations";
 import { addressParts, userAddress, type OrgNotification } from "@mini/types";
 import { clip } from "@mini/briefs/answer";
-import { outcomeNote } from "@mini/briefs/handover";
+import { asksHow, outcomeNote } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { useResource } from "../kitx";
@@ -19,10 +19,11 @@ import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer 
 import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, useMarkRead, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
 import { LookOver } from "./LookOver";
+import { SayHow } from "./SayHow";
 import { TaskApproval } from "./TaskApproval";
 
 type Notice = Extract<NeedItem, { type: "notice" }>;
-interface RowProps {
+export interface RowProps {
   it: Notice;
   /** The list's own way to mark the row read, with the words for when that fails. */
   mark: (id: string, failure: string, also?: readonly string[]) => boolean;
@@ -41,6 +42,7 @@ export function AnswerHere(p: RowProps): ComponentChildren {
   const s = useSession(), n = p.it.notice, me = meOf(s);
   const mine = n.kind === "task_assigned" && addressParts(n.assignee)?.kind === "user";
   if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) {
+    if (asksHow(n.body) === bare(s.me.user.id)) return <SayHow {...p} n={n} s={s} />;
     const reply = (children: Draw) => <CommentReply {...p} n={n} s={s}>{children}</CommentReply>;
     // Finished work waits for a word from whoever gave it; anybody else it was told to answers as to any comment.
     return outcomeNote(n.body, bare(s.me.user.id))?.came === "finished"

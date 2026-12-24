@@ -26,6 +26,9 @@ export function answersApi(request: PortalRequest, normTask: (r: unknown) => Org
     /** Moves a task, only while its column and its holder are still those of `task`: naming the holder it has changes nothing. */
     move: async (task: TaskRead["task"], column: string): Promise<TaskRead["task"]> =>
       normTask((await request("PATCH", taskPath(task.id), { column, assignee: task.assignee, base: task }) as { task?: unknown } | null)?.task),
+    /** Changes the due date only while it is still `from`: the Portal refuses with a conflict when a teammate changed it. */
+    setDue: async (id: string, due: string, from: string | null): Promise<TaskRead["task"]> =>
+      normTask((await request("PATCH", taskPath(id), { due, base: { due: from } }) as { task?: unknown } | null)?.task),
     decide: async (id: string, verdict: Verdict, input: { note?: string; expectedUpdatedAt: number }): Promise<TaskRead["task"]> =>
       normTask((await request("POST", `${taskPath(id)}/${verdict === "approved" ? "approve" : "reject"}`, input) as { task?: unknown } | null)?.task),
   };
