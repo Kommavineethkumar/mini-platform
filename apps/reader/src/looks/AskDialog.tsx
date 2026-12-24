@@ -18,6 +18,8 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
   const [find, setFind] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [half, setHalf] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
   useEffect(() => {
@@ -26,6 +28,12 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
     void loadMembers(p.client, { project: review.projectId, workspace: review.workspaceId, org: review.orgId }).then((m) => { if (current) setMembers(m); });
     return () => { current = false; };
   }, [turn]);
+
+  // The people arrive after the dialog opened on the only field there was. Nothing was typed in it yet: start with them.
+  useEffect(() => {
+    const at = box.current?.querySelector('input[type="date"]');
+    if (members !== "loading" && at && document.activeElement === at && !(at as HTMLInputElement).value) box.current?.querySelector<HTMLElement>(".look-who input")?.focus();
+  }, [members]);
 
   const loaded = members === "loading" ? null : members, failed = !!loaded && !loaded.project && !loaded.workspace;
   const seen = [...factsOf(view).names ?? []].map(([id, name]) => ({ id, name }));
@@ -40,6 +48,8 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
   const changing = !!was && !was.closed;
   const send = async () => {
     if (busy || !n || past) return;
+    // A day typed halfway reads as no day at all: ask, rather than send without it.
+    if (box.current?.querySelector<HTMLInputElement>('input[type="date"]')?.validity?.badInput) { setHalf(true); return; }
     setBusy(true);
     setError("");
     try {
@@ -54,7 +64,7 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
         <Button kind="ghost" onClick={p.onClose}>Cancel</Button>
         <Button kind="primary" busy={busy} disabled={!n || past || !room.canWrite} onClick={() => void send()}>{changing ? "Save who is asked" : n > 1 ? `Ask ${n} teammates` : "Ask teammate"}</Button>
       </>}>
-        <div class="look-ask">
+        <div class="look-ask" ref={box}>
           <p class="look-first">They say whether revision {review.latestRevision} of “{review.title}” looks good or needs changes. A new revision asks them again.</p>
           <fieldset class="look-who">
             <legend class="look-legend">Who should look</legend>
@@ -67,7 +77,7 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
             {failed && <p class="note-status">Reader could not load who is in {room.where}.{all.length ? " These people are in this review." : ""} <LinkButton size="inline" onClick={() => setTurn((x) => x + 1)}>Try again</LinkButton></p>}
             {n >= LIMITS.people && <p class="note-status">{LIMITS.people} people is the most for one round.</p>}
           </fieldset>
-          <Field label="By (optional)" type="date" value={day} onInput={setDay} error={past ? "That day has passed. Choose another, or leave it empty." : undefined} />
+          <Field label="By (optional)" type="date" value={day} onInput={(d) => { setHalf(false); setDay(d); }} error={half ? "That day is not finished. Type all of it, or clear it." : past ? "That day has passed. Choose another, or leave it empty." : undefined} />
           <p class="note-status">Everyone in {room.where} can see who is asked, the day and each answer. Nobody gets a message: it shows in Reader, in this review and on the start screen, for teammates with Review notes on the page turned on in Settings › Labs.</p>
           {error && <p class="err-line" role="alert">{error}</p>}
         </div>
