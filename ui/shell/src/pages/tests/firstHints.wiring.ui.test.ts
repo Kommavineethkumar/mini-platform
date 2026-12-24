@@ -129,7 +129,7 @@ describe("Settings › General", () => {
     await act(async () => { render(h(General as never, { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root); });
     await settle();
     const row = need(root.querySelector<HTMLElement>('[data-setting="tips"]'));
-    expect(row.textContent).toContain("Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week.");
+    expect(row.textContent).toContain("A short tip when it can help, and a step or two in the command bar in your first week.");
     expect(row.textContent).not.toContain("once on this device");
   });
 });

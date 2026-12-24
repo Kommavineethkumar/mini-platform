@@ -8,7 +8,8 @@ import { act } from "preact/test-utils";
 import { api, bootstrap } from "../api/client";
 import { applyProactiveSettings } from "../state/proactive";
 import { FirstHintMount } from "./FirstHint";
-import { runMoment } from "./momentActions";
+import { runMoment, tipRows } from "./momentActions";
+import { TipsSoFar } from "../pages/settings/TipsSoFar";
 import { presenting } from "../state/audience";
 import { dismissHint, resetFirstHintsForTest, setTipsOff, shownHint } from "../state/firstHints";
 import { launcher, wireLauncher } from "../state/launcher";
@@ -20,7 +21,7 @@ import { savedLayouts } from "../state/savedLayouts";
 import { tapKeyRun } from "../state/shortcuts";
 import { LAST_APP } from "../state/shortcutsModel";
 import { emptyLayout } from "../state/layout";
-import { apps, boot, contexts, eventTaps, layout, onboarded, openView, paletteOpen, toasts, winW } from "../state/store";
+import { apps, boot, contexts, eventTaps, layout, onboarded, openCore, openView, paletteOpen, toasts, winW } from "../state/store";
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { name, entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
 const LIST = [["b.browser", "Browser"], ["b.notes", "Notes"], ["b.dash", "Dashboard"], ["b.files", "Files"], ["b.reader", "Reader"]] as const;
@@ -206,5 +207,34 @@ describe("the other buttons", () => {
     expect(openRows.value.map((r) => r.appId)).toEqual(["b.reader"]);
     act(() => { toasts.value.at(-1)?.onAction?.(); });
     expect(openRows.value.map((r) => r.appId)).toEqual(ids);
+  });
+});
+
+describe("Settings › General › Tips so far", () => {
+  const open = async () => {
+    act(() => { render(h("div", {}, h(FirstHintMount, {}), h(TipsSoFar, {})), root); });
+    const d = root.querySelector("details"); if (!d) throw new Error("no list");
+    expect(d.open).toBe(false);
+    await act(async () => { d.open = true; d.dispatchEvent(new Event("toggle")); });
+  };
+  const row = (id: string) => root.querySelector<HTMLElement>(`[data-tip="${id}"]`);
+  it("keeps a tip that went by, with its button, and stays short", async () => {
+    await swap();
+    act(() => dismissHint());
+    await act(async () => { openCore("settings", "general"); });
+    await open();
+    expect(root.textContent).toContain("Seen on this device");
+    expect(row("beside")?.textContent).toContain("can sit side by side.");
+    expect(root.querySelectorAll(".set-tip-row").length).toBeLessThanOrEqual(6);
+    await act(async () => { row("beside")?.querySelector("button")?.click(); });
+    expect(layout.value.items.map((i) => i.appId).sort()).toEqual(["b.notes", "b.reader"]);
+  });
+  it("leaves out what the person already does, and says what a tip needs when it cannot be done now", async () => {
+    localStorage.setItem(MOMENTS_KEY, JSON.stringify({ shown: ["closeUnused"], done: ["quiet"], lastDay: null, opens: {}, sets: {} }));
+    start();
+    const { seen, now } = tipRows();
+    expect(seen.map((r) => r.id)).toEqual(["closeUnused"]);
+    expect(seen[0]?.needs).toBe("Nothing to close now");
+    expect(now.map((r) => r.id)).not.toContain("quiet");
   });
 });
