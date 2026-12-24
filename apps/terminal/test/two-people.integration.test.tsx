@@ -231,7 +231,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await until("Kim's steps", () => steps(kim).length === 2);
       expect(names.mock.lastCall?.[0]).toEqual({ key: held.entries()[0]?.id, title: "Restart the staging queue" });
       expect(kim.root.textContent).not.toContain("Stop sharing");
-      await acting(async () => { [...kim.root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Put in prompt: step 1")?.click(); });
+      await acting(async () => { [...kim.root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Put at the prompt: step 1")?.click(); });
       await until("the command at Kim's prompt", async () => (await kim.screen()).includes("echo stopped"));
       await rest(700);
       expect(existsSync(ran)).toBe(false);

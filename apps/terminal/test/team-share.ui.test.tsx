@@ -771,7 +771,7 @@ describe("a runbook", () => {
     expect(named()).toEqual({ key: book().key, title: QUEUE.title });
     expect(panel()?.textContent).not.toMatch(/Stop sharing|Change|Start over/);
     expect(steps()[2]?.textContent).toContain("Put your own in place of {{unit}}");
-    await press("button", "Put in prompt: step 1");
+    await press("button", "Put at the prompt: step 1");
     await until(() => expect(typed()).toBe("systemctl stop queue"));
     expect(steps()).toHaveLength(3); // still open for the next step
     expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
@@ -809,7 +809,7 @@ describe("a runbook", () => {
     await boot();
     await open();
     await feed(osc("133;C"));
-    await press("button", "Put in prompt: step 1");
+    await press("button", "Put at the prompt: step 1");
     expect(f.toast).toHaveBeenLastCalledWith("A program is running in this terminal. Nothing was put at the prompt");
     expect(typed()).toBe("");
   });
@@ -848,7 +848,7 @@ describe("a runbook", () => {
     expect(named()).toMatchObject({ title: QUEUE.title });
     expect(box(1)).toBeNull();
     expect(panel()?.textContent).not.toMatch(/Start over|New runbook/);
-    await press("button", "Put in prompt: step 1");
+    await press("button", "Put at the prompt: step 1");
     await until(() => expect(typed()).toBe("systemctl stop queue"));
     await act(async () => { shell.rt.heard({ key: book().key, available: true, comments: 2, unread: 0, resolved: false }); });
     await press("button", "Discuss, 2 messages");

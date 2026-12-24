@@ -1,5 +1,5 @@
 // One of the team's runbooks, open beside the terminal so it can be followed step by step: who did which step and when, and each
-// step's command, which "Put in prompt" types into this person's own shell without Enter. Every text in it was written by a teammate
+// step's command, which "Put at the prompt" types into this person's own shell without Enter. Every text in it was written by a teammate
 // and arrives cleaned (runbook.ts `readRunbook`).
 import { Button, Checkbox, Icon, IconButton, LinkButton, ProgressLine, useKeepFocus } from "@mini/kit";
 import { useRef } from "preact/hooks";
@@ -51,7 +51,7 @@ export function RunbookPanel(p: RunbookPanelProps) {
         {s.command && <div class="bookcmd">
           <pre class="sharepre">{s.command}</pre>
           {parts.length > 0 && <p class="shareleft">Put your own in place of {parts.map((x) => `{{${x}}}`).join(", ")} before you press Enter.</p>}
-          {p.onPut && <Button size="sm" icon="term" label={`Put in prompt: step ${n}`} onClick={() => p.onPut?.(s.command)}>Put in prompt</Button>}
+          {p.onPut && <Button size="sm" icon="term" label={`Put at the prompt: step ${n}`} onClick={() => p.onPut?.(s.command)}>Put at the prompt</Button>}
         </div>}
       </li>
     );
