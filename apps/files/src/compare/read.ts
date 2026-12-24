@@ -26,9 +26,9 @@ export async function readSide(path: string): Promise<Side> {
   return { path, name: nameOf(path), size: stat.size, mtime: stat.mtime };
 }
 
-const bytesOf = (base64: string) => { const bin = atob(base64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+export const bytesOf = (base64: string) => { const bin = atob(base64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
 /** The bytes as text, or nothing when they are not text. */
-const textOf = (bytes: Uint8Array): string | undefined => {
+export const textOf = (bytes: Uint8Array): string | undefined => {
   try { const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); return text.includes("\0") ? undefined : text; } catch { return undefined; }
 };
 
