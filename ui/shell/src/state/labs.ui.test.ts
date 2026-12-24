@@ -429,6 +429,9 @@ describe("labs", () => {
     for (const w of ["Say no to cookie notices", "Cookie banners", "Reject cookies"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("cookienotices"));
+    }
+  });
+
   it("Dark websites lives in the Browser, off by default, says what it leaves alone, and is found in Settings", () => {
     const lab = LABS.find((l) => l.id === "darkpages");
     if (!lab) throw new Error("no darkpages lab");
