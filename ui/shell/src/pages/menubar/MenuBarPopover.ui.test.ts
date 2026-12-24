@@ -613,6 +613,37 @@ describe("the menu bar popover", () => {
     expect(box().value).toBe("Buy oat milk");
   });
 
+  it("asks for the closed window to be held while a picture waits in it, and says so when it is gone all the same", async () => {
+    const posted: { type?: string; on?: boolean }[] = [];
+    vi.stubGlobal("__MINI__", { desktop: true });
+    vi.stubGlobal("ipc", { postMessage: (raw: string) => { posted.push(JSON.parse(raw)); } });
+    const holds = () => posted.filter((m) => m.type === "menubar.hold").map((m) => m.on);
+    const add = () => act(async () => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(e, { clipboardData: { files: [new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" })], getData: () => "" } });
+      box().dispatchEvent(e);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await show(model(ASK));
+    expect(holds()).toEqual([]);
+    await add();
+    expect(holds()).toEqual([true]);
+    await tap(named("Remove Copied picture"));
+    expect(holds()).toEqual([true, false]);
+    await add();
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    expect(send).toHaveBeenLastCalledWith({ kind: "keep", keep: { files: true } });
+    await show(model({ ...ASK, keep: { files: true } }));
+    expect(root.querySelector(".mb-file")).not.toBeNull();
+    expect(root.querySelector(".mb-ask .mb-err")).toBeNull();
+    await act(() => { render(null, root); presenter.glance.value = null; });
+    await act(() => { render(h(MenuBarPopover, {}), root); });
+    await show(model({ ...ASK, keep: { text: "What is this?", to: "agent", files: true } }));
+    expect(box().value).toBe("What is this?");
+    expect(root.querySelector(".mb-ask .mb-err")?.textContent).toBe("What you added to this message is gone. Add it again.");
+    vi.unstubAllGlobals();
+  });
+
   it("talks to one of your bots, picked from the name on top", async () => {
     const bot = { id: "b1", title: "Invoices", line: "Watches what is overdue", look: { seed: "b1" } };
     const who = () => root.querySelector<HTMLElement>(".mb-who");

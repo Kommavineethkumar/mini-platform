@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, IconButton, Kbd, MenuItem, MenuSep, platformKind, Popover } from "@mini/kit";
-import { closeMenubarPopover, menubarSession, requestMenubarReady, sendMenubarAction, sizeMenubarPopover } from "../../state/desktopBridge";
+import { closeMenubarPopover, holdMenubarWindow, menubarSession, requestMenubarReady, sendMenubarAction, sizeMenubarPopover } from "../../state/desktopBridge";
 import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
 import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
@@ -161,8 +161,12 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
-  // Copied things wait in this window only: they are let go with it, a minute after it closes.
+  // Copied things wait in this window only, so while there are any the desktop holds on to it when it closes. It still lets go when
+  // memory is critical, and the next window then says that they are gone.
   const [files, setFiles] = useState<readonly Attachment[]>([]);
+  const [gone, setGone] = useState(false);
+  const holding = files.length > 0, held = useRef(false);
+  useEffect(() => { if (holding !== held.current) { held.current = holding; holdMenubarWindow(holding); } }, [holding]);
   // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
   // from that. It is taken up once, before the person has done anything in this one.
   const fresh0 = useRef(true);
@@ -200,14 +204,15 @@ export function MenuBarPopover() {
     if (!kept) return;
     if (kept.text) setText((t) => t || (kept.text ?? ""));
     if (kept.to) setMode(kept.to);
+    if (kept.files) setGone(true);
     if (kept.view === "panel") { rest.current = "panel"; setView((v) => (v === "home" ? "panel" : v)); }
   }, [model, locked]);
-  const left = useRef({ text, mode, sent: "{}" });
-  left.current.text = text; left.current.mode = mode;
+  const left = useRef({ text, mode, holding, sent: "{}" });
+  left.current.holding = holding; left.current.text = text; left.current.mode = mode;
   useEffect(() => {
     if (shown || fresh0.current || locked) return;
     const { text: words, mode: to } = left.current;
-    const keep = { ...(words.trim() ? { text: words, to } : {}), ...(rest.current === "panel" ? { view: "panel" as const } : {}) };
+    const keep = { ...(words.trim() ? { text: words, to } : {}), ...(left.current.holding ? { files: true as const } : {}), ...(rest.current === "panel" ? { view: "panel" as const } : {}) };
     const json = JSON.stringify(keep);
     if (json === left.current.sent) return;
     left.current.sent = json;
@@ -304,7 +309,7 @@ export function MenuBarPopover() {
   const others = running - (chat?.busy ? 1 : 0);
   const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
   const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
-  const box = { modes, text, onText: setText, files, onFiles: setFiles, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
+  const box = { modes, text, onText: setText, files, onFiles: setFiles, gone, onGone: () => setGone(false), inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (

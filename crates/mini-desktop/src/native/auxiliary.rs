@@ -299,7 +299,7 @@ impl Native {
         set_view_devtools(&view, self.developer_mode);
         self.bridges.install(&sender);
         self.by_tao.insert(window.id(), id.to_string());
-        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default(), non_activating })
+        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default(), holds: false, non_activating })
     }
 
     /// Start a scan of the installed applications when the cached list is older than a minute (or `force`). The scan
@@ -840,6 +840,13 @@ impl Native {
         if std::mem::take(&mut self.menubar_state.away) && self.menubar.as_ref().is_some_and(|m| m.shown) {
             self.run_in_shell(&scripts::glance_watch_script(false, false));
             self.run_in_shell(&scripts::glance_watch_script(true, false));
+        }
+    }
+
+    /// Something waits in the window's box that only its page has (a picture, copied text), or no longer does.
+    pub fn hold_menubar(&mut self, on: bool) {
+        if let Some(m) = self.menubar.as_mut() {
+            m.holds = on;
         }
     }
 
