@@ -11,8 +11,8 @@ import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { samePart } from "./core/part";
-import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
-import { isShopRule, readChoice, readPoints, shopNow } from "./core/shop";
+import { goesOn, judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { isShopRule, judgeShop, readChoice, readPoints, readShopText, sells, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
 import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
@@ -21,11 +21,14 @@ import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
-import { readUpdates, setSeen, silentUntil, tellPerson, UPDATES_ACTION } from "./updates";
+import { updateOfNews } from "../core/pageUpdates";
+import { updatesWidget } from "../widgets";
+import { readUpdates, readUpdatesAndWatching, setSeen, silentUntil, tellPerson, UPDATES_ACTION } from "./updates";
+import { publishUpdates } from "./updatesSidebar";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
 
-const BROWSER = "dev.mini.browser";
+const BROWSER = "dev.mini.browser", DASHBOARD = "dev.mini.dashboard";
 export const TICK_ID = "watch.tick", TICK_ACTION = "browser.watch.tick.v1";
 /** One tick stops starting checks after this; what is left is still due at the next. */
 const TICK_MS = 100_000, MODEL_MS = 45_000;
@@ -177,6 +180,9 @@ const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, t
 /** A price that a script draws is not in the page's own text: then the page is worth opening, unless it sent on to where Mini may not look. */
 const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
 
+/** A page that sells something and shows no price: its own script may still draw it. */
+const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
+
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): (url: string) => boolean {
   const policy = parsePolicy({ policy: ctx.policy });
@@ -253,8 +259,9 @@ const heldNow = (retryAt: number) => fail("conflict", "Mini is busy with other p
 
 /** When the person's quiet hours end, if they are on now. */
 const quietNow = (ctx: Ctx): number | null => quietUntil(Date.now(), readPrefs(ctx.settings).quiet);
-/** The schedule and what the person is told follow every change to the watches. Failing to tell must not lose the change itself: the next look tells. */
+/** The sidebar, the schedule and what the person is told follow every change to the watches. Failing to tell must not lose the change itself: the next look tells. */
 async function follow(ctx: Ctx): Promise<void> {
+  await publishUpdates(ctx).catch((e) => ctx.log?.("page watch: the sidebar was not brought in step", String((e as { code?: string })?.code ?? "error")));
   await tellDue(ctx).catch((e) => ctx.log?.("page watch: telling failed", String((e as { code?: string })?.code ?? "error")));
 }
 /** Pages that cannot be checked and logs that cannot go on are told of when the quiet ends, not the next time one of them happens to be looked at. */
@@ -307,16 +314,23 @@ export const watchActions = {
    * person's own form gets the page's lines too, so that it can answer as they type without asking the site again.
    */
   async "browser.watch.try.v1"(input: WatchInput | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask);
+    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask), choice = choiceOf(input), blocked = blockedFor(ctx, who);
     needYes({ rule, ask, allowModel });
-    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed }); return { out: page, bytes: page.bytes }; });
+    if (blocked(url)) return { means: ruleWords(rule, ask), title: "", met: null, problem: { code: "blocked" as const, says: problemWords("blocked"), lasting: true } };
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => blocked(p.url) || (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
     const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
     if (!r.out.ok) return trouble(r.out.problem);
-    const page = r.out.reading, seen = readingProblem(page, url);
+    const page = r.out.reading, seen = blocked(page.url) ? "blocked" : readingProblem(page, url);
     if (seen) return trouble(seen);
     let verdict: Verdict;
+    if (isShopRule(rule)) {
+      // With several prices an agent or an app gets them too, and says with `shop` which one it means.
+      const now = shopNow(page, rule, choice), { name, price, why, choices, sizes, stock } = readShopText(page, choice?.pick), cost = now.price ?? price;
+      const shop = { name, ...(cost ? { price: cost } : {}), ...(why ? { why } : {}), choices, stock: now.stock, sizes, ...(stock.left ? { left: stock.left } : {}) };
+      return { ...(now.problem ? trouble(now.problem) : { ...answer, met: judgeShop(rule, now, choice).met }), title: page.title || hostName(url), shop };
+    }
     if (rule.kind !== "meaning") verdict = judge(rule, page, undefined);
     else {
       if (!(await modelReady(ctx))) return trouble("no_model");
@@ -339,7 +353,7 @@ export const watchActions = {
     }
     const watch: Watch = {
       id: newId(), url, title: given.title ?? "", ask, rule, ...(part ? { part } : {}), every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
-      once: given.once ?? rule.kind !== "change", tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
+      once: given.once ?? !goesOn(rule), tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
       ...(isShopRule(rule) && choice ? { shop: choice } : {}),
@@ -359,7 +373,7 @@ export const watchActions = {
     const ran = first && "ran" in first ? first.ran : null;
     const latest = ran?.watch ?? made.watch;
     await follow(ctx);
-    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: latest.rule.kind !== "change" && latest.met === true };
+    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: !goesOn(latest.rule) && latest.met === true };
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
@@ -386,7 +400,7 @@ export const watchActions = {
         const { shop: _sh, ...plain } = fresh, { size, pick } = choice ?? (other || parted ? {} : was.shop ?? {}), shop: ShopState = { ...(size ? { size } : {}), ...(pick ? { pick } : {}) };
         // How the page has to be read was found out for the part it had.
         next = { ...plain, ...(isShopRule(rule) && (size || pick) ? { shop } : {}), rule, fails: 0, ...(via && !parted ? { via } : {}), ...(other && rest.title === undefined ? { title: "" } : {}) };
-        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
+        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = !goesOn(rule);
       }
       needYes(next);
       if (was.status === "done" || was.status === "ended") next = { ...next, status: "on", until: Math.max(next.until, now + (days ?? DEFAULT_DAYS) * DAY) };
@@ -448,6 +462,18 @@ export const watchActions = {
     const { waits } = await troubleState(ctx);
     const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || w.id === input?.id || (!!w.ref && w.ref === input?.ref)) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map((w) => shown(w, waits)) };
+  },
+
+  /**
+   * How watches stand, with no word of a page, no name and no address. `browser.watch.list.v1` holds what the person looks at, so Mini asks
+   * them before another app gets it (`reads: "sealed"`): an app that follows its own watches in the background uses this and its `call`.
+   */
+  async "browser.watch.state.v1"(input: { ref?: unknown } | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx);
+    return { watches: (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || (!!w.ref && w.ref === input?.ref)) && (input?.ref === undefined || w.ref === input.ref)).map((w) => ({
+      id: w.id, ...(w.ref ? { ref: w.ref } : {}), status: w.status, every: w.every, ...(w.lastAt ? { lastAt: w.lastAt } : {}), ...(w.lastOkAt ? { lastOkAt: w.lastOkAt } : {}),
+      ...(w.lastMatch ? { matchedAt: w.lastMatch.at } : {}), ...(w.problem ? { problem: w.problem.code } : {}),
+    })) };
   },
 
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */
@@ -547,13 +573,21 @@ export const watchActions = {
     return { updates: (await readUpdates(ctx)).filter((u) => who.kind !== "app" || u.appId === who.appId) };
   },
 
+  /** The same as the "Page updates" widget. Page words: the manifest has it `reads: "sealed"`, so an agent or another app is asked about first. */
+  async "browser.widget.updates.v1"(_input: unknown, ctx: Ctx) {
+    const { updates, watching } = await readUpdatesAndWatching(ctx);
+    return updatesWidget(updates.map(updateOfNews), watching);
+  },
+
   /** The person looked at these pages' news, or at all of it. `seen: false` puts it back. Looked at in one place is looked at everywhere. */
-  async "browser.watch.seen.v1"(input: { ids?: unknown; seen?: unknown } | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), ids = input?.ids;
+  async "browser.watch.seen.v1"(input: { ids?: unknown; seen?: unknown; upTo?: unknown } | undefined, ctx: Ctx) {
+    const ids = input?.ids, upTo = input?.upTo;
     if (ids !== undefined && (!Array.isArray(ids) || ids.length > WATCHES_MAX || ids.some((x) => typeof x !== "string"))) throw invalid(`ids must be a list of at most ${WATCHES_MAX} watches.`);
-    // An agent reading a page is not the person looking at it.
-    if (who.kind !== "person") throw fail("forbidden", "Only the person can say that they have looked.");
-    const known = (await readWatches(ctx)).map((w) => w.id), changed = await setSeen(ctx, ids ? known.filter((id) => ids.includes(id)) : known, flag(input?.seen, "seen") ?? true);
+    if (upTo !== undefined && !(typeof upTo === "number" && Number.isFinite(upTo) && upTo > 0)) throw invalid("upTo must be a time in milliseconds.");
+    // An agent reading a page is not the person looking at it. A press on the Page updates widget comes through the Dashboard, which draws it.
+    const pressed = !ctx.task && ctx.actor?.kind === "app" && ctx.actor.appId === DASHBOARD;
+    if (!pressed && ownerOf(ctx).kind !== "person") throw fail("forbidden", "Only the person can say that they have looked.");
+    const known = (await readWatches(ctx)).map((w) => w.id), changed = await setSeen(ctx, ids ? known.filter((id) => ids.includes(id)) : known, flag(input?.seen, "seen") ?? true, upTo);
     await follow(ctx);
     return { changed };
   },
