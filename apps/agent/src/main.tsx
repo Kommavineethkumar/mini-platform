@@ -1,4 +1,4 @@
-import { Empty, Spinner } from "@mini/kit";
+import { Empty, Spinner, watchMakeApp } from "@mini/kit";
 import { CABLE_IN, CABLE_UNDO } from "./core/cable";
 import { PALETTE_SKILL, PALETTE_SKILLS, PALETTE_SKILLS_BROWSE, skillNameOf, skillRunOf, skillsForPalette } from "./core/paletteSkills";
 import { mini } from "@mini/sdk";
@@ -48,6 +48,8 @@ async function boot() {
   // Copy as call (labs): the shell says whether to show a tool step's `mini call` line. Listen before anything awaits, so its
   // word right after `init` is not missed.
   watchCopyCall(mini);
+  // Make an app from this (labs): whether an answer's menu offers it (ui/makeAppFrom.ts).
+  watchMakeApp(mini);
   // Gravity (labs): the shell says whether the lab is on; with it on, the sidebar tells it where pinned chats' spots are.
   watchGravity(mini);
   // Projects (labs): the shell says whether there are projects whose names the Agent may look up.

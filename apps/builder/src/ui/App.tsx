@@ -96,6 +96,7 @@ import { KIND_WORD, originFor, originOf, seedOffers, senderOf, type AppSeed, typ
 import { MAKE_APP_INTENT, readAppSeed } from "@mini/sdk";
 import { SeedCard } from "./SeedCard";
 import { OriginRow, useOrigins, type OriginStore } from "./origins";
+import { useBringRows, type BringHost } from "./BringRows";
 import { appPlace, backArrived, promptArrived, promptBox, workScreen } from "./trailArrive";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { useReviewLive, useTellReviewMade } from "./reviewHome";
@@ -298,6 +299,8 @@ export interface Host extends TeamHost {
   onHanded?: (f: (i: { intent: string; data: unknown; from?: string }) => void) => () => void;
   /** What each app was made from, kept on this device. Absent outside Mini. */
   origins?: OriginStore;
+  /** The rows of the table an app was made from, put into the app in this Mini (ui/BringRows.tsx). Absent outside Mini. */
+  bring?: BringHost;
   /** The ids of hand-offs already offered on this device (core/handoff.ts), kept so a reload does not offer one again. */
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
@@ -1973,6 +1976,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const startTyped = useRef(new Map<string, string>());
   const startKey = arrival?.id ?? "start";
   const madeFrom = originFor(origins.book, draft.projectId);
+  const bringRows = useBringRows({ host: host.bring, origin: madeFrom, draft, on: working && !atStart, ...(host.onShown ? { onShown: host.onShown } : {}) });
+  const originRow = madeFrom ? { origin: <OriginRow origin={madeFrom} rows={bringRows.line} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {};
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
   // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
@@ -2180,7 +2185,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {screensShown && (
             <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={() => askFor("Add a screen that shows ")} />
           )}
-          <Thread key={chatKey} docked={docked} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={chatKey} docked={docked} {...originRow} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -2295,9 +2300,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}
+        {bringRows.sheet}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
-          <AppDetails {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, onScreen: showScreen } : {})}
+          <AppDetails {...originRow} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, onScreen: showScreen } : {})}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {
