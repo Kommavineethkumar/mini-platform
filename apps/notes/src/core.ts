@@ -307,6 +307,7 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
   return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
 }
 
+const HEADING_LINE = /^\s*#{1,6}[ \t]+\S/;
 /**
  * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
  * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
@@ -317,12 +318,16 @@ export function previewOf(text: string, max = 110): string {
   const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
-  let preview = "", item = false;
+  let preview = "", item = false, heading = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
     const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
-    if (line) preview = joinPlain(preview, line, item && isItem);
+    if (line) {
+      // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
+      preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);
+      heading = HEADING_LINE.test(raw);
+    }
     item = isItem;
     if (max > 0 && preview.length > max) break;
     at = stop + 1;
@@ -437,15 +442,26 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
   return true;
 }
 
-/** A short excerpt around the first matching word, without Markdown marks. */
+/** How much of the text before a found word an excerpt keeps: a row of the list is short, and the word has to be in it. */
+const SNIPPET_LEAD = 14;
+
+/**
+ * A short excerpt that shows the first matching word, without Markdown marks. The title stands above it already, so it is
+ * looked for under the title first; a word that is only in the title leaves the usual preview.
+ */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
-  const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
+  const title = titleSpan(text);
+  const under = previewOf(title ? `T\n${text.slice(title.end)}` : text, text.length + radius * 2);
+  const flat = under || text.split("\n").map(plainLine).filter(Boolean).join(" ");
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
   if (at < 0) return flat.slice(0, radius * 2);
-  const from = Math.max(0, at - radius);
-  const to = Math.min(flat.length, at + radius + (ws[0]?.length ?? 0));
+  // From the start of a word, when one starts close enough.
+  const lead = Math.max(0, at - SNIPPET_LEAD);
+  const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
+  const from = space >= 0 && space < at ? space + 1 : lead;
+  const to = Math.min(flat.length, from + radius * 2);
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 

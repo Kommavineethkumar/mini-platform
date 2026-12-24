@@ -22,8 +22,7 @@ document.body.append(host);
 afterEach(() => { render(null, host); vi.clearAllMocks(); });
 const tick = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
 const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
-/** The hand-off button, whose words follow how many open items there are. */
-const handOff = () => button("Hand off item") ?? button("Hand off items");
+const handOff = () => button("Give to the Agent");
 /** A row of the note toolbar's More menu, opened first (portalled: looked up in `document`). */
 const moreRow = async (name: string) => {
   await act(async () => { must(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]'), "More").click(); });
@@ -35,15 +34,13 @@ describe("Notes handoff", () => {
   it("opens the Agent with the live draft and opens the board", async () => {
     await act(async () => { render(<App />, host); });
     await tick();
-    expect(host.textContent).toContain("1 open item");
-    expect(button("Hand off item")).toBeTruthy();
+    expect(host.textContent).toContain("1 open to-do");
     const textarea = must(host.querySelector("textarea"));
     await act(async () => { textarea.value = "Meeting\n- [ ] Follow up\n* [ ] Send notes"; textarea.dispatchEvent(new Event("input", { bubbles: true })); });
-    await vi.waitFor(() => { expect(host.textContent).toContain("2 open items"); });
-    expect(button("Hand off items")).toBeTruthy();
+    await vi.waitFor(() => { expect(host.textContent).toContain("2 open to-dos"); });
     await act(async () => { must(handOff()).click(); });
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: expect.stringContaining("- Follow up\n- Send notes"), send: false, source: "notes" } });
-    expect(mocks.toast).toHaveBeenCalledWith("Sent action items to the Agent. Review the prompt, then send it.");
+    expect(mocks.toast).toHaveBeenCalledWith("Your to-dos are in the Agent’s box. Read them over, then send.");
     const board = must(await moreRow("Open Team board"), "Open Team board");
     await act(async () => { board.click(); });
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main" });
@@ -95,13 +92,13 @@ describe("Notes handoff", () => {
     expect(mocks.openView.mock.calls[0]?.[0]?.params?.prompt).not.toContain("- Follow up");
   });
 
-  it("offers the board in More for a signed-in person even without unchecked items, and shows no hand-off bar", async () => {
+  it("offers the board in More for a signed-in person even without unchecked items, and has nothing to give to the Agent", async () => {
     mocks.context.account = "account";
     mocks.list.mockResolvedValue([{ id: "n_1", text: "Meeting\n- [x] Done", title: "Meeting", pinned: false, createdAt: 1, updatedAt: 1 }]);
     await act(async () => { render(<App />, host); });
     await tick();
-    // no open items: no hand-off bar, and the board is in More
-    expect(host.querySelector(".collaboration")).toBeNull();
+    // Nothing open: only the ticked ones are named there (TickedMenu.tsx), and the board is in More.
+    expect(host.querySelector(".collaboration")?.textContent?.trim()).toBe("1 ticked");
     expect(handOff()).toBeUndefined();
     expect(await moreRow("Open Team board")).toBeTruthy();
     mocks.context.account = undefined;
