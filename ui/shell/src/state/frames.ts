@@ -120,7 +120,7 @@ function keepsUnsaved(id: string, item: ViewItem): boolean {
 /** A pane from another workspace comes back as itself, in place of the one in front: a new pane would be a new page of its app. */
 function putBack(item: ViewItem): void {
   const l = layout.peek();
-  if (l.items.some((i) => i.id === item.id)) return focusView(item.id);
+  if (l.items.some((i) => i.id === item.id)) { focusView(item.id); return; }
   const at = Math.max(0, l.items.findIndex((i) => i.id === focusedId.peek()));
   setLayout({ ...l, items: l.items.length ? l.items.map((i, n) => (n === at ? item : i)) : [item] });
   focusView(item.id);
