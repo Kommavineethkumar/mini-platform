@@ -21,6 +21,8 @@ import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
 import { RunQuestion } from "./RunQuestion";
 import { StartNote } from "./RoutineOffers";
+import { MayDo } from "./MayDo";
+import { pausedToast, usePaused } from "./PauseAll";
 import { RunBeside } from "./Runners";
 import { WhenChoice, WhenGiven, WhenNote, useRoutineForm } from "./routineForm";
 import { ScheduleMoreControls, tzName, useActiveSheet } from "./scheduleFields";
@@ -129,7 +131,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         if (active.current) onSaved();
         return;
       }
-      mini.ui.toast(cover ? `You cover for ${cover.by} until ${dayWords(cover.day)}` : onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`);
+      mini.ui.toast(cover ? `You cover for ${cover.by} until ${dayWords(cover.day)}` : pausedToast() || (onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`));
       onSaved();
       close();
     } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
@@ -150,7 +152,9 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   };
 
   const lastRun = lastRan(routine?.history), last = routine?.host?.lastAt ?? lastRun?.at;
-  const left = covering ? runsLeft(covering) : [];
+  const left = covering ? runsLeft(covering) : [], paused = usePaused();
+  /** Said yes to while all routines are paused, nobody would run it. */
+  const lost = !!cover && !!paused && left.some((t) => paused.until === undefined || t < paused.until);
   const sub = cover ? `Until ${dayWords(cover.day)}. Then it goes off by itself` : routine ? (last ? `Last ran ${midLine(formatWhen(last, tz, Date.now(), form.timeZone))}${lastRun ? ` · finished in ${Math.max(1, Math.round(lastRun.durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” by itself while Mini is open`;
   /** Run now needs what only the event brings, so it is not offered. */
   const waits = onEvent && recipe.inputs.some((i) => i.required && fillFor(event, recipe.inputs, fill, givesOfNow())[i.name] !== undefined && !values[i.name]?.trim());
@@ -171,7 +175,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         {canTry && <Button icon="eye" class="wt-open" title="See what would have started it, and what it would do. It only reads, and changes nothing" disabled={busy !== null} onClick={tryIt}>Try it</Button>}
         {cover && <Button onClick={() => { if (!mutating.current) close(); }} disabled={busy !== null}>Cancel</Button>}
         {!waits && !cover && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
-        <Button kind="primary" onClick={() => save(false)} disabled={busy !== null || (!!cover && left.length === 0)}>{busy === "save" ? "Saving…" : cover ? "Say yes and turn it on" : "Save"}</Button>
+        <Button kind="primary" onClick={() => save(false)} disabled={busy !== null || (!!cover && (left.length === 0 || lost))}>{busy === "save" ? "Saving…" : cover ? "Say yes and turn it on" : "Save"}</Button>
       </>}>
       {canWait ? <WhenDo w={wait} event={trigger} time={onEvent ? undefined : formError ? "At a time you choose" : scheduleWords(form)} recipe={recipe} /> : <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />}
       {ready && <StartNote start={ready} />}
@@ -186,7 +190,9 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       </>}
       {cover && <div class="rc-sub">Your copy of the recipe runs, on this Mini, with your answers and permissions. The answers of <bdi>{cover.by}</bdi> are not shared: fill in yours, or ask for them.</div>}
       <WhenGiven f={f} title={cover ? "Your answers" : "Inputs"} timed={!!covering} />
+      {lost && cover && <div class="rc-err" role="status">Turn your routines back on before you say yes, or nobody runs this for <bdi>{cover.by}</bdi>.</div>}
       {cover && <CoverDoes recipe={recipe} />}
+      {!cover && <MayDo recipe={recipe} actions={actions} values={values} allow={keptAllow()} />}
 
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>

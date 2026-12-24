@@ -153,6 +153,12 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
 
 const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, title, lines, data, ...shop });
 
+/** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
+function blockedFor(ctx: Ctx, who: WatchOwner): (url: string) => boolean {
+  const policy = parsePolicy({ policy: ctx.policy });
+  return (url) => !!blockedBy(url, { agent: who.kind === "agent" }, policy);
+}
+
 type Ran = { watch: Watch; check: Check; events: WatchEvent[]; notice: boolean };
 /** A look that brought no answer, not saved yet: whether the site or the connection failed is known once others were asked. */
 type NoAnswer = { before: Watch; settled: Settled };
@@ -167,8 +173,7 @@ async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
 
 /** Read the page and judge it. A check that breaks is a failed one like any other: a watch never stays due without a word. */
 async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }): Promise<{ settled: Settled; bytes: number }> {
-  const from = Date.now(), policy = parsePolicy({ policy: ctx.policy });
-  const blocked = (url: string) => !!blockedBy(url, { agent: w.owner.kind === "agent" }, policy);
+  const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
   const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
@@ -366,11 +371,15 @@ export const watchActions = {
 
   /** Every price on a public page and how often it is paid (../shop/core/plans.ts), for an app that follows a price page. Nothing is kept. */
   async "browser.prices.read.v1"(input: { url?: unknown } | undefined, ctx: Ctx) {
-    const url = await pageToWatch(ctx, { url: input?.url });
-    const r = await withinLimits(ctx, "prices", { byPerson: ownerOf(ctx).kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
+    const who = ownerOf(ctx), blocked = blockedFor(ctx, who), url = await pageToWatch(ctx, { url: input?.url });
+    const cannot = (problem: ProblemCode) => fail("unavailable", problemWords(problem), { reason: problem });
+    if (blocked(url)) throw cannot("blocked");
+    // Sent on to a site that is not allowed: what came is not read, and the page is not opened for more.
+    const r = await withinLimits(ctx, "prices", { byPerson: who.kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => blocked(p.url) || plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
-    const problem = r.out.ok ? readingProblem(r.out.reading, url) : r.out.problem;
-    if (!r.out.ok || problem) throw fail("unavailable", problemWords(problem ?? "offline"), { reason: problem });
+    if (!r.out.ok) throw cannot(r.out.problem);
+    const problem = blocked(r.out.reading.url) ? "blocked" : readingProblem(r.out.reading, url);
+    if (problem) throw cannot(problem);
     return { title: r.out.reading.title, prices: plansOf(r.out.reading) };
   },
 

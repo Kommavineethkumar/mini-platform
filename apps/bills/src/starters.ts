@@ -1,10 +1,8 @@
-// Four plain ways to begin on the empty screen. Each opens the form with its name in it; the person types the amount.
-import type { Unit } from "./days";
-
-export interface Starter { name: string; every: number; unit: Unit; changesEachTime?: boolean }
+// Four plain ways to begin on the empty screen. Each writes a line (readLine.ts) in which only the amount is left to type.
+export interface Starter { name: string; before: string; after: string }
 export const STARTERS: readonly Starter[] = [
-  { name: "Rent", every: 1, unit: "month" },
-  { name: "Electricity", every: 1, unit: "month", changesEachTime: true },
-  { name: "Music", every: 1, unit: "month" },
-  { name: "Car insurance", every: 1, unit: "year" },
+  { name: "Rent", before: "Rent ", after: " monthly on the 1st" },
+  { name: "Electricity", before: "Electricity about ", after: " monthly on the 15th" },
+  { name: "Music", before: "Music ", after: " monthly on the 5th" },
+  { name: "Car insurance", before: "Car insurance ", after: " yearly on 1 March" },
 ];

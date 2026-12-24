@@ -142,6 +142,7 @@ function fakeKv() {
   };
 }
 
+const beside = new WeakMap<object, ReturnType<typeof relay>>();
 /** A `mini.collab` whose team rooms go through `net`, with a `mini.kv` of its own (one device). */
 function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   let cur = scope;
@@ -149,6 +150,13 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   const kv = fakeKv();
   const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => cur, onScope(cb) { subs.add(cb); return () => { subs.delete(cb); }; }, workspace: () => "ws_1", appId: () => "dev.mini.notes" };
   const rooms: string[] = [];
+  /** What is kept of the notes is in a room beside them, with a log of its own. */
+  const through = (name: string) => {
+    if (!name.endsWith("-past")) return net.driver;
+    const kept = beside.get(net) ?? relay();
+    beside.set(net, kept);
+    return kept.driver;
+  };
   const collab: MiniCollab = {
     scope: () => cur,
     teamScope: () => cur.kind === "personal" && scope.kind !== "personal" ? scope : cur.kind === "personal" ? undefined : cur,
@@ -159,10 +167,10 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
         const team = collab.teamScope?.();
         if (!team) throw new Error("No team room.");
         return createCollabRoom({ ...host, scope: () => collab.teamScope?.() ?? cur,
-          onScope: cb => host.onScope(() => cb(collab.teamScope?.() ?? cur)) }, name, { ...opts, driver: net.driver });
+          onScope: cb => host.onScope(() => cb(collab.teamScope?.() ?? cur)) }, name, { ...opts, driver: through(name) });
       }
       const personal = cur.kind === "personal" || opts.scope === "personal";
-      return createCollabRoom(host, name, personal ? opts : { ...opts, driver: net.driver });
+      return createCollabRoom(host, name, personal ? opts : { ...opts, driver: through(name) });
     }) as MiniCollab["room"],
     setMode: vi.fn(),
   };

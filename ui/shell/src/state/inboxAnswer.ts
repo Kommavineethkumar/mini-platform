@@ -10,12 +10,12 @@ import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, plainWords, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
 import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
-import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, type Question } from "./itemQuestionLogic";
+import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
 import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
 
@@ -234,6 +234,10 @@ export function picksIn(it: InboxItem): { q: Question; scope: CollabScope } | nu
   const q = "title" in it.note && it.note.kind === "message" ? pickable(it.note) : null, scope = q && teamOfRow(it);
   return q && scope?.self && scope.capabilities.canWrite ? { q, scope } : null;
 }
+/** What a question asks, without its answers: those are the row's buttons. */
+export const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(withoutPeople(p.q.text), p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
+/** The team that sees who picked what. */
+export const teamOf = (label: { project?: string | null | undefined; workspace: string }): string => label.project ?? label.workspace;
 const list = new Intl.ListFormat("en");
 /** Picks answers of the question a row is about, as a press in its discussion does. The question is read first: one that is closed, or says something else by now, is not answered. */
 export async function pickAnswer(key: string, picked: readonly number[]): Promise<boolean> {

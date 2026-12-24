@@ -61,10 +61,10 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
     const back = () => void own(item, undefined, () => team.stopCover(c), c.who ? `You run ${title(item)} again. ${c.who.by} sees that, and turns theirs off` : `You run ${title(item)} again`);
     const again = can && press("Run mine again", back, { quiet: !!c.who, of });
     if (by && skipped) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. Yours goes on by itself that day.</>, acts: r ? again : null };
-    if (by) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. Yours still runs too, so it runs twice until you skip it{r ? "" : " on the computer it is on"}.</>,
+    if (by) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. {r?.held ? "All your routines are paused now. Once they are back on yours runs too, until you skip it." : `Yours still runs too, so it runs twice until you skip it${r ? "" : " on the computer it is on"}.`}</>,
       acts: can && r && press(`Skip mine ${untilDay(c)}`, () => void own(item, Math.max(c.until, r.skipUntil ?? 0), () => team.skipsOwn(c), `Skipping your runs of ${title(item)} ${untilDay(c)}`), { of }) };
     if (skipped) return { key: c.id, say: <>Nobody covers for you now, and your own runs of {what} are skipped {untilDay(c)}.</>, acts: r ? again : null };
-    return { key: c.id, say: <>You asked for cover {untilDay(c)}. Yours goes on until somebody says yes and you skip it.</>, acts: can && press("Stop asking", () => void trying(() => team.stopCover(c)), { quiet: true, of }) };
+    return { key: c.id, say: <>You asked for cover {untilDay(c)}. {r?.held ? "All your routines are paused now, so yours does not run either." : "Yours goes on until somebody says yes and you skip it."}</>, acts: can && press("Stop asking", () => void trying(() => team.stopCover(c)), { quiet: true, of }) };
   };
 
   /** What still runs here for somebody who is back, or for whom somebody else covers. */
@@ -76,6 +76,8 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
   /** The yes that this person gave, when nothing here does it. */
   const unkept = (c: Cover): boolean => !!c.who?.mine && routines !== null && !coveringWith(rows, c.id);
   const notHere = (c: Cover, what = "this") => <>The team sees that you cover for <bdi>{c.by}</bdi> {untilDay(c)}, but no routine on this computer runs {what}.</>;
+  /** It is on, and waits with everything else here (../pauseAll.ts). */
+  const waits = (c: Cover): boolean => !!c.who?.mine && !!coveringWith(rows, c.id)?.held;
   const stop = (item: TeamRecipe, c: Cover, of?: string) => can && press("Stop covering…", () => open({ kind: "stop", item, cover: c }), { quiet: true, of });
 
   return {
@@ -83,7 +85,7 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
     /** Beside a teammate's line. */
     beside: (item: TeamRecipe, r: TeamRunner): { say?: ComponentChildren; acts: ComponentChildren } => {
       const c = coverOf(team, item.key, r.person);
-      if (c?.who?.mine) return { say: unkept(c) && notHere(c), acts: stop(item, c) };
+      if (c?.who?.mine) return { say: unkept(c) ? notHere(c) : waits(c) && "All your routines are paused now, so it does not run.", acts: stop(item, c) };
       if (!can || c?.who) return { acts: null };
       if (c) {
         const is = standing(item, recipes, team.links), copy = is.is === "other" ? undefined : is.recipe;
@@ -100,7 +102,8 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
     /** Under Routines: only what is not as both agreed, on the computer it is about. */
     wrong: (item: TeamRecipe): Row[] => {
       const name = item.opened.recipe.title, c = team.covers.find((x) => x.mine && x.item === item.key), r = c && coverable(item, recipes, team.links, rows)?.routine, row = r && (c.who ? (r.skipUntil ?? 0) < c.until : (r.skipUntil ?? 0) >= c.until) ? mine(item, title(item), name) : null;
-      return [...(row ? [row] : []), ...leftOn(item, title(item), name), ...team.covers.filter((x) => x.item === item.key && unkept(x) && rows.some((y) => y.cover?.ask === x.id)).map((x) => ({ key: x.id, say: notHere(x, title(item)), acts: stop(item, x, name) }))];
+      return [...(row ? [row] : []), ...leftOn(item, title(item), name), ...team.covers.filter((x) => x.item === item.key && waits(x)).map((x) => ({ key: x.id, say: <>You cover for <bdi>{x.by}</bdi> with {title(item)} {untilDay(x)}. It does not run while all your routines are paused.</>, acts: stop(item, x, name) })),
+        ...team.covers.filter((x) => x.item === item.key && unkept(x) && rows.some((y) => y.cover?.ask === x.id)).map((x) => ({ key: x.id, say: notHere(x, title(item)), acts: stop(item, x, name) }))];
     },
     dialog: asked?.team === team.id && (asked.kind === "ask" ? <AskCover team={team} item={asked.item} when={asked.when} mine={coverable(asked.item, recipes, team.links, rows)} onDone={() => setAsked(null)} />
       : asked.kind === "offer" ? <OfferCover team={team} item={asked.item} to={asked.to} name={asked.name} onDone={() => setAsked(null)} />
