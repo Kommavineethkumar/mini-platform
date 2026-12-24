@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.24.0",
+  "version": "1.24.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2074,7 +2074,7 @@
     {
       "id": "browser.tabs.export.v1",
       "title": "Export tabs and bookmarks as Markdown",
-      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much. `text` is the open tabs alone.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2096,6 +2096,14 @@
           },
           "cut": {
             "type": "number"
+          },
+          "count": {
+            "type": "number",
+            "description": "how many open tabs are listed"
+          },
+          "text": {
+            "type": "string",
+            "description": "the open tabs as Markdown links, by group"
           }
         }
       },
@@ -2404,7 +2412,7 @@
     {
       "id": "browser.history.search.v1",
       "title": "Search history",
-      "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",
+      "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time. `text` lists the pages found by day, each address once, without search results and sign-in pages.",
       "input": {
         "type": "object",
         "properties": {
@@ -2430,6 +2438,14 @@
             "items": {
               "type": "object"
             }
+          },
+          "count": {
+            "type": "number",
+            "description": "how many entries are returned"
+          },
+          "text": {
+            "type": "string",
+            "description": "the pages as Markdown links, by day; empty when there are none to list"
           }
         }
       },
@@ -2473,10 +2489,25 @@
     {
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
-      "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "sinceMs": {
+            "type": "number",
+            "description": "Only bookmarks added at or after this time, in milliseconds."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Only bookmarks in the folder with this name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "description": "At most this many, the newest ones."
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -2486,6 +2517,13 @@
           },
           "bookmarks": {
             "type": "array"
+          },
+          "count": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string",
+            "description": "the bookmarks as Markdown links, by folder; empty when there are none"
           }
         }
       },

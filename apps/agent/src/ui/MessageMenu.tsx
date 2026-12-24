@@ -1,6 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
@@ -14,6 +14,7 @@ import { toast, toastError } from "./common";
 import { copyText } from "./copy";
 import { answerBoard, sendAnswerToBoard } from "./boardFromAnswer";
 import { answerTitle, saveAsSlides } from "./slides";
+import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
@@ -109,6 +110,8 @@ export interface MessageMenuProps {
    * The answer it replaces is kept as another version of the turn, so nothing is asked first.
    */
   onRegenerate?: () => void;
+  /** Opens Recipes to send this answer's message on a schedule (routineFromChat.ts). Absent: not offered. */
+  onRoutine?: () => void;
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
@@ -138,7 +141,7 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
@@ -269,6 +272,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
                   <span class="l"><Icon name="grid" size={13} />Put on a board</span>
                   <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
+                </button>
+              )}
+              {onRoutine && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRoutine(); }}>
+                  <span class="l"><Icon name="clock" size={13} />{MAKE_ROUTINE_LABEL}</span>
+                  <span class="s">Send the same message on a schedule</span>
                 </button>
               )}
               {onRegenerate && (

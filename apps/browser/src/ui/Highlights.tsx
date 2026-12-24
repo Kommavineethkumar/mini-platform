@@ -5,8 +5,8 @@
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { useRowMotion, useStepSettle } from "./rowMotion";
-import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented } from "@mini/kit";
+import { useStepSettle } from "./rowMotion";
+import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented, useListMotion } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
@@ -411,7 +411,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   // question's safe answer, or to the rail once it is empty.
   const rail = useRef<HTMLElement>(null);
   // Only what the rail's own rows do: a passage marked in the article lands here and the others make room for it.
-  useRowMotion(rail, items.map((h) => h.id), { ready: view === "page", view: page.url, layout: editing?.id });
+  useListMotion(rail, items.map((h) => h.id), { ready: view === "page", view: page.url, layout: editing?.id });
   useStepSettle(view, () => rail.current?.querySelectorAll(":scope > :not(.hl-head, .hl-views, .sr-only)"));
   const removedAt = useRef<number>();
   useLayoutEffect(() => {

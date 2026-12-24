@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   ui: { setTitle() {}, openView: fixture.openView, toastError: fixture.toastError },
 } }));
 vi.mock("../src/api", () => ({
-  apiFor: (ctx: { account: string }) => ({ board: fixture.board, orgTasks: () => fixture.read(ctx.account) }),
+  apiFor: (ctx: { account: string }) => ({ board: fixture.board, orgTasks: async (f?: { assignee?: string }) => f?.assignee ? fixture.read(ctx.account) : [] }),
   whoAmI: async () => ({ id: "usr_fixture" }),
 }));
 vi.mock("../src/sidebar", async original => ({ ...await original<typeof import("../src/sidebar")>(), publishSidebar: fixture.sidebar }));
