@@ -47,7 +47,7 @@ import { CardOffer } from "./sidebar/CardOffer";
 import { SidebarPieces } from "./sidebar/Pieces";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
-import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
+import { appRuns, sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
@@ -191,8 +191,10 @@ function AppButton({ a, big, rail, tab }: { a: ShellApp; big?: boolean; rail?: b
   // Where the app has a row of its own in the sidebar, that row has the mark and the icon stays quiet.
   const kind = islands.value[a.id]?.kind;
   const rowed = !rail && openRows.value.some((r) => r.appId === a.id);
-  const phase = counted || rowed ? null : kind === "working" ? "working" as const : kind === "needs" ? "needs" as const : null;
-  const dot = !counted && kind !== "working" && !phase && !(rowed && kind === "needs") && attention(a.id);
+  const runs = appRuns.value.get(a.id);
+  const at = kind === "needs" || runs === "needs" ? "needs" as const : kind === "working" || runs === "working" ? "working" as const : null;
+  const phase = counted || rowed ? null : at;
+  const dot = !counted && !at && attention(a.id);
   const name = counted ? `${a.manifest.name}, ${n} new` : phase ? `${a.manifest.name}, ${PHASE_WORDS[phase]}` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
   return (
     <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="">

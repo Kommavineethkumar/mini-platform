@@ -15,7 +15,7 @@ import { categoryIcon } from "../../state/launcher";
 import { AGENT_APP } from "../../state/labs";
 import { canSwitch, closeOpenApp, openRows, wireOpenApps, type OpenRow } from "../../state/openApps";
 import { rowsAbove, splitOpen } from "../../state/openAppsModel";
-import { folded, setFolds, toggleFold } from "../../state/sidebar";
+import { appRuns, folded, setFolds, toggleFold } from "../../state/sidebar";
 import { shellStageMode } from "../../state/stageMode";
 import type { RunPhase } from "../../state/agentRow";
 import { appById, winH } from "../../state/store";
@@ -65,7 +65,7 @@ function AppItemRows({ appId, children }: { appId: string; children: ComponentCh
 /** The one mark an app's row carries: how its work stands, or a dot for something new. What an open list shows on its own rows is not said twice. */
 type AppMark = RunPhase | "new";
 function markOf(r: OpenRow, items?: AppItems, open = false): AppMark | null {
-  const run = open ? null : items?.run ?? null;
+  const run = open ? null : (items ? items.run : appRuns.value.get(r.appId)) ?? null;
   if (run === "needs" || (!r.front && r.asks && !(open && items?.run === "needs"))) return "needs";
   if (!open && (r.working || run === "working")) return "working";
   if (run === "stopped") return "stopped";

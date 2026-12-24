@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { resetOpenAppsForTest, wireOpenApps } from "../../state/openApps";
 import { apps, badges, boot, focusedId, layout, openView, toasts, winH } from "../../state/store";
+import { launcher } from "../../state/launcher";
 import { folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { must } from "../../testSupport";
@@ -241,6 +242,27 @@ describe("in the other layouts", () => {
     press(row("notes").querySelector(".sb-r"));
     expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
     expect(row("notes").querySelector(".sb-r")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("marks an app whose run goes on, once: on its row, or on its icon while it has no row", () => {
+    sidebarLayout.value = "thread";
+    const run = (state: SbEntry["state"]): SbEntry => ({ appId: "agent", id: "run:r", kind: "run", title: "Step", subtitle: "Paint quotes", parentId: "c", state });
+    const chat: SbEntry = { appId: "agent", id: "c", kind: "chat", title: "Paint quotes" };
+    const icon = () => must(root.querySelector<HTMLElement>('.app-btn[data-app-id="agent"]'), "the Agent's icon");
+    const mark = (el: Element) => el.querySelector<HTMLElement>(".sb-run")?.dataset.run ?? null;
+    sidebarEntries.value = [chat, run({ agent: true, loading: true })];
+    apps.value = apps.value.map((x) => ({ ...x, manifest: { ...x.manifest, entry: { ui: "ui/index.html" } } })) as never;
+    launcher.pinned.value = ["agent"];
+    open("notes", "canvas");
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    expect(mark(icon())).toBe("working");
+    expect(icon().getAttribute("aria-label")).toBe("Agent, working");
+    act(() => { sidebarEntries.value = [chat, run({ agent: true })]; });
+    expect(icon().getAttribute("aria-label")).toBe("Agent, needs you");
+    act(() => open("agent", "notes"));
+    expect(mark(icon())).toBeNull();
+    expect(mark(row("agent"))).toBe("needs");
+    launcher.pinned.value = null;
   });
 
   it("says how many rows it draws, and keeps the app in front in sight once the rows scroll", () => {

@@ -11,7 +11,7 @@ import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWi
 import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
-import { runsByChat } from "./agentRow";
+import { runsByChat, topPhase, type RunPhase } from "./agentRow";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
@@ -341,6 +341,14 @@ export const entries = computed<SbEntry[]>(() => published.value.filter(e => !is
 
 /** The run each chat's row carries as its mark (state/agentRow.ts), by the chat's key. */
 export const chatRuns = computed(() => runsByChat(entries.value));
+/** How each app's runs stand (state/agentRow.ts `topPhase`), also for one that goes on with no view of it open here. */
+export const appRuns = computed<ReadonlyMap<string, RunPhase>>(() => {
+  const by = new Map<string, SbEntry[]>();
+  for (const run of chatRuns.value.values()) by.set(run.appId, [...(by.get(run.appId) ?? []), run]);
+  const out = new Map<string, RunPhase>();
+  for (const [appId, runs] of by) { const p = topPhase(runs); if (p) out.set(appId, p); }
+  return out;
+});
 
 /** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
 export const enginesMixed = computed(() => usesTwoEngines(entries.value));
