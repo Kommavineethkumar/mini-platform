@@ -261,7 +261,7 @@ describe("Downloads land: unhappy paths", () => {
 
   it("retires actions and late copy feedback when a download shelf card is hidden", async () => {
     on(true); await show();
-    await finish("shelf", "shelf.pdf", { private: true });
+    await finish("shelf", "shelf.pdf");
     await act(() => { btn("Put shelf.pdf on the shelf").click(); });
     await act(async () => { await L.openShelf(); });
     let finishCopy!: (ok: boolean) => void;

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.26.0",
+  "version": "0.28.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -12,7 +12,8 @@
   "category": "productivity",
   "kind": "app",
   "entry": {
-    "ui": "ui/index.html"
+    "ui": "ui/index.html",
+    "worker": "worker.js"
   },
   "views": [
     {
@@ -23,6 +24,182 @@
         "pane"
       ],
       "default": "full-page"
+    }
+  ],
+  "actions": [
+    {
+      "id": "creative.widget.sessions.v1",
+      "title": "Your sessions widget",
+      "description": "The titles of the sessions on this device and what each came to, for the person only. No card's words are answered.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "creative.idea.add.v1",
+      "title": "Add an idea",
+      "description": "Puts one card in the first column of a session in a personal workspace, or starts a brainstorm with it. For the person only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string",
+            "description": "The session it goes to. Without one a brainstorm is started."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the card “{text}” to a session on this device; Undo takes it off again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "creative.idea.undo.v1",
+      "title": "Take an idea off again",
+      "description": "Takes back creative.idea.add.v1. An idea that was changed since, or has votes or answers, stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "card": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "started": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "card",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the card “{text}” off the session again, if nothing happened to it since"
+      },
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "sessions",
+      "title": "Your sessions",
+      "description": "The sessions you had open last and what each came to. Write an idea to put it on your last brainstorm.",
+      "action": "creative.widget.sessions.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Your sessions",
+        "private": true,
+        "value": 7,
+        "unit": "sessions",
+        "glance": {
+          "text": "1 on now",
+          "icon": "zap"
+        },
+        "items": [
+          {
+            "id": "review-42",
+            "title": "Checkout review",
+            "subtitle": "On now, until 16:00 · 4 to change, 6 work well",
+            "icon": "eye",
+            "private": true,
+            "tint": "accent",
+            "open": {
+              "app": "dev.mini.creative",
+              "view": "main",
+              "params": {
+                "session": "review-42",
+                "title": "Checkout review",
+                "kind": "review"
+              }
+            }
+          },
+          {
+            "id": "summer-trip",
+            "title": "Summer trip",
+            "subtitle": "3 decided, 5 actions",
+            "icon": "zap",
+            "private": true,
+            "time": 1798080000000,
+            "open": {
+              "app": "dev.mini.creative",
+              "view": "main",
+              "params": {
+                "session": "summer-trip",
+                "title": "Summer trip",
+                "kind": "brainstorm"
+              }
+            }
+          },
+          {
+            "id": "weekly",
+            "title": "Weekly catch-up",
+            "subtitle": "4 actions",
+            "icon": "users",
+            "private": true,
+            "time": 1797900000000,
+            "open": {
+              "app": "dev.mini.creative",
+              "view": "main",
+              "params": {
+                "session": "weekly",
+                "title": "Weekly catch-up",
+                "kind": "meeting"
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "creative.idea.add.v1",
+          "label": "Add an idea",
+          "field": "text",
+          "input": {
+            "session": "summer-trip"
+          },
+          "done": "Added to your last brainstorm"
+        }
+      }
     }
   ],
   "intents": [
@@ -45,9 +222,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
       "actions": [
         "schedule.live.upcoming.v1",
+        "schedule.origin.events.v1",
         "teamboard.work.tasks.v1",
         "teamboard.tasks.list.v1",
         "teamboard.project.people.v1",
@@ -216,6 +394,13 @@
       "type": "boolean",
       "title": "Labs: Sessions in your other projects",
       "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Take a session to another project",
+      "description": "Take cards: select them and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. Bring cards: choose Bring cards from another project in the same menu, pick a session there and tick the cards you want. You see everything before it is added. Names and votes never come along. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

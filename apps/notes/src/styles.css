@@ -13,6 +13,9 @@ body { overflow: hidden; background: var(--ground); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
+/* When you can edit, which is nearly always, it is the same quiet button every other app has. */
+.notes .notes-head .collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+.notes .notes-head button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
 .notes .own-notes { justify-content: space-between; }
 .notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .own-words svg { flex: none; }
@@ -93,7 +96,13 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
 .notes .foot .on-tasks { display: inline-flex; align-items: center; }
+/* Kept to speak when something changes; empty, it takes no gap of its own. */
+.notes .foot .on-tasks:empty { margin-inline-start: calc(-1 * var(--sp-2)); }
 .notes .foot .btn.on-tasks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the counts beside it leave no room for a word or two, it is its icon alone, not half a letter. */
+@container (max-width: 52em) { .notes .foot:has(.reads-count):has(.nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 40em) { .notes .foot:has(.reads-count, .nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 30em) { .notes .foot .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 /* The empty library (ui/FirstNote.tsx): a new note, and three to begin with: rows, or side by side where all three fit. */
 .notes .first-note { container-type: inline-size; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; width: 100%; padding: 0 var(--sp-6) var(--sp-6); }

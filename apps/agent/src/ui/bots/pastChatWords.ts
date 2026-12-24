@@ -27,7 +27,11 @@ export function pastChatDays(p: Pick<BotPastChatSummary, "startedAt" | "endedAt"
 }
 
 /** What a filed chat is called: the first thing the person wrote in it, or its days when they wrote nothing. */
-export const pastChatTitle = (p: BotPastChatSummary): string => p.title.trim() || `Chat from ${pastChatDays(p)}`;
+export const pastChatTitle = (p: BotPastChatSummary): string => {
+  const title = p.title.trim();
+  // The store keeps the first 80 characters: a title that long was cut there, often in the middle of a word.
+  return title.length >= 80 ? `${title.replace(/\s+\S*$/, "")}…` : title || `Chat from ${pastChatDays(p)}`;
+};
 
 /** A filed transcript counts run entries, including those without a written reply. */
 export const pastChatLine = (p: BotPastChatSummary): string =>

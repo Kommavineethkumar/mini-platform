@@ -39,7 +39,7 @@ describe("ledger lines", () => {
     expect(ledgerLines([rule({ id: "a" })], struck, NOW)).toHaveLength(1);
   });
 
-  it("shows yeses by default and ask and deny lines under Blocks", () => {
+  it("shows permissions by default and ask and deny lines under Blocked", () => {
     const lines = ledgerLines([rule({ id: "a" }), rule({ id: "d", decision: "deny" }), rule({ id: "k", decision: "ask" })], [], NOW);
     expect(viewLines(lines, "yes").map((l) => l.ref.id)).toEqual(["a"]);
     expect(viewLines(lines, "blocks").map((l) => l.ref.id).sort()).toEqual(["d", "k"]);
@@ -71,24 +71,24 @@ describe("struck lines", () => {
 });
 
 describe("words", () => {
-  it("counts yeses and the ones with no end", () => {
+  it("counts permissions and the ones with no end", () => {
     const lines = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
-    expect(summary(lines, NOW)).toBe("2 yeses, 2 show no end");
-    expect(summary([], NOW)).toBe("No lasting yeses.");
+    expect(summary(lines, NOW)).toBe("2 permissions, 2 show no end");
+    expect(summary([], NOW)).toBe("No permissions yet.");
   });
 
-  it("counts a group's struck lines apart from its yeses, as the summary does", () => {
+  it("counts a group's struck lines apart from its permissions, as the summary does", () => {
     const [a, b] = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
     const struck = { ...b!, status: "revoked" as const };
     expect(groupCount([a!, b!])).toBe("2");
-    expect(groupCount([a!, struck])).toBe("1 · 1 struck");
-    expect(groupCount([struck])).toBe("1 struck");
-    expect(summary([struck], NOW)).toBe("No lasting yeses.");
+    expect(groupCount([a!, struck])).toBe("1 · 1 removed");
+    expect(groupCount([struck])).toBe("1 removed");
+    expect(summary([struck], NOW)).toBe("No permissions yet.");
     // A line that ended (listed for 30 days, TRUST-HOST.md Part 6) is neither a yes nor struck.
     const ended = { ...a!, id: "rule:e", status: "expired" as const, expiresAt: NOW - DAY };
     expect(groupCount([a!, ended])).toBe("1 · 1 ended");
-    expect(groupCount([struck, ended])).toBe("1 struck · 1 ended");
-    expect(summary([ended], NOW)).toBe("No lasting yeses.");
+    expect(groupCount([struck, ended])).toBe("1 removed · 1 ended");
+    expect(summary([ended], NOW)).toBe("No permissions yet.");
     expect(viewLines([ended, a!], "yes", "", "expiry", NOW).map((l) => l.id)).toEqual([a!.id, "rule:e"]);
   });
 
@@ -97,7 +97,7 @@ describe("words", () => {
     expect(endText(l, NOW)).toBe("No end date shown");
     expect(endText({ ...l, expiresAt: NOW + 2 * DAY }, NOW)).toBe("Ends in 2 days");
     expect(endText({ ...l, expiresAt: NOW + 30 * DAY }, NOW)).toMatch(/^Until .* \(30 days\)$/);
-    expect(struckMessage(l)).toBe("Struck: Let the agent do anything in Notes. It will ask next time.");
+    expect(struckMessage(l)).toBe("Removed: Let the agent do anything in Notes. It will ask next time.");
   });
 });
 
@@ -121,7 +121,7 @@ describe("lines from the host's read model", () => {
     expect([endText(task, NOW), endTone(task), showsNoEnd(task)]).toEqual(["Ends with the task", "active", false]);
     const kept = { ...legacy, legacy: undefined, endsWith: "revoke" as const };
     expect([endText(kept, NOW), endTone(kept), showsNoEnd(kept)]).toEqual(["Until you take it back", "active", false]);
-    expect([endText(legacy, NOW), endTone(legacy), showsNoEnd(legacy)]).toEqual(["Made before yeses had an end date", "never", true]);
+    expect([endText(legacy, NOW), endTone(legacy), showsNoEnd(legacy)]).toEqual(["Made before permissions had an end date", "never", true]);
     expect([endText(org, NOW), showsNoEnd(org), org.locked?.orgName]).toEqual(["Until your organisation changes it", false, "Halden Studio"]);
   });
 
@@ -138,7 +138,7 @@ describe("lines from the host's read model", () => {
 
   it("counts only legacy lines as showing no end", () => {
     const lines = hostLedgerLines([line(), line({ id: "rule:l", expiresAt: null, legacy: true }), line({ id: "req:t", endsWith: "task", expiresAt: NOW + DAY })], NOW);
-    expect(summary(lines, NOW)).toBe("3 yeses, 1 end this week, 1 show no end");
+    expect(summary(lines, NOW)).toBe("3 permissions, 1 end this week, 1 show no end");
   });
 
   const harness = (o: Partial<HostTrustLine> = {}): HostTrustLine => line({
@@ -152,10 +152,10 @@ describe("lines from the host's read model", () => {
     expect(isHarnessLine(h)).toBe(true);
     expect(isHarnessLine(hostLedgerLines([line()], NOW)[0])).toBe(false);
     expect([endText(h, NOW), endTone(h), showsNoEnd(h)]).toEqual(["Ends with the conversation", "active", false]);
-    expect(summary([h], NOW)).toBe("1 yes");
+    expect(summary([h], NOW)).toBe("1 permission");
     expect(groupLines([h]).map((g) => g.who)).toEqual(["Claude Code"]);
     const [gone] = hostLedgerLines([harness({ status: "revoked", revokedAt: NOW - 60_000 })], NOW);
-    expect(endText(gone, NOW)).toBe("Struck 1 min ago");
+    expect(endText(gone, NOW)).toBe("Removed 1 min ago");
   });
 
   it("shows an ended harness line as ended, as the host lists it with ?include=ended (trust.rs lines_with)", () => {
@@ -172,9 +172,9 @@ describe("lines from the host's read model", () => {
 
   it("says when the agent ends after a harness strike", () => {
     const [h] = hostLedgerLines([harness()], NOW);
-    expect(struckMessage(h, "after_turn")).toBe("Struck: Let Claude Code edit (editor.write) in ~/p. Mini ends Claude Code after this turn. Claude Code will ask again.");
-    expect(struckMessage(h, "now")).toBe("Struck: Let Claude Code edit (editor.write) in ~/p. Mini ended Claude Code. Claude Code will ask again.");
-    expect(struckMessage(hostLedgerLines([line()], NOW)[0])).toBe("Struck: Let the agent do anything in Notes. It will ask next time.");
+    expect(struckMessage(h, "after_turn")).toBe("Removed: Let Claude Code edit (editor.write) in ~/p. Mini ends Claude Code after this turn. Claude Code will ask again.");
+    expect(struckMessage(h, "now")).toBe("Removed: Let Claude Code edit (editor.write) in ~/p. Mini ended Claude Code. Claude Code will ask again.");
+    expect(struckMessage(hostLedgerLines([line()], NOW)[0])).toBe("Removed: Let the agent do anything in Notes. It will ask next time.");
   });
 
   it("has a plain Pi row with no dashes", () => {
@@ -183,7 +183,7 @@ describe("lines from the host's read model", () => {
 
   it("says plainly why a restore was refused", () => {
     const e = new HostError(409, { code: "conflict" as never, message: "conflict", detail: { reason: "expired_while_struck" } });
-    expect(restoreRefusal(e)).toMatch(/reached its end while it was struck/);
+    expect(restoreRefusal(e)).toMatch(/reached its end after you removed it/);
     expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "harness_cannot_restore" } }))).toMatch(/can't come back/);
     expect(restoreRefusal(new HostError(500, { code: "internal", message: "x" }))).toBeUndefined();
   });
@@ -278,8 +278,8 @@ describe("the expiring banner's Renew (round two hundred and forty-four)", () =>
     expect(soonestToRenew([], [a])).toBeUndefined();
   });
   it("says how many end within 3 days, and names the line it opens with its end", () => {
-    expect(expiringText(1)).toBe("1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
-    expect(expiringText(3)).toBe("3 yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
+    expect(expiringText(1)).toBe("1 permission ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
+    expect(expiringText(3)).toBe("3 permissions end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
     expect(renewSoonLabel(a, NOW)).toBe(`Renew: ${a.sentence}. Ends in 2 days`);
     expect(renewingSaid(b, NOW)).toBe(`Renewing: ${b.sentence}. Ends in 1 day.`);
   });
@@ -291,7 +291,7 @@ describe("Renew (renewed in place, TRUST-HOST.md Part 6)", () => {
     const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
     expect(expiredWhileStruck(gone, NOW)).toBe(true);
     expect(canRenew(gone, NOW)).toBe(true);
-    expect(endText(gone, NOW)).toBe("Expired while struck");
+    expect(endText(gone, NOW)).toBe("Ended after you removed it");
     const ended = one({ status: "ended", endedAt: NOW - DAY, expiresAt: NOW - DAY });
     expect(ended.status).toBe("expired");
     expect(canRenew(ended, NOW)).toBe(true);
@@ -341,12 +341,12 @@ describe("Renew (renewed in place, TRUST-HOST.md Part 6)", () => {
   });
 });
 
-describe("Strike", () => {
+describe("Remove", () => {
   it("is offered on a yes, and on an ask line the earned leash widened, never on a plain ask line or one that is gone", () => {
     expect(canStrike(one())).toBe(true);
     const widened = one({ decision: "ask", expiresAt: NOW + 20 * DAY, status: "active", leash: { level: 2, max: 3, since: NOW - DAY, endsAt: NOW + 20 * DAY } as HostTrustLine["leash"] });
     expect(canStrike(widened)).toBe(true);
-    expect(struckMessage(widened)).toBe(`Struck: ${widened.sentence}. The widening ended, so it asks every time again.`);
+    expect(struckMessage(widened)).toBe(`Removed: ${widened.sentence}. It asks every time again.`);
     expect(canStrike(one({ decision: "ask", expiresAt: null, status: "active", leash: { level: 1, max: 3, since: NOW - DAY, endsAt: null } as HostTrustLine["leash"] }))).toBe(false);
     expect(canStrike(one({ decision: "deny", expiresAt: null, status: "active" }))).toBe(false);
     expect(canStrike(one({ status: "ended", expiresAt: NOW - DAY }))).toBe(false);
@@ -404,7 +404,7 @@ describe("Export", () => {
   });
 });
 
-describe("legacy yeses", () => {
+describe("legacy permissions", () => {
   const legacy = (o: Partial<HostTrustLine> = {}) => one({ expiresAt: null, endsWith: undefined, legacy: true, status: "active", ...o });
   it("are the person's own allow rules with no end, as the host marks them", () => {
     expect(isLegacyLine(legacy())).toBe(true);
@@ -423,12 +423,12 @@ describe("legacy yeses", () => {
   it("say how many were given 30 days and the day they end (round sixty-nine)", () => {
     const end = NOW + 30 * DAY;
     const day = new Date(end).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
-    expect(gaveMessage(1, 1, end)).toBe(`Gave 1 yes 30 days. It ends on ${day}.`);
-    expect(gaveMessage(3, 3, end)).toBe(`Gave 3 yeses 30 days. They end on ${day}.`);
-    expect(gaveMessage(2, 3, end)).toBe(`Gave 2 of 3 yeses 30 days. They end on ${day}. The rest still have no end.`);
-    expect(gaveMessage(1, 3, end)).toBe(`Gave 1 of 3 yeses 30 days. It ends on ${day}. The rest still have no end.`);
-    expect(gaveMessage(0, 3, end)).toBe("None of these yeses could be kept. Strike any you don't need.");
-    expect(gaveMessage(0, 1, end)).toBe("This yes could not be kept. Strike it if you don't need it.");
+    expect(gaveMessage(1, 1, end)).toBe(`Gave 1 permission 30 days. It ends on ${day}.`);
+    expect(gaveMessage(3, 3, end)).toBe(`Gave 3 permissions 30 days. They end on ${day}.`);
+    expect(gaveMessage(2, 3, end)).toBe(`Gave 2 of 3 permissions 30 days. They end on ${day}. The rest still have no end.`);
+    expect(gaveMessage(1, 3, end)).toBe(`Gave 1 of 3 permissions 30 days. It ends on ${day}. The rest still have no end.`);
+    expect(gaveMessage(0, 3, end)).toBe("None of these permissions could be kept. Remove any you don't need.");
+    expect(gaveMessage(0, 1, end)).toBe("This permission could not be kept. Remove it if you don't need it.");
   });
   it("say which line was kept from its row and the day it ends (round sixty-nine)", () => {
     const end = NOW + 30 * DAY;
@@ -538,19 +538,19 @@ describe("a search that finds nothing in the list on screen (round one hundred a
   it("counts the matches in the other list, and says when neither has one", () => {
     const blocks = searchElsewhere(lines, "yes", " notes ", NOW);
     expect(blocks).toEqual({ view: "blocks", count: 2, query: "notes" });
-    expect(searchElsewhereText(must(blocks))).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
-    expect(searchElsewhereButton(must(blocks))).toBe("Show blocks");
-    expect(searchElsewhereSaid(must(blocks))).toBe("Showing 2 blocks that match “notes”.");
+    expect(searchElsewhereText(must(blocks))).toBe("Nothing under Allowed matches “notes”. 2 rules do.");
+    expect(searchElsewhereButton(must(blocks))).toBe("Show Blocked");
+    expect(searchElsewhereSaid(must(blocks))).toBe("Showing 2 rules that match “notes”.");
 
     const yes = searchElsewhere(lines, "blocks", "mini-docs", NOW);
     expect(yes).toEqual({ view: "yes", count: 1, query: "mini-docs" });
-    expect(searchElsewhereText(must(yes))).toBe("Nothing under Blocks matches “mini-docs”. 1 yes does.");
-    expect(searchElsewhereButton(must(yes))).toBe("Show yeses");
-    expect(searchElsewhereSaid(must(yes))).toBe("Showing 1 yes that matches “mini-docs”.");
+    expect(searchElsewhereText(must(yes))).toBe("Nothing under Blocked matches “mini-docs”. 1 permission does.");
+    expect(searchElsewhereButton(must(yes))).toBe("Show Allowed");
+    expect(searchElsewhereSaid(must(yes))).toBe("Showing 1 permission that matches “mini-docs”.");
 
     const none = searchElsewhere(lines, "yes", "northwind", NOW);
     expect(none).toEqual({ view: "blocks", count: 0, query: "northwind" });
-    expect(searchElsewhereText(must(none))).toBe("Nothing under Yeses or Blocks matches “northwind”.");
+    expect(searchElsewhereText(must(none))).toBe("Nothing under Allowed or Blocked matches “northwind”.");
     expect(searchElsewhereButton(must(none))).toBe("Clear search");
     expect(searchElsewhereSaid(must(none))).toBe("Search cleared.");
   });
@@ -559,7 +559,7 @@ describe("a search that finds nothing in the list on screen (round one hundred a
     const long = "x".repeat(SAID_QUERY_MAX + 20);
     const e = must(searchElsewhere(lines, "yes", long, NOW));
     expect(e.query).toBe(long);
-    expect(searchElsewhereText(e)).toBe(`Nothing under Yeses or Blocks matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+    expect(searchElsewhereText(e)).toBe(`Nothing under Allowed or Blocked matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
   });
 });
 
@@ -604,10 +604,10 @@ describe("a search reads who set a line and its source chip (round one hundred a
     expect(viewLines(lines(), "yes", "", "expiry", NOW)).toHaveLength(4);
   });
 
-  it("tells a search under Yeses about an organisation's block found by its name", () => {
+  it("tells a search under Allowed about an organisation's block found by its name", () => {
     const e = must(searchElsewhere(lines().filter((l) => l.id !== "org1"), "yes", "northwind", NOW));
     expect(e).toEqual({ view: "blocks", count: 1, query: "northwind" });
-    expect(searchElsewhereText(e)).toBe("Nothing under Yeses matches “northwind”. 1 block does.");
+    expect(searchElsewhereText(e)).toBe("Nothing under Allowed matches “northwind”. 1 rule does.");
   });
 
   it("keeps the groups' headings as they were", () => {
@@ -655,7 +655,7 @@ describe("a search reads every chip a row shows (round two hundred and five)", (
   it("finds a line by its Given chip and its end chip", () => {
     const ended = one("ended1");
     expect(ids(givenText(ended).toLowerCase())).toContain("ended1");
-    expect(ids("struck")).toEqual(["struck1"]);
+    expect(ids("removed")).toEqual(["struck1"]);
     expect(ids("it asks again")).toEqual(["ended1"]);
     expect(ids("ends with the conversation")).toEqual(["conv1"]);
   });
@@ -717,11 +717,11 @@ describe("sort by last used (round one hundred and ninety)", () => {
 
   it("says how the list reads once sorted, counting only live lines not used yet", () => {
     const shown = viewLines(lines(), "yes", "", "used", NOW);
-    expect(usedSortSaid(shown, "yes")).toBe("Sorted by last used, most recent first. 2 yeses not used yet come after them.");
-    expect(usedSortSaid(shown.filter((l) => l.id !== "never-late"), "yes")).toBe("Sorted by last used, most recent first. 1 yes not used yet comes after them.");
+    expect(usedSortSaid(shown, "yes")).toBe("Sorted by last used, most recent first. 2 permissions not used yet come after them.");
+    expect(usedSortSaid(shown.filter((l) => l.id !== "never-late"), "yes")).toBe("Sorted by last used, most recent first. 1 permission not used yet comes after them.");
     expect(usedSortSaid(shown.filter((l) => !l.id.startsWith("never")), "yes")).toBe("Sorted by last used, most recent first.");
-    expect(usedSortSaid(shown.filter((l) => l.id.startsWith("never")), "yes")).toBe("Sorted by last used, most recent first. None of these 2 yeses has been used yet.");
-    expect(usedSortSaid(shown.filter((l) => l.id === "never-soon"), "blocks")).toBe("Sorted by last used, most recent first. This block has not been used yet.");
+    expect(usedSortSaid(shown.filter((l) => l.id.startsWith("never")), "yes")).toBe("Sorted by last used, most recent first. None of these 2 permissions has been used yet.");
+    expect(usedSortSaid(shown.filter((l) => l.id === "never-soon"), "blocks")).toBe("Sorted by last used, most recent first. This rule has not been used yet.");
     expect(usedSortSaid([], "yes")).toBe("Sorted by last used, most recent first.");
   });
 });
@@ -773,12 +773,12 @@ describe("filter by source (round one hundred and ninety-three)", () => {
   });
 
   it("says what a pick shows, and what an empty pick holds", () => {
-    expect(sourceSaid(2, "yes", "task", "Task")).toBe("Showing 2 yeses marked Task.");
-    expect(sourceSaid(1, "blocks", "you", "You")).toBe("Showing 1 block marked You.");
+    expect(sourceSaid(2, "yes", "task", "Task")).toBe("Showing 2 permissions marked Task.");
+    expect(sourceSaid(1, "blocks", "you", "You")).toBe("Showing 1 rule marked You.");
     expect(sourceSaid(5, "yes", "all", "")).toBe("Showing all sources.");
-    expect(sourceEmptyText("blocks", "Task", "")).toBe("Nothing under Blocks is marked Task.");
-    expect(sourceEmptyText("yes", "Task", " northwind ")).toBe("Nothing marked Task under Yeses matches “northwind”.");
-    expect(sourceEmptyText("yes", "Task", "x".repeat(SAID_QUERY_MAX + 5))).toBe(`Nothing marked Task under Yeses matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+    expect(sourceEmptyText("blocks", "Task", "")).toBe("Nothing under Blocked is marked Task.");
+    expect(sourceEmptyText("yes", "Task", " northwind ")).toBe("Nothing marked Task under Allowed matches “northwind”.");
+    expect(sourceEmptyText("yes", "Task", "x".repeat(SAID_QUERY_MAX + 5))).toBe(`Nothing marked Task under Allowed matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
     expect(SOURCE_ALL_BUTTON).toBe("Show all sources");
   });
 });
@@ -808,21 +808,21 @@ describe("struck and ended matches (round two hundred and twenty-three)", () => 
   it("says nothing more when every match is live, and names one, some or both kinds", () => {
     expect(goneWords(3, {})).toBe("");
     expect(goneWords(3, { struck: 0, ended: 0 })).toBe("");
-    expect(goneWords(3, { struck: 1 })).toBe(", 1 of them struck");
+    expect(goneWords(3, { struck: 1 })).toBe(", 1 of them removed");
     expect(goneWords(3, { ended: 2 })).toBe(", 2 of them ended");
-    expect(goneWords(4, { struck: 2, ended: 1 })).toBe(", 2 of them struck and 1 ended");
-    expect(goneWords(1, { struck: 1 })).toBe(". It is struck");
+    expect(goneWords(4, { struck: 2, ended: 1 })).toBe(", 2 of them removed and 1 ended");
+    expect(goneWords(1, { struck: 1 })).toBe(". It was removed");
     expect(goneWords(1, { ended: 1 })).toBe(". It has ended");
   });
 
   it("counts a search's matches on screen, struck and ended ones named", () => {
     const yes = viewLines(lines(), "yes", "notes", "expiry", NOW);
-    expect(searchMatchText(yes, "yes", " notes ")).toBe("4 yeses match “notes”, 1 of them struck and 1 ended.");
-    expect(searchMatchText(viewLines(lines(), "yes", "notes.write", "expiry", NOW), "yes", "notes.write")).toBe("1 yes matches “notes.write”.");
-    expect(searchMatchText(viewLines(lines(), "yes", "notes.move", "expiry", NOW), "yes", "notes.move")).toBe("1 yes matches “notes.move”. It is struck.");
-    expect(searchMatchText(viewLines(lines(), "blocks", "notes", "expiry", NOW), "blocks", "notes")).toBe("2 blocks match “notes”, 1 of them struck.");
+    expect(searchMatchText(yes, "yes", " notes ")).toBe("4 permissions match “notes”, 1 of them removed and 1 ended.");
+    expect(searchMatchText(viewLines(lines(), "yes", "notes.write", "expiry", NOW), "yes", "notes.write")).toBe("1 permission matches “notes.write”.");
+    expect(searchMatchText(viewLines(lines(), "yes", "notes.move", "expiry", NOW), "yes", "notes.move")).toBe("1 permission matches “notes.move”. It was removed.");
+    expect(searchMatchText(viewLines(lines(), "blocks", "notes", "expiry", NOW), "blocks", "notes")).toBe("2 rules match “notes”, 1 of them removed.");
     const long = "x".repeat(SAID_QUERY_MAX + 5);
-    expect(searchMatchText([], "yes", long)).toBe(`0 yeses match “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+    expect(searchMatchText([], "yes", long)).toBe(`0 permissions match “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
   });
 
   it("puts the struck and ended matches after the live ones in every sort, even when they are newer", () => {
@@ -837,12 +837,12 @@ describe("struck and ended matches (round two hundred and twenty-three)", () => 
   it("names them in what the other list holds, and in the status line once it is shown", () => {
     const blocks = must(searchElsewhere(lines(), "yes", "notes.purge", NOW));
     expect(blocks).toEqual({ view: "blocks", count: 1, query: "notes.purge", struck: 1 });
-    expect(searchElsewhereText(blocks)).toBe("Nothing under Yeses matches “notes.purge”. 1 block does. It is struck.");
-    expect(searchElsewhereSaid(blocks)).toBe("Showing 1 block that matches “notes.purge”. It is struck.");
+    expect(searchElsewhereText(blocks)).toBe("Nothing under Allowed matches “notes.purge”. 1 rule does. It was removed.");
+    expect(searchElsewhereSaid(blocks)).toBe("Showing 1 rule that matches “notes.purge”. It was removed.");
     const yes = must(searchElsewhere(lines().filter((l) => l.decision === "allow"), "blocks", "notes", NOW));
     expect(yes).toEqual({ view: "yes", count: 4, query: "notes", struck: 1, ended: 1 });
-    expect(searchElsewhereText(yes)).toBe("Nothing under Blocks matches “notes”. 4 yeses do, 1 of them struck and 1 ended.");
-    expect(searchElsewhereSaid(yes)).toBe("Showing 4 yeses that match “notes”, 1 of them struck and 1 ended.");
+    expect(searchElsewhereText(yes)).toBe("Nothing under Blocked matches “notes”. 4 permissions do, 1 of them removed and 1 ended.");
+    expect(searchElsewhereSaid(yes)).toBe("Showing 4 permissions that match “notes”, 1 of them removed and 1 ended.");
   });
 });
 
@@ -926,21 +926,21 @@ describe("the ledger when its first read fails (round two hundred and fifty)", (
   const rule = (o: Partial<Rule> = {}): Rule => ({ id: "r1", actorKind: "agent", actionPattern: "notes.*", where: "*", decision: "allow", source: "local", createdAt: NOW - DAY, ...o });
 
   it("says what the card says, in the words Settings' other failed reads use", () => {
-    expect(LOAD_FAILED_TITLE).toBe("Mini cannot load the Trust ledger");
-    expect(LOAD_FAILED_SAFE).toBe("Your yeses were not changed, and they still apply.");
-    expect(LOADED_AFTER_FAILING).toBe("The Trust ledger loaded. Every line is shown now.");
-    expect(STILL_FAILING).toBe("The Trust ledger still cannot load.");
+    expect(LOAD_FAILED_TITLE).toBe("Mini cannot load what you've allowed");
+    expect(LOAD_FAILED_SAFE).toBe("Your permissions were not changed, and they still apply.");
+    expect(LOADED_AFTER_FAILING).toBe("The list loaded. Every permission is shown now.");
+    expect(STILL_FAILING).toBe("The list still cannot load.");
   });
 
-  it("counts only what the rules hold, and never says there are no lasting yeses", () => {
+  it("counts only what the rules hold, and never says there are no lasting permissions", () => {
     const one = ledgerLines([rule()], [], NOW);
-    expect(loadFailedText(one, "yes", NOW)).toBe("Until the ledger loads, only the 1 yes from your rules is shown.");
+    expect(loadFailedText(one, "yes", NOW)).toBe("Until the list loads, only the 1 permission from your rules is shown.");
     const two = ledgerLines([rule(), rule({ id: "r2", actionPattern: "mail.send.v1" }), rule({ id: "b", decision: "deny", actionPattern: "files.delete.v1" })], [], NOW);
-    expect(loadFailedText(two, "yes", NOW)).toBe("Until the ledger loads, only the 2 yeses from your rules are shown.");
-    expect(loadFailedText(two, "blocks", NOW)).toBe("Until the ledger loads, only the 1 block from your rules is shown.");
-    expect(loadFailedText([], "yes", NOW)).toBe("Until the ledger loads, only your rules can be read, and they hold no lasting yes.");
-    expect(loadFailedText([], "blocks", NOW)).toBe("Until the ledger loads, only your rules can be read, and they hold no block.");
-    expect(loadFailedText([], "yes", NOW)).not.toContain("No lasting yeses");
+    expect(loadFailedText(two, "yes", NOW)).toBe("Until the list loads, only the 2 permissions from your rules are shown.");
+    expect(loadFailedText(two, "blocks", NOW)).toBe("Until the list loads, only the 1 rule from your rules is shown.");
+    expect(loadFailedText([], "yes", NOW)).toBe("Until the list loads, only your rules can be read, and they hold no permission.");
+    expect(loadFailedText([], "blocks", NOW)).toBe("Until the list loads, only your rules can be read, and they hold no blocked action.");
+    expect(loadFailedText([], "yes", NOW)).not.toContain("Nothing yet");
   });
 });
 
@@ -948,20 +948,20 @@ describe("the words while a later read of the ledger fails (round two hundred an
   const at = (ms: number) => (ms === NOW - 60_000 ? "15:32" : "??");
   it("counts the lines shown, says when they were read and that a change since may not show", () => {
     const two = ledgerLines([rule(), rule({ id: "r2", actionPattern: "mail.send.v1" }), rule({ id: "b", decision: "deny", actionPattern: "files.delete.v1" })], [], NOW);
-    expect(lateFailedText(two, "yes", NOW - 60_000, NOW, at)).toBe("Until the ledger loads again, the 2 yeses are shown as Mini last read them at 15:32. A change since then may not show yet.");
-    expect(lateFailedText(two, "blocks", NOW - 60_000, NOW, at)).toBe("Until the ledger loads again, the 1 block is shown as Mini last read it at 15:32. A change since then may not show yet.");
+    expect(lateFailedText(two, "yes", NOW - 60_000, NOW, at)).toBe("Until the list loads again, the 2 permissions are shown as Mini last read them at 15:32. A change since then may not show yet.");
+    expect(lateFailedText(two, "blocks", NOW - 60_000, NOW, at)).toBe("Until the list loads again, the 1 rule is shown as Mini last read it at 15:32. A change since then may not show yet.");
   });
 
   it("leaves the time out when it is not known, and never says the ledger is empty now", () => {
     const one = ledgerLines([rule()], [], NOW);
-    expect(lateFailedText(one, "yes", undefined, NOW, at)).toBe("Until the ledger loads again, the 1 yes is shown as Mini last read it. A change since then may not show yet.");
-    expect(lateFailedText([], "yes", NOW - 60_000, NOW, at)).toBe("Until the ledger loads again, it is shown as Mini last read it at 15:32, when it held no lasting yes. A change since then may not show yet.");
-    expect(lateFailedText([], "blocks", undefined, NOW, at)).toBe("Until the ledger loads again, it is shown as Mini last read it, when it held no block. A change since then may not show yet.");
-    expect(lateFailedText([], "yes", undefined, NOW, at)).not.toContain("No lasting yeses");
+    expect(lateFailedText(one, "yes", undefined, NOW, at)).toBe("Until the list loads again, the 1 permission is shown as Mini last read it. A change since then may not show yet.");
+    expect(lateFailedText([], "yes", NOW - 60_000, NOW, at)).toBe("Until the list loads again, it is shown as Mini last read it at 15:32, when it held no permission. A change since then may not show yet.");
+    expect(lateFailedText([], "blocks", undefined, NOW, at)).toBe("Until the list loads again, it is shown as Mini last read it, when it held no blocked action. A change since then may not show yet.");
+    expect(lateFailedText([], "yes", undefined, NOW, at)).not.toContain("Nothing yet");
   });
 
   it("says the ledger loaded again in its own words", () => {
-    expect(LOADED_AGAIN).toBe("The Trust ledger loaded again. Every line is up to date now.");
+    expect(LOADED_AGAIN).toBe("The list loaded again. Every permission is up to date now.");
     expect(LOADED_AGAIN).not.toBe(LOADED_AFTER_FAILING);
   });
 });

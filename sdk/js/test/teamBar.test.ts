@@ -2,12 +2,12 @@
 // The line in an app that shares records: what it says for each state, that it survives an app redrawing its page, and that
 // a page with no SDK reaches team rooms through the bridge its boot gives it.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { barView, mountTeamBar } from "../src/teamBar";
+import { barView, mountTeamBar, namesOf, newsRow } from "../src/teamBar";
 import { pageHost, type PageBridge } from "../src/teamRecordsPage";
-import type { TeamRecords, TeamState } from "../src/teamRecords";
+import type { TeamChange, TeamRecords, TeamState } from "../src/teamRecords";
 import { personalScope, teamScope, tick } from "./harness";
 
-const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0 };
+const base: TeamState = { available: true, workspace: "Design", shared: false, using: "mine", undecided: false, readOnly: false, offline: false, removed: false, opening: false, canShare: true, canStop: false, canDelete: false, kept: false, unsent: 0, news: 0, here: [] };
 function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   let state: TeamState = { ...base, ...first };
   const subs = new Set<() => void>();
@@ -94,6 +94,20 @@ describe("what the line says", () => {
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
+  it("leads whoever may change something to where a change to the app is suggested, and says why when that did not open", async () => {
+    const on = { shared: true, using: "team" as const }, team = {} as never, state = fakeTeam(on).team.state();
+    const labels = (s: Partial<TeamState>) => barView({ ...state, ...s }, "manage", 0, team, { suggest: async () => {} })?.choices.map((c) => c.label);
+    expect(labels({})?.[0]).toBe("Suggest a change to this app…");
+    for (const s of [{ readOnly: true }, { offline: true }]) expect(labels(s)).not.toContain("Suggest a change to this app…");
+    const suggest = vi.fn(async () => { throw Error("Builder did not open. Try again."); });
+    off = mountTeamBar(fakeTeam(on).team, document, undefined, { suggest }); await tick();
+    await press("Manage"); await press("Suggest a change to this app…");
+    expect(suggest).toHaveBeenCalledOnce();
+    expect(bar()?.querySelector('[role="alert"]')?.textContent).toBe("Builder did not open. Try again.");
+    suggest.mockResolvedValueOnce(undefined as never);
+    await press("Suggest a change to this app…");
+    expect(bar()?.textContent).toBe("Shared with DesignManage");
+  });
   it("offers stopping and deleting only to those who may", () => {
     const on = { shared: true, using: "team" as const };
     expect(says(on)?.buttons).toEqual(["Manage"]);
@@ -107,6 +121,47 @@ describe("what the line says", () => {
     expect(says({ ...on, offline: true })?.more).toMatch(/^You are offline/);
     expect(says({ ...on, readOnly: true })?.more).toBe("You can look but not change them.");
     expect(says({ removed: true, available: true })?.text).toBe("You can no longer see the records shared in Design.");
+  });
+});
+
+describe("what teammates changed", () => {
+  const on = { shared: true, using: "team" as const };
+  const change = (over: Partial<TeamChange> = {}): TeamChange => ({ table: "deals", id: "a", by: "Asha", at: Date.now(), added: true, value: { name: "Acme" }, ...over });
+  const words = { deals: { one: "deal", title: "name" }, ideas: { one: "idea", title: "text" } };
+  it("is a word at rest, with who else has the app open", () => {
+    expect(says({ ...on, news: 3, here: ["Asha"] })).toEqual({ text: "Shared with Design", more: "Asha has it open too.", buttons: ["3 new changes", "Manage"] });
+    expect(says({ ...on, news: 1, here: ["Asha", "Ben"] })).toMatchObject({ more: "Asha and Ben have it open too.", buttons: ["1 new change", "Manage"] });
+    expect(says({ ...on, here: ["Asha"], offline: true })?.more).toMatch(/^You are offline/);
+    expect(namesOf(["A", "B", "C", "D"])).toBe("A, B and 2 others");
+  });
+  it("says each in the app's own words", () => {
+    const row = (c: Partial<TeamChange>) => newsRow(change(c), words, Date.now()).text;
+    expect(row({})).toBe("Asha added Acme");
+    expect(row({ added: false, by: "" })).toBe("Someone changed Acme");
+    expect(row({ value: {} })).toBe("Asha added a deal");
+    expect(row({ table: "ideas", value: { text: "  \n " } })).toBe("Asha added an idea");
+    expect(row({ table: "other" })).toBe("Asha added a record");
+    expect(row({ value: { name: "x".repeat(99) } })).toHaveLength("Asha added ".length + 60);
+  });
+  it("lists them, opens one in the app, and is gone once read", async () => {
+    const many = Array.from({ length: 10 }, (_, i) => change({ id: `r${i}`, value: { name: i ? `Deal ${i}` : "<b>Acme</b>" } }));
+    const { team, to } = fakeTeam({ ...on, news: 10 });
+    Object.assign(team, { news: () => many, readNews: vi.fn(async () => to({ news: 0 })) });
+    const open = vi.fn();
+    off = mountTeamBar(team, document, undefined, { words, open }); await tick();
+    expect(bar()?.hasAttribute("data-open")).toBe(false);
+    await press("10 new changes");
+    expect(bar()?.hasAttribute("data-open")).toBe(true);
+    expect(bar()?.querySelectorAll("li")).toHaveLength(9);
+    expect(bar()?.querySelector("b")).toBeNull();
+    expect(bar()?.textContent).toContain("And 2 more.");
+    await press("Asha added Deal 2");
+    expect(open).toHaveBeenCalledWith("deals", "r2");
+    await press("Got it");
+    expect(team.readNews).toHaveBeenCalledOnce();
+    expect(bar()?.querySelector("ul")).toBeNull();
+    to({ news: 1 }); await tick();
+    expect(bar()?.querySelector("ul")).toBeNull();
   });
 });
 
@@ -166,7 +221,7 @@ describe("the bridge", () => {
     h.onScope((s) => scopes.push(s.kind));
     h.hostEvent?.("portal.collab.ops", (e) => events.push(e.type));
     h.hostEvent?.("hello", (e) => events.push(e.type));
-    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.resync", "events.lagged"] } }]);
+    expect(posts).toEqual([{ type: "events.sub", payload: { types: ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"] } }]);
     send("collab.scope", { scope: personalScope("ws_1") });
     send("host.event", { event: { type: "portal.collab.ops" } });
     send("host.event", { event: { type: "something.else" } });

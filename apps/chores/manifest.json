@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.11.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -256,11 +256,52 @@
                   "type": "string",
                   "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
                 },
+                "asksForHand": {
+                  "type": "object",
+                  "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "Their own words with it"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                },
+                "doneFor": {
+                  "type": "string",
+                  "description": "Who asked, when “turn” does it for them this time"
+                },
                 "takeTurns": {
                   "type": "array",
                   "description": "Everyone who takes turns, whoever is next first",
                   "items": {
                     "type": "string"
+                  }
+                },
+                "next": {
+                  "type": "array",
+                  "description": "Whose turn it is the next times it is due, if it is done on each of these days",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "day",
+                      "who"
+                    ],
+                    "properties": {
+                      "day": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "who": {
+                        "type": "string",
+                        "description": "“You” for the person"
+                      }
+                    }
                   }
                 },
                 "away": {
@@ -280,6 +321,28 @@
                     "required": [
                       "name",
                       "back"
+                    ]
+                  }
+                },
+                "parts": {
+                  "type": "array",
+                  "description": "What it takes, for a chore that several people do together",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "doneBy": {
+                        "type": "array",
+                        "description": "Who did it this time, “You” for the person. Missing while nobody has",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name"
                     ]
                   }
                 },
@@ -1960,6 +2023,398 @@
       }
     },
     {
+      "id": "chores.export.v1",
+      "title": "Export the chores",
+      "description": "Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. Saves nothing by itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "ics"
+            ],
+            "description": "csv without it"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "A name for the file"
+          },
+          "text": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "text",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "chores.import.preview.v1",
+      "title": "Check a list of chores before importing",
+      "description": "Says what importing a CSV file would add, which chores are already here and which rows are left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file.",
+            "maxLength": 1000000
+          },
+          "columns": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The column with the name, the first is 0; -1 is none"
+              },
+              "often": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "How often, in words or as a number of days"
+              },
+              "last": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "When it was last done"
+              },
+              "place": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The place or room"
+              }
+            },
+            "description": "Which column holds what. Left out, it is guessed from the column names."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The first of what would be added"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is already here and what does not come along"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "reason"
+              ]
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "used": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "integer"
+              },
+              "often": {
+                "type": "integer"
+              },
+              "last": {
+                "type": "integer"
+              },
+              "place": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "often",
+              "last",
+              "place"
+            ],
+            "description": "The column each was read from, -1 for none"
+          },
+          "dayFirst": {
+            "type": "boolean"
+          },
+          "dayExample": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "date"
+            ],
+            "description": "A date that fits both ways, and how it was read"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "sample",
+          "notes",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "columns",
+          "used",
+          "dayFirst"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "chores.import.v1",
+      "title": "Import a list of chores",
+      "description": "Adds the chores of a CSV file that Chores made, or of any list with a name and how often, and when it was last done and where when it has them. Chores that are already here are not added again. Check it first with chores.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the CSV file.",
+            "maxLength": 1000000
+          },
+          "columns": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The column with the name, the first is 0; -1 is none"
+              },
+              "often": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "How often, in words or as a number of days"
+              },
+              "last": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "When it was last done"
+              },
+              "place": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "The place or room"
+              }
+            },
+            "description": "Which column holds what. Left out, it is guessed from the column names."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name, to show the person.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "alreadyHere": {
+            "type": "integer"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Chores's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "alreadyHere",
+          "leftOut",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the chores in {name} that are not here yet; Undo takes them back"
+      }
+    },
+    {
+      "id": "chores.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes the chores one import added. Chores the person did or changed since then stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from chores.import.v1 or chores.import.last.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the chores that import added, except the ones changed since"
+      }
+    },
+    {
+      "id": "chores.import.last.v1",
+      "title": "See the last import",
+      "description": "The last file that was imported and can still be taken back, when there is one.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "count",
+              "at"
+            ]
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "chores.widget.due.v1",
       "title": "Chores widget",
       "description": "What the Due chores widget shows. To read the chores, use chores.list.v1.",
@@ -2188,6 +2643,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a day",
+                "hint": "Fri 25 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-1",
@@ -2198,6 +2654,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a week",
+                "hint": "Thu 31 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-1",
@@ -2231,6 +2688,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a day",
+                "hint": "Fri 25 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-2",
@@ -2241,6 +2699,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a week",
+                "hint": "Thu 31 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-2",

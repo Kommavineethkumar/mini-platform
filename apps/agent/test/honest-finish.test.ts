@@ -6,9 +6,11 @@ import { promptDate, systemPrompt } from "../src/core/prompt";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 describe("a reply that did not finish", () => {
-  it.each(["max_tokens", "length", "model_context_window_exceeded"])("a reply cut off by %s ends stopped, and says so", async (stopReason) => {
-    const p = new FakePlatform({ script: [[text("The three steps are: first,"), done(stopReason)]] });
+  it.each(["max_tokens", "length", "model_context_window_exceeded"])("a reply that never gets to its end (%s) ends stopped, and says so", async (stopReason) => {
+    const p = new FakePlatform({ script: [[text("The three steps are: first,"), done(stopReason)], ...Array.from({ length: 3 }, () => [text(" and more,"), done(stopReason)])] });
     const r = await runTurn(p, { text: "How do I set this up?", options: opts() });
+    // Carried on three times at most, and not at all when it was the model's window that was full.
+    expect(p.requests).toHaveLength(stopReason === "model_context_window_exceeded" ? 1 : 4);
     expect(r.run).toMatchObject({ status: "stopped", reason: "output_limit" });
     expect(r.conversation.lastStatus).toBe("stopped");
     expect(r.text).toContain("The three steps are: first,");
@@ -25,7 +27,7 @@ describe("a reply that did not finish", () => {
   it("a cut-off reply after a tool call keeps the tool's step and still ends stopped", async () => {
     const p = new FakePlatform({
       actions: [action("notes.search.v1")],
-      script: [[tool("t1", "notes__search__v1", { query: "wifi" }), done("tool_use")], [text("I found two notes. The first"), done("max_tokens")]],
+      script: [[tool("t1", "notes__search__v1", { query: "wifi" }), done("tool_use")], ...Array.from({ length: 4 }, () => [text("I found two notes. The first"), done("max_tokens")])],
     });
     const r = await runTurn(p, { text: "Find my wifi note", options: opts() });
     expect(p.invocations).toHaveLength(1);

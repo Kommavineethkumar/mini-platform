@@ -4,7 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
-import { copySettings, copyTitle } from "./duplicate";
+import { carryShape, takeCarry, TAKE_SHAPE, type Told } from "./carry";
+import { useCarryLab } from "./CarrySheet";
+import { copySettings, copyTitle, rulesIn } from "./duplicate";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { kindFromWords } from "./kindFromWords";
 import { useFlipSettled } from "./flipSettled";
@@ -113,7 +115,7 @@ export const KIND_EXAMPLES: Record<Kind, string> = {
 const RENAME_FAILED = "The title was not changed";
 const NONE: ReadonlySet<string> = new Set();
 const NO_SESSIONS: SessionList = { now: [], next: [], earlier: [] };
-const ROW_MENU_WIDTH = 220;
+const ROW_MENU_WIDTH = 220, TAKE_MENU_WIDTH = 288;
 /** Welcome home (Labs): at most this many sessions on now show as tiles; more stay a list. */
 const TILE_CAP = 6;
 /** A template's name and the cards it places once its session opens. */
@@ -176,6 +178,12 @@ export function whenText(row: Listed, now: number): string {
 const exactText = (row: Listed): string | undefined =>
   row.starts === undefined || row.ends === undefined ? undefined : `${dateText(row.starts, SHORT)} – ${dateText(row.ends, TIME)}`;
 
+/** When a session of another project is, and its exact time. */
+export const whenThere = (row: Listed, live: boolean, now: number): { text: string; title?: string } => ({
+  text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
+  title: exactText(row),
+});
+
 /** How many sessions of each kind the list holds. */
 export function countKinds(list: SessionList): Record<Kind, number> {
   const out = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>;
@@ -210,7 +218,7 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
@@ -229,6 +237,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
   onRename: (row: Listed, title: string, base: string) => Promise<boolean>;
   /** Starts a new session like this one, without its cards. */
   onDuplicate: (row: Listed) => void;
+  /** Use this shape in another project (Labs, carry.ts); absent while the lab is off. */
+  onTakeShape?: (row: Listed) => void;
 }) {
   const el = useRef<HTMLLIElement>(null);
   const session = row.session;
@@ -264,9 +274,10 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
   // What else can be done with the session waits behind one button, so a row shows its title and little more.
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (run: () => void) => () => { setMenu(null); run(); };
+  const menuWidth = onTakeShape ? TAKE_MENU_WIDTH : ROW_MENU_WIDTH;
   const openMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMenu(menu ? null : { x: r.right - ROW_MENU_WIDTH, y: r.bottom + 4 });
+    setMenu(menu ? null : { x: r.right - menuWidth, y: r.bottom + 4 });
   };
   const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session, remembered]);
   const mark = marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />;
@@ -312,9 +323,10 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
       </span>}
       {menu && !readOnly && (
-        <Popover x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+        <Popover x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
           <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
           <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
+          {onTakeShape && <MenuItem icon="external" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
           <MenuSep />
           <MenuItem icon="x" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
         </Popover>
@@ -695,6 +707,20 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       if (!copied) setNotice("The session was duplicated, but its voting rules could not be read. Set them in the new session under More, Voting.");
     }).catch((e: unknown) => setNotice(`The session could not be duplicated: ${explain(e)}`)).finally(() => { duplicating.current = false; });
   };
+  // Use this shape in another project (Labs, carry.ts): the kind and the voting rules go, never a card. Nothing changes here.
+  const carryOn = useCarryLab();
+  const [told, setTold] = useState<Told | null>(null);
+  useLayoutEffect(() => { setTold(null); }, [room]);
+  const taking = useRef(false), roomNow = useRef(room);
+  roomNow.current = room;
+  const takeShape = (row: Listed) => {
+    if (!room || taking.current) return;
+    taking.current = true;
+    setTold(null);
+    const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
+    void rulesIn(collab, row.session).then((rules) => (roomNow.current === room ? takeCarry(carryShape(row.kind, rules), row.title) : null))
+      .then((said) => { if (roomNow.current === room) setTold(said); }).finally(() => { taking.current = false; });
+  };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
   const undoFocus = useRef<UndoFocus>();
   useLayoutEffect(() => () => undoFocus.current?.release(), [room]);
@@ -787,7 +813,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} />
+              marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} onTakeShape={carryOn ? takeShape : undefined} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
@@ -797,10 +823,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   const noMatch = count > 0 && searching && foundAll === 0;
   const lookInEmpty = noMatch && !left && other.offer && other.look === null;
-  const whenThere: WhenWords = (row, live) => ({
-    text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
-    title: exactText(row),
-  });
+  const whenOther: WhenWords = (row, live) => whenThere(row, live, now);
 
   // Welcome home (Labs): the sessions on now leave the list for tiles, unless a search is narrowing the list or there are
   // more than a screenful of them; who else has Creative open shows in the greeting.
@@ -847,6 +870,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       {/* One message at a time, the most pressing first. */}
       {error ? <ErrorNote error={error} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
+        : told ? <Banner class="creative-notice" tone={told.problem ? "danger" : "info"} toneLabel={told.problem ? undefined : ""} role={told.problem ? "alert" : "status"} onDismiss={() => setTold(null)}>{told.text}</Banner>
         : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
         : problem ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={onDismissProblem}>{problem}</Banner>
         : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands. Ask for a new link.</Banner>
@@ -953,7 +977,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           </section>
         )
       )}
-      <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenThere} />
+      <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenOther} />
     </main>
     {teamOpen && teamable && room && (
       <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}

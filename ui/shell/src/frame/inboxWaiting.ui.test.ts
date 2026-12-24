@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
 import { api } from "../api/client";
 import { inboxItems, inboxOpen, inboxUnread } from "../state/inbox";
+import { bellWaiting, setBellWaiting } from "../state/inboxBell";
 import { toItems } from "../state/inboxLogic";
 import { contexts } from "../state/store";
 import { must } from "../testSupport";
@@ -41,4 +42,22 @@ it("leads with what waits on the reader, and marking all read clears only the ne
   await settle();
   expect(inboxUnread.value).toBe(2);
   expect(inboxItems.value.filter((i) => i.note.readAt === null).map((i) => i.note.id).sort()).toEqual(["g1", "g2"]);
+});
+
+it("counts only what waits on the reader when they choose that, and still lists the rest", async () => {
+  const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  act(() => render(h(InboxButton, {}), root));
+  const bell = () => must(root.querySelector("button")).getAttribute("aria-label");
+  expect(bell()).toBe("Inbox, 4 unread");
+  await act(async () => { await setBellWaiting(true); });
+  expect(save).toHaveBeenCalledWith({ "inbox.bellWaiting": true });
+  expect(bell()).toBe("Inbox, 2 waiting on you");
+  act(() => { inboxOpen.value = true; });
+  await settle();
+  expect(order()).toEqual(["g1", "g2", "m1", "m2"]);
+  // Not kept, so it is as it was.
+  save.mockRejectedValue(new Error("offline"));
+  await act(async () => { await setBellWaiting(false); });
+  expect(bellWaiting.value).toBe(true);
+  bellWaiting.value = false;
 });

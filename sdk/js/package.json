@@ -36,6 +36,10 @@
       "types": "./src/sendTo.ts",
       "default": "./src/sendTo.ts"
     },
+    "./readAloud": {
+      "types": "./src/readAloud.ts",
+      "default": "./src/readAloud.ts"
+    },
     "./sha256": {
       "types": "./src/sha256.ts",
       "default": "./src/sha256.ts"
@@ -84,6 +88,10 @@
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
+    },
+    "./cite": {
+      "types": "./src/cite.ts",
+      "default": "./src/cite.ts"
     },
     "./dates": {
       "types": "./src/dates.ts",

@@ -2,7 +2,8 @@
 import { Button, Field, LinkButton, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
+import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset } from "../core";
+import { keepOnce, sheetProblem } from "../once";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { onlyFor, onlyProblem, onlyWords } from "../eventOnly";
@@ -80,7 +81,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
-  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, mode, catchUp, respectFocus, trigger, cooldown, when, only, botTitle, botRole, botInstructions]);
+  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, sched.cal.words, mode, catchUp, respectFocus, trigger, cooldown, when, only, botTitle, botRole, botInstructions]);
   const [asOpened] = useState(words);
   useHeld(busy || botPending || words !== asOpened, onHeld);
   const saving = useRef(false);
@@ -104,14 +105,15 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     if (onEvent && !trigger.trim()) { setError("Pick what the routine waits for."); return; }
     const unclear = trigger ? onlyProblem(trigger, only.field, only.value) : null;
     if (unclear) { setError(unclear); return; }
-    const bad = onEvent ? null : validateSchedule(form);
-    if (bad) { setError(bad); return; }
     const now = Date.now();
+    const schedule: ScheduleForm = onEvent ? { kind: "event" } : form;
+    const bad = sheetProblem(routine, schedule, tz, now);
+    if (bad) { setError(bad); return; }
     const previous = routine?.heartbeat;
     const chatTitle = previous && previous.conversationId !== conversationId
       ? conversations?.find(c => c.id === conversationId)?.title
       : previous?.chatTitle;
-    const r: Routine = {
+    const r: Routine = keepOnce(routine, {
       ...(routine ?? {}),
       id: routine?.id ?? newId("rt", now),
       kind: "heartbeat",
@@ -121,7 +123,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       createdBy: routine?.createdBy ?? "you",
       label: (label.trim() || prompt.trim()).slice(0, 80),
       inputs: {},
-      schedule: onEvent ? { kind: "event" } : form,
+      schedule,
       catchUp: catchUp ?? defaultCatchUp(form),
       tzOffsetMinutes: tz,
       respectFocus: respectFocus || undefined,
@@ -135,7 +137,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       enabled: routine?.enabled ?? true,
       createdAt: routine?.createdAt ?? now,
       updatedAt: now,
-    };
+    }, now);
     saving.current = true;
     setBusy(true);
     try {

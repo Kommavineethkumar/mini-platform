@@ -38,7 +38,7 @@ import type { Today } from "./useToday";
 export const TEAM_TODAY_LAB = "labsTeamToday";
 
 const NOT_YET = "No note for today yet. It opens here once a teammate starts it.";
-const OFFLINE = "You're offline, and today's note isn't on this device. Press Today again when you're back online.";
+const OFFLINE = "You are offline, and today's note isn't on this device. Press Today again when you are back online.";
 
 /** The note of `day` in `room`, made if there is none. "offline": there is none here and the room can't be asked. */
 export async function startTeamDay(room: NotesRoom, day: string): Promise<{ id: string; made: boolean } | "offline"> {
