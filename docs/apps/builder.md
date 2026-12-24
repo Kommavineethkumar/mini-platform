@@ -12,7 +12,7 @@ With no model chosen, Start says so with `Choose a model`; `Make it` keeps the w
 goes by itself once a model is chosen. Leaving `Start from a template` without choosing comes back to Start.
 
 Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
-Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
+Customer list and Decision log. Each is a small picture of the app over its name and what you get, and pressing one puts a whole brief in the box: what the app keeps, its
 screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
 work for one person alone, and Request desk and Team leave also for a team that shares the records. `More ideas` shows ideas for
 home in place, and `Surprise me` puts a random idea in the box.
@@ -25,9 +25,20 @@ shortcuts` are at the foot of the page. An app this Mini has installed says `In 
 
 ## The working screen
 
-The app is on the right and the chat about it on the left. The header has `Apps` (back to Start, where the other apps and a new
-one are), the app's name with the version on screen, `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
+The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
 to use them on.
+
+Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
+`Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
+the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
+it; words you typed keep it open. Press the number of versions for the chat, with every version in it, beside the app, and `Hide the
+chat` to give the app the window again.
+
+**Screens** down the side shows each screen of the app as a small picture. Press one to open it. An app with one screen has no
+list. **Map** shows all of them on one board with what each is for: press one to open it, `Change` to start an ask about it, or
+`Add a screen`. A line joins two screens whose records belong together, such as deals and their company. `What it keeps` lists the
+app's lists; press one to ask for one more detail in it. The pictures have sample data in them.
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
@@ -39,19 +50,26 @@ Widget, Readiness, Problems and Ship panes are still there, under More, For deve
 **Publish** says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
 button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
 
+**After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
+here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new
+since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
+for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
+([how it works](../design/builder-updates.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
 but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
 folds.
 
-**Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
-will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the
-bar has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
+**Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the header has `Try it` and `Edit`. In `Try it` the app works as it
+will in Mini. In `Edit` a press on the app selects a part, and the row under the app has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
 should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
 change runs.
 
-Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
+With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
+
+Under 720 px the screen shows the app or the chat, with the box under either, and a bar over the app has the ways to work with it. It turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
 ## Sharing an app's records

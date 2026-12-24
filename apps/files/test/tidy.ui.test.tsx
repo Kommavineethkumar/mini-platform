@@ -16,8 +16,8 @@ vi.mock("../src/api", () => {
     explain: (e: unknown) => String((e as Error).message),
     api: {
       // The host lists folders first, then by lower-cased name (crates/mini-caps/src/fs.rs); the fake disk keeps no order.
-      list: async (path = "", includeHidden = false) => {
-        const reply = await worker["files.list.v1"]({ path, includeHidden }, ctx());
+      list: async (path = "", includeHidden = false, includeGit = false) => {
+        const reply = await worker["files.list.v1"]({ path, includeHidden, includeGit }, ctx());
         const lower = (name: string) => name.toLowerCase();
         reply.entries.sort((a, b) => Number(b.kind === "dir") - Number(a.kind === "dir") || (lower(a.name) < lower(b.name) ? -1 : lower(a.name) > lower(b.name) ? 1 : 0));
         return reply;
@@ -41,12 +41,12 @@ vi.mock("../src/api", () => {
 });
 const sdk = vi.hoisted(() => ({
   saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
-  settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
+  settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   get context() { return sdk.context; },
   get settings() { return sdk.settings; },
-  view: { params: {}, slot: "full-page" },
+  view: { get params() { return sdk.params; }, slot: "full-page" },
   on: (event: string, fn: (value: unknown) => void) => {
     const all = sdk.listeners.get(event) ?? new Set();
     sdk.listeners.set(event, all.add(fn));
@@ -66,7 +66,7 @@ const root = document.body.appendChild(document.createElement("div"));
 afterEach(async () => {
   await act(() => render(null, root));
   sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear();
-  calls.gate = undefined; calls.fail.clear(); sdk.settings = {}; sdk.context = { workspace: "fixture" };
+  calls.gate = undefined; calls.fail.clear(); sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" };
 });
 
 async function mount(files: Record<string, string>, on = true) {
@@ -111,12 +111,12 @@ it("shows nothing new while the switch is off, and follows it while Files is ope
 it("shows every folder and file first, leaves out what is unticked or taken, moves the rest, and one Undo takes it back", async () => {
   await mount(FILES);
   await open();
-  expect([...(sheet()?.querySelectorAll("h3") ?? [])].map((h) => h.textContent)).toEqual(["Pictures", "Documents", "Tables"]);
+  expect([...(sheet()?.querySelectorAll("h3") ?? [])].map((h) => h.textContent)).toEqual(["Pictures", "Documents", "Spreadsheets"]);
   expect(sheet()?.textContent).not.toContain(".env");
   expect(box("taken.png")?.disabled).toBe(true);
   expect(sheet()?.textContent).toContain("Already in “Pictures”");
   expect(go()?.textContent).toBe("Move 4 files into 3 folders");
-  await press(box("Move files into Tables"));
+  await press(box("Move files into Spreadsheets"));
   await press(box("agenda.md"));
   expect(go()?.textContent).toBe("Move 2 files into 2 folders");
   await press(buttonIn(sheet(), "Rename the folder Documents"));
@@ -158,4 +158,56 @@ it("can be stopped, and asks about unsaved edits before their file moves", async
   await settle();
   expect(line()?.textContent).toContain("Moved 1 of 3 items into 1 folder. Stopped before the rest.");
   expect(files()).toEqual(["Documents/a.md", "b.md", "c.md"]);
+});
+
+const DOWNLOADS = Object.fromEntries(["a.png", "b.png", "c.png", "d.md", "e.md", "f.csv", "g.csv", "h.zip"].map((name) => [`Downloads/${name}`, name]));
+const command = async (args: unknown) => { await act(() => { for (const fn of sdk.listeners.get("command") ?? []) fn({ name: "view.params", args }); }); await settle(); };
+
+it("offers itself under a folder with enough loose files, and not otherwise", async () => {
+  await mount({ ...DOWNLOADS, "a.md": "a" });
+  expect(root.querySelector(".tidy-offer")).toBeNull();
+  await command({ folder: "Downloads" });
+  expect(root.querySelector(".tidy-offer")?.textContent).toContain("8 files here can go into folders.");
+  await press(buttonIn(root.querySelector(".tidy-offer"), "Tidy…"));
+  await settle();
+  expect(buttonIn(modal("Tidy Downloads"), "Move 8 files into 4 folders")).not.toBeNull();
+  await flip(false);
+  expect(root.querySelector(".tidy-offer")).toBeNull();
+});
+
+it("opens one folder's sheet for another app, with the switch off too, and its Undo still shows", async () => {
+  sdk.params = { tidy: "Downloads" };
+  await mount({ ...DOWNLOADS, "a.md": "a" }, false);
+  const asked = modal("Tidy Downloads");
+  expect(asked).not.toBeNull();
+  expect([...disk.fake.files.keys()].filter((p) => p.split("/").length > 2)).toEqual([]);
+  await press(asked?.querySelector(".btn.primary") ?? null);
+  await settle(); await settle();
+  expect(on("Downloads/Pictures/a.png")).toBe(true);
+  expect(line()?.textContent).toContain("Moved 8 items into 4 folders.");
+  await press(buttonIn(line(), "Undo"));
+  await settle(); await settle();
+  expect(on("Downloads/a.png") && !on("Downloads/Pictures/a.png")).toBe(true);
+  // The menu still follows the switch.
+  await openMore(root);
+  expect(menuItem("Tidy this folder…")).toBeNull();
+});
+
+it("checks what another app asks for: a folder inside the workspace, that is there, and not Trash", async () => {
+  await mount({ ...DOWNLOADS, "a.md": "a" }, false);
+  for (const [tidy, words] of [["../up", "leaves the active workspace"], [7, "could not tell which folder"], [".mini-trash", "Trash is managed by Files"], [".ssh", "blocked"]] as const) {
+    await command({ tidy });
+    expect(root.textContent).toContain(words);
+    expect(document.body.querySelector('[aria-modal="true"]')).toBeNull();
+  }
+  await command({ tidy: "Gone" });
+  expect(document.body.querySelector('[aria-modal="true"]')).toBeNull();
+  await command({ tidy: "Downloads" });
+  expect(modal("Tidy Downloads")).not.toBeNull();
+});
+
+it("warns before the files of a project move", async () => {
+  await mount({ ...FILES, ".git/HEAD": "ref" });
+  await open();
+  expect(sheet()?.textContent).toContain("This looks like the folder of a code project.");
 });

@@ -4,9 +4,11 @@
 import type { Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
-import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
+import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
+import type { TimeMark } from "./whichTime";
+import { CANT, askSaid, askWords, type Turnout } from "./replies";
 
 /** How many things a day shows before "N more". */
 export const MONTH_ROWS = 3;
@@ -18,7 +20,12 @@ export interface MonthGridProps {
   month: number;
   entries: Occurrence[];
   overlays: OverlayItem[];
+  /** Times someone asks about, which are no events yet (whichTime.ts). */
+  marks?: readonly TimeMark[];
+  onOpenMark?(question: string): void;
   now: number;
+  /** Who is coming to an event of a shared schedule. */
+  turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   hour12: boolean;
   onOpen(o: Occurrence): void;
   onOpenItem(it: OverlayItem): void;
@@ -31,7 +38,7 @@ export interface MonthGridProps {
 
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen, onOpenItem, onOpenDay, rootRef, search = "" }: MonthGridProps) {
+export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenMark, now, hour12, turnout, onOpen, onOpenItem, onOpenDay, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -51,7 +58,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
   };
   // An event that is added, moved or deleted goes to its day, and the ones under it close up; another month settles in place.
   const body = useRef<HTMLDivElement>(null);
-  useListMotion(body, [...entries, ...overlays].map((x) => x.id), { view: `${shownMonth}/${search}`, layout: placeSig(entries) });
+  useListMotion(body, [...entries, ...marks, ...overlays].map((x) => x.id), { view: `${shownMonth}/${search}`, layout: placeSig(entries) });
   // After the list's own settle, so it takes its place: the frame of the month stays, so it dims and never goes blank.
   useSettle(body, shownMonth, REPLACED);
   const flipKey = countedKeys();
@@ -69,11 +76,12 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                 .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
               const on = overlaysOnDay(overlays, day);
               const others = [...on.allDay, ...on.timed];
-              const total = events.length + others.length;
+              const asked = marks.filter((m) => m.start < next && m.end > day).sort((a, b) => a.start - b.start);
+              const total = events.length + asked.length + others.length;
               const eventCount = events.length === 1 ? "1 event" : `${events.length} events`;
               const otherCount = others.length === 1 ? "1 item from another app" : `${others.length} items from other apps`;
-              const counts = [events.length ? eventCount : "", others.length ? otherCount : ""].filter(Boolean).join(" and ");
-              const rows = [...events.map((o) => ({ o })), ...others.map((it) => ({ it }))].slice(0, MONTH_ROWS);
+              const counts = [events.length ? eventCount : "", asked.length ? `${asked.length} possible ${asked.length === 1 ? "time" : "times"}` : "", others.length ? otherCount : ""].filter(Boolean).join(" and ");
+              const rows = [...events.map((o) => ({ o })), ...asked.map((m) => ({ m })), ...others.map((it) => ({ it }))].slice(0, MONTH_ROWS);
               const said = new Date(day).toLocaleDateString(undefined, LONG_DAY);
               const tabIndex = day === tabDay ? 0 : -1;
               return (
@@ -85,6 +93,16 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                   {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
                   {rows.length > 0 && <ul role="list" aria-label={said}>
                     {rows.map((row) => {
+                      if ("m" in row) {
+                        const m = row.m;
+                        return (
+                          <li key={m.id} data-flip-key={flipKey(m.id)}>
+                            <button type="button" class="month-ev ov possible" data-event={m.question} tabIndex={tabIndex} title={`${rangeLabel(m.start, m.end, hour12)} · ${m.title} · ${m.said}`} onClick={() => onOpenMark?.(m.question)}>
+                              <Icon name="cal" size={11} /><span class="when">{clock(m.start, hour12)}</span><span class="t">{m.title}?</span><span class="sr-only">, {m.spoken}</span>
+                            </button>
+                          </li>
+                        );
+                      }
                       if ("it" in row) {
                         const it = row.it;
                         return (
@@ -97,18 +115,23 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       }
                       const o = row.o, v = o.value;
                       const time = v.start >= day ? clock(v.start, hour12) : "";
+                      const who = turnout?.(o);
+                      const cant = who?.mine?.answer === "no";
+                      const asks = !!who?.asks && v.end > now;
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
-                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}`} onClick={() => onOpen(o)}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}`} onClick={() => onOpen(o)}>
                             <Icon name={KIND_ICON[v.kind]} size={11} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
                             {o.repeating && <><Icon name="sync" size={10} /><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
+                            {cant && <span class="sr-only">, {CANT.toLowerCase()}</span>}
+                            {asks && who && <><Icon name="mail" size={10} /><span class="sr-only">, {askSaid(who)}</span></>}
                           </button>
                         </li>
                       );
                     })}
                   </ul>}
-                  {total > rows.length && <button type="button" class="month-more" tabIndex={tabIndex} aria-label={`${total - rows.length} more on ${said}`} title={`See all ${total} ${others.length ? "items" : "events"} on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
+                  {total > rows.length && <button type="button" class="month-more" tabIndex={tabIndex} aria-label={`${total - rows.length} more on ${said}`} title={`See all ${total} ${others.length || asked.length ? "items" : "events"} on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
                 </div>
               );
             })}

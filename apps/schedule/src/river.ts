@@ -6,7 +6,7 @@
 // labelled in plain words ("45 minutes free before Design review"), and where events overlap the river narrows and says
 // which ones and for how long. A planned block is an ordinary "Only me" event with nobody else on it: it never leaves this
 // device, invites nobody, and the river never changes an event that is already there.
-import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, isAbout, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
 import { isTimed, type OpenTarget, type OverlayItem } from "./overlays";
 
 /** Schedule's own Labs switch (manifest setting `labsRiver`). */
@@ -162,16 +162,19 @@ export function planSpan(s: Reach, minute: number, nowMinute: number | null): Re
 /** What a block planned in the River says in its notes, so the River can tell its own blocks from other events. */
 export const PLANNED_NOTE = "Planned in the River from a Team board task.";
 
-/** The ordinary event a planned task becomes: an hour of build time with nobody else on it. */
-export function taskBlock(task: { title: string }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
+/** The ordinary event a planned task becomes: an hour of build time with nobody else on it. It says which task it is for, so Board can show the time. */
+export function taskBlock(task: { title: string; open?: OpenTarget }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
+  const title = task.title.trim().slice(0, 120) || "Planned task";
+  const about = { app: task.open?.app, task: task.open?.params?.task, title };
   return {
-    title: task.title.trim().slice(0, 120) || "Planned task",
+    title,
     kind: "build",
     start: atMinute(dayStart, span.from),
     end: atMinute(dayStart, span.to),
     host: me,
     attendees: [],
     notes: PLANNED_NOTE,
+    ...(isAbout(about) ? { about } : {}),
   };
 }
 

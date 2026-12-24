@@ -4,22 +4,40 @@
 import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Segmented, TextArea } from "@mini/kit";
 import { ENV_KINDS, type EnvKind, envCommandProblem, parseCommands, parseVars, type ProjectEnv, varsText } from "@mini/types/projectEnv";
-import { envSheet, openEnvSheet, projects, saveEnvironment, skipEnvironment } from "../../state/projectsStore";
+import { envSheet, expectMade, openEnvSheet, projects, saveEnvironment, skipEnvironment } from "../../state/projectsStore";
 import { ENV_LABEL, isStarterGuide, likelyKind, starterEnv } from "../../state/projectEnv";
-import type { Project } from "../../state/projects";
-import { canAskAboutProject, askAgentForEnvironment } from "./projectAsk";
-import { canRunSetup, runSetup } from "./projectSetup";
+import { byId, type Project } from "../../state/projects";
+import { appById } from "../../state/store";
+import { sidebarCreate } from "./commands";
+import { canAskAboutProject, askAgentForEnvironment, startChat } from "./projectAsk";
+import { canRunSetup, canStartTerminal, runSetup, startTerminal } from "./projectSetup";
+
+const NOTES = "dev.mini.notes";
+/** Work started here has the environment without being told: a chat with the project attached, a terminal in its folder, a note in it. */
+function StartHere({ p, env }: { p: Project; env: ProjectEnv }) {
+  const code = env.kind === "development" || !!env.folder || env.vars.length > 0;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="pj-start" role="group" aria-label={`Start in ${p.name}`}>
+      {canAskAboutProject() && <button type="button" class="pj-put" title="A chat with this project attached" onClick={() => startChat(p)}>New chat</button>}
+      {code
+        ? canStartTerminal(env) && <button type="button" class="pj-put" title={env.folder ? `A terminal in ${env.folder}` : "A terminal for this project"} onClick={() => void startTerminal(p, env)}>New terminal</button>
+        : appById.value.get(NOTES)?.enabled && <button type="button" class="pj-put" title="A note in this project" onClick={() => { expectMade(p.id, NOTES); void sidebarCreate(NOTES); }}>New note</button>}
+    </div>
+  );
+}
 
 /** Under a project's heading: asked once, then what it has. */
 export function EnvironmentLine({ p }: { p: Project }) {
   if (p.env) {
     const n = p.env.setup.length;
-    return (
+    return (<>
       <button type="button" class="pj-env" title="Open the environment of this project" onClick={() => openEnvSheet(p.id)}>
         <Icon name={p.env.kind === "development" ? "code" : p.env.kind === "research" ? "search" : "gear"} size={12} />
         <span class="t">{ENV_LABEL[p.env.kind] === ENV_LABEL.other ? "Environment" : ENV_LABEL[p.env.kind]}</span>{n > 0 && <span class="pj-env-n">{n === 1 ? "1 setup command" : `${n} setup commands`}</span>}
       </button>
-    );
+      <StartHere p={p} env={p.env} />
+    </>);
   }
   // Asked once, of a project the person made and named, when there is something in it to go by.
   if (p.envAsked || p.team || !p.items.length) return null;
@@ -55,7 +73,7 @@ function Sheet({ p, start, fromAgent }: { p: Project; start: ProjectEnv; fromAge
     if (busy.current || !save()) return;
     busy.current = true;
     close();
-    await runSetup(p.name, read());
+    await runSetup(p, read());
   };
   const workshop = kind === "development" || more;
   return (
@@ -69,11 +87,11 @@ function Sheet({ p, start, fromAgent }: { p: Project; start: ProjectEnv; fromAge
       </>}>
       <div class="pj-env-form">
         <Segmented kind="choice" label="Kind of work" value={kind} onChange={pick} items={ENV_KINDS.map((k) => ({ value: k, label: ENV_LABEL[k] }))} />
-        <TextArea label="How the Agent should work here" value={guide} onInput={setGuide} rows={4} maxLength={2000} hint="It gets this when you ask it about the project." />
+        <TextArea label="How the Agent should work here" value={guide} onInput={setGuide} rows={4} maxLength={2000} hint="It gets this in every chat you start from the project." />
         {workshop ? <>
           <TextArea label="Setup commands" mono value={setup} onInput={setSetup} rows={4} placeholder={"npm install\nnpm test"} error={c.problem ?? undefined} hint="One a line. Each runs only if the one before it worked, in a Terminal you see." />
           <Field label="Folder" mono value={folder} onInput={setFolder} placeholder="The workspace's folder" error={folderProblem || undefined} />
-          <TextArea label="Variables" mono value={vars} onInput={setVars} rows={2} placeholder="PORT=3000" error={v.problem ?? undefined} hint="Set before the setup commands. Passwords and keys belong in Vault." />
+          <TextArea label="Variables" mono value={vars} onInput={setVars} rows={2} placeholder="PORT=3000" error={v.problem ?? undefined} hint="Set in terminals you start from the project. Passwords and keys belong in Vault." />
         </> : <button type="button" class="pj-link pj-env-more" onClick={() => setMore(true)}>Add a folder, variables or setup commands</button>}
       </div>
     </Dialog>
@@ -82,6 +100,6 @@ function Sheet({ p, start, fromAgent }: { p: Project; start: ProjectEnv; fromAge
 
 export function EnvironmentSheetMount() {
   const s = envSheet.value;
-  const p = s && projects.value.find((x) => x.id === s.id);
+  const p = s && byId(projects.value, s.id);
   return s && p ? <Sheet key={s.at} p={p} start={s.env ?? p.env ?? starterEnv(likelyKind(p))} fromAgent={!!s.fromAgent} /> : null;
 }

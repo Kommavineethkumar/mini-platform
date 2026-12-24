@@ -13,6 +13,9 @@ body { overflow: hidden; background: var(--ground); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
+.notes .own-notes { justify-content: space-between; }
+.notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.notes .own-words svg { flex: none; }
 .notes .view-only { flex: none; }
 .notes .peer-editing { flex: 0 1 auto; min-width: 0; max-width: calc(var(--sp-12) * 5); overflow: hidden; text-overflow: ellipsis; /* a long name gives way, not the bar's buttons */ margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
@@ -82,7 +85,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 .notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
-.notes .foot { container-type: inline-size; }
+.notes .foot { container-type: inline-size; position: relative; z-index: 1; /* style-ok: over the text while it slides back up from under a closed History */ }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -101,6 +104,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .kind-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
 .notes.compact .kind-label { display: none; }
 .notes .hist-toggle.on { background: var(--sel); color: var(--ink); box-shadow: none; }
+/* No box of its own: History adds nothing to the note while it is closed (ui/motion.ts). */
+.notes .history-room { display: contents; }
 .notes .history { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--wash); }
 .notes .history-load { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .notes .rev-preview { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); }

@@ -25,6 +25,8 @@ export interface Todos {
   /** The way in, for the notes list. */
   row: ComponentChildren;
   page: ComponentChildren;
+  /** Tick (or untick) one to-do through Notes' own save; answers why not in words, or null. Works with the switch off too. */
+  tick: (todo: Todo, done: boolean) => Promise<string | null>;
 }
 
 export function useTodos(
@@ -130,10 +132,10 @@ export function useTodos(
     if (selRef.current.kind !== "none" && !await leaveNote()) return;
     setQuery(""); setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null };
+  if (!on) return { shown: false, row: null, page: null, tick };
   const where = roomRef.current ? `room:${roomRef.current.scope.key}:${roomRef.current.name}` : `ws:${workspace.current}`;
   return {
-    shown,
+    shown, tick,
     row: notes && (
       <div class="todo-way" data-mini-region="note-list/todos" data-mini-region-label="To-dos">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>

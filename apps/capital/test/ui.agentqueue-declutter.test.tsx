@@ -30,7 +30,8 @@ describe("Capital Agent queue, decluttered", () => {
     await act(() => render(view([{ id: "t1", title: "Sort mail", status: "completed" }, { id: "t2", title: "Old", status: "cancelled" }]), host));
     const rows = [...host.querySelectorAll("article")];
     expect(rows.map(r => r.querySelector("p")?.textContent)).toEqual(["Completed", "Cancelled"]);
-    expect(rows.every(r => r.querySelector("button") === null)).toBe(true);
+    // Only the ⋯ menu is left on it, with the way back.
+    expect(rows.map(r => [...r.querySelectorAll("button")].map(b => b.getAttribute("aria-label")))).toEqual([["More for Sort mail"], ["More for Old"]]);
   });
 
   it("makes Queue task the primary", async () => {

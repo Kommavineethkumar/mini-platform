@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Icon } from "@mini/kit";
 import { FolderPicker } from "../FolderPicker";
-import { labSwitchOn, useLabSwitch } from "../labSwitch";
+import { useLabSwitch } from "../labSwitch";
 import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { RenameSheet } from "./RenameSheet";
-import { steps, useJobs, type JobHost, type Jobs } from "./useJobs";
+import { ownerOn, steps, useJobs, type JobHost, type Jobs } from "./useJobs";
 import { leafName, usePicks, type PickRow } from "./usePicks";
 import "./pick.css";
 
@@ -102,7 +102,7 @@ export function usePicking(host: PickHost): Picking {
   const pair = host.compare && one && two && picks.picked.length === 2 && one.kind === "file" && two.kind === "file" ? () => host.compare?.(one.path, two.path) : undefined;
   const foot = (summary: ComponentChildren) => {
     // A finished job is said while the lab that ran it is on.
-    const result = jobs.ended && labSwitchOn(jobs.ended.owner) ? jobs.ended.result : undefined;
+    const result = jobs.ended && ownerOn(jobs.ended.owner) ? jobs.ended.result : undefined;
     if (!on && !running && !result) return summary;
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}

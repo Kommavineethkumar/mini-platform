@@ -18,12 +18,12 @@ describe("the manifest's actions for Chat", () => {
   it("the manifest declares both actions with the right side effect and handler, and every description is under 1024 characters", () => {
     const list = find("schedule.events.list.v1");
     expect(list).toMatchObject({ handler: "worker", sideEffect: "none" });
-    expect(Object.keys(list.input.properties)).toEqual(["from", "to", "limit"]);
+    expect(Object.keys(list.input.properties)).toEqual(["from", "to", "limit", "person"]);
     expect(list.input.required).toBeUndefined();
     const create = find("schedule.event.create.v1");
     expect(CREATE_ACTION).toBe("schedule.event.create.v1");
     expect(create).toMatchObject({ handler: "ui", sideEffect: "local" });
-    expect(Object.keys(create.input.properties)).toEqual(["title", "date", "time", "minutes", "notes", "link"]);
+    expect(Object.keys(create.input.properties)).toEqual(["title", "date", "time", "minutes", "notes", "link", "about"]);
     expect(create.input.required).toEqual(["title", "date", "time"]);
     expect(create.output.required).toEqual(["created"]);
     // Nobody can be invited and nothing can be repeated through it.
@@ -32,6 +32,12 @@ describe("the manifest's actions for Chat", () => {
       expect(a.description.length, a.id).toBeLessThan(1024);
       expect(a.title.length, a.id).toBeGreaterThan(0);
     }
+  });
+
+  it("the actions for planning a task say what they do: two reads, and one undo that names a single event", () => {
+    expect(find("schedule.time.open.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["minutes"] } });
+    expect(find("schedule.about.list.v1")).toMatchObject({ handler: "worker", sideEffect: "none", input: { required: ["app", "tasks"] } });
+    expect(find("schedule.event.undo.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id", "version"] } });
   });
 
   it("chatReadsPrivate defaults to false", () => {

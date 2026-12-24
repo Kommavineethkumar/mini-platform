@@ -561,6 +561,15 @@ button.mb-stat:hover {
   color: var(--muted);
 }
 
+/* Two buttons beside a title would leave no room for it: they go under it. */
+.mb-act[data-acts="many"] :is(.mb-act-main, .mb-req-acts) {
+  grid-column: 1 / -1;
+}
+
+.mb-act[data-acts="many"] .mb-req-acts {
+  justify-content: flex-end;
+}
+
 .mb-act.ended {
   opacity: 0.7;
 }
@@ -758,13 +767,15 @@ button.mb-stat:hover {
 .mb-answer pre {
   margin: 0;
   padding: var(--sp-2);
-  overflow-x: auto;
+  /* In a window this narrow a long line goes on below: a sideways scroll hides its end, and no key reaches it. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* What can be done with the last answer: quiet until the pointer or the keyboard is near. */
 .mb-after {
   flex-basis: 100%;
-  margin: calc(-1 * var(--sp-1)) 0 0 calc(-1 * var(--sp-1));
+  margin-top: calc(-1 * var(--sp-1));
   opacity: var(--op-dim);
   transition: opacity var(--dur-fast) var(--ease);
 }

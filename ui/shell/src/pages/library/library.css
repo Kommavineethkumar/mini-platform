@@ -485,3 +485,20 @@
 .lib-shared { display: flex; flex-direction: column; gap: var(--sp-25); }
 .lib-shared + .lib-shared { margin-top: var(--sp-6); }
 .lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The
+   awning goes, the summary keeps to one line beside the icon, and what an app can reach stays on its details. */
+.lib-grid.is-list[role="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.lib-grid.is-list .lib-aw, .lib-grid.is-list .lib-can { display: none; }
+.lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: 0; background: transparent; }
+/* The name and who made it share the first line; a long name gives way last. */
+.lib-grid.is-list .lib-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
+.lib-grid.is-list .lib-open { width: auto; max-width: 100%; }
+.lib-grid.is-list .lib-card > span:not(.lib-aw) { display: none; }
+.lib-grid.is-list .lib-card:not(.sel) { box-shadow: inset 0 -1px 0 var(--hair-0); }
+.lib-grid.is-list .lib-card:not(.sel):has(.lib-open:hover) { background: var(--hover); }
+.lib-grid.is-list .lib-open::after { border-radius: var(--r-md); }
+.lib-grid.is-list .lib-open-t { -webkit-line-clamp: 1; line-clamp: 1; }
+.lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
+/* Under the name, past the icon (28px) and the gap after it. */
+.lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */

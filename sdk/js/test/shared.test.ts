@@ -1,0 +1,96 @@
+// Shared items (`mini.shared`, CONTRACT § 5 "Shared items").
+import { describe, expect, it, vi } from "vitest";
+import { SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, sharedKeyOf } from "@mini/types/sharedItem";
+import { readyMini, tick } from "./harness";
+
+const shows = (fromApp: { type?: string; item?: unknown }[]) => fromApp.filter((m) => m.type === "shared.show").map((m) => m.item);
+
+describe("the checks (shared with the shell)", () => {
+  it("takes a key as one clean string, or not at all", () => {
+    expect(parseSharedKey("boards/launch.md")).toBe("boards/launch.md");
+    for (const bad of ["", " a", "a ", "a\nb", "a\u0000", "a\u2028b", "x".repeat(SHARED_KEY_MAX + 1), 4, null, undefined, {}]) expect(parseSharedKey(bad)).toBeNull();
+  });
+  it("makes a title one line of plain text, cuts it, and drops other fields", () => {
+    expect(parseSharedItem({ key: "b1", title: "  Launch\n plan\u202e ", params: { path: "/etc" } })).toEqual({ key: "b1", title: "Launch plan" });
+    expect(parseSharedItem({ key: "b1", title: "é".repeat(400) })?.title).toHaveLength(SHARED_TITLE_MAX);
+    for (const bad of [null, "b1", { key: "b1" }, { key: "b1", title: " \n " }, { title: "x" }]) expect(parseSharedItem(bad)).toBeNull();
+  });
+  it("reads the key only from params that hold nothing else", () => {
+    expect(sharedKeyOf({ sharedItem: "b1" })).toBe("b1");
+    for (const bad of [{ sharedItem: "b1", path: "/x" }, { sharedItem: 1 }, { path: "/x" }, ["b1"], "b1", null]) expect(sharedKeyOf(bad)).toBeNull();
+  });
+  it("reads anything wrong in an answer as none", () => {
+    expect(parseSharedInfo({ available: true, comments: 3, unread: 9, resolved: true })).toEqual({ available: true, comments: 3, unread: 3, resolved: true });
+    expect(parseSharedInfo({ available: "yes", comments: -1, unread: 1.5 })).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+  });
+});
+
+describe("mini.shared over the bridge", () => {
+  it("says what the view shows once per change, and null for none", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.show({ key: "b1", title: "Launch plan" });
+    mini.shared.show(null);
+    mini.shared.show(null);
+    await tick(5);
+    expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch" }, { key: "b1", title: "Launch plan" }, null]);
+  });
+
+  it("an item it cannot name is none, with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { mini, shell } = await readyMini();
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.show({ key: "x".repeat(200), title: "Too long" });
+    await tick(5);
+    expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch" }, null]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("asks only once Mini said there is a team, and forgets that with the item", async () => {
+    const { mini, shell } = await readyMini();
+    const heard: number[] = [];
+    mini.shared.onInfo((i) => heard.push(i.comments));
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.discuss();
+    shell.send({ type: "shared.info", key: "other", available: true, comments: 7, unread: 0, resolved: false });
+    shell.send({ type: "shared.info", key: "b1", available: true, comments: 2, unread: 1, resolved: false });
+    await tick(5);
+    expect(mini.shared.info()).toEqual({ available: true, comments: 2, unread: 1, resolved: false });
+    mini.shared.discuss();
+    mini.shared.handOver();
+    mini.shared.show({ key: "b2", title: "Budget" });
+    mini.shared.discuss();
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.ask").map((m) => m.act)).toEqual(["discuss", "handOver"]);
+    expect(heard).toEqual([0, 2, 0]);
+  });
+
+  it("gives a teammate's key to onOpen and to nobody else", async () => {
+    const { mini, shell } = await readyMini();
+    const opened: string[] = [], others: unknown[] = [];
+    mini.on("params", (p: unknown) => { others.push(p); });
+    mini.on("command", (c: unknown) => { others.push(c); });
+    mini.shared.onOpen((key) => { opened.push(key); });
+    shell.send({ type: "command", name: "view.params", id: "o1", args: { params: { sharedItem: "b1" } } });
+    await tick(20);
+    expect(opened).toEqual(["b1"]);
+    expect(others).toEqual([]);
+    expect(shell.fromApp.find((m) => m.type === "commandResult" && m.re === "o1")?.output).toEqual({ received: true, applied: true });
+    // Params of the app's own still go where they always did.
+    shell.send({ type: "command", name: "view.params", id: "o2", args: { params: { boardId: "b9" } } });
+    await tick(20);
+    expect(others).toHaveLength(2);
+  });
+
+  it("keeps the newest key until the app listens", async () => {
+    const { mini, shell } = await readyMini();
+    for (const key of ["b1", "b2"]) shell.send({ type: "command", name: "view.params", args: { params: { sharedItem: key } } });
+    await tick(5);
+    const opened: string[] = [];
+    mini.shared.onOpen((key) => { opened.push(key); });
+    await tick(5);
+    expect(opened).toEqual(["b2"]);
+  });
+});

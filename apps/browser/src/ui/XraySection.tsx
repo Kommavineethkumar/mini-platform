@@ -50,7 +50,7 @@
 // other, it reads the page again once, so the figures, the cut counts and "What your cut changed" follow without closing
 // it, and outlines it was showing are asked for again on the new page. A running Watch keeps doing its own reads.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, keyWord } from "@mini/kit";
+import { Button, Checkbox, keyWord, useListMotion } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
@@ -78,7 +78,6 @@ import { addressKey, loadShotOf, type CutSaved } from "../core/xrayBefore";
 import { noteLoad } from "../xrayBefore";
 import type { NetworkEntry } from "../webview";
 import { loadFinished, refreshLine } from "../core/xrayRefresh";
-import { useRowMotion } from "./rowMotion";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -438,7 +437,7 @@ const CutName = ({ site }: { site: string }) => <span style={nameStyle}>{site}{o
 function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letThrough, letThroughOutside, isPrivate, paused, pausedOutside, onUncut, onEverywhere, onLetThrough, onPause, onReload }: { page: string; stops: Stopped; isPrivate: boolean; cut: string[]; everywhere: string[]; everywhereOutside: string[]; spared: string[]; letThrough: string[]; letThroughOutside: string[]; paused: boolean; pausedOutside: boolean; onUncut: (site: string) => void; onEverywhere: (site: string, on: boolean) => void; onLetThrough: (site: string, on: boolean) => void; onPause: (on: boolean) => void; onReload: () => void }) {
   // A site that is cut everywhere, or let through here, travels from one group to the other.
   const box = useRef<HTMLDivElement>(null);
-  useRowMotion(box, [...cut, ...everywhere, ...letThrough], { layout: String(paused) });
+  useListMotion(box, [...cut, ...everywhere, ...letThrough], { layout: String(paused) });
   const any = cut.length + everywhere.length > 0;
   const line = paused ? "" : stoppedLine(stops);
   const count = (site: string) => {

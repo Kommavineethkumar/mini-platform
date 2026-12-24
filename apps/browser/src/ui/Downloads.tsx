@@ -1,15 +1,14 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
+import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk, useListMotion } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, nameWarning, sourceLine, statusLine, type Download } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
 import { blockFor } from "../orgPolicy";
 import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
-import { useRowMotion } from "./rowMotion";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
@@ -21,6 +20,10 @@ const KIND_ICON = { documents: "doc", images: "image", media: "play", archives: 
 
 /** The search and kind chips show once the list is long enough to need them. */
 const FILTERS_FROM = 4;
+
+/** What left the list, in words. The files themselves stay where they were saved. */
+export const takenText = (rows: readonly Download[]): string =>
+  rows.length === 1 && rows[0] ? `Removed “${rows[0].name}” from the list.` : `Cleared ${rows.length} downloads from the list.`;
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
@@ -95,7 +98,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
-  useRowMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
+  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
   const historyError = useRef<HTMLDivElement>(null);
   const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
   const retryButton = () => historyError.current?.querySelector("button");
@@ -148,6 +151,21 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       }
     });
   };
+  // What Remove or Clear last took off the list, so Undo can put it back while the popup is open.
+  type Taken = { rows: Download[]; order: Download[] };
+  const [taken, setTaken] = useState<Taken>();
+  const noteTaken = (order: Download[]) => {
+    const left = new Set(downloads.peek());
+    const rows = order.filter(d => !left.has(d));
+    if (rows.length) setTaken({ rows, order });
+  };
+  const undoTaken = (from: Taken, event: MouseEvent) => {
+    if (!live.current) return;
+    // Undo goes away once it has worked: the heading keeps the keyboard's place in the popup.
+    if (event.currentTarget === document.activeElement) heading.current?.focus({ preventScroll: true });
+    restoreDownloads(from.rows, from.order);
+    setTaken(undefined);
+  };
   const removeFrom = (d: Download, event: MouseEvent) => {
     if (!live.current) return;
     const current = downloads.peek().find(row => row.id === d.id);
@@ -160,7 +178,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
       dismissFocus.current = { trigger, neighbours, awaitsCancel: current.state === "started" };
     }
-    if (current.state !== "started") { removeDownload(d.id); return; }
+    if (current.state !== "started") {
+      const order = downloads.peek();
+      removeDownload(d.id);
+      noteTaken(order);
+      return;
+    }
     const restore = dismissFocus.current;
     void cancelDownload(d.id, true).then(() => {
       if (restore?.trigger === trigger && dismissFocus.current === restore && downloads.peek().some(row => row.id === d.id)) {
@@ -205,6 +228,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     const before = downloads.peek();
     clearDownloads(finished);
     const after = downloads.peek();
+    noteTaken(before);
     if (focused && after !== before && after.every(d => d.state === "started")) {
       dismissFocus.current = { trigger, neighbours: [] };
     }
@@ -221,6 +245,10 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
+      {taken && <p class="dl-undo" role="status">
+        <span class="dl-undo-t">{takenText(taken.rows)}</span>
+        <Button size="sm" kind="ghost" onClick={(e) => undoTaken(taken, e)}>Undo</Button>
+      </p>}
       {history === "loading" && <EmptyPanel size={list.length ? "inline" : "compact"} kind="loading"
         title={list.length ? "Loading saved downloads…" : "Loading downloads…"} />}
       {history === "unavailable" && <div ref={historyError}>

@@ -2,7 +2,7 @@
 // each step with what it returned, from what the history already keeps (../runDiff.ts).
 import { Icon, LinkButton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { type RunRecord, type StepResult, formatWhen, stepName } from "../core";
 import { type RunDiff, changeWords, diffRun, keptOutput } from "../runDiff";
 import { LongText, ReadableValue } from "./Readable";
@@ -41,11 +41,12 @@ function Different({ d, tz, many }: { d: RunDiff | null; tz: number; many: boole
   );
 }
 
-export function RunBody({ run, history, tz }: { run: RunRecord; history: RunRecord[]; tz: number }) {
+export function RunBody({ run, history, tz, did }: { run: RunRecord; history: RunRecord[]; tz: number; did?: ComponentChildren }) {
   const d = useMemo(() => diffRun(history, run), [history, run]);
   const text = maskSecrets(run.text?.trim() ?? "");
   return (
     <div class="rd-body">
+      {did}
       {run.steps.length > 0 && <Different d={d} tz={tz} many={run.steps.length > 1} />}
       {run.steps.length > 0 && (
         <ol class="pr-steps">
@@ -53,9 +54,9 @@ export function RunBody({ run, history, tz }: { run: RunRecord; history: RunReco
             const kept = keptOutput(s.output);
             return (
               <li key={i} class="pr-step" data-fate={FATE[s.status]}>
-                <div class="pr-head"><Icon name={STEP[s.status].icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{STEP[s.status].word}</span></div>
+                <div class="pr-head"><Icon name={STEP[s.status].icon} size={12} /><span class="pr-name"><span class="rc-sub">{i + 1}.</span> <span title={s.action}>{stepName(s)}</span></span><span class="pr-fate">{s.quiet ? "Not needed" : STEP[s.status].word}</span></div>
                 {(s.error || s.note) && <div class="rc-sub rv-text">{maskSecrets([s.error, s.note].filter(Boolean).join(". "))}</div>}
-                {s.status === "ok" && s.output !== undefined && <ReadableValue value={kept.value} />}
+                {(s.status === "ok" || s.times) && s.output !== undefined && <ReadableValue value={kept.value} />}
                 {kept.cut && <div class="rc-sub">Only the start was kept.</div>}
               </li>
             );
@@ -68,14 +69,15 @@ export function RunBody({ run, history, tz }: { run: RunRecord; history: RunReco
 }
 
 /** One run's line in the history, as a button that opens it. `children` is the line as it always was. */
-export function RunRow({ run, history, tz, children }: { run: RunRecord; history: RunRecord[]; tz: number; children: ComponentChildren }) {
-  const [open, setOpen] = useState(false);
+export function RunRow({ run, history, tz, did, start, children }: { run: RunRecord; history: RunRecord[]; tz: number; /** What it did (RunDid.tsx). */ did?: ComponentChildren; start?: boolean; children: ComponentChildren }) {
+  const [open, setOpen] = useState(!!start);
+  useEffect(() => { if (start) setOpen(true); }, [start]);
   return (
     <div class="rd">
       <button type="button" class="h rd-open" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span class="chev"><Icon name={open ? "down" : "right"} size={12} /></span>{children}
       </button>
-      {open && <RunBody run={run} history={history} tz={tz} />}
+      {open && <RunBody run={run} history={history} tz={tz} did={did} />}
     </div>
   );
 }

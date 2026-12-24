@@ -303,8 +303,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .status .sb { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .status .sb.sel { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 /* In a narrow pane the bar wrapped onto two cut lines: what the file says for itself gives way first. */
-@media (max-width: 560px) { .ed .status:has(.sel) .sb:is(.lines, .lang) { display: none; } }
+@media (max-width: 560px) { .ed .status:has(.sel) .sb:is(.lines, .pick) { display: none; } }
 @media (max-width: 400px) { .ed .status .sb.lines, .ed .status .sb.unsaved .kbd { display: none; } }
+/* What a press on the bar changes: the indentation and the language (indent/, langs/). */
+.ed .status .sb.pick { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .status .sb.pick:hover, .ed .status .sb.pick[aria-expanded="true"] { color: var(--ink); text-decoration: underline; }
+.ed .status .sb.pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.menu-says { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .ed .status .sb.unsaved { color: var(--warn-ink); }
 .ed .status .sb.saved { color: var(--ok-ink); }
 
@@ -322,7 +327,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-change-removed:hover::before { width: 9px; }
 .ed .ed-changes-count { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 /* A narrow status bar has room for the count or the language's name, not both. */
-.ed.compact .status:has(.ed-changes-count) .sb:not(button, .num, .sel, .unsaved, .saved) { display: none; }
+.ed.compact .status:has(.ed-changes-count) .sb:is(.pick, :not(button, .num, .sel, .unsaved, .saved)) { display: none; }
 .ed.compact .status:has(.ed-changes-count) .sb { white-space: nowrap; }
 .ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
@@ -360,7 +365,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   display: flex;
   flex-direction: column;
   max-height: calc(100% - 40px);
+  transform-origin: top center;
+  animation: mini-pop var(--dur-overlay) var(--ease-settle);
+  --exit: on;
+  --exit-y: calc(var(--motion-shift) * -1);
+  --exit-scale: .98;
 }
+/* It takes keys from its first frame, and is gone at once: only a picture of it fades (exit.ts). The list beside the text is not centred by a transform. */
+.ed .qo.parts { animation-name: mini-pop-c; }
+:root[data-motion="reduced"] .ed .qo { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ed .qo { animation-name: mini-fade; } }
 .ed .qo-in { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: calc(38px * var(--text-scale)); flex: none; border-bottom: 1px solid var(--hair); color: var(--muted); }
 .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
@@ -375,6 +389,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo .res .d { flex: 0 100000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
 .ed .qo .res .d bdi { direction: ltr; unicode-bidi: isolate; }
 .ed .qo .res svg { color: var(--muted); }
+/* The line a pasted place names, at the row's end: said whole, the folder gives way before it. */
+.ed .qo .res .at { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-meta); }
 .ed .qo-foot { border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-3); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); display: flex; gap: var(--sp-15); align-items: center; flex-wrap: wrap; }
 
 /* Find in files */
@@ -617,7 +633,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-problems-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 .ed .ed-problem-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* A narrow status bar has room for the count or the language's name, not both. */
-.ed.compact .status:has(.ed-problems-count) :is(.sb.lang, .sb.lines) { display: none; }
+.ed.compact .status:has(.ed-problems-count) :is(.sb.pick, .sb.lines) { display: none; }
 .ed.compact .status:has(.ed-problems-count) .sb { white-space: nowrap; }
 @media (forced-colors: active) { .ed .cm-problem { text-decoration-color: Highlight; } }
 /* Lines you can work with (Labs, lines/): the commands, and how the first lines would read beside them. */
@@ -640,9 +656,28 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .lines-in { flex-direction: column-reverse; }
   .ed .lines .qo-list { flex: 0 1 auto; width: auto; border-right: 0; border-top: 1px solid var(--hair); }
   .ed .lines-see { flex: none; height: calc(224px * var(--text-scale)); }
-  .ed .status:has(.lines-said) .sb:is(.lines, .lang) { display: none; }
+  .ed .status:has(.lines-said) .sb:is(.lines, .pick) { display: none; }
 }
 @media (forced-colors: active) { .ed .lines .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
+
+/* Changes since your last commit (Labs, gitchanges/): the panel in the look of Find in files, a word for each file. */
+.ed .gitc { outline: none; }
+.ed .gitc h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ed .gitc-branch { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 45%; font-size: var(--fs-sm); }
+.gitc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .gitc .fif-status { padding-bottom: var(--sp-1); }
+.ed .gitc-wait { padding: var(--sp-3) var(--sp-35); }
+.ed .gitc .qo-list { outline: none; }
+.ed .gitc .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .gitc .gone .n { text-decoration: line-through; }
+.ed .gitc :is(.gitc-here, .gitc-kind) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.ed .gitc .gitc-here { flex: none; color: var(--ink); font-weight: var(--fw-medium); }
+.ed .gitc .gitc-num { flex: none; min-width: 9ch; text-align: right; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ed .gitc .num .add { color: var(--ok-ink); }
+.ed .gitc .num .del { color: var(--danger-ink); }
+.ed .gitc .gitc-ask { margin-left: auto; }
+.ed .gitc-gone { display: flex; flex-direction: column; min-height: calc(120px * var(--text-scale)); overflow: auto; }
+.ed-was-next { margin-right: auto; min-width: 0; }
 
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
@@ -652,3 +687,20 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
 .ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+
+/* Review and commit (Labs, commit/): the branch in the status bar and the words on changed files in the list. The view's own
+   styles come with it (commit/commit.css). */
+.ed .status .sb.ed-branch { flex: 0 1 auto; gap: 0; min-width: 0; white-space: pre; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .ed-branch > svg { flex: none; margin-right: var(--sp-1); }
+.ed .ed-branch-n { max-width: 24ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .ed-branch-c { flex: none; }
+.ed .ed-branch:hover { color: var(--ink); }
+.ed .ed-branch:hover > span { text-decoration: underline; }
+.ed .ed-branch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .trow .gmark { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed .trow .gmark.new { color: var(--ok-ink); }
+.ed .trow .gmark.changed { color: var(--warn-ink); }
+.ed .trow .gmark.conflict { color: var(--danger-ink); }
+/* A narrow status bar: the branch and the place in the file stay, what the file says for itself goes. */
+.ed.compact .status:has(.ed-branch) :is(.sb.lang, .sb.lines) { display: none; }
+.ed.compact .ed-branch-n { max-width: 12ch; }

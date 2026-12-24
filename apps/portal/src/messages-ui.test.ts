@@ -5,7 +5,7 @@
 // the members panel, and a link to one message.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -168,6 +168,9 @@ function session(params: Record<string, string> = {}, role = "member"): Session 
   } as unknown as Session;
 }
 
+// Loading the page is most of the first test's time on a busy machine; it is not what that test is about.
+beforeAll(async () => { await import("./sections/Messages"); }, 60_000);
+
 async function mount(s = session()) {
   const { SessionProvider } = await import("./session");
   const { Messages } = await import("./sections/Messages");
@@ -307,6 +310,8 @@ describe("the list", () => {
     world.convs = initial === "empty" ? [] : [previous];
     const count = (kind: string) => world.calls.filter(call => call[0] === kind).length;
     await mount();
+    // One main button at a time: the empty list's own, else New.
+    expect([...root.querySelectorAll(".msg-list .btn.primary")].map(b => b.textContent)).toEqual([initial === "empty" ? "Start a conversation" : "New"]);
     if (initial === "empty") expect(root.textContent).toContain("No conversations yet");
     else if (initial === "filtered") {
       await type(must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box"), "Current");

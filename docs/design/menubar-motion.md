@@ -84,7 +84,9 @@ nothing while the icon rests, so the event loop sleeps as before. A picture is d
 
 **Each system as far as it goes** (`tray_motion::Moves`):
 
-- **macOS: alive.** A status item takes a new image at any time. The icon stays a template, so the menu bar colours each picture. Whether
+- **macOS: alive.** A status item takes a new image at any time. The icon stays a template, so the menu bar
+  colours each picture. That has to be said with every picture (`tray::Slot`): tray-icon's plain `set_icon` makes it an ordinary black one
+  again, which stayed black on a dark menu bar until December 24. Whether
   the icon can be seen is not used to stop it: `occlusionState` of a status item's window no longer tells on macOS 27 (Apple Developer
   Forums, thread 836113). That is why the motion has an end of its own.
 - **Windows: brief.** `Shell_NotifyIcon` changes the picture as easily, but Microsoft's guidance is not to use long-running animations in

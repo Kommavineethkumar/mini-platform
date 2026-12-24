@@ -1,0 +1,187 @@
+// Labs: What to do after a command fails. One line at the foot of the pane a command failed in: how long it ran, the errors it named
+// (each press opens the next one), Ask the Agent, Run again. It goes when the next command starts. afterFail.ts holds the rules.
+//
+// It is drawn over the terminal, so the grid keeps its size and the shell redraws nothing. Where it would cover the prompt, the
+// drawn terminal moves up behind it by just that much (a transform: rows and columns are the same). It never takes the keyboard.
+import { Button, Icon, IconButton } from "@mini/kit";
+import type { Terminal } from "@xterm/xterm";
+import { render } from "preact";
+import type { Runs, Said } from "./afterFail";
+import type { CmdEntry } from "./cmdLog";
+import type { LastCommand } from "./lastCommand";
+import type { Found } from "./problems";
+import { maskedText } from "./secretCover";
+import type { FileLink } from "./shellint";
+import "./afterFail.css";
+
+/** How long "Fixed: passed after 2 tries" stays. */
+export const FIXED_MS = 6000;
+
+export interface AfterFailDeps {
+  /** Secrets are covered in this session (Labs, Cover secrets on screen). */
+  covering(): boolean;
+  /** The Agent app is not known to be missing. */
+  canAsk(): boolean;
+  /** A press in the line: its pane comes to the front. */
+  went(): void;
+  open(link: FileLink, cwd: string): void;
+  ask(): void;
+  again(): void;
+  /** The drawn terminal moved. */
+  moved(): void;
+}
+
+type Rules = typeof import("./afterFail");
+type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null };
+
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; cover: boolean; onOpen(): void; onAsk(): void; onAgain(): void; onClose(): void }
+
+function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, cover, onOpen, onAsk, onAgain, onClose }: LineProps) {
+  if (say.kind === "fixed") return <div class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{rules.fixedWords(say.tries)}</span></div>;
+  const errors = found && rules.errorWords(found, say.left), next = found && rules.nextProblem(found, at);
+  const message = next ? (cover ? maskedText(next.problem.message) : next.problem.message) : "";
+  // Several lines wait at the prompt for the person's own Enter, and the button says so.
+  const several = /[\n\t]/.test(entry.command ?? "");
+  const again = several ? "Put it at the prompt" : "Run again";
+  return (
+    <section class="after-line" aria-label="After the last command">
+      <span class="after-said" data-kind="danger"><Icon name="danger" size={12} /><span class="after-words">{rules.endedWords(ms)}</span></span>
+      {errors && next && (
+        <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
+          label={at < 0 ? `${errors}. Open the first one` : `Open error ${next.at + 1} of ${next.of}`}>{at < 0 || next.of === 1 ? errors : `Next: ${next.at + 1} of ${next.of}`}</Button>
+      )}
+      <span class="after-acts">
+        {canAsk && <Button size="sm" kind="ghost" icon="agent" label="Ask the Agent" title="Ask the Agent about this command" onClick={onAsk}><span class="after-fold">Ask the Agent</span></Button>}
+        {entry.command !== null && <Button size="sm" kind="ghost" icon={several ? "term" : "refresh"} label={again} title={again} onClick={onAgain}><span class="after-fold">{again}</span></Button>}
+        <IconButton icon="x" label="Close" size={12} onClick={onClose} />
+      </span>
+    </section>
+  );
+}
+
+export class AfterFail {
+  private box: HTMLDivElement | null = null;
+  private shown: Shown | null = null;
+  private rules: Rules | null = null;
+  private readonly runs: Runs = new Map();
+  /** The newest command that was looked at. One from before the lab was on is not news. */
+  private seen: number;
+  /** The error opened last. */
+  private at = -1;
+  private shift = 0;
+  private frame = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+  private readonly offs: { dispose(): void }[];
+
+  constructor(private readonly host: HTMLElement, private readonly term: Terminal, private readonly last: LastCommand, private readonly d: AfterFailDeps) {
+    this.seen = last.entry?.n ?? 0;
+    const again = () => this.schedule();
+    this.offs = [term.onWriteParsed(again), term.onCursorMove(again), term.onScroll(again), term.onResize(again)];
+  }
+
+  /** The shell sent a mark. */
+  changed(): void {
+    const e = this.last.entry;
+    if (!e) return;
+    if (e.running) { this.clear(); return; }
+    if (e.n === this.seen) return;
+    this.seen = e.n;
+    // No times: the screen was replayed, and this is not news.
+    if (e.startedAt === null || e.endedAt === null) return;
+    void this.look(e, e.endedAt - e.startedAt);
+  }
+
+  private async look(e: CmdEntry, ms: number): Promise<void> {
+    if (e.exit === 0 && !this.runs.size) return; // nothing failed before, so there is nothing to say
+    const rules = this.rules ?? await import("./afterFail").catch(() => null);
+    if (!rules || this.disposed || this.last.entry !== e) return;
+    this.rules = rules;
+    const ok = e.exit === 0;
+    if (!ok && !rules.worthABar(e.command, e.exit, ms)) return;
+    const lines = ok ? null : this.last.lines(e)?.lines ?? null;
+    const found = lines && rules.findProblems(lines, { command: e.command, cwd: e.cwd });
+    const say = rules.afterCommand(this.runs, { key: e.command === null ? null : `${e.command}\n${e.cwd}`, exit: e.exit, errors: found && !found.more ? found.errors : null });
+    if (!say) return;
+    this.at = -1;
+    this.shown = { say, entry: e, ms, found };
+    this.draw();
+    if (say.kind === "fixed") this.timer = setTimeout(() => this.clear(), FIXED_MS);
+  }
+
+  private draw(): void {
+    const s = this.shown, rules = this.rules;
+    if (!s || !rules) return;
+    if (!this.box) {
+      const box = document.createElement("div");
+      box.className = "after-box";
+      // A press keeps the selection and the keyboard where they are, and is not the start of a selection in the terminal.
+      box.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+      box.addEventListener("click", (e) => e.stopPropagation());
+      // Before the terminal, whose own field keeps Tab for the shell: this way the line is reached from the tabs.
+      this.host.prepend(box);
+      this.box = box;
+    }
+    this.host.classList.add("has-after");
+    render(<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} cover={this.d.covering()} onOpen={() => this.open()}
+      onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onClose={() => this.clear()} />, this.box);
+    this.fit();
+  }
+
+  private open(): void {
+    const s = this.shown, next = s?.found && this.rules?.nextProblem(s.found, this.at);
+    if (!s || !next) return;
+    this.at = next.at;
+    this.d.went();
+    this.d.open({ start: 0, end: 0, path: next.file.path, line: next.problem.line, ...(next.problem.col ? { col: next.problem.col } : {}) }, s.entry.cwd);
+    this.draw();
+  }
+
+  /** Look again on the next frame: something was printed or typed, or the pane has another size. */
+  schedule(): void {
+    if (!this.box || this.frame) return;
+    this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
+  }
+
+  /** Move the drawn terminal up by as much as the line would cover of what is written there. */
+  private fit(): void {
+    const screen = this.host.querySelector<HTMLElement>(".xterm-screen"), b = this.term.buffer.active, { rows } = this.term;
+    if (!this.box || !screen || !rows) return;
+    // Scrolled back, the last rows are not the prompt's: nothing moves while the person reads.
+    if (b.viewportY !== b.baseY) return;
+    let row = rows - 1;
+    while (row > b.cursorY && !b.getLine(b.baseY + row)?.translateToString(true)) row--;
+    const at = screen.getBoundingClientRect(), pane = this.host.getBoundingClientRect();
+    const written = at.top - pane.top + this.shift + ((row + 1) * at.height) / rows;
+    const high = this.box.offsetHeight;
+    this.move(Math.ceil(Math.min(high, Math.max(0, written - (pane.height - high)))));
+  }
+
+  private move(px: number): void {
+    if (px === this.shift) return;
+    this.shift = px;
+    if (px) this.host.style.setProperty("--after-shift", `${-px}px`); else this.host.style.removeProperty("--after-shift");
+    this.d.moved();
+  }
+
+  clear(): void {
+    if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
+    if (this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
+    this.shown = null;
+    if (!this.box) return;
+    const held = this.box.contains(document.activeElement);
+    render(null, this.box);
+    this.box.remove();
+    this.box = null;
+    this.host.classList.remove("has-after");
+    this.move(0);
+    // It went away under the keyboard: that goes to the terminal, not to the page.
+    if (held) this.term.focus();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const o of this.offs) o.dispose();
+    this.clear();
+  }
+}

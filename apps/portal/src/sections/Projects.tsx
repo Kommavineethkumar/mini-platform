@@ -15,6 +15,7 @@ import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { NewMark, useProjectNews } from "./SinceLooked";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -92,6 +93,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // What the closed fold is set to, so an order picked last week is not a surprise.
   const filterWords = [manyWorkspaces ? s.org.workspaces.find((w) => bare(w.id) === bare(ws))?.name ?? "Every workspace" : "", view === "cards" ? SORTS.find((o) => o.value === sort)?.label ?? "" : ""].filter(Boolean).join(" · ");
   const sum = totals(all);
+  const news = useProjectNews(all, tasks.data);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const missingTaskList = tasks.data === undefined;
   const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
@@ -103,7 +105,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
-  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today}
+  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today} news={news.get(r.key)}
     countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
     onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>;
 
@@ -128,7 +130,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
-        <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
+        <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
       </div>
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
@@ -204,10 +206,12 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   );
 }
 
-function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
+function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; news: number | undefined; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
   const showsHealth = !isClosed(row) && (row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0));
   // "At risk" is a health and a status: once on a card is enough.
   const saidByHealth = showsHealth && !!row.status && STATUS_LABEL[row.status] === HEALTH_LABEL[row.health];
+  // Work left in a closed project is a fact about it, not something late.
+  const closed = isClosed(row), shown = closed ? { ...row, overdue: 0 } : row;
   return (
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
@@ -223,22 +227,24 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
         {showsHealth && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
-      {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
+      {countsStatus === "known" ? <Progress row={shown} /> : <span class="muted">
         {countsStatus === "loading" ? "Checking task counts…" : "Task counts unavailable"}
       </span>}
       {/* At most three pills, the most pressing first. The rest, and the person's role, are in the project's sheet. */}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {[
           row.status && row.status !== "active" && !saidByHealth && <Pill key="status" kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>,
-          row.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
-          row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
+          closed && countsStatus === "known" && row.open > 0 && <Pill key="left" kind="neutral">{plural(row.open, "task")} left open</Pill>,
+          shown.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
+          !closed && row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
           row.mineOpen > 0 && <Pill key="yours" kind="progress">{row.mineOpen} yours</Pill>,
-          row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
-          !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
+          !closed && row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
+          !closed && !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
         ].filter(Boolean).slice(0, 3)}
       </div>
-      <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginTop: "auto", flexWrap: "wrap" }}>
         <Button size="sm" icon="kanban" onClick={onBoard}>Open board</Button>
+        <NewMark n={news} />
       </div>
     </article>
   );

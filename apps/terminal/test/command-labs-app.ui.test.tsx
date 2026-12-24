@@ -347,10 +347,10 @@ it("offers the errors of a failed command, opens each at its line, and goes when
   expect(rows()).toEqual(["first", "later", "second"]);
   expect([...root.querySelectorAll(".spanel h3")].map((h) => h.textContent)).toEqual(["lib/a.c", "lib/b.c"]);
   await press(root.querySelector<HTMLElement>(".spanel [data-prow]") ?? undefined);
-  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/a.c", page: { line: 3, column: 5 } } });
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/a.c", mime: "text/plain", page: { line: 3, column: 5 } } });
   expect(by(".spanel-note", "1 of 3")).toBeDefined();
   await press(by("button", "Open the next one")); await press(by("button", "Open the next one"));
-  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/b.c", page: { line: 1, column: 2 } } });
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/b.c", mime: "text/plain", page: { line: 1, column: 2 } } });
   expect(by<HTMLButtonElement>("button", "Open the next one")?.disabled).toBe(true);
   await feed(start("make"));
   expect(button()).toBeUndefined();

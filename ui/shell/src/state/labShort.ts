@@ -279,6 +279,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   parts: "Jump to a heading, function or column from a short list.",
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
+  gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
@@ -286,11 +287,13 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
+  termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
+  afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
@@ -303,7 +306,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recipeideas: "Offers a recipe for things you do again and again.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
-  practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
   // Notes
@@ -316,11 +318,16 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
+  codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
+  commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
+  runandfix: "Run your tests from the file you write in, and step through what failed.",
+  findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };

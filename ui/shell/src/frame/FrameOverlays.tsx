@@ -37,6 +37,7 @@ import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted 
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
+import { ProjectShareMount } from "./sidebar/ProjectShare";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
@@ -93,6 +94,7 @@ export function Overlays() {
       <MakeStackMount />
       <ProjectPickMount />
       <EnvironmentSheetMount />
+      <ProjectShareMount />
       <RenameTabMount />
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}

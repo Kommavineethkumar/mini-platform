@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { host } from "./labHost";
+import { beyondFocus, host } from "./labHost";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");
@@ -41,7 +41,7 @@ it("off: the full clock, every second, with no choice and nothing read, whatever
   expect(shown()).toEqual(["24:57", "Remaining"]);
   expect(titles.slice(-3)).toEqual(["24:59 · Write", "24:58 · Write", "24:57 · Write"]);
   expect(root.querySelector(".face-choice, .dial-peek")).toBeNull();
-  expect(cap).not.toHaveBeenCalled();
+  expect(beyondFocus(cap.mock.calls)).toEqual([]);
 });
 
 describe("on", () => {

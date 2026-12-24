@@ -1,7 +1,8 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
-import { defineWorker } from "@mini/sdk/worker";
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
-import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderId, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
+import { logAnswer, logPlan, type LogAsk } from "./commits";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -13,7 +14,7 @@ export type Actions = {
   "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
   "platform.git.status.v1": { input: Empty; output: Json };
   "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
-  "platform.git.log.v1": { input: { limit?: number }; output: Json };
+  "platform.git.log.v1": { input: LogAsk; output: Json };
   "platform.git.commit.v1": { input: { message: string; paths?: string[]; all?: boolean }; output: Json };
   "platform.notify.v1": { input: { text: string }; output: { shown: boolean } };
   "platform.store.get.v1": { input: { key: string }; output: { key: string; value: unknown; found: boolean } };
@@ -27,7 +28,7 @@ export type Actions = {
   "platform.launcher.get.v1": { input: Empty; output: { settings: LauncherSettings; commands: Json[] } };
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
-  "platform.reminder.set.v1": { input: { id?: string; text: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.reminder.fire.v1": { input: { id: string }; output: { shown: boolean } };
@@ -40,6 +41,10 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 const scheduleId = (id: string) => `reminder-${id}`;
+type Kept = { text?: string; /** A one-time reminder: its moment, unix ms. */ at?: number };
+/** Set the timer of a one-time reminder. A moment missed while Mini was closed is shown when it is open again. */
+const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
+  ctx.cap("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), every: reminderWait(at, Date.now()), catchUp: true });
 
 export default defineWorker<Actions>({
   async "platform.guide.v1"(input) {
@@ -70,7 +75,8 @@ export default defineWorker<Actions>({
     return r;
   },
   async "platform.git.log.v1"(input, ctx) {
-    return ctx.cap<Json>("host.git", "log", { limit: bounded(input.limit, 20, 1, 100) });
+    const plan = logPlan(input, Date.now());
+    return logAnswer(await ctx.cap<Json>("host.git", "log", { limit: plan.ask }), plan);
   },
   async "platform.git.commit.v1"(input, ctx) {
     const message = text(input.message, "A commit message", 5000);
@@ -137,11 +143,17 @@ export default defineWorker<Actions>({
 
   async "platform.reminder.set.v1"(input, ctx) {
     const words = text(input.text, "The reminder text", 300);
-    const when = reminderWhen(input);
+    const at = reminderAt(input.at, Date.now());
+    if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
+    const when = at === null ? reminderWhen(input) : null;
     const id = reminderId(input.id, Date.now());
-    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words } });
+    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words, ...(at === null ? {} : { at }) } });
+    if (at !== null) {
+      await waitFor(ctx, id, words, at);
+      return { id, text: words, when: "Once", nextAt: at };
+    }
     const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
-    return { id, text: words, when: r.schedule?.describe ?? when.every ?? when.daily ?? "", nextAt: r.schedule?.nextAt ?? null };
+    return { id, text: words, when: r.schedule?.describe ?? when?.every ?? when?.daily ?? "", nextAt: r.schedule?.nextAt ?? null };
   },
   async "platform.reminder.list.v1"(_input, ctx) {
     const r = await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {});
@@ -149,8 +161,9 @@ export default defineWorker<Actions>({
     for (const s of r.schedules ?? []) {
       const id = s.input?.id;
       if (s.action !== REMINDER_ACTION || !id) continue;
-      const kept = await ctx.cap<{ value: { text?: string } | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
-      reminders.push({ id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null });
+      const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
+      const at = kept.value?.at;
+      reminders.push({ id, text: kept.value?.text ?? "", when: at ? "Once" : s.describe ?? "", nextAt: at ?? s.nextAt ?? null });
     }
     return { reminders };
   },
@@ -162,9 +175,20 @@ export default defineWorker<Actions>({
   },
   async "platform.reminder.fire.v1"(input, ctx) {
     const id = reminderId(text(input.id, "The reminder id", 40), 0);
-    const kept = await ctx.cap<{ value: { text?: string } | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
+    const kept = await ctx.cap<{ value: Kept | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
     if (!kept.value?.text) return { shown: false };
-    await ctx.cap("notify", "toast", { text: `Reminder: ${kept.value.text}` });
+    const { text: words, at } = kept.value;
+    // Only the timer moves a one-time reminder on: shown by hand, it still comes at its time.
+    const timer = ctx.actor.kind === "app";
+    if (at && timer && !reminderDue(at, Date.now())) {
+      await waitFor(ctx, id, words, at);
+      return { shown: false };
+    }
+    await ctx.cap("notify", "toast", { text: `Reminder: ${words}` });
+    if (at && timer) {
+      await ctx.cap("schedule", "remove", { id: scheduleId(id) });
+      await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
+    }
     return { shown: true };
   },
 });

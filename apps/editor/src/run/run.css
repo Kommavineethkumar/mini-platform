@@ -1,0 +1,64 @@
+/* Run and fix (Labs, run/): the item in the status bar, the list to pick from, the results under the text, the marks in it. */
+.ed .ed-run { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .ed-run:hover { color: var(--ink); text-decoration: underline; }
+.ed .ed-run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .ed-run[data-phase="passed"] { color: var(--ok-ink); }
+.ed .ed-run[data-phase="failed"] { color: var(--danger-ink); }
+.ed .ed-run[data-phase="refused"] { color: var(--warn-ink); }
+.ed .status .ed-run-stop { margin-left: calc(var(--sp-2) * -1); color: var(--ink); }
+/* A narrow status bar keeps how the run goes; what the file says for itself gives way. */
+.ed.compact .status:has(.ed-run[data-phase]) :is(.sb.lang, .sb.lines) { display: none; }
+
+/* The list */
+.ed .run-pick { width: min(560px, calc(100% - 24px)); }
+.ed .qo.run-pick .run-res { flex-wrap: wrap; align-content: center; align-items: baseline; gap: 1px var(--sp-2); min-height: calc(44px * var(--text-scale)); padding-block: var(--sp-1); line-height: 1.35; }
+.ed .qo.run-pick .run-res .n { max-width: 60%; font-weight: var(--fw-medium); color: var(--ink); }
+.ed .run-res .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.ed .run-res .w.last { margin-left: auto; flex: none; }
+.ed .run-res .c { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: var(--fs-meta); }
+.ed .run-res .does { color: var(--faint); }
+.ed .run-res .does::before { content: "  ·  "; white-space: pre; }
+
+/* The results */
+.ed .run-panel { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: min(46%, calc(300px * var(--text-scale))); border-top: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-sm); }
+.ed .run-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: 36px; padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
+.ed .run-head h2 { flex: none; display: flex; align-items: center; gap: var(--sp-15); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .run-panel[data-phase="passed"] h2 { color: var(--ok-ink); }
+.ed .run-panel[data-phase="failed"] h2 { color: var(--danger-ink); }
+.ed .run-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ed .run-cmd code { font-family: var(--mono); font-size: var(--fs-meta); }
+.ed .run-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ed .run-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 var(--sp-15) var(--sp-15); }
+.ed .run-list:empty { display: none; }
+.ed .run-list h3 { position: sticky; top: 0; z-index: 1; /* style-ok: over its own rows only */ display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-2) var(--sp-15) var(--sp-1); background: var(--ground); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); white-space: nowrap; }
+.ed .run-list h3 svg { flex: none; color: var(--muted); }
+.ed .run-list h3 .d { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-regular); color: var(--muted); }
+.ed .run-list ul { margin: 0; padding: 0; list-style: none; }
+.ed .run-list li { display: flex; align-items: center; gap: var(--sp-05); border-radius: var(--c-row-r, var(--r-sm)); }
+.ed .run-list li:hover { background: var(--c-row-hov-c, var(--hover)); }
+.ed .run-row { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: var(--sp-1) var(--sp-15); border: 0; border-radius: inherit; background: none; color: var(--ink); font: inherit; line-height: 1.45; text-align: left; cursor: pointer; }
+.ed .run-row:disabled { cursor: default; color: var(--muted); }
+.ed .run-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .run-row .k { flex: none; align-self: flex-start; display: flex; align-items: center; height: calc(1em * 1.45); color: var(--danger-ink); }
+.ed .run-row .k[data-kind="warning"] { color: var(--warn-ink); }
+.ed .run-row .m { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ed .run-row .l { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed .run-note { margin: 0; padding: var(--sp-25) var(--sp-15) var(--sp-1); color: var(--muted); }
+.ed .run-tail { margin: var(--sp-1) var(--sp-15) var(--sp-1); padding: var(--sp-2) var(--sp-25); max-height: 100%; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed .run-list .run-tail:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed .run-foot { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: 36px; padding: 0 var(--sp-15) 0 var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); }
+.ed .run-list:empty + .run-foot { border-top: 0; }
+.ed .run-foot .grow { flex: 1; }
+.ed .run-keys { white-space: nowrap; }
+.run-ask { margin: 0; line-height: 1.5; }
+@media (max-width: 640px) { .ed .run-wide, .ed .run-keys { display: none; } }
+@media (max-width: 480px) { .ed .run-head { gap: var(--sp-15); } .ed .run-foot { gap: var(--sp-1); } }
+
+/* The marks: the line's number in red with a bar at its edge, and a straight line under the words (the problems of a file's own
+   text are wavy). */
+.ed .cm-run-said { text-decoration: underline var(--danger); text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.ed .cm-run-said.cm-run-warning { text-decoration-color: var(--warn); }
+.ed .cm-lineNumbers .cm-run-line { cursor: pointer; color: var(--danger-ink); font-weight: var(--fw-semibold); box-shadow: inset 3px 0 0 var(--danger); /* style-ok: a mark at the edge of the margin, as the changes beside it */ }
+.ed .cm-lineNumbers .cm-run-line.cm-run-warning { color: var(--warn-ink); box-shadow: inset 3px 0 0 var(--warn); /* style-ok: as above */ }
+.ed .ed-run-says p + p { margin-top: var(--sp-15); }
+@media (forced-colors: active) { .ed .cm-run-said { text-decoration-color: Highlight; } .ed .cm-lineNumbers .cm-run-line { forced-color-adjust: none; color: CanvasText; } }

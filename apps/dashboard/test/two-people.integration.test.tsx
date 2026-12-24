@@ -1,0 +1,240 @@
+// @vitest-environment happy-dom
+// Team today with three real people: one Portal, a Mini host for each, and the Dashboard's own page as each of them.
+// Runs only with MINI_E2E_BINARY (tools/e2e/two-people.ts); it needs `pnpm build` first.
+import type { Mini } from "@mini/sdk";
+import { expect, it, vi } from "vitest";
+import { team, until } from "../../../tools/e2e/two-people";
+import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import { TEAM_ROOM, dayEnd, type TeamLine } from "../src/core/teamToday";
+
+const DASH = "dev.mini.dashboard", SCHEDULE = "dev.mini.schedule";
+
+/** The Dashboard as one person: its own copy of the modules, on that person's real `mini` and host. */
+async function page(m: Mini) {
+  await m.kv.set(SETUP_DISMISSED_KEY, true);
+  vi.resetModules();
+  vi.doMock("@mini/sdk", async (load) => ({ ...(await load<object>()), mini: m }));
+  const [{ render, h }, { App }, { Store }, { createHost }, { isTeamWorkspace }] = await Promise.all([import("preact"), import("../src/ui/App"), import("../src/store"), import("../src/host"), import("@mini/types/workspace")]);
+  const host = createHost({ token: () => "held by mini", hostUrl: () => m.hostUrl } as never);
+  const store = new Store({ host, kv: m.kv, settings: {}, workspace: () => m.context.workspace, inOrg: () => isTeamWorkspace(m.context), contextKey: () => JSON.stringify(m.context) });
+  const root = document.createElement("div");
+  document.body.append(root);
+  await store.load();
+  render(h(App, { store }), root);
+  const card = () => root.querySelector<HTMLElement>('[data-testid="team-today"]');
+  const box = () => until("the box", () => card()?.querySelector<HTMLInputElement>(".tt-in"));
+  return {
+    store, card, box, root,
+    text: () => card()?.textContent ?? "",
+    rows: () => [...(card()?.querySelectorAll(".tt-line") ?? [])].map((x) => x.textContent ?? ""),
+    async write(words: string) {
+      const i = await box();
+      i.focus(); i.value = words; i.dispatchEvent(new Event("input", { bubbles: true }));
+      i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    },
+    async edit() { (await until("my line", () => card()?.querySelector<HTMLElement>(".tt-mine"))).click(); await until("my words in the box", async () => (await box()).value); },
+    leave() { render(null, root); store.dispose(); root.remove(); },
+  };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a line one person writes is on the others' Dashboards at once, and is theirs alone", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH, SCHEDULE] });
+  const pages: { leave(): void }[] = [];
+  try {
+    const [asha, ben, vic] = [t.of("Asha"), t.of("Ben"), t.of("Vic")];
+    // Asha has one event with the team and one that is only hers, both later today.
+    const now = Date.now(), start = Math.min(now + 90 * 60_000, dayEnd(now) - 10 * 60_000), room4 = start > now + 5 * 60_000;
+    const sched = await asha.mini(SCHEDULE);
+    const event = (title: string) => ({ title, kind: "review", start, end: start + 5 * 60_000, host: { id: asha.id, name: "Asha" }, attendees: [] });
+    const [shared, own] = await Promise.all([sched.collab.room("schedule"), sched.collab.room("schedule-private", { scope: "personal" })]);
+    await shared.update("evt1", event("Design review")); await own.update("evt2", event("Dentist"));
+
+    const [ma, mb, mv] = [await asha.mini(DASH), await ben.mini(DASH), await vic.mini(DASH)];
+    // The card loads on its own; each page waits for it, so the next page's modules never mix with its own. Vic's comes last.
+    const a = await page(ma); pages.push(a); await a.box();
+    const b = await page(mb); pages.push(b); await b.box();
+    const v = await page(mv); pages.push(v);
+
+    await a.write("Release notes");
+    await until("Ben reads it", () => b.rows()[0]?.startsWith("AshaRelease notes"));
+    await until("Vic reads it", () => v.rows()[0]?.startsWith("AshaRelease notes"));
+    expect(v.card()?.querySelector("input")).toBeNull();
+    expect(v.text()).toContain("Only members can add a line.");
+    await until("Ben sees that Asha is here", () => b.rows()[0]?.includes("Here now"));
+    expect(a.rows()).toEqual([]); // nobody else wrote, and nobody is named for it
+
+    // Together today: the shared event for Asha, and nothing of her own one, on any page.
+    if (room4) await until("the shared event", () => a.text().includes("Design review"));
+    for (const p of [a, b, v]) expect(p.text()).not.toMatch(/Dentist|private event/i);
+
+    // Edited in place, while Ben is writing: his words and his place in the box stay.
+    const typing = await b.box();
+    typing.focus(); typing.value = "Invo"; typing.dispatchEvent(new Event("input", { bubbles: true }));
+    await a.edit(); await a.write("Release notes and the changelog");
+    await until("Ben reads the change", () => b.rows()[0]?.startsWith("AshaRelease notes and the changelog"));
+    expect((await b.box()).value).toBe("Invo");
+    await b.write("Invoices");
+    await until("Asha reads Ben's", () => a.rows()[0]?.startsWith("BenInvoices"));
+
+    // The Portal says who wrote: a line put under another person's name is nobody's, and a viewer cannot write at all.
+    const raw = await mb.collab.room<TeamLine>(TEAM_ROOM), look = await mv.collab.room<TeamLine>(TEAM_ROOM);
+    expect(raw.get(asha.id)?.by).toBe(asha.id);
+    await raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) });
+    await until("it reaches Asha's host", async () => (await ma.collab.room(TEAM_ROOM)).get(vic.id));
+    await expect(look.update(vic.id, { text: "x", name: "Vic", until: dayEnd(now) })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(a.text()).not.toContain("Not from Vic");
+
+    // Cleared: gone for everyone.
+    await a.edit(); await a.write("");
+    await until("Ben no longer reads it", () => b.rows().length === 0);
+
+    // Asha leaves and comes back: Ben's line is there, and the box is empty.
+    a.leave();
+    const again = await page(await asha.mini(DASH)); pages.push(again);
+    await until("Ben's line again", () => again.rows()[0]?.startsWith("BenInvoices"));
+    expect((await again.box()).value).toBe("");
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("team links: one list on everyone's Dashboard, changed by two people at once and by nobody who may only look", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH);
+    await m.kv.set("dashboard.v1", { v: 1, items: [{ id: "tl", ref: { t: "builtin", id: "team-links" }, size: "l" }], customs: {}, edited: true, seeded: [] });
+    const p = await page(m); pages.push(p);
+    const tile = () => p.root.querySelector<HTMLElement>('[data-kind="team-links"]');
+    const press = async (name: string) => (await until(name, () => [...p.root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled))).click();
+    const titles = () => [...(tile()?.querySelectorAll(".tl-t") ?? [])].map((x) => x.textContent).join(", ");
+    await until(`${who}'s tile`, () => tile()?.textContent?.match(/Keep the links|No team links yet/) || titles());
+    // The sheet loads on its own as well, so each writer opens it before the next page's modules take over.
+    if (who !== "Vic" && !titles()) { await press("Add a link"); await until("the sheet", () => p.root.textContent?.includes("sees and can change these links.")); }
+    return {
+      m, p, press, titles, text: () => p.root.textContent ?? "",
+      async add(url: string, title: string) {
+        const field = (n: string) => until(n, () => p.root.querySelector<HTMLInputElement>(`[name="${n}"]`));
+        for (const [n, v] of [["team-link-address", url], ["team-link-new-title", title]] as const) { const i = await field(n); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }
+        await new Promise((r) => setTimeout(r, 50));
+        (await field("team-link-address")).form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      },
+    };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), v = await open("Vic");
+
+    // Both add at the same moment: both links are there, in one order for everyone.
+    await Promise.all([a.add("docs.example.com/rota", "Rota"), b.add("board.example.com", "Board")]);
+    await until("both links everywhere", () => [a, b, v].every((x) => x.titles().split(", ").length === 2));
+    expect(new Set([a.titles(), b.titles(), v.titles()]).size).toBe(1);
+    await until("who added it", () => b.text().includes("Added by Asha") && b.text().includes("Added by you"));
+
+    // Asha renames while Ben moves the same link: both stay, and it is still Asha's.
+    const [first = "", last = ""] = a.titles().split(", ");
+    await a.press(`Edit ${last}`);
+    const box = await until("the title box", () => a.p.root.querySelector<HTMLInputElement>('[name="team-link-title"]'));
+    box.value = "Renamed"; box.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    await Promise.all([b.press(`Move ${last} up`), Promise.resolve(box.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))]);
+    await until("the rename and the move", () => [a, b, v].every((x) => x.titles() === `Renamed, ${first}`));
+
+    // Ben removes it, Asha renames it while it is gone from his list, and his Undo brings back the link with her title.
+    const rooms = await a.m.collab.room<Record<string, unknown>>("team-links", { presenceMs: 0 });
+    const title = await until("the title", () => rooms.entries().find((e) => e.id.startsWith("title.")));
+    await b.press("Remove Renamed");
+    await until("it is gone for Vic", () => v.titles() === first);
+    await rooms.update(title.id, { title: "Named while gone", name: "Asha" });
+    await b.press("Undo removing Renamed");
+    await until("it is back with the later title", () => [a, b, v].every((x) => x.titles() === `Named while gone, ${first}`));
+    expect(b.text()).toContain("Put back by you");
+
+    // Asha changes where it goes: everyone's list says so and opens the new address; the link is still whose it was.
+    await a.press("Edit Named while gone");
+    const url = await until("the address box", () => a.p.root.querySelector<HTMLInputElement>('[name="team-link-url"]'));
+    url.value = "wiki.example.org/x"; url.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    url.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await until("the new site everywhere", () => [a, b, v].every((x) => x.p.root.querySelector('[data-kind="team-links"] .tl-to')?.textContent === "wiki.example.org"));
+    await until("who changed it", () => b.text().includes("Address changed by Asha"));
+
+    // What must not be opened is not shown, whoever wrote it, and a viewer can write nothing.
+    await rooms.update("link.bad", { url: "javascript:alert(1)", title: "Bad", name: "Asha", pos: "1" });
+    await rooms.update("link.good", { url: "https://good.example.com/", title: "Good", name: "Asha", pos: "1" });
+    await until("the good one", () => v.titles().startsWith("Good"));
+    for (const x of [a, b, v]) expect(x.titles()).not.toContain("Bad");
+    expect(v.p.root.querySelector('[data-kind="team-links"] .tl-foot')).toBeNull();
+    const look = await v.m.collab.room("team-links", { presenceMs: 0 });
+    await expect(look.update("link.vic", { url: "https://example.com/", title: "Vic", name: "Vic", pos: "2" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(look.presence()).toEqual([]);
+
+    // Leaving and coming back finds the list.
+    a.p.leave();
+    const again = await open("Asha");
+    await until("the list again", () => again.titles().startsWith("Good, Named while gone"));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it and says Got it, she sees his name, and taken down it is gone for him", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const box = () => p.root.querySelector<HTMLElement>('[data-testid="notices"]');
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    // The page loads its notices on its own; the next page's modules must not take over before that.
+    const { notices } = await import("../src/noticesState");
+    await until(`${who}'s notices`, () => notices(p.store).rows.value);
+    if (who === "Asha") { await press("More for Team today"); await press("Put up a notice…", '[role="menuitem"]'); await until("the sheet", () => p.root.querySelector("textarea")); }
+    return { m, p, box, by, press, text: () => box()?.textContent ?? "" };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), v = await open("Vic");
+    for (const x of [a, b, v]) expect(x.box()).toBeNull(); // no notice, nothing there
+
+    const area = await until("the box", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    area.value = "Freeze starts Tuesday 6 PM"; area.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    await a.press("Put it up");
+    await until("Ben sees it", () => b.text().includes("Freeze starts Tuesday 6 PMAsha put this up"));
+    await until("Vic sees it", () => v.text().includes("Freeze starts Tuesday 6 PM"));
+    expect(b.text()).toContain("If you press Got it, Asha sees that you have seen this.");
+    expect(v.by("Got it")).toBeUndefined();
+    await until("Asha's own", () => a.text().includes("You put this up") && a.text().includes("The names of people who press Got it show here."));
+
+    // Ben tells her, Vic only hides it: Asha reads Ben's name, and nothing anywhere of Vic.
+    await v.press("Hide");
+    await until("folded for Vic", () => v.text().includes("1 notice folded away"));
+    await b.press("Got it");
+    await until("folded for Ben", () => b.text().includes("1 notice folded away"));
+    await until("Asha sees Ben", () => a.text().includes("Got it: Ben"));
+    expect(a.text()).not.toContain("Vic");
+    const raw = await b.m.collab.room<Record<string, unknown>>("notices", { presenceMs: 0 }), look = await v.m.collab.room("notices", { presenceMs: 0 });
+    expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["notice", "seen"]);
+    expect(raw.presence()).toEqual([]);
+
+    // Ben's page written over hers, or saying Got it for Vic, shows nowhere as hers or his; a viewer can write nothing.
+    const mine = raw.entries().find((e) => e.id.startsWith("notice."));
+    if (!mine) throw new Error("no notice");
+    const key = mine.id.split(".")[1];
+    await raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" });
+    await raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" });
+    await until("it reaches Asha's host", async () => (await a.m.collab.room("notices", { presenceMs: 0 })).get(`notice.fake.${mine.by}`));
+    for (const x of [a, b, v]) expect(x.text()).not.toMatch(/Not from Asha|Got it:.*Vic/);
+    await expect(look.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+
+    // Changed: it is back for Ben, and asks anew.
+    await a.press("More for your notice"); await a.press("Edit…", '[role="menuitem"]');
+    const again = await until("the box again", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    expect(again.value).toBe("Freeze starts Tuesday 6 PM");
+    again.value = "Freeze starts Wednesday"; again.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    await a.press("Save");
+    await until("Ben is asked again", () => b.text().includes("Freeze starts Wednesday") && b.by("Got it"));
+    await until("nobody has seen this one", () => !a.text().includes("Got it: Ben"));
+
+    // Taken down: gone for everyone.
+    await a.press("More for your notice"); await a.press("Take down for everyone", '[role="menuitem"]');
+    await until("gone everywhere", () => [a, b, v].every((x) => x.box() === null));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);

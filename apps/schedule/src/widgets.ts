@@ -57,6 +57,27 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
   return [...found.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
 }
 
+/** The team room beside `room` that holds who is coming (replies.ts), when this device has a copy of it. */
+export function repliesRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-replies`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds when people share that they are busy (busy.ts), when this device has a copy of it. */
+export function busyRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds which times people said suit them (whichTime.ts), when this device has a copy of it. */
+export function whichRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-which-time`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
 /** The events in a room's entries: tombstones, malformed values and anything this app could not draw are not events. */
 export function storedEvents(entries: { id: string; record: unknown }[], isPrivate: boolean): Stored[] {
   const out: Stored[] = [];

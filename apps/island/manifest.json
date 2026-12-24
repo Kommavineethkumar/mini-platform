@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.island",
   "name": "Island",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -69,6 +69,13 @@
       "title": "Voice button",
       "description": "Show a Voice button next to the island when Voice is installed.",
       "default": true
+    },
+    {
+      "key": "quietApps",
+      "type": "json",
+      "title": "Apps kept off the island",
+      "description": "Apps whose entries do not show on the island. Urgent ones still do. Change it on the Island page.",
+      "default": []
     }
   ],
   "roles": [

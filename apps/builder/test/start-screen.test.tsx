@@ -55,6 +55,13 @@ describe("StartScreen", () => {
     // Each card says what you would get, not only a name.
     expect(cards.map((c) => c.querySelector(".bd-start-card-gives")?.textContent)).toEqual(WORK_STARTERS.map((x) => x.gives));
     expect(cards).toHaveLength(6);
+    // A card is its app drawn small. The drawing is only a look: the button is named by the starter and described by what it gives.
+    for (const [i, c] of cards.entries()) {
+      expect(c.querySelector('[aria-hidden="true"] svg text')?.textContent).toBe(WORK_STARTERS[i].label);
+      expect(document.getElementById(c.getAttribute("aria-labelledby") ?? "")?.textContent).toBe(WORK_STARTERS[i].label);
+      expect(document.getElementById(c.getAttribute("aria-describedby") ?? "")?.textContent).toBe(WORK_STARTERS[i].gives);
+    }
+    expect(new Set(cards.map((c) => c.querySelector("svg")?.innerHTML)).size).toBe(6);
     expect(button("Clear")).toBeUndefined();
     expect(root.textContent).not.toContain("Continue");
     expect(root.querySelector(".banner, [role=status]")).toBeNull();

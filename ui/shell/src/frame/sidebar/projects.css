@@ -70,6 +70,7 @@
 .pj-env-n { flex: none; color: var(--sb-dim); }
 .pj-ask { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--sb-fill); font-size: var(--fs-meta); }
 .pj-ask p { margin: 0 0 var(--sp-15); color: var(--sb-label); }
+.pj-start { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .pj-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .pj-env-form { display: flex; flex-direction: column; gap: var(--sp-35); }
 /* In a dialog, outside the sidebar, so its hover is the page's and not --sb-*. */
@@ -82,6 +83,20 @@
 @keyframes pj-in { from { opacity: 0; transform: translateY(6px); } }
 .pj-site { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--sb-fill3); color: var(--sb-label2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .pj-kept .sb-fw { opacity: .75; }
+
+
+/* ---- shared with the team */
+.pj-shared { position: relative; }
+.pj-shared-mark { position: absolute; left: calc(var(--sp-2) + 16px); bottom: var(--sp-05); display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--sb-accent); color: var(--sb-on-accent, #fff); pointer-events: none; } /* style-ok: the ink on the accent, as in rooms.css */
+.pj-team { margin-top: var(--sp-1); }
+.pj-give { overflow: hidden; border-radius: var(--r-lg); background: var(--fill); padding: var(--sp-3); }
+.pj-give-h { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-medium); }
+.pj-give-h .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-give-url { margin: var(--sp-1) 0 0; color: var(--ink2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pj-give-text { max-height: 200px; overflow: auto; margin: var(--sp-2) 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.pj-read { max-height: calc(60 * var(--dvh)); margin: 0; color: var(--ink); user-select: text; }
+.pj-give-who { display: flex; gap: var(--sp-2); margin: 0; color: var(--ink2); font-size: var(--fs-meta); }
+.pj-give-who > svg { flex: none; margin-top: var(--sp-05); }
 
 .pj-offer { margin: var(--sp-3) var(--sp-2) var(--sp-2); padding: var(--sp-1) 0; border-radius: var(--r-lg); outline: 1px dashed var(--sb-sep); outline-offset: -1px; }
 .pj-offer-h { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1) 0 var(--sp-25); color: var(--sb-dim); font-size: var(--fs-meta); }

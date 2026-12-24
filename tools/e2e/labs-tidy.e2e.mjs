@@ -67,8 +67,7 @@ try {
   await check("leaves out, renames, moves for real, and one Undo puts everything back", async () => {
     const sheet = frame.getByRole("dialog", { name: "Tidy Shared desk" });
     await sheet.getByRole("tab", { name: "By kind" }).click();
-    await sheet.getByRole("checkbox", { name: "Till export" }).focus();
-    await page.keyboard.press("Space");
+    await sheet.getByText("1 file stays where it is, in no clear group").waitFor();
     await sheet.getByRole("button", { name: "Rename the folder Documents" }).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.type("Reading");
@@ -77,7 +76,7 @@ try {
     await sheet.getByRole("button", { name: "Move 19 files into 6 folders" }).click();
     await line(frame).getByText("Moved 19 items into 6 folders.").waitFor({ timeout: 30000 });
     await snap(page, "tidy-done-light-wide");
-    assert.deepEqual(readdirSync(desk).sort(), [".env", ".notes", "2024 archive", "Archives", "Pictures", "Reading", "Signs.png", "Slides", "Sound and video", "Tables", "Till export"]);
+    assert.deepEqual(readdirSync(desk).sort(), [".env", ".notes", "2024 archive", "Archives", "Music", "Pictures", "Presentations", "Reading", "Signs.png", "Spreadsheets", "Till export"]);
     assert.equal(readFileSync(join(desk, "Pictures/Signs.png"), "utf8"), "older signs");
     assert.equal(readFileSync(join(desk, "Reading/NW-104 brief.md"), "utf8"), "NW-104 brief.md\n");
     await line(frame).getByRole("button", { name: "Undo" }).click();

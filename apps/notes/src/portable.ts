@@ -100,7 +100,8 @@ function bareLink(url: string): string {
 /** A link out of the page: only an address `safeUrl` passes, and it tells the site nothing about where it was pressed. */
 const anchor = (url: string, label: string) => `<a href="${escapeHtml(url)}" rel="noopener noreferrer">${label}</a>`;
 
-function inline(text: string): string {
+/** One line of a note's Markdown as HTML text. */
+export function inlineHtml(text: string): string {
   let out = "";
   let at = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -111,12 +112,12 @@ function inline(text: string): string {
     else if (m[3] !== undefined) out += `<span class="wiki">${escapeHtml((m[4] ?? m[3]).trim())}</span>`;
     else if (m[5] !== undefined) {
       const url = safeUrl(m[6]);
-      const label = inline(m[5] || (m[6] ?? ""));
+      const label = inlineHtml(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.
       out += url ? anchor(url, label) : `<span>${label}</span>`;
-    } else if (m[7] !== undefined) out += `<strong>${inline(m[7])}</strong>`;
-    else if (m[8] !== undefined) out += `<del>${inline(m[8])}</del>`;
-    else if (m[9] !== undefined) out += `<em>${inline(m[9])}</em>`;
+    } else if (m[7] !== undefined) out += `<strong>${inlineHtml(m[7])}</strong>`;
+    else if (m[8] !== undefined) out += `<del>${inlineHtml(m[8])}</del>`;
+    else if (m[9] !== undefined) out += `<em>${inlineHtml(m[9])}</em>`;
     else if (m[10] !== undefined) {
       const raw = bareLink(m[10]);
       const url = safeUrl(raw);
@@ -160,7 +161,7 @@ function blocks(lines: string[]): string[] {
     }
 
     const h = text.match(HEADING);
-    if (h) { const level = h[1]?.length ?? 1; out.push(`<h${level}>${inline(h[2] ?? "")}</h${level}>`); i++; continue; }
+    if (h) { const level = h[1]?.length ?? 1; out.push(`<h${level}>${inlineHtml(h[2] ?? "")}</h${level}>`); i++; continue; }
 
     if (RULE.test(text)) { out.push("<hr>"); i++; continue; }
 
@@ -178,10 +179,10 @@ function blocks(lines: string[]): string[] {
       const rows: string[] = [];
       while (i < lines.length && line(lines, i).trim() && line(lines, i).includes("|")) {
         const r = cells(line(lines, i));
-        rows.push(`<tr>${head.map((_, k) => `<td${align[k] ?? ""}>${inline(r[k] ?? "")}</td>`).join("")}</tr>`);
+        rows.push(`<tr>${head.map((_, k) => `<td${align[k] ?? ""}>${inlineHtml(r[k] ?? "")}</td>`).join("")}</tr>`);
         i++;
       }
-      out.push(`<table><thead><tr>${head.map((c, k) => `<th scope="col"${align[k] ?? ""}>${inline(c)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`);
+      out.push(`<table><thead><tr>${head.map((c, k) => `<th scope="col"${align[k] ?? ""}>${inlineHtml(c)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`);
       continue;
     }
 
@@ -194,9 +195,9 @@ function blocks(lines: string[]): string[] {
         const style = depth ? ` style="margin-left:${depth * 18}px"` : "";
         const task = raw.match(TASK_LINE);
         const marker = m?.[2] ?? "";
-        if (task) items.push(`<li class="task"${style}><input type="checkbox" disabled${task[2] !== " " ? " checked" : ""}> ${inline((task[3] ?? "").slice(1).trim())}</li>`);
-        else if (/\d/.test(marker)) items.push(`<li class="num"${style}><span class="marker">${escapeHtml(marker.replace(")", "."))}</span> ${inline(m?.[3] ?? "")}</li>`);
-        else items.push(`<li${style}>${inline(m?.[3] ?? "")}</li>`);
+        if (task) items.push(`<li class="task"${style}><input type="checkbox" disabled${task[2] !== " " ? " checked" : ""}> ${inlineHtml((task[3] ?? "").slice(1).trim())}</li>`);
+        else if (/\d/.test(marker)) items.push(`<li class="num"${style}><span class="marker">${escapeHtml(marker.replace(")", "."))}</span> ${inlineHtml(m?.[3] ?? "")}</li>`);
+        else items.push(`<li${style}>${inlineHtml(m?.[3] ?? "")}</li>`);
         i++;
       }
       out.push(`<ul>\n${items.join("\n")}\n</ul>`);
@@ -204,7 +205,7 @@ function blocks(lines: string[]): string[] {
     }
 
     const para: string[] = [];
-    while (i < lines.length && line(lines, i).trim() && (para.length === 0 || !startsBlock(lines, i))) { para.push(inline(line(lines, i).trim())); i++; }
+    while (i < lines.length && line(lines, i).trim() && (para.length === 0 || !startsBlock(lines, i))) { para.push(inlineHtml(line(lines, i).trim())); i++; }
     out.push(`<p>${para.join("<br>")}</p>`);
   }
   return out;

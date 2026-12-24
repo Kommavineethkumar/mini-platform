@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Address } from "@mini/types";
-import { givenRecord, newsOf, notesAgain, readGiven, standingOfWork, unfinished, type BotAsk, type BotDesk, type BotLook, type DeskBot, type Given } from "./bots";
+import { givenOf, givenRecord, newsOf, notesAgain, readGiven, standingOfWork, unfinished, type BotAsk, type BotDesk, type BotLook, type DeskBot, type Given } from "./bots";
 
 export const GIVE_MS = 5_000;
 /** How often Board is asked while something is unfinished, beside its own events. */
 const LOOK_MS = 15_000;
 const SOON_MS = 500;
+/** What was given longer ago than this shows only where it was given. */
+const MADE_FOR = 14 * 86_400_000;
 /** The newest this many tasks are followed. */
 const FOLLOWED = 30;
 
@@ -56,6 +58,17 @@ export interface Bots {
 type All = ReadonlyMap<string, ReadonlyMap<string, Given>>;
 const NOTHING: ReadonlyMap<string, Given> = new Map();
 const EMPTY: All = new Map();
+/** What this device remembers with what Board lists. Of two tasks for one line the newer counts. */
+function join(own: All, made: All): All {
+  if (!made.size) return own;
+  const out = new Map(own);
+  for (const [conversation, lines] of made) {
+    const m = new Map(own.get(conversation) ?? []);
+    for (const [key, g] of lines) { const was = m.get(key); if (!was || (was.task !== g.task && was.at < g.at)) m.set(key, g); }
+    out.set(conversation, m);
+  }
+  return out;
+}
 /** Lines turned down that are remembered, and whether any are put forward at all. */
 interface Told { off: boolean; no: readonly string[] }
 const ANY: Told = { off: false, no: [] };
@@ -63,26 +76,33 @@ const NO_MAX = 200;
 const readTold = (x: unknown): Told => { const t = x as { off?: unknown; no?: unknown } | null; return t && typeof t === "object" ? { off: t.off === true, no: Array.isArray(t.no) ? t.no.filter((k): k is string => typeof k === "string") : [] } : ANY; };
 const lost = (e: unknown): boolean => /network|timeout|unreachable|offline/i.test(String((e as { code?: unknown })?.code ?? "")) || (e as { status?: number })?.status === 0;
 
-export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk: BotDesk | null; scope: string; workspace: string; say: (words: string) => void }): Bots {
+export function useBots({ on, desk, scope, workspace, wroteAt, say }: {
+  on: boolean; desk: BotDesk | null; scope: string; workspace: string; say: (words: string) => void;
+  /** When the person last wrote in a conversation, 0 when that is not known: a reply drafted before that is news no more. */
+  wroteAt?: (conversation: string) => number;
+}): Bots {
   const live = on && !!desk;
   const at = useRef({ desk, say });
   at.current = { desk, say };
   const [bots, setBots] = useState<readonly DeskBot[] | null>(null);
   const [preferred, setPreferred] = useState<Address | null>(null);
   const [all, setAll] = useState<All>(EMPTY);
+  // What Board says was given, by this inbox or the other one, on any device.
+  const [made, setMade] = useState<All>(EMPTY);
   const [looks, setLooks] = useState<ReadonlyMap<string, BotLook>>(new Map());
   const [giving, setGiving] = useState<Giving | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const typed = useRef(new Map<string, BotAsk>()).current;
-  const known = useRef(all);
-  known.current = all;
+  const joined = useMemo(() => join(all, made), [all, made]);
+  const known = useRef(joined);
+  known.current = joined;
   const seenLooks = useRef(looks);
   seenLooks.current = looks;
   const prefix = `inbox-bots:${scope}/`, prefKey = `inbox-bot:${scope}`, toldKey = `inbox-bot-no:${scope}`, deskKey = desk?.key ?? "";
 
   // Which bots take work: asked again when the window comes back, since one may have been set up meanwhile.
   useEffect(() => {
-    setBots(null); setAll(EMPTY); setLooks(new Map()); setPreferred(null); setTold(null);
+    setBots(null); setAll(EMPTY); setMade(EMPTY); setLooks(new Map()); setPreferred(null); setTold(null);
     if (!live) return;
     let here = true;
     const list = () => { at.current.desk?.bots().then((l) => { if (here) setBots(l); }, () => { if (here) setBots((was) => was ?? []); }); };
@@ -102,13 +122,13 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
     const next = new Map(known.current);
     if (mine.size) next.set(conversation, mine); else next.delete(conversation);
     known.current = next;
-    setAll(next);
+    setAll((was) => { const kept = new Map(was); if (mine.size) kept.set(conversation, mine); else kept.delete(conversation); return kept; });
     const key = `${prefix}${conversation}`;
     (mine.size ? mini.kv.set(key, givenRecord(mine), workspace) : mini.kv.delete(key, workspace)).catch(() => { /* it lasts until the view closes; Board keeps the work */ });
   }, [prefix, workspace]);
 
   // Where each stands: asked at once, when Board changes, and now and then while one is unfinished.
-  const followed = useMemo(() => [...all.values()].flatMap((m) => [...m.values()]).sort((a, b) => b.at - a.at).slice(0, FOLLOWED), [all]);
+  const followed = useMemo(() => [...joined.values()].flatMap((m) => [...m.values()]).sort((a, b) => b.at - a.at).slice(0, FOLLOWED), [joined]);
   const read = useRef<(every?: boolean) => void>(() => {});
   const asked = useRef({ turn: 0, last: new Map<string, number>() }).current;
   read.current = (every) => {
@@ -122,17 +142,34 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
         .then((l) => { if (!l || at.current.desk !== d || turn < (asked.last.get(g.task) ?? 0)) return; asked.last.set(g.task, turn); setLooks((m) => new Map(m).set(g.task, l)); });
     }
   };
+  // What was given is listed at the start and whenever Board says something changed.
+  const listed = useRef(0);
+  const list = useRef<() => void>(() => {});
+  list.current = () => {
+    const d = at.current.desk, turn = ++listed.current;
+    if (!live || !d?.made || !bots) return;
+    d.made().then((rows) => {
+      if (at.current.desk !== d || listed.current !== turn) return;
+      const next = new Map<string, Map<string, Given>>();
+      for (const t of rows.filter((r) => Date.now() - r.at < MADE_FOR).sort((a, b) => a.at - b.at)) {
+        const from = givenOf(t, bots.find((b) => b.address === t.bot)?.name ?? "Your bot");
+        if (from) next.set(from.conversation, (next.get(from.conversation) ?? new Map<string, Given>()).set(from.key, from.given));
+      }
+      setMade(next);
+    }, () => { /* what this device remembers still shows */ });
+  };
+  useEffect(() => { list.current(); }, [live, deskKey, bots]);
   const tasks = followed.map((g) => g.task).join(" ");
   useEffect(() => { read.current(); }, [live, deskKey, tasks]);
   const waiting = live && followed.some((g) => unfinished(looks.get(g.task)));
   useEffect(() => {
-    if (!live || !tasks) return;
+    if (!live) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const soon = () => { clearTimeout(timer); timer = setTimeout(() => read.current(true), SOON_MS); };
+    const soon = () => { clearTimeout(timer); timer = setTimeout(() => { list.current(); read.current(true); }, SOON_MS); };
     const offs = [mini.on("portal.event", (e) => { const { action } = e as { action?: unknown }; if (typeof action === "string" && action.startsWith("task.")) soon(); }), mini.on("portal.resync", soon), mini.on("visibility", (v) => { if (v) soon(); })];
     const poll = waiting ? setInterval(() => { if (document.visibilityState !== "hidden") read.current(); }, LOOK_MS) : undefined;
     return () => { clearTimeout(timer); clearInterval(poll); for (const off of offs) off(); };
-  }, [live, !!tasks, waiting]);
+  }, [live, waiting]);
 
   // Giving a line: it waits a moment, and goes at once when another is given or the inbox is left or hidden.
   const job = useRef<{ run: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -186,11 +223,19 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
 
   // One deleted on Board, or given to someone else there, is no bot's any more: its line can be given again.
   const heldIn = (conversation: string): ReadonlyMap<string, Given> => {
-    const m = all.get(conversation) ?? NOTHING;
-    return [...m.values()].some((g) => standingOfWork(looks.get(g.task)) === "gone") ? new Map([...m].filter(([, g]) => standingOfWork(looks.get(g.task)) !== "gone")) : m;
+    const m = joined.get(conversation);
+    if (!m) return NOTHING;
+    const wrote = wroteAt?.(conversation) ?? 0;
+    return new Map([...m].flatMap(([key, g]) => {
+      const l = looks.get(g.task), s = standingOfWork(l);
+      if (s === "gone") return [];
+      // Answered since, here or in the other inbox: the draft waits behind its mark and is not news.
+      const over = g.seen === undefined && g.job === "reply" && s === "done" && !!l?.report && Math.max(g.at, l.report.at) < wrote;
+      return [[key, over ? { ...g, seen: newsOf(l) } : g] as const];
+    }));
   };
   const isMine = (a: Address) => bots?.find((b) => b.address === a)?.mine ?? true;
-  const open = [...all].flatMap(([conversation, m]) => [...m].map(([key, given]): GivenLine => { const look = looks.get(given.task); return { conversation, key, given, ...(look ? { look } : {}) }; }))
+  const open = [...joined.keys()].flatMap((conversation) => [...heldIn(conversation)].map(([key, given]): GivenLine => { const look = looks.get(given.task); return { conversation, key, given, ...(look ? { look } : {}) }; }))
     .filter((x) => { const s = standingOfWork(x.look); return s !== "gone" && (s === "going" || x.given.seen !== newsOf(x.look)); }).sort((a, b) => b.given.at - a.given.at);
   return {
     open, shared: desk?.shared ?? true,
@@ -210,7 +255,7 @@ export function useBots({ on, desk, scope, workspace, say }: { on: boolean; desk
       given: heldIn(conversation), look: (task) => looks.get(task),
       giving: giving?.conversation === conversation ? giving : null, typed, suggests,
       give: (key, ask, task) => give(conversation, key, ask, task), undo,
-      see: (key, seen) => change(conversation, (m) => { const g = m.get(key); if (g) { const { seen: _, ...rest } = g; m.set(key, seen ? { ...rest, seen: newsOf(looks.get(g.task)) } : rest); } }),
+      see: (key, seen) => change(conversation, (m) => { const g = m.get(key); if (g) { const { seen: _, ...rest } = g; m.set(key, { ...rest, seen: seen ? newsOf(looks.get(g.task)) : "" }); } }),
       forget: (key) => change(conversation, (m) => { m.delete(key); }),
       ...(desk?.again ? { again: (key: string, more: string) => again(conversation, key, more) } : {}),
     }),

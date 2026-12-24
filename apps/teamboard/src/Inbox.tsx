@@ -466,7 +466,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words));
   // Labs: lines given to a bot, as tasks on the board; the board keeps the work.
   const desk = useMemo(() => (brief ? boardDesk(ctx, id.self.id) : null), [brief, ctx.account, ctx.org, ctx.workspace, ctx.project, id.self.id]);
-  const bots = useBots({ on: brief, desk, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace, say: (words) => mini.ui.toast(words) });
+  const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace, say: (words) => mini.ui.toast(words) });
   // Unread uses the same current person's count as the row badge, not the unread totals of their bots.
   const shown = useMemo(() => {
     const matching = draftsOnly && triage.place === "in" ? convs.filter(c => draftRows.has(c.id))

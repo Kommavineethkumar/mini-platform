@@ -388,6 +388,10 @@ describe("the menu bar's ask, see, start parts", () => {
     expect(buildGlance(input({ audience: "presenting", keep })).keep).toEqual({ view: "panel" });
     expect("keep" in buildGlance(input({ audience: "locked", keep }))).toBe(false);
     expect(parseGlanceAct({ kind: "keep", keep: { text: " a ", to: "shell", view: "x" } })).toEqual({ kind: "keep", keep: { text: "a" } });
+    expect(parseGlanceAct({ kind: "keep", keep: { files: true, view: "panel" } })).toEqual({ kind: "keep", keep: { files: true, view: "panel" } });
+    expect(parseGlanceAct({ kind: "keep", keep: { files: ["a"] } })).toEqual({ kind: "keep", keep: {} });
+    expect(buildGlance(input({ keep: { files: true } })).keep).toEqual({ files: true });
+    expect("keep" in buildGlance(input({ audience: "presenting", keep: { files: true } }))).toBe(false);
     expect(parseGlanceAct({ kind: "keep" })).toBeNull();
   });
 

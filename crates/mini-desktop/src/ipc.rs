@@ -497,6 +497,8 @@ pub enum ShellIpc {
     MenubarDrag,
     /// `{type:"menubar.keep"}`: keep the window open where it is until it is closed.
     MenubarKeep,
+    /// `{type:"menubar.hold", on}`: a picture or copied text waits in the window's box, unsent; while it does, the closed window is not let go.
+    MenubarHold { on: bool },
     /// `{type:"menubar.unfolding"}`: the page has drawn the first frames of its opening, so the window may be seen.
     MenubarUnfolding,
     /// `{type:"menubar.unfolded"}`: the warm glass the window opens with covers it, so what the desktop draws under the page can show.
@@ -602,6 +604,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarToggle
         | ShellIpc::MenubarDrag
         | ShellIpc::MenubarKeep
+        | ShellIpc::MenubarHold { .. }
         | ShellIpc::MenubarUnfolding
         | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
@@ -674,6 +677,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarToggle => "menubar.toggle",
         ShellIpc::MenubarDrag => "menubar.drag",
         ShellIpc::MenubarKeep => "menubar.keep",
+        ShellIpc::MenubarHold { .. } => "menubar.hold",
         ShellIpc::MenubarUnfolding => "menubar.unfolding",
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
@@ -1252,6 +1256,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
         Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
         Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
+        Some("menubar.hold") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarHold { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
         Some("menubar.unfolding") => Ok(ShellIpc::MenubarUnfolding),
         Some("menubar.unfolded") => Ok(ShellIpc::MenubarUnfolded),
         Some("menubar.size") => {
@@ -1961,6 +1966,8 @@ mod tests {
         assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
         assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
         assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
+        assert_eq!(parse(r#"{"type":"menubar.hold","on":true}"#).unwrap(), ShellIpc::MenubarHold { on: true });
+        assert!(parse(r#"{"type":"menubar.hold"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.unfolding"}"#).unwrap(), ShellIpc::MenubarUnfolding);
         assert_eq!(parse(r#"{"type":"menubar.unfolded"}"#).unwrap(), ShellIpc::MenubarUnfolded);
         assert_eq!(
@@ -2161,6 +2168,7 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarHold { on: true },
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
@@ -2294,6 +2302,7 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarHold { on: true },
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },

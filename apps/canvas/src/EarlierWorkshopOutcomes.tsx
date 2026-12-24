@@ -1,7 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, ErrorNote } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { ownSession, readSession, sessionId, WORKSHOP_ROOM, type Session, type Stored } from "./workshop";
+import { openTask, standing, taskPlace, useBoardReads } from "./boardTasks";
+import { TaskStand } from "./TaskMark";
+import { ownSession, readSession, sessionId, WORKSHOP_ROOM, type Session, type Stored, type TaskRef } from "./workshop";
 import type { WorkshopRoom } from "./panelHooks";
 
 const identity = (scope: CollabScope | undefined) => scope && scope.kind !== "personal" &&
@@ -14,6 +16,24 @@ const publishedSession = (row: Stored<unknown> | undefined) => {
   const value = row && numbered(row) && ownSession(row);
   return value && value.stage === "published" && value.publication?.state === "published" && value.decision ? value : undefined;
 };
+
+/** An earlier outcome's follow-ups: where they stand on the Board now, or as they were published when that cannot be read. */
+function EarlierFollowUps({ scope, tasks, current }: { scope: CollabScope; tasks: readonly TaskRef[]; current(): boolean }) {
+  const place = useMemo(() => taskPlace(scope), [scope]), reads = useBoardReads(place, tasks.map(t => t.id));
+  const [problem, setProblem] = useState<string | null>(null);
+  const stands = tasks.map(task => ({ task, standing: standing(reads.read, task.id) })), known = stands.filter(s => s.standing.is !== "unknown").length;
+  return <>
+    <p class="chat-note">{!known ? "Follow-ups as published, not their current status."
+      : known === tasks.length ? "Where each follow-up stands now, from the Board."
+      : "Where each follow-up stands now, from the Board. Those it does not list are shown as published."}</p>
+    <ul class="wk-list">{stands.map(({ task, standing: s }) => s.is === "unknown" && !reads.installed
+      ? <li key={task.id}>{task.title}{task.assignee ? ` · ${task.assignee.name}` : ""}</li>
+      : <li key={task.id} class="wk-item"><div class="wk-idea"><span class="chat-body">{task.title}</span><span class="chat-meta"><TaskStand standing={s} was={task.assignee?.name ?? "Unassigned"} /></span></div>
+        {place && s.is !== "gone" && <Button size="sm" kind="ghost" label={`Open “${task.title}” on the Board`} onClick={() => { if (current()) setProblem(openTask(place, task.id)); }}>Open</Button>}
+      </li>)}</ul>
+    <ErrorNote error={problem} />
+  </>;
+}
 
 export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }: {
   room: WorkshopRoom; active: Session; me: string; isOpen(): boolean; readScope(): CollabScope | undefined;
@@ -91,9 +111,7 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
       {outcome?.decision && outcome.publication && <section aria-label="Published decision and follow-ups">
         <h3>{outcome.decision.title}</h3>
         {outcome.decision.rationale && <p>{outcome.decision.rationale}</p>}
-        <p class="chat-note">Follow-ups as published, not their current status.</p>
-        <ul class="wk-list">{outcome.publication.tasks?.map(task =>
-          <li key={task.id}>{task.title}{task.assignee ? ` · ${task.assignee.name}` : ""}</li>)}</ul>
+        <EarlierFollowUps key={outcome.id} scope={room.scope} tasks={outcome.publication.tasks ?? []} current={current} />
       </section>}
     </>}
   </section>;

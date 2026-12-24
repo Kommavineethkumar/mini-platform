@@ -128,6 +128,9 @@ const openMore = async () => {
 const closeMore = async () => { if (menu()) await act(() => need(moreButton(), "More").click()); };
 const pressRow = async (text: string) => { await openMore(); await act(() => need(menuRow(text), text).click()); };
 
+/** What was kept on the device for the person. Who they are on a shared schedule (openTime.ts) is noted once whenever one opens. */
+const writes = ([, op, args]: unknown[]) => op === "set" && !(args as { key?: string } | undefined)?.key?.startsWith("schedule.person.v1/");
+
 describe("the River in Schedule", () => {
   const sharedUpdate = vi.fn(async () => ({ seq: 1 }));
   const sharedRemove = vi.fn(async () => {});
@@ -264,7 +267,7 @@ describe("the River in Schedule", () => {
       expect(menuRow("Tasks due")?.textContent).toContain("Checking…");
       await closeMore();
       expect(mock.call.mock.calls.filter(([action]) => action === "focus.digest.list.v1")).toHaveLength(1);
-      expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toHaveLength(0);
+      expect(mock.cap.mock.calls.filter(writes)).toHaveLength(0);
       await act(async () => { held.resolve(dueTask("recovered", "Current teammate task")); });
       await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
       expect(readTasks).toHaveBeenCalledTimes(2);
@@ -534,7 +537,7 @@ describe("the River in Schedule", () => {
       expect(sharedReads()).toHaveLength(beforeWeekChange);
       expect(sharedChips()).toEqual([]);
       await portfolioOfferedClosed();
-      expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
+      expect(mock.cap.mock.calls.filter(writes)).toEqual([]);
       for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
       expect(mock.openView).not.toHaveBeenCalled();
     } finally { release(); }
@@ -571,7 +574,7 @@ describe("the River in Schedule", () => {
     expect(root.textContent).not.toContain("unavailable.");
     await hidePortfolio();
     expect(root.textContent).not.toContain("No shared milestones in this week.");
-    expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
+    expect(mock.cap.mock.calls.filter(writes)).toEqual([]);
     for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
   });
 
@@ -660,6 +663,7 @@ describe("the River in Schedule", () => {
     expect(mineUpdate).toHaveBeenCalledTimes(1);
     const [, value] = need(mineUpdate.mock.calls[0], "confirmed update");
     expect(value).toEqual({ title: sameTitleTasks[0].title, kind: "build", host, attendees: [], notes: PLANNED_NOTE,
+      about: { app: "dev.mini.teamboard", task: "t1", title: sameTitleTasks[0].title },
       start: expect.any(Number), end: expect.any(Number) });
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(mock.call).toHaveBeenCalledTimes(readsBefore);
@@ -709,7 +713,8 @@ describe("the River in Schedule", () => {
 
     expect(mineUpdate).toHaveBeenCalledTimes(1);
     const [, value] = mineUpdate.mock.calls[0]!;
-    expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE });
+    expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE,
+      about: { app: "dev.mini.teamboard", task: "t1", title: "Write the release notes" } });
     // Nothing that is shared, and no event with guests, was touched.
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(sharedRemove).not.toHaveBeenCalled();

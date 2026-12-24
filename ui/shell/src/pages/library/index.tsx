@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -36,7 +36,7 @@ import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
 import { forgetViewed, readRecentViewed, rememberViewed } from "./recentViewed";
-import { SORT_OPTIONS, countLine, readSort, saveSort, sortCatalog, type CatalogSort } from "./catalogSort";
+import { SORT_OPTIONS, countLine, readSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
@@ -208,6 +208,8 @@ export function LibraryPage(props: PageProps) {
   const [query, setQuery] = useState("");
   const [sort, setSortState] = useState<CatalogSort>(readSort);
   const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
+  const [view, setViewState] = useState<CatalogView>(readView);
+  const setView = (v: CatalogView) => { setViewState(v); saveView(v); };
   const [recentViewed, setRecentViewed] = useState<string[]>(readRecentViewed);
   const [selected, setSelected] = useState<string | undefined>();
   const [flow, setFlow] = useState<InstallTarget | undefined>();
@@ -241,7 +243,8 @@ export function LibraryPage(props: PageProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  useSettleSm(panel, tab === "apps" ? `apps|${streetMode}` : tab);
+  // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
+  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, scope, sort].join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -498,7 +501,7 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
     if (!sharedHere.length) return grid(listed);
     return <>
       <section class="lib-shared" aria-labelledby="lib-shared-h"><h3 id="lib-shared-h">Shared with you</h3>{grid(sharedHere, "Shared with you")}</section>
@@ -584,8 +587,8 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}
-        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. The search box and the
-            kind chips narrow it without moving it (no settle while typing). */}
+        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. So do a kind
+            chip, a scope and another order; the search box narrows it without moving it. */}
         {tab === "apps" && !filtersActive && recentEntries.length > 0 && (
           <section class="lib-recent" aria-labelledby="lib-recent-h">
             <h3 id="lib-recent-h" class="lib-recent-h muted">Recently viewed</h3>
@@ -605,6 +608,9 @@ export function LibraryPage(props: PageProps) {
             <span style={{ flex: 1 }} />
             {/* One result has no order to choose. */}
             {shown.length > 1 && <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<CatalogSort> width={140} ariaLabel="Sort apps" value={sort} onChange={setSort} options={SORT_OPTIONS} /></span>}
+            {/* The themes shelf and the street have a shape of their own. The button names what a press gives. */}
+            {kind !== "theme" && !(streetOn && streetMode === "street") && <IconButton icon={view === "list" ? "grid" : "list"} label={view === "list" ? "Show as cards" : "Show as a list"}
+              onClick={() => setView(view === "list" ? "cards" : "list")} />}
           </div>
         )}
         <div ref={panel} class="lib-panel">{body()}</div>
@@ -637,8 +643,10 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, view = "cards" }: {
   label?: string;
+  /** Cards, or one app to a line. The keys and what a row says and does are the same. */
+  view?: CatalogView;
   /** The search typed in the Library: the part of each name it matches is marked. */
   query?: string;
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
@@ -655,9 +663,9 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
   const grid = useRovingGrid(visible.length);
   return (
     <>
-      <div {...grid.props} class="lib-grid" role="list" aria-label={label ?? "Apps"}>
+      <div {...grid.props} class={view === "list" ? "lib-grid is-list" : "lib-grid"} role="list" aria-label={label ?? "Apps"}>
         {visible.map((e, i) => (
-          <CatalogCard key={catalogKey(e)} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
+          <CatalogCard key={catalogKey(e)} list={view === "list"} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
             query={query} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
@@ -667,7 +675,9 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query }: {
+function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query }: {
+  /** One line of the list: a smaller icon. */
+  list?: boolean;
   query?: string;
   entry: WithSaved<RichEntry>; engine?: EnginePackView; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
   mayStartUpdate?: () => boolean;
@@ -689,7 +699,7 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
       <div class="lib-top">
-        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
+        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>

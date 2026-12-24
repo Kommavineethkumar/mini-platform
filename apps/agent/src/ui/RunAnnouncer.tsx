@@ -30,7 +30,11 @@ export function RunAnnouncer({ s, conv, run, name }: { s: UiState; conv: Convers
     clearTimeout(later.current);
     if (opened) { last.current = { key: "", at: 0 }; setSaid(""); }
     if (!now || !run || now.key === last.current.key) return;
-    if (now.kind === "end" && going.current !== run.id && !(run.endedAt !== undefined && Date.now() - run.endedAt < JUST_ENDED_MS)) return;
+    if (now.kind === "end" && going.current !== run.id && !(run.endedAt !== undefined && Date.now() - run.endedAt < JUST_ENDED_MS)) {
+      // An answer from before is on screen (a step back to another version): what was said of the other one is no longer true here.
+      setSaid("");
+      return;
+    }
     going.current = now.kind === "end" ? undefined : run.id;
     const say = () => { last.current = { key: now.key, at: Date.now() }; setSaid(now.text); };
     const wait = now.kind === "step" ? last.current.at + STEP_GAP_MS - Date.now() : 0;

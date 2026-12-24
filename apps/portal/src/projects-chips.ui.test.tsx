@@ -72,3 +72,16 @@ it("says each fact about a card once, whole, and no longer rates a completed pro
   expect(text("Old site").split("At risk")).toHaveLength(2);
   expect([...root.querySelectorAll('article[aria-label="Old site"] .portal-parts > span')].map((p) => p.textContent)).toEqual(["Engineering · ", expect.stringContaining("Target"), "Lead Tomas Lind"]);
 });
+
+it("keeps a completed project's leftover tasks out of the red number, and says them quietly on its card", async () => {
+  world.tasks = [late("t1", "p1"), late("t2", "p2"), late("t3", "p2")];
+  world.projects = [project("p1", "Payments"), project("p2", "Search", { status: "completed" })];
+  await open();
+  const text = () => root.querySelector('article[aria-label="Search"]')?.textContent ?? "";
+  await vi.waitFor(() => expect(text()).toContain("Completed"));
+  expect(text()).toContain("2 tasks left open");
+  expect(text()).not.toContain("overdue");
+  expect(root.querySelector('article[aria-label="Search"] [role="img"]')?.getAttribute("aria-label")).toBe("0 of 2 done");
+  expect([...root.querySelectorAll(".portal-stats > .card")].map((c) => c.textContent)).toEqual(["1Open tasks", "1Overdue"]);
+  expect(chips().map((c) => c.textContent)).toContain("With overdue tasks1");
+});

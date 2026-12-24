@@ -367,7 +367,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   overflow: hidden;
 }
 .recent li + li { border-top: 1px solid var(--hair); }
-.recent button {
+.recent li { display: flex; align-items: center; position: relative; }
+.recent .ropen {
   display: flex;
   align-items: center;
   gap: var(--sp-25);
@@ -380,8 +381,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   text-align: left;
   cursor: pointer;
 }
-.recent button:hover { background: var(--c-row-hov-c, var(--hover)); }
-.recent button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.recent li:hover { background: var(--c-row-hov-c, var(--hover)); }
+.recent .ropen:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The way off the list shows on the row in use, and always where there is no pointer to rest on it. */
+.recent .rgone { flex: none; margin-right: var(--sp-2); opacity: 0; }
+.recent li:hover .rgone, .recent li:focus-within .rgone { opacity: 1; }
+@media (hover: none) { .recent .rgone { opacity: 1; } }
 .doc-badge {
   width: 28px;
   height: 32px;
@@ -616,6 +621,20 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .study-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .study-foot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .study-room { color: var(--muted); font-size: var(--fs-meta); }
+.study-scope { padding: var(--sp-1) var(--sp-2) var(--sp-15); }
+.study-found { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.study-found:empty { display: none; }
+.study-pdf { display: flex; flex-direction: column; gap: var(--sp-1); }
+.study-pdf-name { margin: var(--sp-1) 0 0; overflow: hidden; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.study-gone { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.study-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
+.study-row > .mini-check { flex: none; padding: var(--sp-2) 0 var(--sp-2) var(--sp-1); }
+.study-row > .study-row-go { flex: 1; min-width: 0; border-left: 3px solid var(--study-ink); /* style-ok: the card's colour as the thin bar its card wears */ border-radius: var(--r-sm); }
+.study-row > div.study-row-go { background: transparent; cursor: default; }
+.study-row-quote, .study-row-own { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; }
+.study-row-quote { -webkit-line-clamp: 3; }
+.study-row-own { -webkit-line-clamp: 2; color: var(--muted); }
 
 .excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: 0 0 0 1px var(--hair2); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
 .excerpt-chip:hover { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); } /* as the kit's chip that is on */

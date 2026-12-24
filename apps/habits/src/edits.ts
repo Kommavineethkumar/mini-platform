@@ -1,0 +1,160 @@
+// What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
+// to do. Pure: the worker reads and writes.
+import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, UNIT_MAX } from "./core";
+import { DAY_IDS, longDate, parseDate, wordList } from "./days";
+
+const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
+export const invalid = (message: string): Error => problem("invalid_input", message);
+export const notFound = (message: string): Error => problem("not_found", message);
+export const conflict = (message: string): Error => problem("conflict", message);
+
+/** The details of a habit as an action takes them. What is left out keeps its value, or the plain default for a new one. */
+export interface Details { name?: string; every?: Every; days?: string[]; times?: number; amount?: number; unit?: string; from?: string }
+export interface Which { id?: string; name?: string }
+
+const YEARS_BACK = 10;
+
+export function cleanName(v: unknown): string {
+  const name = oneLine(v, Number.MAX_SAFE_INTEGER);
+  if (!name) throw invalid("Give the habit a name, such as Read or Walk.");
+  if ([...name].length > NAME_MAX) throw invalid(`Keep the name to ${NAME_MAX} characters.`);
+  return name;
+}
+
+function cleanDays(v: unknown): number[] {
+  const list = Array.isArray(v) ? v : [];
+  const days = list.map((d) => DAY_IDS.findIndex((id) => typeof d === "string" && d.trim().toLowerCase().startsWith(id)));
+  if (days.includes(-1)) throw invalid("Name the days as mon, tue, wed, thu, fri, sat or sun.");
+  if (!days.length) throw invalid("Choose at least one day of the week.");
+  return [...new Set(days)].sort((a, b) => a - b);
+}
+
+const wholeNumber = (v: unknown, min: number, max: number, sentence: string): number => {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw invalid(sentence);
+  return v;
+};
+
+/** How often, from what was asked. Days or a number of times say which kind it is, so `every` may be left out with them. */
+function cleanPlan(input: Details, was: Plan | undefined, from: number): Plan {
+  const every = input.every ?? (input.days !== undefined ? "days" : input.times !== undefined ? "week" : was?.every ?? "day");
+  if (every !== "day" && every !== "days" && every !== "week") throw invalid("Say how often as day (every day), days (chosen weekdays) or week (a number of times a week).");
+  const days = every === "days" ? cleanDays(input.days ?? was?.days.map((d) => DAY_IDS[d])) : [];
+  const times = every === "week" ? wholeNumber(input.times ?? (was?.times || 3), 1, 7, "Choose between 1 and 7 times a week.") : 0;
+  const amount = wholeNumber(input.amount ?? was?.amount ?? 1, 1, AMOUNT_MAX, `The amount for a day is a whole number between 1 and ${AMOUNT_MAX}.`);
+  const unit = input.unit === undefined ? was?.unit ?? "" : oneLine(input.unit, Number.MAX_SAFE_INTEGER);
+  if ([...unit].length > UNIT_MAX) throw invalid(`Keep what you count to ${UNIT_MAX} characters, such as glasses or minutes.`);
+  return days.length === 7 ? { from, every: "day", days: [], times: 0, amount, unit } : { from, every, days, times, amount, unit };
+}
+
+function cleanFrom(v: unknown, today: number): number {
+  const from = parseDate(v);
+  if (from === null) throw invalid("Give the start date as year, month and day, such as 2026-01-31.");
+  if (from < today - 366 * YEARS_BACK) throw invalid(`Choose a start date in the last ${YEARS_BACK} years.`);
+  if (from > today + 366) throw invalid("Choose a start date within a year from now.");
+  return from;
+}
+
+export function newHabit(input: Details, id: string, today: number, now: number): Habit {
+  const name = cleanName(input.name), from = input.from === undefined ? today : cleanFrom(input.from, today);
+  return { id, name, from, plans: [cleanPlan(input, undefined, from)], pauses: [], created: now };
+}
+
+const samePlan = (a: Plan, b: Plan) => a.every === b.every && a.times === b.times && a.amount === b.amount && a.unit === b.unit && a.days.join() === b.days.join();
+
+/** A change of details. A new rule holds from today, so the days before it are still judged by the one they had. */
+export function edited(h: Habit, input: Details, today: number): Habit {
+  const name = input.name === undefined ? h.name : cleanName(input.name);
+  const from = input.from === undefined || parseDate(input.from) === h.from ? h.from : cleanFrom(input.from, today);
+  const last = h.plans[h.plans.length - 1] as Plan;
+  const plan = cleanPlan(input, last, Math.max(today, from));
+  let plans = h.plans;
+  if (!samePlan(plan, last)) {
+    const kept = plans.filter((p) => p.from < plan.from);
+    // A habit that starts today or later has no days under the old rule.
+    plans = from >= today || !kept.length ? [plan] : [...kept, plan];
+  }
+  return { ...h, name, from, plans };
+}
+
+/** Off from today until it is taken up again. */
+export function paused(h: Habit, on: boolean, today: number): Habit {
+  if (on === pausedOn(h, today)) return h;
+  if (on) return { ...h, pauses: [...h.pauses.filter((p) => p.from < today), { from: today }] };
+  // A pause that began today leaves nothing behind.
+  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+}
+
+/** No longer tracked, with everything kept; taken up again, the time between counts as a pause, so a run is still there. */
+export function stopped(h: Habit, on: boolean, today: number): Habit {
+  if (on === (h.stopped !== undefined)) return h;
+  if (on) return { ...h, stopped: today };
+  const { stopped: since, ...rest } = h;
+  if (since === undefined) return h;
+  // Taken up again on the same day: as if it was never stopped, still paused if it was.
+  if (since === today) return rest;
+  const open = h.pauses.find((p) => p.to === undefined);
+  const from = Math.min(open?.from ?? since, since);
+  const ended = h.pauses.filter((p) => p !== open);
+  return { ...rest, pauses: [...ended, { from, to: today }] };
+}
+
+/** The one habit meant. An exact name wins over a part of one; when several fit, the answer names them. */
+export function findHabit(habits: readonly Habit[], which: Which): Habit {
+  if (typeof which.id === "string" && which.id) {
+    const h = habits.find((x) => x.id === which.id);
+    if (!h) throw notFound("That habit is not there any more.");
+    return h;
+  }
+  const asked = oneLine(which.name, 200).toLowerCase();
+  if (!asked) throw invalid("Say which habit, by its name or its id.");
+  const exact = habits.filter((h) => h.name.toLowerCase() === asked);
+  // One still tracked comes before a stopped one of the same name.
+  const same = exact.length > 1 ? exact.filter((h) => h.stopped === undefined) : exact;
+  const fits = same.length ? same : exact.length ? exact : habits.filter((h) => h.name.toLowerCase().includes(asked));
+  const [only, second] = fits;
+  if (!only) throw notFound(habits.length ? `No habit is called “${oneLine(which.name, NAME_MAX)}”. You have ${wordList(habits.slice(0, 10).map((h) => h.name))}.` : "You have no habits yet. Add one first.");
+  if (second) {
+    throw invalid(exact.length ? `Several habits are called ${only.name}. Say which one by its id.` : `“${oneLine(which.name, NAME_MAX)}” fits ${wordList(fits.slice(0, 10).map((h) => h.name))}. Say which one.`);
+  }
+  return only;
+}
+
+/** Two habits with one name could not be told apart, so a name is used once. */
+export function checkNameFree(habits: readonly Habit[], h: Habit): void {
+  const same = habits.find((x) => x.id !== h.id && x.name.toLowerCase() === h.name.toLowerCase());
+  if (same) throw conflict(same.stopped === undefined ? `You already have a habit called ${same.name}. Give this one another name.` : `You stopped tracking ${same.name}. Start it again from Stopped habits, or give this one another name.`);
+}
+
+/** The day a tick or a skip is for: today, or one that has been. */
+export function cleanDay(v: unknown, today: number): number {
+  if (v === undefined) return today;
+  const day = parseDate(v);
+  if (day === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
+  if (day > today) throw invalid("That day has not come yet. Choose today or a day before it.");
+  if (day < today - 366 * YEARS_BACK) throw invalid(`Choose a day in the last ${YEARS_BACK} years.`);
+  return day;
+}
+
+export interface TickInput { done?: boolean; amount?: number; add?: number }
+
+/**
+ * The day after a tick. With nothing said, a habit that counts an amount goes up by one and any other is done. Whatever is ticked
+ * is no longer skipped.
+ */
+export function ticked(h: Habit, day: number, was: Mark, input: TickInput): Mark {
+  if (h.stopped !== undefined && day >= h.stopped) throw conflict(`You stopped tracking ${h.name}. Start it again to tick it.`);
+  const goal = planOn(h, day).amount;
+  if (input.done === false) return { n: 0, skip: false };
+  if (input.amount !== undefined) return { n: wholeNumber(input.amount, 0, 9999, "The amount is a whole number, 0 or more."), skip: false };
+  if (input.add !== undefined) return { n: Math.min(9999, Math.max(0, was.n + wholeNumber(input.add, -9999, 9999, "The number to add is a whole number."))), skip: false };
+  if (input.done === true || goal === 1) return { n: Math.max(was.n, goal), skip: false };
+  return { n: Math.min(9999, was.n + 1), skip: false };
+}
+
+/** The day skipped, or no longer. Part of an amount stays, so taking the skip back shows it again; a tick is replaced. */
+export function skipped(h: Habit, day: number, was: Mark, on: boolean, today: number): Mark {
+  if (!on) return { ...was, skip: false };
+  if (day < h.from) throw invalid(`${h.name} started on ${longDate(h.from, today)}, so there is nothing to skip before it.`);
+  if (h.stopped !== undefined && day >= h.stopped) throw conflict(`You stopped tracking ${h.name}. Start it again first.`);
+  return { n: was.n >= planOn(h, day).amount ? 0 : was.n, skip: true };
+}

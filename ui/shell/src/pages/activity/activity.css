@@ -8,3 +8,6 @@
 .act-top .count { color: var(--muted); }
 .act-top .bar { grid-column: 2 / -1; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: linear-gradient(var(--muted), var(--muted)) no-repeat left / var(--share) 100%, var(--hair); }
 .act-pair { display: grid; align-content: start; gap: var(--sp-4); }
+/* Two cards to a row: the third takes the next row whole, its two numbers side by side. */
+.act-sum { container-type: inline-size; }
+@container (min-width: 533px) and (max-width: 803px) { .act-pair { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; } }

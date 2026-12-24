@@ -52,41 +52,55 @@
 .bd-me small { display: block; color: var(--muted); }
 .bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
 .bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
-/* Start (plan §2): one centred column, one question, one box with its send row at the bottom, the starters, then the person's
-   own apps. Everything keeps to the box's width but the apps, which take more so their names can be read. */
+/* Start (plan §2): one centred column, one question, one box with its send row at the bottom, the starters as pictures, then the
+   person's own apps. The words keep to the box's width; the pictures and the apps take more, so they can be seen and read. */
 .bd-start { flex: 1; min-width: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: calc(var(--sp-12) * 2) var(--sp-4) var(--sp-8); box-sizing: border-box; }
+/* A window of ordinary height shows the pictures and the first of the apps without scrolling. */
+@media (max-height: 880px) { .bd-start { padding-top: var(--sp-12); } }
 @media (max-width: 720px) { .bd-start { padding-top: var(--sp-8); } }
+/* The ground behind the question: three soft washes in the kit's own hues that fade out before Your apps. They scroll with the
+   page. Liquid Glass has its own ground, and a contrast theme has none. */
+.bd-start {
+  --blue: 11%; --violet: 8%; --green: 9%;
+  background-repeat: no-repeat; background-size: 100% min(80vh, 720px);
+  background-image:
+    radial-gradient(46% 62% at 50% 0%, color-mix(in srgb, var(--progress) var(--blue), transparent), transparent),
+    radial-gradient(38% 60% at 86% 40%, color-mix(in srgb, var(--private) var(--violet), transparent), transparent),
+    radial-gradient(38% 58% at 13% 42%, color-mix(in srgb, var(--ok) var(--green), transparent), transparent);
+}
+/* The dark hues are brighter, so they need less to be as quiet. */
+:root.dark .bd-start { --blue: 8%; --violet: 7%; --green: 5%; }
+:root[data-material="liquid"] .bd-start { background-image: none; }
+@media (forced-colors: active) { .bd-start { background-image: none; } }
 /* It keeps to the top, not the middle: a starter's words make the box taller, and the page must not jump under the pointer. */
-.bd-start-col { width: 100%; max-width: 880px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); }
+.bd-start-col { width: 100%; max-width: 1120px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); }
 .bd-start-col > * { width: 100%; max-width: 640px; box-sizing: border-box; }
-.bd-start-col > .bd-apps { max-width: none; }
-.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-15); margin-bottom: var(--sp-1); text-align: center; }
-.bd-start-h { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
-.bd-start-sub { font-size: var(--fs-body); text-wrap: balance; }
-/* The box and its send row read as one field: the row sits inside the field's frame, under the text. */
-.bd-start-box { display: flex; flex-direction: column; border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--field); }
+.bd-start-col > .bd-apps { max-width: 880px; }
+.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-15); margin-bottom: var(--sp-2); text-align: center; }
+.bd-start-h { margin: 0; font-size: calc(var(--fs-head) * 1.7); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
+@media (max-width: 560px) { .bd-start-h { font-size: calc(var(--fs-head) * 1.35); } }
+.bd-start-sub { font-size: var(--fs-lead); text-wrap: balance; }
+/* The box and its send row read as one field, raised off the ground: the row sits inside the field's frame, under the text. The
+   shadow draws the edge; the border is there for focus and for contrast themes. Concentric: Make it has --r-in and sits 10px in. */
+.bd-start-box { display: flex; flex-direction: column; padding: var(--sp-05) var(--sp-15) 0; border: 1px solid transparent; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--pop-shadow); }
+:root[data-material="liquid"] .bd-start-box { box-shadow: var(--card-shadow); }
 .bd-start-box:focus-within { border-color: var(--focus-ring); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
 /* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
 .bd-start-box textarea.inp, .bd-start-box textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
-.bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
+.bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-25) var(--sp-25); }
 .bd-start-hint { flex: 1; min-width: 0; }
 /* Where the words in the box came from (Make an app from this in Canvas or Creative): one quiet line by the box, the source
    app's icon and name with the word "From", never colour alone; the way back and Dismiss beside it. It does not move (this sheet keeps to no keyframes). */
 .bd-start-origin { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
 .bd-start-origin-text { flex: 1; min-width: 0; color: var(--ink); }
-/* Starters: small cards that say what you get. They fill the box; nothing is sent. */
-.bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Starters: pictures of what you get (the cards and the fan are in ui/StarterPictures.css). They fill the box; nothing is sent. */
+.bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); container: bd-start-ideas / inline-size; }
+.bd-start-col > .bd-start-ideas { max-width: none; }
+.bd-start-ideas > :is(.bd-start-ideas-head, .bd-start-chips) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
 .bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
-.bd-start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.bd-start-cards > li { display: flex; min-width: 0; }
-.bd-start-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
-.bd-start-card:hover { background-color: var(--hover); }
-.bd-start-card:active { background-color: var(--press); }
-.bd-start-card-name { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); }
-.bd-start-card-name > svg { flex: none; color: var(--muted); }
 .bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
 /* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
@@ -223,8 +237,9 @@
 .bd-work-apps { flex: none; padding-inline: var(--sp-15) var(--sp-2); color: var(--muted); }
 .bd-work-apps:hover { color: var(--ink); }
 /* The app being made and the version on screen read as one thing. */
-.bd-work-id { display: flex; align-items: baseline; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
+.bd-work-id { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
 .bd-work-version { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
+.bd-work-id:has(.bd-work-live) .bd-work-version { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 /* The app name reads as a title until pressed; then it is a field of the same size. */
 .bd-work-h { display: flex; min-width: 0; margin: 0; font: inherit; }
@@ -402,6 +417,13 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 /* The panel is outside .bd, where --r-in has no value. */
 .bd-pub .ed-issues { border-radius: var(--r-sm); }
 .bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.bd-pub-since ul { display: grid; gap: var(--sp-05); margin: var(--sp-05) 0 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.bd-pub-older { align-self: flex-start; }
+.bd-pub-rows { display: grid; gap: var(--sp-2); max-height: 260px; margin: 0 -1px; padding: 1px; overflow-y: auto; list-style: none; }
+.bd-pub-rows li { display: flex; align-items: center; gap: var(--sp-2); }
+.bd-pub-rows li > .grow { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.bd-pub-rows b { font-weight: 600; }
+.mini-banner-body ul.bd-loss { margin: 0 0 var(--sp-1); padding: 0; list-style: none; overflow-wrap: anywhere; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn { justify-content: center; }
@@ -446,7 +468,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-narrow .bd-work-stage { order: -1; flex: 1; padding: var(--sp-2); }
 .bd-narrow .bd-work > .bd-thread { flex: none; }
 .bd-narrow[data-side="chat"] .bd-work > .bd-thread { flex: 1; }
-.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] .bd-thread-log { display: none; }
+.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] :is(.bd-thread-log, .bd-newest) { display: none; }
 .bd-narrow .bd-thread-composer { margin: var(--sp-2); }
 .bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word { display: none; }
 /* The window is about a phone's width already, so there is no other size to try. */
@@ -930,7 +952,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-about-id { display: flex; align-items: center; gap: var(--sp-3); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
-p.bd-another-from { margin: 0 0 var(--sp-3); }
+p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 .bd-another-ways { margin: 0 0 var(--sp-3); }
 /* App notes (Labs): the dialog's list of notes. */
 .bd-notes-list { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }

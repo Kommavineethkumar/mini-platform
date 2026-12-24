@@ -141,6 +141,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
+/* Renamed in place: the field takes the title's line, and the rest of the row stays. */
+.creative-app .session-editing { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-25); }
+.creative-app .session-editing .title-input { flex: 1; min-width: 0; font-size: var(--fs-title); }
 .creative-app .session-open:hover { background: var(--sel); }
 .creative-app .session-open:focus-visible, .creative-app .vote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
@@ -168,7 +171,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-guide:nth-child(3) { animation-delay: calc(var(--dur-enter) / 2); }
 .creative-app .kind-guide:nth-child(4) { animation-delay: calc(var(--dur-enter) * .75); }
 .creative-app .kind-hint { color: var(--muted); font-size: var(--fs-sm); }
-/* A row at rest: its remove button shows when the row is pointed at or holds focus. */
+/* A row at rest: its Rename and Remove buttons show when the row is pointed at or holds focus. */
 .creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
@@ -978,7 +981,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Session marks (Labs, marks.ts): a session's own glyph field, at the start of its row on the list and beside its title
    inside. Lit glyphs are the cards; the glow says where the session is in time. The words beside it say the same. */
-.creative-app .session-row.marked .session-open { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); }
+.creative-app .session-row.marked :is(.session-open, .session-editing) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); }
 .creative-app .session-mark { --mark-glow: color-mix(in srgb, var(--k) 45%, transparent); display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 40px; height: 40px; padding: var(--sp-05); border-radius: var(--r-sm); background: color-mix(in srgb, var(--k) 9%, var(--raised)); color: var(--k); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 18%, transparent); }
 .creative-app .session-mark.head { width: 32px; height: 32px; }
 .creative-app .session-mark[data-when="live"] { --mark-glow: color-mix(in srgb, var(--k) 70%, transparent); }

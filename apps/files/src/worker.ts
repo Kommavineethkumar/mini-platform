@@ -5,9 +5,11 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 import { checkpointNameShown } from "./checkpointName";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
+import { MINE_PREFIX } from "./shelf/shelf";
+import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
-export type FilesActions = {
+export type FilesActions = TidyActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -216,15 +218,25 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-async function retrack(ctx: WorkerCtx, from: string, to: string): Promise<boolean> {
-  const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
+const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
+  retrackAll(ctx, (p) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+
+/** The same for many at once: `moved` answers where a path is now. */
+async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
   try {
-    const [bookmarks, recent, rows] = await Promise.all([
+    const [bookmarks, recent, rows, shared] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
+      kv.keys(ctx, MINE_PREFIX),
     ]);
     const writes: Promise<unknown>[] = [];
+    // Which file is behind something the person shared (shelf/), noted on this device only.
+    for (const key of shared) {
+      const own = await kv.get<Record<string, { path?: unknown } | null>>(ctx, key);
+      const next = Object.fromEntries(Object.entries(own ?? {}).map(([id, file]) => [id, typeof file?.path === "string" ? { ...file, path: moved(file.path) } : file]));
+      if (own && JSON.stringify(next) !== JSON.stringify(own)) writes.push(kv.set(ctx, key, next));
+    }
     if (bookmarks?.some((p) => moved(p) !== p)) {
       writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
     }
@@ -244,6 +256,9 @@ async function retrack(ctx: WorkerCtx, from: string, to: string): Promise<boolea
 
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
 const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
+/** Two things moved to Trash in the same moment still have an order, so the last one is listed first. */
+let lastTrashed = 0;
+const trashTime = (): number => (lastTrashed = Math.max(Date.now(), lastTrashed + 1));
 const TRASH_MANAGED = "Trash is managed by Files. Open Trash to put items back or empty it.";
 const TRASH_ID = /^t_[0-9a-z-]{1,64}$/i;
 const isConflict = (error: unknown) => (error as { code?: unknown } | null)?.code === "conflict";
@@ -330,7 +345,11 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
     .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
 }
 
+const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
+
 export default defineWorker<FilesActions>({
+  ...tidy,
+
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
     if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
@@ -551,7 +570,7 @@ export default defineWorker<FilesActions>({
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     const name = leafOf(from);
     const id = `t_${crypto.randomUUID()}`;
-    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: Date.now() };
+    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: trashTime() };
     const slot = `${TRASH_DIR}/${id}`;
     // Tell git to leave Trash alone. A convenience: Trash works without it.
     try { if (!(await stat(ctx, `${TRASH_DIR}/.gitignore`)).exists) await ctx.cap("host.fs", "create", { path: hostPath(`${TRASH_DIR}/.gitignore`), content: "*\n", createDirs: true }); } catch { /* optional */ }

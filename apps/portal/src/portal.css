@@ -139,7 +139,8 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .portal-cardbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
-.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
+/* The chosen card is the neutral wash with a firmer edge: an accent ring here read as keyboard focus. */
+.portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 var(--bw) var(--hair3); }
 
 /* A section head inside Mini's shell (kitx PageHead): the shell names the section, so only the summary and actions show. */
 .portal-head.embedded { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; flex-wrap: wrap; }
@@ -427,7 +428,7 @@
 .portal-shell > nav { background: var(--side); border-right: 1px solid var(--hair) !important; }
 .portal-shell > nav .row { border-radius: var(--c-row-r, var(--r-sm)); transition: background-color var(--dur-fast) var(--ease); }
 /* The open page is a neutral wash with ink text and icon, as every selected row in Mini (docs/dev/CONVENTIONS.md, Hover and selection). */
-.portal-shell > nav .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)) !important; --accent: var(--ink); font-weight: var(--fw-semibold); box-shadow: none; } /* the kit colours the open row with --accent unless a look sets its own ink; here it is ink on the neutral wash (CONVENTIONS) */
+.portal-shell > nav .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)) !important; --accent: var(--ink); --accent-text: var(--ink); font-weight: var(--fw-semibold); box-shadow: none; } /* the kit colours the open row with --accent unless a look sets its own ink; here it is ink on the neutral wash (CONVENTIONS) */
 /* A nav count (.pt-count) keeps its width beside a long name. */
 .portal-shell > nav .row > .pt-count { flex: none; box-sizing: border-box; min-width: 20px; text-align: center; }
 /* The Admin row folds the admin pages: it reads as the heading of that group (like "Operator"), not as one more page. */
@@ -523,7 +524,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 @media (forced-colors: active) {
   .portal-page .card, .portal-stats > *, .portal-provider, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
-  .portal-cardbtn[aria-pressed="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
   .portal-meter { border: 1px solid CanvasText; }
   .portal-meter > span { forced-color-adjust: none; background: Highlight; }
@@ -697,6 +698,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
   :where(.portal-shell tr:not(:hover):not(:focus-within)) .portal-rowacts { opacity: 0; }
 }
 .portal-stacked .portal-rowacts { opacity: 1; }
+/* The last thing on a narrow member row, so every row's menu is in one column. */
+.mem-acts { margin-left: auto; align-items: center; }
 @media (prefers-reduced-motion: reduce) { .portal-rowacts { transition: none; } }
 :root[data-motion="reduced"] .portal-rowacts { transition: none; }
 
@@ -892,6 +895,9 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 
 /* Find a page: the part of a found row's name that matched the words typed. */
 .portal-find-hit { background: transparent; color: inherit; font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px; }
+/* The "/" in the search field it goes to. A finger has no such key. */
+.portal-find-key.within { position: absolute; right: var(--sp-2); top: 0; bottom: 0; display: flex; align-items: center; pointer-events: none; }
+@media (hover: none) and (pointer: coarse) { .portal-find-key { display: none; } }
 .portal-find-tip { all: unset; cursor: pointer; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .portal-find-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
 
@@ -980,3 +986,24 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, .msg-members-add, :is(.portal-page, .adm-queue-main, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.btn) { align-self: flex-start; }
 /* Buttons in running markup keep a gap between them, and between their lines when they wrap. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
+
+/* Work you gave out (sections/GaveOut.tsx): a row's words and its question sit under the task, in line with its title. */
+.pt-gave { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pt-gave h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.pt-gave-row { flex-direction: column; align-items: stretch; gap: var(--sp-05); }
+.pt-gave-row > .portal-rowbtn { flex: none; }
+.pt-gave-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pt-gave-main > .ell { font-size: var(--fs-body); }
+.pt-gave-due { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.pt-gave-due.late { color: var(--danger-ink); }
+.pt-gave-foot, .pt-gave-ask { margin-inline-start: calc(26px + var(--sp-25) + var(--sp-15)); }
+.pt-gave-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pt-gave-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-1) var(--sp-15); }
+.pt-gave-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+.pt-gave-acts .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Since you last looked (sections/SinceLooked.tsx): one line that opens to what changed. It wraps on a narrow pane. */
+.pt-since > .btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.pt-since > .btn.mini-linkbtn > svg { flex: none; }
+/* The headings of Home's two columns on one line, whether or not there is a button beside them. */
+.portal-home-columns > section > :first-child { min-height: var(--hit-sm); }

@@ -132,3 +132,46 @@ it("does not overwrite newer presets or fall back to an unguarded write", async 
   await expect(save({ presets: [], expectedPresets: original, expectedWorkspace: "local:one" }, c)).rejects.toThrow(/Update Mini/);
   expect(c.store.get("focus.presets")).toEqual(original);
 });
+
+describe("another end for a block, before a meeting", () => {
+  it("ends a running block sooner, keeps the minutes really focused, and moves its alarm", async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-03T10:17:40Z") });
+    try {
+      const c = fake(), alarms: Record<string, unknown>[] = [], cap = c.cap.bind(c);
+      c.cap = (async (id: string, op: string, args: Record<string, unknown>) => { if (id === "schedule" && op === "set") alarms.push(args); return id === "schedule" ? {} : cap(id, op, args); }) as typeof c.cap;
+      const started = await worker["focus.session.start.v1"]({ title: "Spec", minutes: 50 }, c) as { session: { startedAt: string; endsAt: string; status: string } };
+      vi.advanceTimersByTime(12 * 60_000);
+      const { startedAt, endsAt, status } = started.session;
+      const r = await worker["focus.session.extend.v1"]({ endsAt: "2026-06-03T10:55:00Z", expectedTimer: { startedAt, endsAt, status }, expectedWorkspace: "local:one" }, c) as { undo: { action: string; input: Record<string, unknown>; title: string } };
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "active", remainingSeconds: 25 * 60 + 20, session: { startedAt, endsAt: "2026-06-03T10:55:00.000Z", durationMin: 37 } });
+      expect(alarms.at(-1)).toMatchObject({ every: 26, input: { startedAt, endsAt: "2026-06-03T10:55:00.000Z" } });
+      expect(r.undo).toMatchObject({ action: "focus.session.extend.v1", title: "End “Spec” when it would have ended before", input: { endsAt } });
+      // The way back, then the same end again.
+      await worker["focus.session.extend.v1"](r.undo.input, c);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ session: { endsAt, durationMin: 50 } });
+      await worker["focus.session.extend.v1"]({ endsAt: "2026-06-03T10:55:00Z" }, c);
+      vi.advanceTimersByTime(26 * 60_000);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "idle", lastDigest: { plannedMin: 37, focusedMin: 37 } });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses a time that is no time, too near, too far, both ways at once, while paused, and for a timer that changed", async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-03T10:00:00Z") });
+    try {
+      const c = fake(), end = worker["focus.session.extend.v1"];
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z" }, c)).rejects.toThrow("No active focus block");
+      await worker["focus.session.start.v1"]({ minutes: 50 }, c);
+      await expect(end({ endsAt: "tomorrow" }, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(end({ endsAt: 12 }, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z", minutes: 5 }, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(end({ endsAt: "2026-06-03T10:00:30Z" }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T09:00:00Z" }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T13:30:00Z" }, c)).rejects.toThrow("at most 180 minutes long");
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
+      await worker["focus.session.pause.v1"]({}, c);
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z" }, c)).rejects.toThrow("Resume the block first, then choose when it ends.");
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "paused", session: { durationMin: 50 } });
+    } finally { vi.useRealTimers(); }
+  });
+});

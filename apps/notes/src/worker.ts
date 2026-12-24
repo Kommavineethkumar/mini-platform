@@ -1,17 +1,23 @@
 // Headless implementation of the Notes actions. Runs in the host's QuickJS runtime, so the agent, the CLI,
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
-import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
+import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
+import { sentKey } from "./board/send";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
+import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
+import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
+import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { backupAsk, backupPage } from "./backup";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -440,8 +446,9 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** Baton (labs): a note deleted for good takes the Agent's edits its pane was holding with it. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
+  try { await ctx.cap("storage.kv", "delete", { key: sentKey(id) }); } catch (e) { ctx.log("board record not removed", String((e as Error)?.message ?? e)); }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
 }
 
@@ -479,10 +486,40 @@ async function publishSidebar(ctx: WorkerCtx) {
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 
+/** What a meeting's notes read and write through (meeting/serve.ts): the same notes, versions and rows as every action here. */
+const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
+  read: async (ids) => new Map([...await readMany(ctx, ids.map((id) => KEY_PREFIX + id))].flatMap(([key, n]) => (isNote(n) ? [[key.slice(KEY_PREFIX.length), n]] : []))),
+  keep: async (note, nextText) => { await revs.keep(ctx, note, nextText, ctx.context.workspace, true); },
+  publish: () => publishSidebar(ctx),
+});
+
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
+/** The most ticked to-dos one answer holds. */
+const TICKED_MOST = 100;
+/** The notes looked into for them, the latest changed first. */
+const TICKED_NOTES = 60;
+/** Times an append reads a note that keeps changing before it gives up. */
+const APPEND_ATTEMPTS = 3;
 
-export default defineWorker<NotesActions>({
+/** The live notes among one window's rows. */
+const liveIn = (rows: Row[]): Note[] => rows.map((row) => row.value).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
+
+/** The plain note, changed last, whose whole first line is `title` (case and blank space aside). Trash and other kinds are not looked in. */
+async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefined> {
+  const want = foldName(title);
+  let found: Note | undefined;
+  const look = (rows: Row[]) => {
+    for (const n of liveIn(rows)) if (ofKind(n, "note") && foldedTitle(n.text) === want && (!found || n.updatedAt > found.updatedAt)) found = n;
+  };
+  const read = manyReader(ctx);
+  const keys = await indexedSearchKeys(ctx, "notes", words(title), undefined, facetOf("note"));
+  if (keys === undefined) await eachWindow(read, await opening(ctx), look);
+  else await eachWindow(read, { keys: keys.filter((key) => key.startsWith(KEY_PREFIX)), have: new Map(), whole: false }, look);
+  return found;
+}
+
+const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     // A capture (an intent with a source) keeps where it came from as a citation footer.
@@ -549,6 +586,62 @@ export default defineWorker<NotesActions>({
     });
     all.sort((a, b) => a.due.localeCompare(b.due));
     return { todos: all.slice(0, DATED_MOST), more: all.length > DATED_MOST };
+  },
+  "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
+  "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
+  /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
+  async "notes.todos.ticked.v1"(input, ctx) {
+    const since = input?.since;
+    if (typeof since !== "number" || !Number.isFinite(since) || since < 0) throw new Error('"since" must be a time in milliseconds');
+    const today = dayOf(new Date()), read = manyReader(ctx);
+    const all: TickedTodo[] = [];
+    // Only the notes that can hold one are kept while the library is read, newest first; then their versions are read.
+    const mine: Pick<Note, "id" | "text" | "updatedAt">[] = [];
+    await eachWindow(read, await opening(ctx), (rows) => {
+      for (const { value: n } of rows) if (isNote(n) && !isTrashed(n) && mayHoldTicked(n, since)) mine.push({ id: n.id, text: n.text, updatedAt: n.updatedAt });
+      mine.sort((a, b) => b.updatedAt - a.updatedAt).splice(TICKED_NOTES);
+    });
+    for (let i = 0; i < mine.length; i += MANY_BATCH) {
+      const window = mine.slice(i, i + MANY_BATCH), kept = await read(window.map((n) => REV_PREFIX + n.id));
+      for (const n of window) {
+        const list = kept.get(REV_PREFIX + n.id), found = Array.isArray(list) ? tickedSince(n, list as Revision[], since, today) : [];
+        all.push(...found);
+      }
+    }
+    return { todos: all.slice(0, TICKED_MOST), more: all.length > TICKED_MOST };
+  },
+  /** Every open to-do, or the ones in notes left alone for a while. Read as the dated ones are: the whole library, read only. */
+  async "notes.todos.open.v1"(input, ctx) {
+    const now = Date.now();
+    const ask = openAsk(input, now);
+    const all: OpenTodo[] = [];
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...openTodos(liveIn(rows), ask, dayOf(new Date(now)))); });
+    return openAnswer(all, ask.limit);
+  },
+  /**
+   * Text added to a running note (append.ts), by its id or its title. Saved by the update and create actions themselves, so
+   * an earlier version is kept, what they refuse is refused and the undo is theirs. The update names the note as it was read;
+   * when someone else saved in between, the note is read again and the text added to what it says now.
+   */
+  async "notes.append.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    const ask = appendAsk(input);
+    const guard = input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace };
+    const id = ask.title === undefined ? requireId(ask.id) : (await noteTitled(ctx, ask.title))?.id;
+    if (id === undefined) {
+      const made = await worker["notes.create.v1"]({ text: newRunningNote(ask), kind: "note", ...guard }, ctx);
+      return { id: made.id, created: true, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
+    }
+    for (let attempt = 1; ; attempt++) {
+      const cur = await kv.get(ctx, id, input.expectedWorkspace);
+      if (!cur) throw new Error(`No note with id ${id}`);
+      try {
+        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, ask), expectedUpdatedAt: cur.updatedAt, ...guard }, ctx);
+        return { id, created: false, note: saved.note, ...(saved.undo ? { undo: saved.undo } : {}) };
+      } catch (e) {
+        if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
+      }
+    }
   },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
@@ -726,6 +819,24 @@ export default defineWorker<NotesActions>({
     return exportNote(note, format);
   },
 
+  // Many notes as Markdown files, a bounded piece at a time (backup.ts), in the order of their ids, which never changes: a
+  // note edited between two calls is neither missed nor given twice. Read only; notes in Trash are left out.
+  async "notes.backup.v1"(input, ctx) {
+    const ask = backupAsk(input);
+    const from = ask.cursor === undefined ? "" : KEY_PREFIX + ask.cursor;
+    const keys = (await listKeys(ctx)).filter((key) => key > from).sort();
+    const read = manyReader(ctx);
+    const page = backupPage(ask);
+    for (let i = 0, room = true; room && i < keys.length; i += SEARCH_WINDOW) {
+      const window = keys.slice(i, i + SEARCH_WINDOW);
+      const got = await read(window);
+      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) {
+        if (n.updatedAt >= ask.since && !page.offer(n)) { room = false; break; }
+      }
+    }
+    return page.answer();
+  },
+
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
   // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".
   async "notes.import.v1"(input, ctx) {
@@ -804,3 +915,5 @@ export default defineWorker<NotesActions>({
     });
   },
 });
+
+export default worker;
