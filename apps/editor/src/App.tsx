@@ -514,6 +514,7 @@ export function App() {
       setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : (old === null ? old : null)));
       gridLink.changed();
     },
+    label: () => { const p = activeRef.current; return p ? `Contents of ${tabsRef.current.find((t) => t.path === p)?.name ?? p}` : ""; },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
