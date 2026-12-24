@@ -1,5 +1,5 @@
 // “Coming up”: what to decide, what waits to be paid, then the payments by when they come, and what is over folded away.
-import { Button, Disclosure, ListRow, useKeepFocus } from "@mini/kit";
+import { Button, Disclosure, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
 import { Fragment } from "preact";
 import { useRef } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
@@ -14,7 +14,7 @@ function Row({ bill, held, open, amounts, onOpen, onPaid }: Pick<Acts, "onOpen" 
   const facts = [<span key="when" class="bi-when" data-now={b.group === "to-pay" ? "" : undefined}>{capital(b.when)}</span>, over ? `it was ${sayAmount(m, b.amount, b.changesEachTime)} ${b.howOften}` : b.howOften, b.freeTrial && "free until then"].filter(Boolean);
   const cost = over ? `${sayAmount(m, b.perYear, b.changesEachTime)} a year` : sayAmount(m, rowAmount(b), b.estimated);
   return (
-    <li data-id={b.id}>
+    <li data-id={b.id} data-flip-key={over ? `over ${b.id}` : b.id}>
       <ListRow size="lg" wrap selected={open} title={b.name} data-col="open" aria-label={`${b.name}, ${cost}, ${b.when}, ${b.howOften}`} onClick={() => onOpen(b.id)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="bi-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
         actions={<>
@@ -30,7 +30,7 @@ function Row({ bill, held, open, amounts, onOpen, onPaid }: Pick<Acts, "onOpen" 
 function DecisionRow({ d, onOpen, onKeep, onCancel }: Pick<Acts, "onOpen" | "onKeep" | "onCancel"> & { d: Decision }) {
   const m = useMoney();
   return (
-    <li class="bi-decide" data-decide={d.id}>
+    <li class="bi-decide" data-decide={d.id} data-flip-key={`decide ${d.id}`}>
       <ListRow size="lg" wrap title={`Cancel ${d.name} ${d.until} to avoid ${sayAmount(m, d.amount, d.estimated)}`} sub={d.why} data-col="open" onClick={() => onOpen(d.id)} />
       <span class="bi-decide-acts" data-col="act">
         <Button size="sm" label={`Keep ${d.name}`} onClick={() => onKeep(d)}>Keep it</Button>
@@ -62,19 +62,22 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
   useKeepFocus(list);
   const shown = data.bills.map((b) => held.get(b.id) ?? b).sort(byWhen), now = new Map(data.bills.map((b) => [b.id, b]));
   const over = shown.filter((b) => b.group === "over"), gone = over.filter((b) => b.cancelled), amounts = shown.map(rowAmount);
+  // A bill goes to its next date, or leaves for the ones that are over: those may be folded away, so there it is another row.
+  const coming = groups(shown);
+  useListMotion(list, [...(data.decisions.length ? ["decide"] : []), ...data.decisions.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
   const row = (b: BillOut, of: readonly number[]) => <Row key={b.id} bill={now.get(b.id) ?? b} held={held.get(b.id)} open={b.id === openId} amounts={of} onOpen={on.onOpen} onPaid={on.onPaid} />;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
     <div ref={list} class="bi-groups" onKeyDown={moveRows}>
       {data.decisions.length > 0 && (
         <section aria-labelledby="bi-decide">
-          <h2 id="bi-decide" class="bi-group" data-now="">Decide soon</h2>
+          <h2 id="bi-decide" class="bi-group" data-now="" data-flip-key="decide">Decide soon</h2>
           <ul class="bi-card">{data.decisions.map((d) => <DecisionRow key={d.id} d={d} {...on} />)}</ul>
         </section>
       )}
-      {groups(shown).map((g) => (
+      {coming.map((g) => (
         <section key={g.when} aria-labelledby={`bi-${g.when}`}>
-          <h2 id={`bi-${g.when}`} class="bi-group" data-now={g.when === "to-pay" ? "" : undefined}>{g.title}</h2>
+          <h2 id={`bi-${g.when}`} data-flip-key={g.when} class="bi-group" data-now={g.when === "to-pay" ? "" : undefined}>{g.title}</h2>
           <ul class="bi-card">{g.bills.map((b) => row(b, amounts))}</ul>
         </section>
       ))}

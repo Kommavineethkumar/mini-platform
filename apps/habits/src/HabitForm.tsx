@@ -1,5 +1,5 @@
 // Add a habit, or change one: a name and how often. The amount and the start date are for those who need them.
-import { Button, BusyButton, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Radio, Segmented } from "@mini/kit";
+import { Button, BusyButton, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Radio, Segmented, useListMotion } from "@mini/kit";
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { type Every, type HabitView, NAME_MAX, UNIT_MAX } from "./core";
@@ -16,7 +16,9 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
   const [days, setDays] = useState<DayId[]>(habit?.days.length ? habit.days : ["mon", "wed", "fri"]), [times, setTimes] = useState(String(habit?.times || 3));
   const [amount, setAmount] = useState<number | null>(habit?.amount ?? 1), [unit, setUnit] = useState(habit?.unit ?? ""), [from, setFrom] = useState(habit?.from ?? today);
   const [nameError, setNameError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null), often = useRef<HTMLFieldSetElement>(null);
+  // What a choice asks for next comes in under it, and the rest of the form makes room.
+  useListMotion(often, every === "day" ? [] : [every], { selector: ".often-more" });
 
   async function submit() {
     if (busy) return;
@@ -36,7 +38,7 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void submit()}>{habit ? "Save changes" : "Add habit"}</BusyButton></>}>
       <form ref={form} class="form" onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={onKeyDown}>
         <Field label="Name" value={name} autoFocus required placeholder="Read" error={nameError || undefined} onInput={(v) => { setName([...v].slice(0, NAME_MAX).join("")); setNameError(""); }} />
-        <fieldset class="often">
+        <fieldset ref={often} class="often">
           <legend class="lbl">How often</legend>
           {EVERY.map((e) => (
             <Fragment key={e.value}>
