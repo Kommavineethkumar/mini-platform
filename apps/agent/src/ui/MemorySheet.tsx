@@ -105,6 +105,19 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
   // The edit box takes the keyboard when it opens (`autoFocus` alone does nothing in a page that already had a focus).
   useLayoutEffect(() => { if (edit !== undefined) rowRef.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [edit !== undefined]);
   const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
+  // Escape while a note is being changed leaves the change, not the whole sheet; the next Escape closes the sheet.
+  // Listens on the window, before the sheet's own Escape (as the paste form does).
+  useEffect(() => {
+    if (edit === undefined) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !rowRef.current?.contains(e.target as Node)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      cancelEdit();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [edit !== undefined]);
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
   // Opened at this note (a row from Notes' shelf): brought into view once.
@@ -596,7 +609,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   }, [leavePasteOnEscape, m.importBusy, c]);
   // Focus follows the form: the paste box when it opens, the Import button when Escape or Cancel leaves it (a tab pick keeps
   // the focus the person chose). Without this the box disappears under the cursor and the keyboard falls back to the page.
-  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place.
+  // A note forgotten, kept or declined leaves the list: the keyboard goes to the one that took its place. Undo goes once it is
+  // pressed: the keyboard goes to the open tab, above the list.
   useEffect(() => {
     const sheet = footRef.current?.closest<HTMLElement>(".mini-sheet");
     if (!sheet) return;
@@ -605,7 +619,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       const to = row ?? rows[Math.min(at, rows.length - 1)];
       return (row && to?.querySelector<HTMLElement>('[aria-label^="Edit: "]:not(:disabled)'))
         || to?.querySelector<HTMLElement>(".mem-acts button:not(:disabled), .nb-acts button:not(:disabled)") || sheet.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line" });
+    }, { rows: ".mem-item, .nb-line", only: ".mem-item, .nb-line, .mem-notice" });
   }, [m.open]);
   const formShown = !!m.importing && canImport && !m.loading && !m.readFailed;
   useEffect(() => {
