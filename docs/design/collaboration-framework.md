@@ -259,6 +259,18 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin
 - It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
 - There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
 
+### Words not sent yet
+
+What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
+projects added, and the message it answers. It is there again when they come back from another conversation, and after Mini was
+closed. In the list the conversation says "Draft: …" in place of its last words, unless somebody has written there since.
+Sending or emptying the box forgets it, also when the message goes out after its conversation was left; one that could not be
+sent stays.
+
+It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry for each conversation under the account,
+organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
+newest are kept, for thirty days.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
