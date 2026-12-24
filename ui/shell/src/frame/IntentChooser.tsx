@@ -20,7 +20,7 @@ import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { askingApp } from "../state/askWords";
 import { appById, contexts, openView, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, choiceDoing, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, needsFacts, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, usable, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, choiceDoing, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, needsFacts, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, usable, withDefault, mayAnswer, noteHanded } from "../state/intents";
 import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
@@ -93,6 +93,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
   try {
     const r = await hostFetch<Delivered>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
     if (r.ok) {
+      noteHanded(h.appId, from);
       // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
       // only), so the ledger's "Go to where it came from" leads back there; a no-op with the lab off.
       recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data, undefined, place);
@@ -120,9 +121,11 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
  * Send `intent` as app `appId`: the handlers that fit, a remembered choice, else the chooser. `only` limits it to one handler (a Lasso
  * shortcut that names one). `fromItem` is the sending pane's layout item, when known (the Living seams log), and `place` where in
  * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. `thing`: what kind of found
- * thing it is ("note", "task"), so the app used last for that kind leads. Never throws.
+ * thing it is ("note", "task"), so the app used last for that kind leads. `replyTo` limits it to one
+ * app, which must have handed `appId` something in this window (`mayAnswer`). Never throws.
  */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, thing?: string): Promise<Result> {
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, thing?: string): Promise<Result> {
+  if (replyTo !== undefined && !mayAnswer(appId, replyTo)) return fail("not_found", "No installed app handles this.", "none");
   const name = askingApp(appId);
   let handlers: IntentHandler[];
   try {
@@ -130,6 +133,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], data);
   } catch (e) { return fail("internal", explain(e)); }
   if (only) handlers = handlers.filter((h) => h.id === only);
+  if (replyTo !== undefined) handlers = handlers.filter((h) => h.appId === replyTo);
   handlers = await ready(handlers);
   if (!handlers.length) {
     toast(noAppWords(intent, data), { icon: "warn" });
@@ -140,7 +144,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     // its handler when that handler opens a view (Lasso's "Save to Notes" opens Notes' sheet): the person chose it, and the view
     // shows them everything before anything is done. One that names an action still goes through the choice.
     // And so is any send that only one of Mini's own views takes (`onlyView` says why an action still asks).
-    const direct = opensDirectly(intent, handlers) || onlyView(handlers) || (!!only && pinnedView(handlers)) ? handlers[0] : undefined;
+    const direct = opensDirectly(intent, handlers) || onlyView(handlers) || ((!!only || replyTo !== undefined) && pinnedView(handlers)) ? handlers[0] : undefined;
     if (direct) return deliver(appId, intent, data, direct, false, fromItem, place);
     const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place);
@@ -196,8 +200,8 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 }
 
 /** Handle `intent.send` from a frame. */
-export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; place?: SeamPlace }) {
-  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place));
+export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; place?: SeamPlace }) {
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo));
 }
 
 let installed = false;

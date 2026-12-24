@@ -16,10 +16,10 @@ const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", 
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
- * open another (the Terminal keeps its own tabs). The changes the Editor was asked to show are the same: a list from yesterday must
+ * open another (the Terminal keeps its own tabs). The changes and the places the Editor was asked to show are the same: a list from yesterday must
  * not open over the person's files again. One found in something saved is dropped: nobody is asking for it now.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places"]);
 /** Text sent to Schedule fills in its New event form once; coming back with a saved layout it would open that form again. */
 const SCHEDULE = "dev.mini.schedule";
 /**
