@@ -41,9 +41,11 @@ import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHe
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
+import { useToday } from "./today/useToday";
 import type { DeleteReview, LinkReview, Mode, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
 import { useShelf } from "./shelf/useShelf";
+import { useTodos } from "./todos/useTodos";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
@@ -1202,7 +1204,8 @@ export function App() {
     mini.ui.openView({ app: keptEntry.provider.appId, view: item.open.view, ...(item.open.params ? { params: item.open.params } : {}) });
   };
   const shelfOpen = !!keptEntry && !!shelf.selected;
-  const showList = !compact || (!editing && !shelfOpen);
+  const todos = useTodos(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote: back });
+  const showList = !compact || (!editing && !shelfOpen && !todos.shown);
   const showEditor = !compact || editing || shelfOpen;
   const noteChanges = showEditor && !keptEntry && !briefOpen ? readChanges() : undefined;
   const shownChanges = noteChanges && noteChanges.before === drawnOpeningRead.current ? noteChanges : undefined;
@@ -1217,6 +1220,7 @@ export function App() {
       else openingRead.current = undefined;
     }
   });
+  const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
@@ -1225,7 +1229,7 @@ export function App() {
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, todayRow: today.row,
   };
 
   return (
@@ -1251,6 +1255,7 @@ export function App() {
           ) : (
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{NoteListHead(list)}</div>
           )}
+          {!keptEntry && !inTrash && todos.row}
           {!keptEntry && <NoteListNotices {...list} />}
           <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : <NoteListItems {...list} />}</div>
           {!keptEntry && <NoteListFoot {...list} />}
@@ -1258,7 +1263,8 @@ export function App() {
       )}
 
       {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
-      {showEditor && !keptEntry && (
+      {todos.page}
+      {showEditor && !keptEntry && !todos.shown && (
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
@@ -1270,6 +1276,7 @@ export function App() {
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
+          dayStrip={today.strip}
           sharedChanges={shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
