@@ -8,9 +8,9 @@ import type { Fix } from "./keep";
 import type { Value } from "./table";
 import { editable, shown, typed, whyWords } from "./words";
 
-export function CellCard({ value, column, kind, picked, monthFirst, checking, focus, onFix, onSkip }: {
+export function CellCard({ value, column, kind, picked, monthFirst, checking, silent, focus, onFix, onSkip }: {
   value: Value | undefined; column: Column; kind: Kind; picked?: Picked; monthFirst: boolean;
-  /** Going through the cells to check. */ checking: boolean; /** Goes up when the field should have the keyboard. */ focus: number;
+  /** Going through the cells to check. */ checking: boolean; /** The file is a picture. */ silent: boolean; /** Goes up when the field should have the keyboard. */ focus: number;
   onFix: (fix: Fix) => void; onSkip: () => void;
 }) {
   const start = editable(value?.v ?? "", column, kind, monthFirst), [text, setText] = useState(start), [wrong, setWrong] = useState(""), box = useRef<HTMLDivElement>(null), from = useRef<Picked>();
@@ -18,7 +18,7 @@ export function CellCard({ value, column, kind, picked, monthFirst, checking, fo
   useEffect(() => { if (!picked) return; from.current = picked; const got = typed(picked.text, column, kind, monthFirst); setText("v" in got ? editable(got.v, column, kind, monthFirst) : picked.text); setWrong("wrong" in got ? got.wrong : ""); box.current?.querySelector("input")?.focus({ preventScroll: true }); }, [picked]);
   useLayoutEffect(() => { if (!focus) return; const el = box.current?.querySelector("input"); el?.focus({ preventScroll: true }); el?.select(); }, [focus]);
 
-  const same = text.trim() === start.trim(), asks = !value || !value.sure, why = asks || checking ? whyWords(value, column, kind) : value.by === "typed" ? "You typed this." : value.by === "checked" ? "You said this is right." : "";
+  const same = text.trim() === start.trim(), asks = !value || !value.sure, why = asks || checking ? whyWords(value, column, kind, silent) : value.by === "typed" ? "You typed this." : value.by === "checked" ? "You said this is right." : "";
   const save = (given = text) => {
     const got = typed(given, column, kind, monthFirst);
     if ("wrong" in got) { setWrong(got.wrong); return; }

@@ -41,14 +41,15 @@ export function editable(v: string, column: Column, kind: Kind, monthFirst: bool
 }
 
 /** Why a cell asks to be looked at. */
-export function whyWords(value: Value | undefined, column: Column, kind: Kind): string {
-  if (!value || (!value.v && !value.why)) return "Not found in this file. Type it if you can see it.";
+export function whyWords(value: Value | undefined, column: Column, kind: Kind, silent = false): string {
+  if (silent && !value?.v) return "Mini can't read a picture. Type what you see.";
+  if (!value || (!value.v && !value.why)) return "Not found. Type it, or press it in the file.";
   if (value.by === "agent") return "From the Agent. Check it against the marked words.";
   const why: Record<NonNullable<Fact["why"]>, string> = {
     two: `More than one ${kind === "day" ? "date" : kind === "amount" ? "amount" : "place"} here could be it.`,
     weak: column.id === "from" ? "This looks like who sent it, but nothing says so." : "Nothing beside it says that this is it.",
     order: "The day and the month can be read either way.", sum: "Several lines of tax, added up.",
-    none: "Nothing here says which amount is the total.", style: "This can be a thousand and more, or one and a bit.",
+    none: "Nothing here says which amount is the total. Press it in the file.", style: "This can be a thousand and more, or one and a bit.",
   };
   return value.why ? why[value.why] : "";
 }

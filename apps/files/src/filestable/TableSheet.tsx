@@ -133,7 +133,7 @@ export function TableSheet({ host }: { host: SheetHost }) {
     </div>
     {made && <Button kind="ghost" onClick={() => { setMade(undefined); host.undo(); }}>Undo</Button>}
     {made && <Button kind="primary" icon="grid" onClick={() => host.openTable(made)}>Open in Tables</Button>}
-    <Button kind={made || checking ? undefined : "primary"} busy={saving} disabled={busy || saving || !inTable.length || !columns.length} haspopup="menu" expanded={menu?.what === "save"} onClick={menuAt("save", 260, true)}>{made ? "Save again" : "Save as a table"}</Button>
+    <Button kind={made || column ? undefined : "primary"} busy={saving} disabled={busy || saving || !inTable.length || !columns.length} haspopup="menu" expanded={menu?.what === "save"} onClick={menuAt("save", 260, true)}>{made ? "Save again" : "Save as a table"}</Button>
   </div>}>
     <div class="ft" data-open={at ? "" : undefined}>
       <div class="ft-side">
@@ -165,7 +165,7 @@ export function TableSheet({ host }: { host: SheetHost }) {
         </div>
         <SourcePanel item={open.item} at={picked?.at ?? value?.at} onPick={column ? setPicked : undefined}>
           {open.skipped ? <p class="ft-note">{plural(open.skipped, "page")} in the middle of this file {open.skipped === 1 ? "was" : "were"} not read.</p> : null}
-          {column && <CellCard key={cellKey} value={value} column={column} kind={kindFor(column.id)} picked={picked} monthFirst={monthFirst} checking={checking} focus={focus} onFix={fix} onSkip={skip} />}
+          {column && <CellCard key={cellKey} value={value} column={column} kind={kindFor(column.id)} picked={picked} monthFirst={monthFirst} checking={checking} silent={open.state === "no-text"} focus={focus} onFix={fix} onSkip={skip} />}
         </SourcePanel>
       </aside>}
     </div>
