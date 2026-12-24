@@ -18,22 +18,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* In a narrow pane New event keeps only its plus (its words stay its name and tooltip), and Search narrows, so the
    bar fits one row rather than leaving the button alone on a second. */
 .schedule-app { container: sched-app / inline-size; }
-.schedule-app .bar-search { width: 170px; }
+/* Search gives way first: it counts as its narrowest when the bar decides what fits on the line, and then takes what is left. */
+.schedule-app .bar-search { flex: 99 1 96px; max-width: 170px; }
 /* A pill-shaped search with the "/" key that jumps to it shown at its end while it is empty. */
 .schedule-app .bar-search .inp { border-radius: var(--r-pill); padding-right: var(--sp-35); }
 .schedule-app .bar-search .kbd { pointer-events: none; }
-/* With Today in the bar there is no room for a wide search as well, and New event would fall to a line of its own. */
-@container sched-app (max-width: 1060px) { .schedule-app .bar-search { width: 112px; } }
-@container sched-app (max-width: 900px) {
+@container sched-app (max-width: 1060px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
   .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
   .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 /* Narrower still: the dates and the views come first, and Search takes the line under them with the buttons at its end, so none of
    them is ever left alone on a line of its own. An empty item of the bar's full width makes that line begin. */
-@container sched-app (max-width: 760px) {
+@container sched-app (max-width: 940px) {
   .schedule-app .bar::after { content: ""; order: 1; flex: 0 0 100%; margin-top: calc(-1 * var(--sp-15)); }
-  .schedule-app .bar-search { order: 2; flex: 1 1 0; width: auto; }
+  .schedule-app .bar-search { order: 2; flex: 1 1 0; max-width: none; }
   .schedule-app .bar > .bar-search ~ :not(.mini-seg) { order: 2; }
 }
 /* On a phone the "/" key is not there to press, and the word needs its room. */
@@ -777,7 +776,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .together-open button:hover { background: var(--ok-wash); }
 .schedule-app .together-open button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The word stays in sight at the left edge while the columns scroll under it. */
-.schedule-app .together-word { position: sticky; left: var(--gutter); display: inline-block; padding: var(--sp-05) var(--sp-15); color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.schedule-app .together-word { position: sticky; left: var(--gutter); display: inline-block; padding: var(--sp-2) var(--sp-15) 0; /* clear of a short event that ends as the open time begins */ color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .schedule-app .together-open li { outline: 1px dashed CanvasText; outline-offset: -1px; } }
 
 /* ---------------------------------------------------------------- ask which time suits (whichTime.ts) */
@@ -930,8 +929,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The ask keeps its envelope, whole, where its words would be cut in the middle of one. */
 @container sched-ev (max-width: 96px) { .schedule-app .ev:is(.sm, .md) .ev-body .ev-ask .t { display: none; } }
 .schedule-app .ev-time { flex: none; }
+/* Another app's block, or a time only asked about, has the lines of its height too. */
+@container sched-ev (max-width: 96px) { .schedule-app .ev.ov:is(.sm, .md) .ov-body .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: var(--lh-tight); } .schedule-app .ev.ov.md .ov-body .t { -webkit-line-clamp: 3; line-clamp: 3; } }
 /* Narrower than about four letters a title that wraps stands one letter over another: it is cut at the edge instead. */
-@container sched-ev (max-width: 40px) { .schedule-app .ev:is(.sm, .md) .ev-body .t { display: block; white-space: nowrap; text-overflow: clip; unicode-bidi: plaintext; } }
+@container sched-ev (max-width: 40px) { .schedule-app .ev:is(.sm, .md) .ev-body .t, .schedule-app .ev.ov:is(.sm, .md) .ov-body .t { display: block; white-space: nowrap; text-overflow: clip; unicode-bidi: plaintext; } }
 .schedule-app .month-ev .again { flex: none; display: inline-flex; }
 /* The title goes before the repeat mark; the event itself says how it repeats. */
 @container sched-app (max-width: 1060px) { .schedule-app .month-ev .again { display: none; } }
