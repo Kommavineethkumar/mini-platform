@@ -3680,6 +3680,20 @@ export const LABS: readonly Lab[] = [
     get where() { return `Terminal, More › Say what you want done…, or ${formatShortcut("Mod+Shift+I")}, and the button beside the status pill after a command fails`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSayIt" },
   },
+  {
+    id: "runtime",
+    name: "Time left, and a time to run it later",
+    sentence: "While a command runs that has run before, its status says about how much time is left. You can also put a command on your Schedule at an open time: open that event and Terminal puts the command at the prompt, in its folder. Nothing runs until you press Enter.",
+    where: "Terminal, the status in the tab bar, and More › Plan the last command…",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsRunTime" },
+  },
+  {
+    id: "notesteps",
+    name: "Work through a note's commands",
+    sentence: "Open a note that has commands in it as steps beside the terminal. Press a step to put its command at the prompt, press Enter yourself, and how it ended and how long it took shows beside it. At the end you can save the results to the note. Nothing runs until you press Enter.",
+    where: "Terminal, More › Work through a note…, and Notes, a note's More menu when it has commands",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsNoteSteps" },
+  },
   // Terminal: what a finished command left behind, and where it can go on (apps/terminal/src/runcard). A table is written by Files as a
   // new file and opened in Tables; a run goes to Notes' own sheet. Both only by a press, with values that look like secrets covered.
   {

@@ -165,6 +165,7 @@ try {
     const kept = readFileSync(join(W, name), "utf8");
     await page.getByRole("button", { name: /^Terminal/ }).first().click(); // Tables stands where Terminal was
     await frame.locator(".pane-term:visible").first().click();
+    await page.waitForTimeout(500); // the pane that comes back takes the keyboard, which would close a card opened that same moment
     await opened(o);
     await card(frame).getByRole("button", { name: "Open in Tables" }).click();
     await until("a second file", async () => files().length === 2);

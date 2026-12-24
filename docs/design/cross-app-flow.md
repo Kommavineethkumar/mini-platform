@@ -63,7 +63,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 
 | Press | What crosses | What the receiver does |
 |---|---|---|
-| Open in Tables | to Files: `files.create.v1` with `{ path, content }`, a CSV file at the top of the workspace folder named after the command and the time. It is the one action of another app Terminal may use | Files writes a new file and refuses a name that is taken, so Terminal tries "… 2.csv" next |
+| Open in Tables | to Files: `files.create.v1` with `{ path, content }`, a CSV file at the top of the workspace folder named after the command and the time. | Files writes a new file and refuses a name that is taken, so Terminal tries "… 2.csv" next |
 | | then to Tables: `{ app: "dev.mini.tables", view: "main", params: { path } }`, not `open.file`, because other apps open a CSV file too and the button names Tables | Tables opens the file |
 | Save to Notes | `{ view: "capture", params: { capture: { title, text, app: "Terminal", prefer: "page" } } }`: the command, how it ended, and its table (100 rows at most) or its last 200 lines, as Markdown | Notes shows its "Save to Notes" sheet; nothing is kept before Save there |
 
@@ -728,7 +728,7 @@ device), because its worker is told the workspace and not the person. Until it i
 "Plan the last command…" in Terminal's More (Labs, `labsRunTime`) puts a command on the person's own Schedule at an open time. It uses
 the same `about` as "Plan time" above, with Terminal's own plan as the task. The plan (command, folder, when) stays in Terminal's
 storage; the event is an Only me event. A press on the event opens Terminal, which puts the command at the prompt in its folder and
-never presses Enter. Terminal may call these four actions of Schedule and no others (its manifest lists them), only on the person's
+never presses Enter. Of Schedule's actions Terminal may call these four (its manifest lists them), only on the person's
 press. A command that looks like it holds a secret is refused before anything is asked.
 
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
@@ -739,6 +739,7 @@ press. A command that looks like it holds a secret is refused before anything is
 | the same file `rows`, `schedule.about.list.v1` | "Planned commands…" opened | `{ app, tasks }`, Terminal's own plan ids | Schedule | the commands | `run-time-app.ui.test.tsx` |
 | the same file `pressed`, `openDay` | Show on the message | view params `{ day, at }` | Schedule | as above | `run-time-app.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a command in Terminal: <title>" in the event's dialog | view params `{ task, at }`; Terminal answers a press once, and drops one older than two minutes, since params come back with a restored window | Terminal | the event's time, title and notes: the command comes from Terminal's own plan | `apps/schedule/test/about.test.ts`, `run-time-app.ui.test.tsx` |
+
 ## Schedule, Notes and Focus: time for a to-do
 
 "Fit my tasks" (Labs, `labsFitTasks`) gives the dated to-dos of a person's notes a time too. The block is an Only me event whose

@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.44.0",
+    "version": "1.45.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -325,7 +325,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.38.0",
+    "version": "1.39.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -347,7 +347,8 @@
           "portal.page.takeDown.v1",
           "files.picture.keep.v1",
           "files.picture.read.v1",
-          "teamboard.work.tasks.v1"
+          "teamboard.work.tasks.v1",
+          "terminal.steps.ready.v1"
         ]
       },
       "collab.messages": {},
@@ -495,7 +496,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.31.0",
+    "version": "0.33.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -563,8 +564,21 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "files.create.v1",
+          "notes.list.v1",
+          "notes.get.v1",
+          "notes.append.v1",
+          "notes.revisions.restore.v1",
+          "schedule.time.open.v1",
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.about.list.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [
