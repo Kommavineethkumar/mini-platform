@@ -483,3 +483,63 @@ async fn revoking_the_grant_stops_helpers_and_the_review_names_the_commands() {
     assert_eq!(r.status, 403, "no new helper without the grant: {}", r.body);
     t.host.stop().await.unwrap();
 }
+
+/// An app that brings its own server (docs/design/advanced-apps.md): `${appDir}`, `confined`, `request`,
+/// and an update that replaces the running server.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_brings_its_own_server_held_to_its_own_files() {
+    const APP: &str = "dev.test.own-server";
+    let server = |version: &str| {
+        format!(
+            r#"
+import http.server, os, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/version": out = "{version}"
+        else:
+            try: out = open(sys.argv[2]).read()
+            except PermissionError: out = "refused"
+        out = out.encode(); self.send_response(200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"#
+        )
+    };
+    let t = start().await;
+    let secret = t.dir.join("secret.txt");
+    std::fs::write(&secret, "secret").unwrap();
+    let package = |version: &str| {
+        let manifest = json!({
+            "schema": "mini.app/v1", "id": APP, "name": "Own server", "version": version,
+            "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg", "entry": {"ui": "ui/index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "host.service", "commands": ["python3"], "confined": true, "reason": "Run its server"}]
+        });
+        let out = t.dir.join(format!("own-{version}.minipkg"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+        for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()), ("server/app.py", server(version))] {
+            zip.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(c.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        out
+    };
+    for version in ["1.0.0", "1.1.0"] {
+        let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": package(version) }, "scope": { "kind": "user" } })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        if r.body["status"] == "review" {
+            let said = r.body["review"]["capabilities"][0]["label"].as_str().unwrap_or_default().to_string();
+            assert!(said.contains("cannot reach the internet"), "{said}");
+            let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+        // The first version's server still runs when the second is installed: `start` must replace it.
+        let tok = t.app_token(APP).await;
+        let r = t.svc(&tok, "start", json!({ "id": "s", "command": "python3", "args": ["${appDir}/server/app.py", "${port}", secret] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let r = t.svc(&tok, "request", json!({ "id": "s", "path": "/version" })).await;
+        assert_eq!(r.body["body"], *version, "the new version answers, not the one that was running: {}", r.body);
+        let r = t.svc(&tok, "request", json!({ "id": "s", "path": "/secret" })).await;
+        assert_eq!(r.body["body"], "refused", "{}", r.body);
+    }
+}

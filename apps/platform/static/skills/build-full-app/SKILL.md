@@ -10,5 +10,5 @@ Work as you would in any code project: read, write, run, read the errors, fix, r
 3. Write whole files with the Files tools. Put the rules and the data in the server, keep the screen thin, and keep `src/mini.js`, `src/mini.d.ts` and `build.mjs` as they are.
 4. Write tests for what must not go wrong: importing, counts, totals, a wrong value. Run them with `platform.project.run.v1`, then the type check and the build. Fix what fails and run again.
 5. Offer the app's useful work as actions in `manifest.json` and `src/worker.js`, so the agent can use the app too.
-6. `mini app check dist` until it is ok, then `mini app pack dist --out <name>.minipkg`.
+6. `mini app check dist` until it is ok, then `mini app pack dist --out <name>-<version>.minipkg`.
 7. Tell the person where the file is, which permissions it asks for, and what you tested. Adding it to Mini is their decision: they open the file in Mini and read the review.

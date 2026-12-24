@@ -17,6 +17,6 @@ A Mini app in three parts:
 
 1. `npm install` (once)
 2. `npm test`, `npm run typecheck`, `npm run build`
-3. `mini app check dist`, then `mini app pack dist --out __NAME__.minipkg`
+3. `mini app check dist`, then `mini app pack dist --out __NAME__-0.1.0.minipkg`
 
-Open the `.minipkg` in Mini to add the app.
+Open the `.minipkg` in Mini to add the app. For an update, raise `version` in `manifest.json` and pack into a new file: an old one is never replaced. The data stays, so a new version must open a database made by the one before it.

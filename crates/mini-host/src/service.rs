@@ -80,6 +80,8 @@ struct Svc {
     path: PathBuf,
     args: Vec<String>,
     port: Option<u16>,
+    /// The package folder it runs from (`${appDir}`, or a confined helper): an update has another.
+    own_dir: Option<PathBuf>,
     pid: Option<u32>,
     started_at: i64,
     log: Mutex<VecDeque<u8>>,
@@ -642,6 +644,10 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         return Err(MiniError::forbidden(format!("`{command}` is not one of the services this app may run")));
     }
     if let Some(s) = svcs.get(app_id, &id) {
+        // The app was updated while its helper ran: the new version's screen must not talk to the old version's server.
+        if s.running() && s.own_dir.is_some() && s.own_dir != Some(app_dir(svcs, app_id, ctx)?) {
+            stop_svc(&s, false).await;
+        }
         if s.running() {
             let stats = svcs.stats_for(std::slice::from_ref(&s)).await;
             let mut v = s.view(&stats);
@@ -708,7 +714,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
 
     let mut cmd = if confined {
         let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
-        let limits = mini_caps::confine::Confine { read: own_dir.into_iter().collect(), write: vec![data], port, network: false };
+        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().collect(), write: vec![data], port, network: false };
         mini_caps::confine::command(&path, &limits)?
     } else {
         tokio::process::Command::new(&path)
@@ -759,6 +765,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         path: path.clone(),
         args: argv,
         port,
+        own_dir: own_dir.clone(),
         pid,
         started_at: now_ms(),
         log: Mutex::new(VecDeque::new()),
@@ -1406,7 +1413,7 @@ mod tests {
         let pid_file = dir.path().join("grandchild.pid");
         let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let started = runtime.block_on(start(&svcs, "dev.test", &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]})));
+        let started = runtime.block_on(start(&svcs, "dev.test", &Default::default(), &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]})));
         assert!(started.is_ok(), "{started:?}");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let grandchild = loop {
@@ -1456,7 +1463,7 @@ mod tests {
         let allow = json!({ "commands": ["sh"] });
         runtime.block_on(async {
             for id in ["a", "b"] {
-                let r = start(&svcs, "dev.test", &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] })).await;
+                let r = start(&svcs, "dev.test", &Default::default(), &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] })).await;
                 assert!(r.as_ref().is_ok_and(|v| v["service"]["stats"]["processes"].as_u64() >= Some(1)), "{r:?}");
             }
             assert_eq!(svcs.samples.load(Ordering::Relaxed), 2, "each new helper is sampled once at start");
@@ -1509,7 +1516,7 @@ mod tests {
             })
             .unwrap();
         let args = json!({"id": "g", "command": "sh", "args": ["-c", "sleep 30"]});
-        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args).await.unwrap();
+        start(&host.services, &app.id, &Default::default(), &json!({"commands": ["sh"]}), &args).await.unwrap();
 
         host.services.reconcile(&state).await;
         assert_eq!(host.services.running_count(), 1, "an enabled, allowed app keeps its helper");
