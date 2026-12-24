@@ -34,7 +34,6 @@ export interface TextListOutput { text: string; count: number; shown: number }
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAY = 86_400_000;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // ---------------------------------------------------------------- reading what was given

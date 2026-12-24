@@ -10,7 +10,7 @@ import type { ActionInfo } from "./api";
 type Extras = Pick<RecipeStep, "each" | "when">;
 const ONCE = "once", ALWAYS = "always", OTHER = "other";
 const IS: { value: WhenIs; label: string }[] = [
-  { value: "some", label: "Has something in it" }, { value: "none", label: "Is empty" }, { value: "above", label: "Is more than" }, { value: "below", label: "Is less than" },
+  { value: "some", label: "Has something" }, { value: "none", label: "Is empty" }, { value: "above", label: "Is more than" }, { value: "below", label: "Is less than" },
 ];
 
 export function StepMore({ n, steps, inputs, actions, bot, onChange }: {
@@ -58,7 +58,7 @@ export function StepMore({ n, steps, inputs, actions, bot, onChange }: {
           options={[{ value: ALWAYS, label: "Always do it" }, ...looks, { value: OTHER, label: "Something else…" }]} />
         {otherLook && <>
           <Field label="What to look at" value={look.value} mono placeholder={inputs[0] ? `{{${inputs[0].name}}}` : "{{steps.0.output.count}}"} hint="An input, or something a step before this one finds." onInput={(value) => setLook({ value })} />
-          <div class="rc-two">
+          <div class={look.is === "above" || look.is === "below" ? "rc-two" : undefined}>
             <Select<WhenIs> label="Do it if this" value={look.is} options={IS} onChange={(is) => onChange({ when: { value: look.value, is, ...(is === "above" || is === "below" ? { than: look.than ?? 0 } : {}) } })} />
             {(look.is === "above" || look.is === "below") && <Field label="Number" type="number" value={look.than === undefined ? "" : String(look.than)} onInput={(v) => setLook({ than: v.trim() === "" ? undefined : Number(v) })} />}
           </div>

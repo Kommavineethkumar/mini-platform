@@ -604,7 +604,7 @@ function asText(v: unknown): string {
   if (typeof v === "string") return v;
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v.join("\n");
-  return JSON.stringify(v);
+  return JSON.stringify(v) ?? "";
 }
 
 /** `{{name}}`, `{{inputs.name}}`, `{{steps.0.output.text}}`, `{{today}}` … Unknown names render empty. */

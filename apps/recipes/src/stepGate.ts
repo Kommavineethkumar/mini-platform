@@ -17,8 +17,8 @@ export interface StepsSoFar {
 export type Gate =
   /** It runs. `list`: what it goes through. `found`: why its condition holds. `waits`: the step (1-based) that decides it, not known yet. */
   | { does: "run"; list?: unknown; found?: string; waits?: number }
-  /** Nothing to do. `empty`: it had a list to go through, with nothing in it. */
-  | { does: "nothing"; why: string; empty: boolean }
+  /** Nothing to do. `empty`: it had a list to go through, with nothing in it. `after`: a step (1-based) it needs had nothing to do either. */
+  | { does: "nothing"; why: string; empty: boolean; after?: number }
   /** What it goes through or looks at comes from this step (1-based), which was skipped. */
   | { does: "skip"; needs: number };
 
@@ -32,7 +32,7 @@ export function gateStep(step: Pick<RecipeStep, "each" | "when" | "input">, vars
   const { each, when } = step;
   const looks = [each, when?.value];
   const gone = needOf([...looks, step.input], s.quiet);
-  if (gone !== undefined) return { does: "nothing", why: notNeeded(gone), empty: false };
+  if (gone !== undefined) return { does: "nothing", why: notNeeded(gone), empty: false, after: gone };
   if (!each && !when) return { does: "run" };
   const unrun = needOf(looks, s.unrun);
   if (unrun !== undefined) return { does: "skip", needs: unrun };

@@ -171,6 +171,8 @@ describe("only if there is something to do", () => {
     expect(out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
     expect(out.steps.slice(1)).toMatchObject([{ status: "skipped", quiet: true, error: "step 1 found nothing" }, { status: "skipped", quiet: true, error: "step 2 was not needed" }]);
     expect(runFailed(out)).toBe(false);
+    const last = await run(recipe([LIST, { ...MAKE, action: "recipes.text.list.v1", input: { items: EACH } }, { action: "notes.create.v1", input: { text: "{{steps.1.output.text}}" } }]), backup(0));
+    expect(last.out.summary).toBe("Nothing to do: step 1 found nothing");
     expect(kept().steps[1]?.quiet).toBe(true);
   });
   it("runs it when there is, asks nothing when there is not, and goes on with the steps that stand alone", async () => {

@@ -860,6 +860,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   const quiet = new Set<number>(); // left out because there was nothing to do (stepEach.ts)
   /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
   let idle: string | undefined, changed = false;
+  const reasons = new Map<number, string>();
   const passOver = (index: number, r: StepResult) => {
     steps.push({ ...r, status: "error", passedOver: true, note: failNote({ tries: 1, carried: true }) });
     passed.add(index);
@@ -909,7 +910,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
     if (gate.does === "nothing") {
       steps.push({ ...base, status: "skipped", quiet: true, error: gate.why, ms: 0 });
-      if (side !== "none") idle ??= gate.why;
+      // For the run's own line, the first reason is what there is to know: "step 1 found nothing", not "step 2 was not needed".
+      const root = (gate.after !== undefined && reasons.get(gate.after - 1)) || gate.why;
+      reasons.set(index, root);
+      if (side !== "none") idle ??= root;
       // An empty list was gone through, with nothing done: a later step can say so. Any other has no result.
       if (gate.empty) done.push({ output: { count: 0, done: 0, items: [] } satisfies EachOutput });
       else { quiet.add(index); done.push({ error: "skipped" }); }
