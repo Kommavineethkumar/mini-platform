@@ -19,14 +19,27 @@ export interface BringPreviewProps {
   one?: string;
 }
 
+/** An amount or a count as a file writes it: "12.50", "€ 1,200", "15 %". A date or a phone number is not one. */
+const FIGURE = /^[+\-−]?\s*\p{Sc}?\s*\d[\d.,'\s]*\s*(?:\p{Sc}|%)?$/u;
+/** Columns after the first whose every filled cell is a figure: they end in line, so 9 and 1,200 can be told apart at a glance. */
+function figureColumns(sample: readonly (readonly string[])[]): Set<number> {
+  const out = new Set<number>();
+  for (let n = 1; n < Math.max(0, ...sample.map((r) => r.length)); n++) {
+    const cells = sample.map((r) => (r[n] ?? "").trim()).filter(Boolean);
+    if (cells.length && cells.every((c) => FIGURE.test(c))) out.add(n);
+  }
+  return out;
+}
+
 export function BringPreview({ message, head, sample = [], notes = [], left = [], one = "row" }: BringPreviewProps) {
+  const figures = figureColumns(sample);
   return (
     <div class="bring-found">
       <p role="status"><b>{message}</b></p>
       {sample.length > 0 && (
         <table class="bring-sample">
-          {head && <thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>}
-          <tbody>{sample.map((r, i) => <tr key={`${i}`}>{r.map((c, n) => <td key={`${n}`} dir="auto">{c}</td>)}</tr>)}</tbody>
+          {head && <thead><tr>{head.map((h, n) => <th key={h} scope="col" data-cut-tip="" class={figures.has(n) ? "n" : undefined}>{h}</th>)}</tr></thead>}
+          <tbody>{sample.map((r, i) => <tr key={`${i}`}>{r.map((c, n) => <td key={`${n}`} dir="auto" data-cut-tip="" class={figures.has(n) ? "n" : undefined}>{c}</td>)}</tr>)}</tbody>
         </table>
       )}
       {notes.filter(Boolean).map((n) => <p key={n}>{n}</p>)}

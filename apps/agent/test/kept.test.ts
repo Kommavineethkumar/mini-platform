@@ -31,7 +31,7 @@ function note(id: string, text: string, o: Partial<MemoryItem> = {}): MemoryItem
 
 const SKILLS = [
   { id: "profile:triage", name: "triage", description: "Sort the inbox\nby urgency", source: "profile" },
-  { id: "app:dev.mini.files:tidy", name: "tidy", description: "Tidy a folder", source: "app:dev.mini.files" },
+  { id: "app:dev.mini.files:tidy", name: "tidy", description: "Tidy a folder", source: "app:dev.mini.files", bundled: true },
   { id: "team:acme:release", name: "release", description: "Cut a release the Acme way", source: "team:acme", scope: "org", version: 3 },
   { id: "team:acme:project:p9:triage", name: "triage", description: "A shadowed copy", source: "team:acme", shadowed: true },
 ];
@@ -41,6 +41,8 @@ interface Call { cap: string; op: string; args: unknown }
 /** A worker ctx on plain maps, recording every capability call. */
 function ctxOf(o: { actor?: unknown; task?: string; kv?: Map<string, unknown>; person?: Map<string, unknown>; context?: Record<string, unknown>; settings?: Record<string, unknown>; skills?: unknown[]; skillsFail?: boolean } = {}) {
   const kv = o.kv ?? new Map<string, unknown>();
+  // The person has read the team's skill, so it is in use (core/skillChoices.ts).
+  if (!kv.has("skill-choices")) kv.set("skill-choices", { v: 1, off: [], read: { "team:acme:release": "v3" } });
   const calls: Call[] = [];
   const ctx = {
     actor: "actor" in o ? o.actor : NOTES,
@@ -311,8 +313,8 @@ describe("who gets memory", () => {
       // the item action (1.1): a memory note is no row for them, the same answer as an id that never existed
       for (const id of LISTED) expect(await detail({ source: "memory", id }, ctx)).toEqual({ item: null });
       expect((await detail({ source: "skills", id: "profile:triage" }, ctx)).item?.title).toBe("triage");
-      // memory's storage is not even read for them
-      expect(calls.filter((c) => c.cap.startsWith("storage."))).toEqual([]);
+      // memory's storage is not even read for them: only which skills the person has in use
+      expect(calls.filter((c) => c.cap.startsWith("storage.") && (c.args as { key?: string }).key !== "skill-choices")).toEqual([]);
     });
   }
 
@@ -400,8 +402,8 @@ describe("read-only", () => {
       s.kv.set("memory.md", "- an old note");
       return s;
     })();
-    const before = JSON.stringify([...kv.entries()]) + JSON.stringify([...person.entries()]);
     const { ctx, calls } = ctxOf({ kv, person, context: { workspace: "w1", project: "p1" } });
+    const before = JSON.stringify([...kv.entries()]) + JSON.stringify([...person.entries()]);
     await list({}, ctx);
     await list({ query: "orion", source: "memory", limit: 1 }, ctx);
     await about({ subject: { kind: "chat", chatId: "c1" } }, ctx);

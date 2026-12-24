@@ -66,8 +66,8 @@ export const ranAgain = (facts: EventFacts): string => `You ran it again on ${th
 
 // ---------------------------------------------------------------- not started, on purpose
 
-/** Why something that fits did not start it: it came too soon after the last or while that one was going, Mini had paused it, or it waits for something else. */
-export type MissedWhy = "soon" | "busy" | "paused" | "changed";
+/** Why something that fits did not start it: it came too soon after the last or while that one was going, Mini had paused it, it waits for something else, or a run of its own had just made it happen (pageChange.ts). */
+export type MissedWhy = "soon" | "busy" | "paused" | "changed" | "own";
 export interface Missed { why: MissedWhy; count: number }
 
 /** Lines of one kind this close are one line with a count, whatever ran between them. */
@@ -80,6 +80,7 @@ export function missedWords({ why, count }: Missed, thing: string | undefined, r
   const because = why === "soon" ? `${many ? "each" : "it"} came less than ${seconds(r.cooldownSec ?? 30)} after the start before it`
     : why === "busy" ? "it was still busy with the one before"
     : why === "changed" ? "it no longer waits for this"
+    : why === "own" ? `its own run had just done something on ${many ? "that page each time" : "that page"}`
       : r.pausedReason === FLOOD_REASON ? `it had started ${FLOOD_STARTS} times in 10 minutes, so Mini paused it` : "Mini had paused it";
   return `Not started ${many ? `${count.toLocaleString("en-US")} times` : thing ? `for ${thing}` : "again"}: ${because}.`;
 }
