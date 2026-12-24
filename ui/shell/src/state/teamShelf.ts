@@ -15,7 +15,7 @@ import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
-import { onShowIn, sharedViews, type SharedView } from "./sharedItems";
+import { itemDid, sharedViews, type SharedView, onShowIn } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
 import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
@@ -198,6 +198,7 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
       return { set: [{ id, app: v.appId, view: v.viewId, key: v.key, title: v.title, by, at, pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
   } catch (e) { refused("Not kept.", e); return false; }
+  if (!there) itemDid(v, "put it on the team shelf");
   toast(there ? "It is on the team shelf already" : `${v.title} is on the team shelf`, shelfSheet.peek() ? {} : { action: "Show shelf", onAction: () => openShelf(v.scope) });
   return true;
 }

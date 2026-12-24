@@ -64,6 +64,16 @@ export const isHandoverNote = (body: string): boolean => GAVE.test(body.split("\
 export const finishedNote = (c: HandoverComment): string | undefined => !c.from && FINISHED.test(c.body) ? rest(c.body) : undefined;
 
 /**
+ * What came of a task somebody handed over: its holder has it, gave it back (with why), or finished it (with what was done).
+ * Read from the text alone, for a list that has no author to check; undefined unless it names `giver`.
+ */
+export function outcomeNote(body: string, giver: string): { came: "taken" | "returned" | "finished"; note: string } | undefined {
+  const came = TOOK.test(body) ? "taken" : BACK.test(body) ? "returned" : FINISHED.test(body) ? "finished" : undefined;
+  const first = body.split("\n")[0];
+  return came && (first.includes(mention(giver)) || first.includes(mention(`user:${giver}`))) ? { came, note: rest(body) } : undefined;
+}
+
+/**
  * Where the newest hand-over stands, for the person who holds the task now. Without a written hand-over (the task was only
  * assigned), `taken` still says that its holder answered "I have this".
  */

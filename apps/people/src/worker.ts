@@ -7,6 +7,7 @@
 //                     links are found from the keys alone, and the contacts are read without them
 //   notsame           pair keys of cards the person said are two people
 //   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
+//   photo/<id>, loose/<id>   photos, beside the cards (photoStore.ts). A card holds the id of its own
 //   change/<id>       one change: its words, the `updatedAt` each contact got, and what was there before
 //   before/<id>/<n>   what was there before, when it is too much for one value
 //
@@ -23,23 +24,19 @@ import { cleanName, cleanRelated, cleanWord, connect, endsOf, isLinkId, type Lin
 import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
 import { findScreen } from "./launcherScreen";
+import { freePhotos, holdPhotos, keepPhotos, looseIds, photosOff, readPhotos, withPhotos } from "./photoStore";
+import { BEFORE, erase, keysOf, pool, read, readMany, write } from "./store";
 import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related } from "./types";
 
 /** The contract as a plain object type: an interface has no index signature, which `defineWorker` asks for. */
 type Actions = { [K in keyof PeopleActions]: PeopleActions[K] };
 
-const STORE = "storage.person";
 const PERSON = "p/";
 const LINK = "link/";
 const NOTSAME = "notsame";
 const ME = "me";
 const CHANGE = "change/";
-const BEFORE = "before/";
 
-/** Keys the host takes in one `getMany`. */
-const MANY_KEYS = 500;
-/** Calls to the host in flight. */
-const IN_FLIGHT = 16;
 /** Characters of JSON in one stored value: at most three bytes each, so it stays under the host's 1 MB. */
 const VALUE_CHARS = 300_000;
 const PAIRS_MAX = 10_000;
@@ -53,53 +50,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const random = () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32;
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
-// ---------------------------------------------------------------- the store
-
-/** Run `fn` over `items` with a few in flight. The first failure stops new work, and is thrown once what had started is over. */
-async function pool<T>(items: readonly T[], fn: (item: T) => Promise<void>): Promise<void> {
-  const waiting = items[Symbol.iterator]();
-  const errors: unknown[] = [];
-  await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, items.length) }, async () => {
-    // Taken one at a time: no `return` is called on the shared iterator, as a `for of` over it would.
-    for (let item = waiting.next(); !item.done; item = waiting.next()) {
-      try { await fn(item.value); } catch (e) { errors.push(e); }
-      if (errors.length) return;
-    }
-  }));
-  if (errors.length) throw errors[0];
-}
-
-const keysOf = async (ctx: WorkerCtx, prefix: string): Promise<string[]> => (await ctx.cap<{ keys: string[] }>(STORE, "list", { prefix })).keys;
-
-const read = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>(STORE, "get", { key })).value ?? null;
-
-/**
- * Everything People keeps the person typed, imported or pressed for themselves, in the window in front of them: no agent can
- * reach these writes (`callerOf`) and nothing is taken from a workspace's own data. That is what `aboutMe` says to the host
- * (personscope.rs, D19): without it a contact could not be saved while an organisation's workspace is open.
- */
-const write = (ctx: WorkerCtx, key: string, value: unknown): Promise<unknown> => ctx.cap(STORE, "set", { key, value, aboutMe: true });
-const erase = (ctx: WorkerCtx, key: string): Promise<unknown> => ctx.cap(STORE, "delete", { key });
-
-/** The host lacks the operation (an older Mini): the only failure a read goes on from. */
-const unsupported = (e: unknown) => /has no operation|unknown op/i.test(String((e as Error)?.message ?? e));
-
-/** The stored values of `keys`, many at once; one by one on a Mini whose person storage cannot. A key that is gone is left out. */
-async function readMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<string, unknown>> {
-  const found = new Map<string, unknown>();
-  let many = true;
-  for (let i = 0; many && i < keys.length; i += MANY_KEYS) {
-    try {
-      const { values } = await ctx.cap<{ values: Record<string, unknown> }>(STORE, "getMany", { keys: keys.slice(i, i + MANY_KEYS) });
-      for (const [k, v] of Object.entries(values)) if (v !== null) found.set(k, v);
-    } catch (e) {
-      if (!unsupported(e)) throw e;
-      many = false;
-    }
-  }
-  if (!many) await pool(keys, async (k) => { const v = await read(ctx, k); if (v !== null) found.set(k, v); });
-  return found;
-}
+// ---------------------------------------------------------------- the store (store.ts), as cards and links
 
 const isContact = (v: unknown, id: string): v is Contact =>
   isRecord(v) && v.id === id && typeof v.name === "string" && typeof v.updatedAt === "number"
@@ -225,8 +176,10 @@ async function commit(ctx: WorkerCtx, at: number, label: string, cards: Step[], 
     change, before: parts.length > 1 ? [] : before, ...(parts.length > 1 ? { parts: parts.length } : {}),
     after: steps.map((s) => ({ id: s.id, updatedAt: s.next?.updatedAt ?? null })), ...(loose.length ? { notsame: loose } : {}), ...(me ? { me } : {}),
   };
+  const photos = photosOff(cards);
   const started: (Step | LinkStep)[] = [];
   try {
+    if (photos.length) await holdPhotos(ctx, change.id, photos);
     if (kept.parts) for (const [n, part] of parts.entries()) await write(ctx, `${BEFORE}${change.id}/${n}`, part);
     await write(ctx, CHANGE + change.id, kept);
     await pool(steps, async (s) => { started.push(s); await put(ctx, s.id, s.next); });
@@ -246,7 +199,9 @@ async function commit(ctx: WorkerCtx, at: number, label: string, cards: Step[], 
     if (loose.length) await write(ctx, NOTSAME, pairs.filter((p) => !loose.includes(p)));
     const live = new Set(await liveChanges(ctx, at));
     const heads = new Set((await keysOf(ctx, CHANGE)).map((k) => k.slice(CHANGE.length)));
-    await dropChanges(ctx, (id) => !live.has(id) && (heads.has(id) || !(madeAt(id) > at - ORPHAN_MS)));
+    const old = (id: string) => !live.has(id) && (heads.has(id) || !(madeAt(id) > at - ORPHAN_MS));
+    await freePhotos(ctx, old, [], () => everyone(ctx));
+    await dropChanges(ctx, old);
   } catch (e) { ctx.log("old changes were not cleared", String((e as Error)?.message ?? e)); }
   return change;
 }
@@ -344,6 +299,7 @@ async function undo(ctx: WorkerCtx, id: unknown): Promise<{ undone: number; kept
       // The mark goes back with its card, unless the person has marked another since. What they ticked last stays.
       if (kept.me && (mine?.id ?? null) === kept.me.to) await write(ctx, ME, { ...kept.me.was, ...(mine?.show ? { show: mine.show } : {}) });
       else if (mine && !(await contactsOf(ctx, [mine.id])).size) await erase(ctx, ME);
+      await freePhotos(ctx, (c) => c === kept.change.id, photosOff(steps), () => everyone(ctx));
       await dropChanges(ctx, (c) => c === kept.change.id);
     } catch (e) { ctx.log("the undone change was not cleared", String((e as Error)?.message ?? e)); }
   }
@@ -433,6 +389,9 @@ const listOf = (v: unknown, name: string): unknown[] => {
 
 // ---------------------------------------------------------------- the actions
 
+/** A card's photo, as a part of the next one. It never comes from what a view sends as the card. */
+const photoOf = ({ photo }: Pick<Contact, "photo">): Pick<Contact, "photo"> => (photo ? { photo } : {});
+
 const NOT_SAVED = "Mini could not save this, so nothing was changed.";
 
 const actions: WorkerActions<Actions> = {
@@ -455,7 +414,7 @@ const actions: WorkerActions<Actions> = {
     }
     const at = timeAfter(old);
     const from = draft.from ?? old.from;
-    const contact: Contact = { ...draft, ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
+    const contact: Contact = { ...draft, ...photoOf(old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
     return { contact, change: await commit(ctx, at, `Changed ${nameOf(contact)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED) };
   },
 
@@ -496,12 +455,36 @@ const actions: WorkerActions<Actions> = {
     return { changed: steps.length, same, full, change: await commit(ctx, Date.now(), label, steps, NOT_SAVED) };
   },
 
+  "people.photos.v1": async (input, ctx) => ({ photos: await readPhotos(ctx, input?.ids) }),
+
+  async "people.photos.keep.v1"(input, ctx) {
+    try { return { ids: await keepPhotos(ctx, input?.photos) }; }
+    catch (e) { throw (e as { code?: unknown }).code === "invalid_input" ? e : failed("Mini could not keep the photos, so nothing was changed.", e, "nothing_kept"); }
+  },
+
+  async "people.photo.set.v1"(input, ctx) {
+    const old = await contactOf(ctx, input?.id);
+    const { photo: was, ...rest } = old;
+    if (input.photo === undefined) throw problem("invalid_input", "Choose a photo first.");
+    const step = (photo?: string) => ({ ...rest, ...(photo ? { photo } : {}), updatedAt: timeAfter(old) });
+    if (input.photo === null) {
+      if (!was) return { contact: old, change: null };
+      const contact = step();
+      return { contact, change: await commit(ctx, Date.now(), `Took the photo off ${nameOf(old)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED) };
+    }
+    const { ids } = await actions["people.photos.keep.v1"]({ photos: [input.photo] }, ctx);
+    const contact = step(ids[0]);
+    const label = was ? `Changed the photo of ${nameOf(old)}` : `Added a photo of ${nameOf(old)}`;
+    return { contact, change: await withPhotos(ctx, ids, () => commit(ctx, Date.now(), label, [{ id: old.id, before: old, next: contact }], NOT_SAVED)) };
+  },
+
   async "people.import.v1"(input, ctx) {
     const add = listOf(input?.add, "add");
     const fill = listOf(input?.fill, "fill");
     const file = oneLine(typeof input.fileName === "string" ? input.fileName : "", 120) || "a file";
     if (!add.length && !fill.length) throw problem("invalid_input", "There is nothing new to keep in this file.");
     const taken = await room(ctx, add.length);
+    const photoIn = await looseIds(ctx, [...add, ...fill]);
     const at = Date.now();
     const related = new Map<string, Related[]>();
     const named = (id: string, value: unknown, which: string) => {
@@ -512,7 +495,7 @@ const actions: WorkerActions<Actions> = {
       const draft = cleaned(value, `Card ${i + 1} of the file: `);
       const id = freshId(taken);
       named(id, value, `Card ${i + 1} of the file: `);
-      return { id, before: null, next: { ...draft, from: draft.from?.kind === "file" ? draft.from : { kind: "file", name: file }, id, createdAt: at, updatedAt: at } };
+      return { id, before: null, next: { ...draft, ...photoOf({ photo: photoIn(value) }), from: draft.from?.kind === "file" ? draft.from : { kind: "file", name: file }, id, createdAt: at, updatedAt: at } };
     });
     const ids = fill.map((c) => (isRecord(c) && isId(c.id) ? c.id : ""));
     if (new Set(ids).size < ids.length) throw problem("invalid_input", "The same contact is in the list twice.");
@@ -526,10 +509,13 @@ const actions: WorkerActions<Actions> = {
       const draft = cleaned(value, `${nameOf(old)}: `);
       named(old.id, value, `${nameOf(old)}: `);
       const from = draft.from ?? old.from;
-      steps.push({ id: old.id, before: old, next: { ...draft, ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: timeAfter(old) } });
+      // The photo that is on the card stays: a file adds one only where there is none.
+      steps.push({ id: old.id, before: old, next: { ...draft, ...photoOf(old.photo ? old : { photo: photoIn(value) }), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: timeAfter(old) } });
     }
     const label = `${add.length ? "Imported" : "Updated"} ${people(steps.length)} from ${file}`;
-    return { added: add.length, filled: fill.length, change: await commit(ctx, at, label, steps, "Mini could not import this, so nothing was kept.", await linksOfImport(ctx, at, steps, related)) };
+    const photos = steps.flatMap((s) => (s.next?.photo && !s.before?.photo ? [s.next.photo] : []));
+    const change = await withPhotos(ctx, photos, async () => commit(ctx, at, label, steps, "Mini could not import this, so nothing was kept.", await linksOfImport(ctx, at, steps, related)));
+    return { added: add.length, filled: fill.length, change };
   },
 
   async "people.merge.v1"(input, ctx) {
@@ -538,7 +524,7 @@ const actions: WorkerActions<Actions> = {
     const draft = cleaned(input.result);
     const at = timeAfter(keep, drop);
     const from = draft.from ?? keep.from;
-    const contact: Contact = { ...draft, ...(from ? { from } : {}), id: keep.id, createdAt: keep.createdAt, updatedAt: at };
+    const contact: Contact = { ...draft, ...photoOf(keep.photo ? keep : drop), ...(from ? { from } : {}), id: keep.id, createdAt: keep.createdAt, updatedAt: at };
     const old = await linksWith(ctx, [keep.id, drop.id]);
     const names = (await contactsOf(ctx, [...new Set(old.flatMap((l) => endsOf(l.id)))])).set(keep.id, contact);
     const links = moveLinks(old, drop.id, keep.id, linkHow(at, names));

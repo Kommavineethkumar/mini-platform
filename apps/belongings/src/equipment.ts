@@ -10,6 +10,7 @@ import { fold, NAME_MAX, PLACE_MAX } from "./thing";
 export const ROOM = "equipment";
 export const ABOUT_MAX = 300;
 export const ASK_MAX = 120;
+export const FAULT_MAX = 200;
 const PERSON_MAX = 120;
 const ID_MAX = 100;
 /** How many earlier holders are kept with a thing. */
@@ -24,6 +25,8 @@ export interface Holder extends Person { since: string; /** The day they said it
 export interface Had extends Person { since: string; until: string }
 /** Days somebody has put their name on, both ends included. */
 export interface Booking extends Person { from: string; to: string }
+/** Somebody said that it does not work. */
+export interface Fault extends Person { on: string; note?: string }
 export interface Item {
   kind: "item"; name: string;
   /** Where it is when nobody has it. */
@@ -37,6 +40,8 @@ export interface Item {
   had?: Had[];
   /** The days it is booked for, soonest first. They sit in the thing itself, so two people can not book the same day at once. */
   next?: Booking[];
+  /** Left out while it works. */
+  fault?: Fault;
 }
 /** Someone would like to have it. `no`: who said not now; that person wrote the entry last. */
 export interface Ask { kind: "ask"; name: string; note?: string; no?: string }
@@ -67,13 +72,14 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (!isObj(value)) return "Not an entry";
   if (id.startsWith("i:")) {
     if (value.kind !== "item" || id.length < 3 || id.length > ID_MAX || id.includes("~")) return "Not a thing";
-    if (!only(value, ["kind", "name", "place", "about", "owner", "ask", "holder", "had", "next"])) return "More than a thing has";
+    if (!only(value, ["kind", "name", "place", "about", "owner", "ask", "holder", "had", "next", "fault"])) return "More than a thing has";
     if (!line(value.name, NAME_MAX) || !maybe(value.place, (v) => line(v, PLACE_MAX)) || !maybe(value.about, (v) => line(v, ABOUT_MAX))) return "Not its words";
     if (!person(value.owner) || !maybe(value.ask, (v) => v === true)) return "Nobody looks after it";
     if (!maybe(value.holder, (v) => person(v) && isDay((v as Holder).since) && maybe((v as Holder).back, isDay))) return "Not a holder";
     if (!maybe(value.had, (v) => Array.isArray(v) && v.length <= HAD_MAX && v.every((h) => person(h) && isDay((h as Had).since) && isDay((h as Had).until)))) return "Not who had it";
     if (!maybe(value.next, (v) => Array.isArray(v) && v.length > 0 && v.length <= BOOK_MAX && v.every((b, i) => person(b) && isDay((b as Booking).from) && isDay((b as Booking).to) && (b as Booking).from <= (b as Booking).to
       && (i === 0 || (v[i - 1] as Booking).to < (b as Booking).from)))) return "Not its booked days";
+    if (!maybe(value.fault, (v) => person(v) && isDay((v as Fault).on) && maybe((v as Fault).note, (n) => line(n, FAULT_MAX)))) return "Not what is wrong with it";
     return null;
   }
   if (!/^a:[^~]+~.+$/.test(id) || value.kind !== "ask") return "Not an ask";
@@ -110,8 +116,8 @@ export const leftOver = (entries: readonly Entry[], me: string): Entry[] =>
 export interface Me extends Person { /** Looks after the workspace, so may put right what a teammate who left can not. */ manages: boolean }
 export const looksAfter = (item: Item, me: Me): boolean => item.owner.id === me.id || me.manages;
 export const has = (item: Item, me: Me): boolean => item.holder?.id === me.id;
-/** Free, and nobody else has put their name on today. */
-export const mayTake = (item: Item, me: Me, today: string): boolean => !item.holder && (!item.ask || item.owner.id === me.id) && (bookedOn(item, today)?.id ?? me.id) === me.id;
+/** Free, nobody else has put their name on today, and it works. One that does not is taken away by whoever looks after it. */
+export const mayTake = (item: Item, me: Me, today: string): boolean => !item.holder && (!item.ask || item.owner.id === me.id) && (!item.fault || looksAfter(item, me)) && (bookedOn(item, today)?.id ?? me.id) === me.id;
 /** Booking days goes by the same agreement as taking it. */
 export const mayBook = (item: Item, me: Me): boolean => !item.ask || looksAfter(item, me);
 export const mayUnbook = (item: Item, b: Booking, me: Me): boolean => b.id === me.id || looksAfter(item, me);
@@ -121,25 +127,28 @@ export const mayHand = (item: Item, me: Me): boolean => looksAfter(item, me) || 
 export const askWhom = (item: Item): Person => (item.ask || !item.holder ? item.owner : item.holder);
 
 /** Something here waits for me: somebody asks and I am the one who answers, what I have was due back or is booked by the next one, or
- *  what I booked or asked for is there to be taken. */
-export function needsMe(row: Row, me: Me, today: string): "asks" | "due" | "next" | "booked" | "free" | null {
+ *  what I booked or asked for is there to be taken, or what I look after does not work. */
+export function needsMe(row: Row, me: Me, today: string): "asks" | "due" | "next" | "booked" | "free" | "fault" | null {
   const { item } = row;
   if (row.asks.some((a) => a.id !== me.id) && askWhom(item).id === me.id) return "asks";
   if (has(item, me) && item.holder?.back && item.holder.back < today) return "due";
   if (has(item, me) && wants(item, today)) return "next";
-  if (!item.holder && bookedOn(item, today)?.id === me.id) return "booked";
+  if (item.fault && item.owner.id === me.id) return "fault";
+  if (!item.holder && !item.fault && bookedOn(item, today)?.id === me.id) return "booked";
   return row.mine && !row.mine.no && mayTake(item, me, today) ? "free" : null;
 }
 
-/** What the morning reminder says of the team's things: due back today, mine from today, and wanted by the next person tomorrow. */
-export interface Morning { back: number; mine: number; wanted: number }
+/** What the morning reminder says of the team's things: due back today, mine from today, wanted by the next person tomorrow, and mine to look
+ *  after but said to be broken yesterday: each of those is told once. */
+export interface Morning { back: number; mine: number; wanted: number; broken: number }
 export function morningOf(entries: readonly Entry[], me: string, today: string): Morning {
   const items = entries.flatMap((e) => (e.value.kind === "item" ? [e.value] : [])), held = items.filter((i) => i.holder?.id === me), tomorrow = addDays(today, 1);
   return {
     back: held.filter((i) => i.holder?.back === today).length,
-    mine: items.filter((i) => i.holder?.id !== me && i.next?.some((b) => b.id === me && b.from === today)).length,
+    mine: items.filter((i) => i.holder?.id !== me && !i.fault && i.next?.some((b) => b.id === me && b.from === today)).length,
     // One that is due back today is said already.
     wanted: held.filter((i) => i.holder?.back !== today && i.next?.some((b) => b.id !== me && b.from === tomorrow)).length,
+    broken: items.filter((i) => i.owner.id === me && i.fault && i.fault.id !== me && i.fault.on === addDays(today, -1)).length,
   };
 }
 
@@ -192,13 +201,19 @@ export function backBy(item: Item, day: string): Item {
   const { back: _, ...holder } = item.holder;
   return { ...item, holder: day ? { ...holder, back: day } : holder };
 }
+/** Said again, it is the newest words that stand. Empty words are fine: that it does not work is the news. */
+export function broken(item: Item, who: Person, note: string, today: string): Item {
+  const words = clean(note, FAULT_MAX);
+  return { ...item, fault: { id: who.id, name: who.name, on: today, ...(words ? { note: words } : {}) } };
+}
+export const works = (item: Item): Item => without(item, "fault");
 export interface Told { name: string; place: string; about: string; ask: boolean }
 /** What was typed, as it is kept. The rest of the thing stays. */
 export function tell<T extends Pick<Item, "owner"> & Partial<Item>>(item: T, t: Told): Item {
   const place = clean(t.place, PLACE_MAX), about = clean(t.about, ABOUT_MAX);
   return {
     kind: "item", name: clean(t.name, NAME_MAX), owner: item.owner, ...(place ? { place } : {}), ...(about ? { about } : {}), ...(t.ask ? { ask: true as const } : {}),
-    ...(item.holder ? { holder: item.holder } : {}), ...(item.had ? { had: item.had } : {}), ...(item.next ? { next: item.next } : {}),
+    ...(item.holder ? { holder: item.holder } : {}), ...(item.had ? { had: item.had } : {}), ...(item.next ? { next: item.next } : {}), ...(item.fault ? { fault: item.fault } : {}),
   };
 }
 export const askOf = (row: Pick<Row, "key">, me: Person, note: string): { id: string; value: Ask } => {
@@ -220,9 +235,13 @@ export function spanText({ from, to }: Pick<Booking, "from" | "to">, today: stri
   const last = dateText(to, today);
   return from === to ? last : `${from.slice(0, 7) === to.slice(0, 7) ? Number(from.slice(8)) : dateText(from, today)} to ${last}`;
 }
-/** "Ben has it since 3 Dec, back by 5 Jan". A free thing says who has put their name on it next. */
+/** What is wrong with it and who said so: "Ben, 3 Dec: The lamp is gone". Empty while it works. */
+export const faultText = (item: Item, me: Pick<Person, "id">, today: string): string =>
+  item.fault ? `${item.fault.id === me.id ? "You" : item.fault.name}, ${item.fault.on >= today ? "today" : dateText(item.fault.on, today)}${item.fault.note ? `: ${item.fault.note}` : ""}` : "";
+/** "Ben has it since 3 Dec, back by 5 Jan". A free thing says who has put their name on it next, and one that is broken says that first. */
 export function stateText(item: Item, me: Me, today: string): string {
   const h = item.holder;
+  if (item.fault) return h ? `Does not work. ${stateText(works(item), me, today)}` : "Does not work";
   if (!h) {
     const now = bookedOn(item, today), next = booked(item, today)[0];
     if (now) return `${now.id === me.id ? "You have" : `${now.name} has`} booked it ${now.to === today ? "for today" : `until ${dateText(now.to, today)}`}`;
@@ -242,5 +261,5 @@ export function sumText(rows: readonly Row[]): string {
 }
 export const search = (rows: readonly Row[], query: string): Row[] => {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  return rows.filter(({ item }) => { const all = fold([item.name, item.place, item.about, item.holder?.name, item.owner.name].filter(Boolean).join(" ")); return words.every((w) => all.includes(w)); });
+  return rows.filter(({ item }) => { const all = fold([item.name, item.place, item.about, item.fault ? `does not work broken ${item.fault.note ?? ""}` : "", item.holder?.name, item.owner.name].filter(Boolean).join(" ")); return words.every((w) => all.includes(w)); });
 };

@@ -88,6 +88,56 @@ describe("platform.team.item.handover", () => {
   });
 });
 
+const ASHA = { id: "u_asha", name: "Asha" }, VIC = { id: "u_vic", name: "Vic" };
+const handed = (key: string, to: typeof ASHA, by: typeof ASHA): [string, unknown] => [idOf(key), entryValue({ id: idOf(key), app: APP, key, title: `Board ${key}`, conversation: "c_1", count: 1, lastSeq: 1, lastAt: T, last: by, with: { to, by, at: T }, seq: 1 })];
+
+describe("platform.team.item.done and platform.team.discussion.resolve", () => {
+  it("ends a hand-over to the person or from them, after the note that says what was done", async () => {
+    const p = fakePortal({ items: [handed("a", ASHA, BEN), handed("b", BEN, ASHA)] });
+    p.say(p.channel(discussionTitle(APP, "a"), ["u_ben"]), "u_ben", "@{user:u_asha} over to you");
+    expect(await run("item.done", item("a", { note: " Top row finished " }), p, claude)).toEqual({ changed: true });
+    expect(p.channels[0].messages.map((m) => m.body)).toEqual(["@{user:u_asha} over to you", "Top row finished"]);
+    expect(talkEntry(p, "a")).toMatchObject({ count: 2, lastSeq: 2, last: ASHA });
+    expect(talkEntry(p, "a")?.with).toBeUndefined();
+    expect(await run("item.done", item("b"), p)).toEqual({ changed: true });
+    expect(p.channels, "no note, no discussion opened").toHaveLength(1);
+    expect(await run("item.done", item("b", { note: "Again" }), p)).toEqual({ changed: false, note: "It is not with anyone." });
+    expect(p.channels).toHaveLength(1);
+  });
+  it("resolves with the agent's name, once, and leaves the hand-over", async () => {
+    const p = fakePortal({ items: [handed("a", ASHA, BEN)] });
+    expect(await run("discussion.resolve", item("a"), p, claude)).toEqual({ changed: true });
+    expect(talkEntry(p, "a")).toMatchObject({ resolved: { by: ASHA, via: "Claude" }, with: { to: ASHA } });
+    expect(await run("discussion.resolve", item("a"), p)).toEqual({ changed: false, note: "It is resolved already, by Asha." });
+    const q = fakePortal({ items: [handed("a", ASHA, BEN)] });
+    await run("discussion.resolve", item("a"), q, { actor: { kind: "user" } });
+    expect(talkEntry(q, "a")?.resolved, "no agent's name on what the person does").not.toHaveProperty("via");
+  });
+  it("leaves alone what is between two others, what nobody wrote about, and what it does not know", async () => {
+    const p = fakePortal({ items: [handed("a", VIC, BEN)] });
+    for (const [name, input, says] of [
+      ["item.done", item("a"), /It is with Vic, from Ben\. Only they/], ["item.done", item("z"), /nothing to finish/], ["discussion.resolve", item("z"), /nothing to finish/],
+      ["discussion.resolve", item("a", { title: "Board b" }), /is called “Board a” here/], ["discussion.resolve", item("a", { note: "@{user:u_ben} hi" }), /names someone by address/],
+    ] as const) expect((await failed(run(name, input, p))).message).toMatch(says);
+    expect(p.sent).toEqual([]);
+  });
+  it("does not end a newer hand-over that comes in between", async () => {
+    const p = fakePortal({ items: [handed("a", ASHA, BEN)] }), ctx = p.ctx(), cap = ctx.cap;
+    let once = false;
+    ctx.cap = (async (c: string, op: string, a: Out) => {
+      if (a.path.endsWith("/ops") && !once) { once = true; p.rooms.items.set(idOf("a"), { value: { ...(handed("a", VIC, BEN)[1] as Out), with: { to: "u_vic", toName: "Vic", by: "u_ben", byName: "Ben", at: T + 5 } }, seq: 900, by: "u_ben", at: 1 }); }
+      return cap(c as never, op as never, a as never);
+    }) as WorkerCtx["cap"];
+    expect(await failed(run("item.done", item("a"), p, { cap: ctx.cap }))).toMatchObject({ code: "conflict", message: expect.stringMatching(/handed over again/) });
+    expect(talkEntry(p, "a")?.with?.to).toEqual(VIC);
+  });
+  it("says that the note went out when the mark did not, and says who may only look", async () => {
+    const refuse = { "core/items/ops": { status: 403, code: "forbidden", message: "No." } };
+    expect(await run("discussion.resolve", item("a", { note: "Ready" }), fakePortal({ items: [handed("a", ASHA, BEN)], refuse }))).toEqual({ changed: false, note: "The note was sent, but the item stands as it did: Asha may look here but not change it." });
+    expect(await failed(run("discussion.resolve", item("a"), fakePortal({ items: [handed("a", ASHA, BEN)], refuse })))).toMatchObject({ code: "forbidden" });
+  });
+});
+
 describe("platform.team.shelf", () => {
   it("keeps an item in front, with the agent's name, and once", async () => {
     const p = fakePortal({ shelf: [onShelf("a", 3)] });
