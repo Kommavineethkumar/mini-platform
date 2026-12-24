@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
@@ -354,6 +355,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
+  // A button that goes once it is pressed (Allow, Undo, a pin or a line taken out) hands the keyboard to the box.
+  const chat = useRef<HTMLElement>(null);
+  useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-thread-send" });
   // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
   const recallLast = (e: KeyboardEvent) => {
     // Esc in the box while a change is being made stops it, as in most chat apps; what was asked comes back into the box.
@@ -412,7 +416,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     // Only a new key fills the box again; the words in it are the person's from then on.
   }, [fillKey, boxRef]);
   return (
-    <section class="bd-thread" aria-label="Chat">
+    <section ref={chat} class="bd-thread" aria-label="Chat">
       {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {turns.map((turn, i) => [

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
@@ -363,8 +364,14 @@ function YourApps({ onMakeFrom, apps, recent, onOpenApp, onRenameApp, onDuplicat
       )}
     </>
   );
+  // A renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
+  const root = useRef<HTMLElement>(null);
+  useKeepFocus(root, ({ row, at }) => {
+    const rows = root.current?.querySelectorAll<HTMLElement>(".bd-app") ?? [];
+    return (row ?? rows[Math.min(at, rows.length - 1)])?.querySelector<HTMLElement>(".bd-app-open") ?? document.querySelector<HTMLElement>(".bd-start-box textarea");
+  }, { rows: ".bd-app", only: ".bd-app" });
   return (
-    <section class="bd-apps" aria-labelledby="bd-apps-h">
+    <section ref={root} class="bd-apps" aria-labelledby="bd-apps-h">
       <div class="bd-apps-head">
         <h2 id="bd-apps-h" class="bd-apps-h">
           Your apps
