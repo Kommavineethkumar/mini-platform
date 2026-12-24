@@ -55,7 +55,7 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-thread-title > .muted.ell[title] { white-space: normal; overflow-wrap: anywhere; }
 .msg-log { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) 0 var(--sp-3); }
 .msg-log:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.msg-more { display: flex; justify-content: center; padding: var(--sp-15) 0 var(--sp-05); }
+.msg-more { display: flex; flex-direction: column; align-items: center; padding: var(--sp-15) 0 var(--sp-05); }
 .msg-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* The day over its first message, and the line where new messages start. */
 .msg-over { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
