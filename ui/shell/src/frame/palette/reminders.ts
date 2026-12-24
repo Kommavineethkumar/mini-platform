@@ -81,7 +81,7 @@ const unnamed = (text: string): boolean => / timer is up$/.test(text);
 /** An unnamed timer is called after its length, so it takes the new one. */
 const lasting = (text: string, minutes: number): string => (minutes === 10 ? againInput(text, 0).text : text.replace(/^\d+-(?:minute|hour) timer is up$/, "1-hour timer is up"));
 function laters(text: string, id: string | undefined, now: number, of: Pick<Extract<ReminderJob, { do: "set" }>, "reminder" | "went">): ReminderVerb[] {
-  const set = (key: string, title: string, at: number, words = text): ReminderVerb => ({ id: key, title, icon: "clock", short: "remind again", keywords: LATER, does: { do: "set", ...of, input: { ...(id ? { id } : {}), text: words, at: new Date(at).toISOString() } } });
+  const set = (key: string, title: string, at: number, words = text): ReminderVerb => ({ id: key, title, icon: "clock", short: "remind again", keywords: LATER, does: { do: "set", ...of, input: { ...(id ? { id } : {}), text: words, at: new Date(at).toISOString(), ...(of.reminder?.about ? { about: of.reminder.about } : {}) } } });
   const p = defaultPick(now), morning = parsePick(p.date, p.time);
   return [
     set("in-10", "Remind me in 10 minutes", now + 10 * MINUTE, lasting(text, 10)), set("in-60", "Remind me in an hour", now + 60 * MINUTE, lasting(text, 60)),

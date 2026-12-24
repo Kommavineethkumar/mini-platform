@@ -81,3 +81,11 @@ describe("the row before anything is typed", () => {
     expect(placeNext(gs, null, null, lead)).toBe(gs);
   });
 });
+
+it("putting off a reminder about a note keeps what it opens", () => {
+  const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+  const r = must(readReminders({ reminders: [{ id: "venue", text: "Look at the venue list", when: "Once", nextAt: NOW + 60 * MIN, about }] })[0]);
+  const later = reminderVerbs(r, NOW).filter((v) => ["in-10", "in-60", "morning"].includes(v.id));
+  expect(later).toHaveLength(3);
+  for (const v of later) expect(v.does).toMatchObject({ do: "set", input: { id: "venue", about } });
+});

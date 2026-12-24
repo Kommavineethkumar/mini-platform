@@ -34,12 +34,10 @@ export function madeNotice(q: QuickMade, output: unknown): { text: string; line?
   const city = q.kind === CITY_MADE && Array.isArray(out.cities) ? (out.cities as { zone?: unknown; label?: unknown }[]).at(-1) : undefined;
   if (city && str(city.zone)) {
     const input = { zone: str(city.zone), label: str(city.label) };
-    return { text: q.made, more: { icon: "globe", private: true, action: "Undo", undo: true, onAction: () => {
-      void api.invoke({ action: CLOCK_REMOVE, input }).then(
-        (r) => { if (r.status === "ok") toast(`${input.label} is off the World clock.`, { icon: "check" }); else toast("Mini could not take the city off.", { icon: "warn" }); },
-        (e) => toast(explain(e), { icon: "warn" }),
-      );
-    } } };
+    return { text: q.made, more: { icon: "globe", private: true, action: "Undo", undo: true, onAction: () => api.invoke({ action: CLOCK_REMOVE, input }).then(
+      (r) => { if (r.status === "ok") { toast(`${input.label} is off the World clock.`, { icon: "check" }); return true; } toast("Mini could not take the city off.", { icon: "warn" }); return false; },
+      (e) => { toast(explain(e), { icon: "warn" }); return false; },
+    ) } };
   }
   // What else Schedule has to say: a reminder there needs its setting on, and an event may still be waiting to be saved.
   const said = str(out.message).replace(/^Added\.\s*/, "").split(/(?<=\.)\s+/).filter((s) => s && (q.kind === "reminder" || !/^Turn on\b/.test(s))).join(" ");
