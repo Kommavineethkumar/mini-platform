@@ -349,7 +349,7 @@ describe("what the team did, asked for in words", () => {
     expect(titles().slice(0, 2)).toEqual(["Pricing page", "Look for “pricing” in all the team said"]);
     expect(invoked.filter((i) => i.action === "platform.team.screen.v1")).toEqual([]);
     await pick("Look for “pricing” in all the team said"); await key("Enter"); await flush(30);
-    expect(invoked.filter((i) => i.action === "platform.team.screen.v1").at(-1)?.input).toEqual({ query: "pricing" });
+    expect(invoked.filter((i) => i.action === "platform.team.screen.v1").at(-1)?.input, "opens on the person asked about").toEqual({ filter: "by:u_priya", query: "pricing" });
     expect([...root.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value)).toContain("pricing");
   });
 
@@ -369,6 +369,9 @@ describe("what the team did, asked for in words", () => {
     expect(words(only("Sam moved a shape")).all).toContain("Launch plan · 3 h ago · Canvas");
     await pick("Sam moved a shape"); await key("Enter");
     expect(opened()).toEqual([[CANVAS, "a"]]);
+    await show(); await search("who do I ask about the launch plan");
+    expect(list()).toContain("Who worked on “launch plan”");
+    expect(titles().slice(0, 2)).toEqual(["Priya added a card", "Sam moved a shape"]);
   });
 
   it("says when nobody did", async () => {

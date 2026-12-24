@@ -41,6 +41,7 @@ const LOOKING_FOR: Record<string, string> = {
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
   "files.folder.read.v1": "read all the documents in a folder",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
+  "schedule.day.plan.v1": "plan my day around my meetings", "schedule.day.save.v1": "save my day plan", "focus.session.start.v1": "start a focus session",
   "schedule.meeting.brief.v1": "prepare me for a meeting", "schedule.meeting.steps.v1": "next steps from my meeting notes",
   "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month", "spending.overview.v1": "what is left of my money this month after the bills",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
@@ -90,6 +91,14 @@ export class Moves {
 
   *use(action: string, input: Record<string, unknown> = {}): Step<Shown> {
     return (yield* this.all([{ action, input }]))[0];
+  }
+
+  /** Changes in one list, made all together or not at all; the ones that are not offered yet are loaded first. */
+  *together(title: string, calls: Call[]): Step<Shown> {
+    let seen: Seen = yield { tools: [] };
+    for (const c of calls) if (!seen.offers(sanitizeToolName(c.action))) seen = yield* this.load(c.action, seen);
+    if (!seen.offers("change_together")) throw new Stuck("there is no way to make changes together");
+    return (yield* this.raw({ name: "change_together", input: { title, changes: calls.map((c) => ({ tool: sanitizeToolName(c.action), input: c.input })) } }))[0];
   }
 
   /** A call as it is, even to a tool that was never offered: for the players that get things wrong. */

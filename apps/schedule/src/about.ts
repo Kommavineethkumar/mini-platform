@@ -27,6 +27,9 @@ export interface Asker { kind: string; appId?: string | undefined }
 export const mayAskAbout = (actor: Asker | undefined, app: unknown, task?: string): boolean =>
   !task && typeof app === "string" && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === app));
 
+/** An assistant at work for the person: a run of the Agent, or one connected from outside. */
+export const isAssistant = (actor: Asker | undefined, task?: string): boolean => !!task || actor?.kind === "agent" || actor?.kind === "external";
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** The to-dos in Notes that Board asks about, by the name they go by here, each with the ids Board knows it by (which come back as `task`). */
@@ -103,14 +106,15 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
-export const CANVAS_APP = "dev.mini.canvas", TERMINAL_APP = "dev.mini.terminal";
+export const CANVAS_APP = "dev.mini.canvas", TERMINAL_APP = "dev.mini.terminal", CARDS_APP = "dev.mini.flashcards";
 const APPS: ReadonlyMap<string, { thing: string; place: string }> = new Map([
   [BOARD_APP, { thing: "task", place: "on Board" }],
   [CANVAS_APP, { thing: "note", place: "on Canvas" }],
   [TERMINAL_APP, { thing: "command", place: "in Terminal" }],
+  [CARDS_APP, { thing: "review", place: "in Flashcards" }],
 ]);
 
-/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "command" for one Terminal keeps, or "PDF" for one Reader made. */
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "command" for one Terminal keeps, "review" of flashcards, or "PDF" for one Reader made. */
 export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
 
 /** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
@@ -122,6 +126,7 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
     const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
     return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
   }
+  if (about?.app === "dev.mini.capital") return "From Capital:";
   const app = about && APPS.get(about.app);
   return app ? `For a ${app.thing} ${app.place}:` : null;
 };

@@ -4,6 +4,7 @@ import { blocksFromHtml, blocksText } from "../core/blocks";
 import { blocksToKeep, playsBlocks } from "../core/plays";
 import type { Block, Post, SavedPage } from "../core/types";
 import type { Reading } from "./params";
+import { getWholePost } from "./whole";
 
 /** Why the text on screen is not all of it. */
 export type Short = "partial" | "gone" | "cut" | "bare";
@@ -23,6 +24,7 @@ async function fromSaved(id: string): Promise<Article> {
 
 export async function readArticle(reading: Reading): Promise<Article> {
   if (reading.kind === "page") return fromSaved(reading.id);
+  if (reading.kind === "shared") return getWholePost(reading.url, reading.title);
   const { post, body } = await call("articles.post.get.v1", { siteId: reading.siteId, id: reading.id });
   if (post.savedId) { try { return { ...(await fromSaved(post.savedId)), post }; } catch { /* the post itself is still here */ } }
   const blocks = body ? withoutTitle(blocksFromHtml(body.html, post.url), post.title) : [];

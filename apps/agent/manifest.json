@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.79.0",
+  "version": "1.82.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -5352,6 +5352,13 @@
       "default": false
     },
     {
+      "key": "labsPageAfter",
+      "type": "boolean",
+      "title": "Labs: Your page after a change",
+      "description": "When the Agent changed files and the page you are building is open in the Browser, the chat shows the page before and now, and how many errors it has. Only pages from this computer. The pictures stay in this window; nothing about the page goes to a model. Off by default.",
+      "default": false
+    },
+    {
       "key": "labsLiveBoard",
       "type": "boolean",
       "title": "Labs: Live board",
@@ -5401,6 +5408,11 @@
     },
     {
       "id": "editor.front",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.look",
       "range": "^1.0.0",
       "optional": true
     }

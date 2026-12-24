@@ -24,7 +24,7 @@ export function changedFiles(run: Pick<Run, "steps" | "files" | "dryRun">): stri
   for (const step of run.steps) {
     const path = step.diff?.path;
     if (!path) continue;
-    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled) out.add(path);
+    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled && step.check?.state !== "nothing") out.add(path);
     else unconfirmed.add(path);
   }
   for (const file of run.files ?? []) {

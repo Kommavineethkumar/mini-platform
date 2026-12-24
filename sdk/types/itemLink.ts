@@ -123,10 +123,11 @@ const kindOf = (key: string | undefined): string => { const k = key?.slice(0, ke
  */
 export function itemLinkWords(title: string | null | undefined, app: string, key?: string): { words: string; label: string } {
   if (title) return { words: `${title} · ${app}`, label: `Open ${title} in ${app}` };
-  const kind = kindOf(key), a = kind === "item" ? "an" : "a";
-  return { words: `${a === "an" ? "An" : "A"} ${kind} in ${app}`, label: `Open ${a} ${kind} in ${app}` };
+  const it = unnamed(key, app);
+  return { words: `A${it.slice(1)}`, label: `Open ${it}` };
 }
+const unnamed = (key: string | undefined, app: string): string => { const kind = kindOf(key); return `${kind === "item" ? "an" : "a"} ${kind} in ${app}`; };
 
 /** Text with its links to items in words, for one line that cannot be pressed. */
 export const withoutItemLinks = (text: string): string =>
-  itemLinkParts(text).map((p) => ("link" in p ? `an item in ${appWords(p.link.app)}` : p.text)).join("");
+  itemLinkParts(text).map((p) => ("link" in p ? unnamed(p.link.key, appWords(p.link.app)) : p.text)).join("");

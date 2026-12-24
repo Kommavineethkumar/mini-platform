@@ -264,6 +264,8 @@ describe("guests at a shared dinner", () => {
   it("let anyone else make it enough from the menu, and say what went wrong", async () => {
     await dinner("a1", "Dal", { serves: 1 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await open();
     expect(has("Make Dal for 2")).toBe(false); await press("More for Dal");
+    // The menu stays short enough to read.
+    expect(has("Say thanks")).toBe(false); expect(document.querySelectorAll("[role=menuitem]").length).toBeLessThanOrEqual(10);
     team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Make it for 2"); expect(row()).toContain("2 people are in, and it is for 1");
     team.state.refuse = undefined; await press("More for Dal"); await press("Make it for 2"); expect(row()).not.toContain("and it is for");
     await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 2")).toBe(false);
@@ -716,6 +718,13 @@ describe("the morning reminder", () => {
     expect(find("Remind me in the morning").getAttribute("aria-current")).toBe("true");
     await press("Remind me in the morning"); await toggle(); await press("Save");
     expect(mini.entries.size).toBe(0); expect(text()).toContain("Reminder off.");
+  });
+  it("knows who may only look, so that it does not ask them to cook", async () => {
+    const kept = (): unknown => h.host.kv.get(`me:${team.scope().key}`);
+    await open(); expect(kept()).not.toHaveProperty("looks");
+    await act(async () => { render(null, root); }); team.say(team.scope({ role: "viewer" })); await open();
+    expect(kept()).toMatchObject({ looks: true });
+    await ask(); expect(dialog()?.textContent).not.toContain("nobody cooks it yet");
   });
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");

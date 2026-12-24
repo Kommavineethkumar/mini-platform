@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import type { ActivityEvent } from "@mini/types";
 import { ActivityPage } from "../activity";
-import { foldRepeats, SAME_WITHIN_MS } from "../activity/logic";
+import { eventLine, foldRepeats, SAME_WITHIN_MS } from "../activity/logic";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 
@@ -57,5 +57,17 @@ describe("the Activity page", () => {
     act(() => { rows[0]?.click(); });
     await settle();
     expect(document.body.textContent).toMatch(/Times3, since \d/);
+  });
+});
+
+describe("a reminder that came", () => {
+  const line = (summary: string, action = "platform.reminder.fire.v1") => eventLine({ kind: "schedule.run", summary, action, actor: { kind: "app", appId: "dev.mini.platform" } } as never, {});
+  it("says what it was, not how the host waited for it", () => {
+    expect(line("Scheduled run of 5-minute timer is up (Every 6 minutes) finished")).toBe("5-minute timer is up");
+    expect(line("Scheduled run of Call Sam (work) (Daily at 09:00) finished")).toBe("Reminder: Call Sam (work)");
+  });
+  it("leaves one that did not run, and any other routine, in the host's words", () => {
+    expect(line("Scheduled run of Tea failed")).toBe("Scheduled run of Tea failed");
+    expect(line("Scheduled run of Digest (Daily at 09:00) finished", "agent.digest.v1")).toContain("Scheduled run of Digest");
   });
 });
