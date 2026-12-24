@@ -1,19 +1,22 @@
 // Team goals: the shared room behind the card (teamRoom.ts opens and keeps it), and what this person does in it: one more, a number
 // typed, done or not, and the goals themselves. How the entries add up is in core/goals.ts. ui/Goals.tsx draws the card,
 // ui/GoalPanel.tsx one goal with its steps, ui/GoalDialog.tsx writes one.
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { typedAs } from "./core/amounts";
 import { uid } from "./core/doc";
+import { counted, ruleKey, type TaskRule } from "./core/goalTasks";
 import {
-  GOALS_LAST_KEY, GOALS_ROOM, TOO_FAR, changedGoal, foldsFor, goalId, goalsNow, goalsProblem, newGoal, newStep, newTold, nextNow, noRoomFor, nowId, overOf, sameGoal, stepId, toldId, tooFar, whereWords,
+  GOALS_LAST_KEY, GOALS_ROOM, TOO_FAR, changedGoal, foldsFor, goalId, goalsNow, goalsProblem, newGoal, newStep, newTold, nextNow, noRoomFor, nowId, overOf, rulesOf, sameGoal, stepId, toldId, tooFar, whereWords,
   type Goal, type GoalFields, type GoalValue, type GoalsValue, type NowValue, type SumValue,
 } from "./core/goals";
 import type { RoomEntry } from "./core/teamLinks";
+import { GoalBoards } from "./goalTasksState";
 import type { Store } from "./store";
 import { TeamRoom, codeOf, perStore, type Room, type Said } from "./teamRoom";
 
 /** Words that are not on the page yet, as they were typed: left, or never taken by the Portal. */
-export interface GoalDraft { title: string; target: string; unit: string; at: string; day: string }
+export interface GoalDraft { title: string; target: string; unit: string; at: string; day: string; /** It counts itself from these. */ tasks?: TaskRule }
 
 const GONE = "Someone just removed this goal, so nothing was changed.";
 const AFTER = "Someone moved this goal after you, so it stays as it is.";
@@ -21,6 +24,7 @@ const CHANGED_AFTER = "Someone changed this goal after you, so it stays as it is
 const MOVED = "The workspace changed, so the goal was left as it is.";
 /** The name of a step: short, since a sum lists many. */
 const stepName = (kind: "s" | "t") => uid(kind).slice(0, 18);
+const COUNTS_ITSELF = "This goal counts itself from tasks on Board now, so nothing was added by hand.";
 const conflict = (e: unknown) => codeOf(e) === "collab_conflict";
 
 export class TeamGoals extends TeamRoom<GoalsValue> {
@@ -30,6 +34,11 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   /** Why a press on the card was not taken, by goal. It stays there until the person presses again. */
   readonly refused = signal<Readonly<Record<string, string>>>({});
   private reading: { from: readonly RoomEntry[] | null; goals: Goal[] } = { from: null, goals: [] };
+  /** The boards behind the goals that count themselves, each read once for all of them. */
+  readonly tasks: GoalBoards;
+  private drawn: { from: unknown[]; goals: Goal[] } = { from: [], goals: [] };
+  /** Which of those goals had tasks left when their board was last read, to say when the last one is finished. */
+  private wasOpen: ReadonlySet<string> = new Set();
   /** The goals that were reached when the room was last read, to say when a teammate reaches one. */
   private wasReached: ReadonlySet<string> | null = null;
 
@@ -43,23 +52,44 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
         moved: "The workspace changed, so your change to the team's goals may not have been saved there.",
       },
     }, now);
+    this.tasks = new GoalBoards(store, () => ({ scope: this.scope.value, rules: rulesOf(this.rows.value ?? []) }), () => this.sayFinished(), this.now);
   }
 
-  protected forget(): void { this.rows.value = null; this.draft.value = null; this.refused.value = {}; this.wasReached = null; }
+  override hold(): () => void {
+    const room = super.hold(), boards = this.tasks.hold();
+    return () => { boards(); room(); };
+  }
+
+  protected forget(): void { this.rows.value = null; this.draft.value = null; this.refused.value = {}; this.wasReached = null; this.wasOpen = new Set(); }
   protected known(): boolean { return this.rows.peek() !== null; }
   protected take(entries: readonly RoomEntry[], from: "live" | "offline" | "kept"): void {
     // Offline with nothing kept by the room itself: what is on screen is still the last that was known.
     if (from === "offline" && !entries.length && this.rows.peek()?.length) return;
     if (JSON.stringify(entries) !== JSON.stringify(this.rows.peek())) this.rows.value = entries;
     if (from !== "live") return;
-    const reached = this.list().filter((g) => g.reached), was = this.wasReached, one = was && reached.find((g) => !was.has(g.key) && g.log[0] && g.log[0].by !== this.me());
+    const reached = this.byHand().filter((g) => !g.tasks && g.reached), was = this.wasReached, one = was && reached.find((g) => !was.has(g.key) && g.log[0] && g.log[0].by !== this.me());
     this.wasReached = new Set(reached.map((g) => g.key));
     if (one) this.store.announce.value = `Your team reached a goal: ${one.title}.`;
   }
 
+  /** A board was just read. Only what changed while this Mini was looking is said. */
+  private sayFinished(): void {
+    const live = this.list().filter((g) => g.tasks && g.look?.state === "count" && !g.look.old), id = (g: Goal) => `${g.key} ${ruleKey(g.tasks ?? {})}`;
+    const one = live.find((g) => g.reached && this.wasOpen.has(id(g)));
+    this.wasOpen = new Set(live.filter((g) => !g.reached).map(id));
+    if (one) this.store.announce.value = `Your team reached a goal: ${one.title}.`;
+  }
+
   time(): number { return this.now(); }
-  /** The goals as they are. Read in a component, it draws again when they change. */
+  /** The goals as they are, each with its own count for this person. Read in a component, it draws again when they change. */
   list(): Goal[] {
+    const goals = this.byHand(), from = [goals, this.tasks.boards.value, this.tasks.counts.value];
+    if (from.some((x, i) => x !== this.drawn.from[i])) this.drawn = { from, goals: goals.map((g) => this.count(g)) };
+    return this.drawn.goals;
+  }
+  private count(g: Goal): Goal { return g.tasks ? counted(g, this.tasks.look(g.tasks)) : g; }
+  /** The goals as the room has them: one that counts itself is where somebody left it by hand. */
+  private byHand(): Goal[] {
     const rows = this.rows.value;
     if (this.reading.from !== rows) this.reading = { from: rows, goals: goalsNow(rows ?? []) };
     return this.reading.goals;
@@ -67,17 +97,16 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   find(key: string): Goal | undefined { return this.list().find((g) => g.key === key); }
   noRoom(): string | null { return noRoomFor(this.list(), this.rows.value?.length ?? 0); }
 
-  protected override conflict(id: string, theirs: unknown): void {
+  protected override conflict(id: string, theirs: RoomEntry | undefined): void {
     const [kind, key = ""] = id.split("."), title = this.find(key)?.title;
     if (kind === "now" && title) this.store.say(`Someone else set “${title}” while you were offline, so theirs was kept. Look whether it is still right.`, "info");
-    if (kind === "goal") this.store.say(theirs ? "Someone else changed the same goal while you were offline, so theirs was kept." : "Someone else removed a goal you changed while you were offline.", "info");
+    if (kind === "goal") this.store.say(theirs && !(theirs.value as GoalValue).gone ? "Someone else changed the same goal while you were offline, so theirs was kept." : "Someone else removed a goal you changed while you were offline.", "info");
   }
-  /** Changes the Portal would not take after all: say so once, and let them go. The words of a new goal are kept. */
-  protected unsent(r: Room<GoalsValue>): void {
-    const lost = r.unsent().filter((w) => !w.id.startsWith("sum.") && w.op === "set"), added = lost.flatMap((w) => (w.id.startsWith("goal.") && !r.get(w.id) && goalsProblem(w.id, w.value) === null ? [w.value as GoalValue] : [])).at(-1);
-    if (added && !this.draft.peek()) this.draft.value = { title: added.title, target: added.target === undefined ? "" : typedAs(added.target), unit: added.unit ?? "", at: added.start ? typedAs(added.start) : "", day: added.day ?? "" };
+  /** Changes the Portal would not take after all: say so once. The words of a new goal are kept. */
+  protected unsent(r: Room<GoalsValue>, all: readonly CollabUnsentWrite[]): void {
+    const lost = all.filter((w) => !w.id.startsWith("sum.") && w.op === "set"), added = lost.flatMap((w) => (w.id.startsWith("goal.") && !r.get(w.id) && goalsProblem(w.id, w.value) === null ? [w.value as GoalValue] : [])).at(-1);
+    if (added && !this.draft.peek()) this.draft.value = { title: added.title, target: added.target === undefined ? "" : typedAs(added.target), unit: added.unit ?? "", at: added.start ? typedAs(added.start) : "", day: added.day ?? "", ...(added.tasks ? { tasks: added.tasks } : {}) };
     if (lost.length) this.store.say(added ? `“${added.title}” did not reach your team. Its words are kept for when you add a goal again.` : "Some of what you did on the team's goals did not reach your team. Look at the numbers again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   // ---------------------------------------------------------------- moving a goal on
@@ -100,6 +129,7 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
     return this.change(async (r, self) => {
       const now = this.in(r, g.key);
       if (!now) return GONE;
+      if (now.tasks) return COUNTS_ITSELF;
       if (now.target === null) return "This goal was just changed and has no number any more.";
       if (tooFar(now.total + d)) return TOO_FAR;
       const step = stepName("s"), id = stepId(g.key, step), e = await r.update(id, newStep(d, self.name, note), { ifSeq: 0 });
@@ -117,6 +147,7 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
     return this.change(async (r, self) => {
       const now = this.in(r, g.key);
       if (!now) return GONE;
+      if (now.tasks) return COUNTS_ITSELF;
       if (("to" in v) !== (now.target !== null)) return "This goal was just changed. Look at it again.";
       // Somebody else was first with the same: then it is as this person wants it. With a note they are told, since that is not kept.
       const there = (x: Goal) => ("to" in v ? x.total === v.to && !note?.trim() : x.reached === v.done);
@@ -158,7 +189,7 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   // ---------------------------------------------------------------- the goals themselves
   put(v: GoalFields): Promise<Said> {
     return this.change(async (r, self) => {
-      const all = r.entries(), full = noRoomFor(goalsNow(all), all.length);
+      const all = r.entries(), full = noRoomFor(goalsNow(all).map((g) => this.count(g)), all.length);
       if (full) return full;
       const e = await r.update(goalId(uid("g")), newGoal(v, self.name, this.now()), { ifSeq: 0 });
       this.draft.value = null;
@@ -168,7 +199,8 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   }
 
   /** `was`: the goal as this person opened it. What somebody made of it since is not written over unseen. */
-  edit(was: Goal, v: GoalFields): Promise<Said> {
+  edit(shown: Goal, v: GoalFields): Promise<Said> {
+    const was = shown.hand ?? shown;
     // It gets its number only now: where it starts makes up for what was counted on it before.
     const at = v.at === undefined ? undefined : v.at - (was.total - was.start);
     return sameGoal(was, v) ? Promise.resolve(null) : this.write(was, (value, name) => changedGoal(value, { ...v, ...(at === undefined ? {} : { at }) }, name), `${v.title} is changed for everyone.`);
@@ -187,7 +219,7 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
       catch (x) {
         if (!conflict(x)) throw x;
         const cur = this.in(r, was.key);
-        return cur ? `${cur.by === self.id ? "You" : cur.name || "Someone"} just changed this goal: “${cur.title}”${cur.target === null ? "" : `, ${whereWords(cur)}`}. Save again to use yours.` : GONE;
+        return cur ? `${cur.by === self.id ? "You" : cur.name || "Someone"} just changed this goal: “${cur.title}”${cur.tasks ? ", which counts itself from tasks" : cur.target === null ? "" : `, ${whereWords(cur)}`}. Save again to use yours.` : GONE;
       }
       this.offerUndo(`${said}${this.later(now)}`, async (back, me) => {
         const cur = back.get(id);
@@ -218,6 +250,7 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   /** At a minute tick: add up this person's older presses, clear what nothing needs, and try a room that would not open. */
   tick(): void {
     this.tryAgain();
+    this.tasks.tick();
     const me = this.me();
     if (!this.room || !me || this.busy || this.room.readOnly || this.room.status !== "live") return;
     this.sweep(overOf(this.room.entries(), me, this.now()));

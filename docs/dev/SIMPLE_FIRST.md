@@ -125,7 +125,19 @@ These are names we use while building. Show the plain words instead; the old wor
 | Connect a portal | Join an organisation |
 | Provider (models) | AI service |
 | Skin, chrome, strip | Look, window bars, sidebar |
-| Sunk, stones, stain, receipt, seam, molt | Say the thing itself: "Tabs in Later", "What Mini keeps on this device" |
+| Sunk, receipt, molt | Say the thing itself: "Tabs in Later", "What Mini keeps on this device" |
+| Stones, Cairn | Pane notes |
+| Tape | Desk history |
+| Fork (of the desk) | Copy, opened as a new room |
+| Cable, plug, unplug | Connection, connect, disconnect |
+| Seam | What moved between panes |
+| The Commons | Panes standing around you |
+| Cue sheet, cue | Meeting plan, step |
+| Chord | Shortcut |
+| Show calls | Show commands |
+| Wipe (a theme) | Sweep |
+| Ambient rim | Light on busy panes |
+| Stain | Web text (kept, or about to be sent) |
 
 ## Before and after
 

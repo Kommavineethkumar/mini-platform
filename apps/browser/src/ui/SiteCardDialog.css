@@ -1,7 +1,8 @@
 /* Live cards for websites (Labs): the dialog that makes one. The preview is as wide as the sidebar's card. Tokens only. */
 .sc { display: flex; flex-direction: column; gap: var(--sp-3); }
 .sc-preview { align-self: center; box-sizing: border-box; width: 240px; max-width: 100%; min-height: 64px; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-1); padding: var(--sp-3);
-  border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+  border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); }
+@media (forced-colors: active) { .sc-preview { border: 1px solid CanvasText; } }
 .sc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .sc-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .sc-parts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }

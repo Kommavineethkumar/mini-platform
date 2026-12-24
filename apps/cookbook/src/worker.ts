@@ -8,13 +8,15 @@ import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
 import { DINNERS, dinnerProblem, type DinnersValue } from "./dinners";
 import { entryProblem, ROOM, type SharedValue } from "./shared";
 import { shoppingWidget } from "./shoppingWidget";
-import { type Copy, readHere } from "./teamCopy";
+import { type Copy, readCopies, readHere } from "./teamCopy";
+import { remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
 import { type TeamAnswer, teamAnswer, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
 import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
+import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
 import { dinnerDates, everyDay } from "./forSchedule";
 import { keptAbout, keptList } from "./kept";
 import { readWhole } from "./paste";
@@ -24,6 +26,7 @@ import {
   BASICS_MAX, capital, changeLine, findLines, type GroupOut, groupsOf, isLeft, type ItemOut, itemOut, type Line, lineText, linesOf, listText, needsOf, type Put, put, takeOut, THING_MAX, typedNeeds,
 } from "./shopping";
 import { change, read, refuse, type State, takeBack } from "./store";
+import { tonightText } from "./tonight";
 import { toBuy, type ToBuyOut } from "./toBuy";
 
 /** One of this app's own actions that takes a change back, for the view's toast and the launcher's Undo. */
@@ -44,6 +47,10 @@ export type Actions = {
   "cookbook.dish.add.v1": { input: DishInput & { text?: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.update.v1": { input: DishInput & { id: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.delete.v1": { input: Which; output: Said & { id: string } };
+  "cookbook.dishes.export.v1": { input: { ids: string[] }; output: { dishes: Omit<Dish, "v" | "at">[] } };
+  "cookbook.import.v1": { input: { import?: string; name?: string; dishes: DishInput[] }; output: { import?: string; added: number; alreadyHere: number; undo?: Undo } };
+  "cookbook.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; dishes: number } | null } };
+  "cookbook.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "cookbook.team.v1": { input: Record<string, never>; output: TeamAnswer };
   "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
   "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Said & { meal: MealOut } };
@@ -63,6 +70,7 @@ export type Actions = {
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
   "cookbook.dates.list.v1": { input: DatesInput; output: DatesList };
   "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
+  "cookbook.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "cookbook.widget.tonight.v1": { input: Record<string, never>; output: WidgetData };
   "cookbook.widget.shopping.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -237,6 +245,33 @@ export default defineWorker<Actions>({
     const { undo } = await change(ctx, { dishes: [id] }, (s) => { delete s.dishes[id]; });
     return { id, message: `Deleted ${name}.`, ...undoOf(undo, `Bring back ${name}`) };
   },
+
+  // ---------------------------------------------------------------- files
+
+  async "cookbook.dishes.export.v1"(input, ctx) {
+    if (!Array.isArray(input?.ids) || !input.ids.length || input.ids.length > PART_MAX || !input.ids.every((x) => typeof x === "string")) throw refuse(`Name 1 to ${PART_MAX} dishes by their ids.`);
+    const { dishes } = await read(ctx, { dishes: input.ids });
+    return { dishes: input.ids.flatMap((id) => { const d = dishes[id]; if (!d) return []; const { v: _v, at: _at, ...rest } = d; return [rest]; }) };
+  },
+
+  async "cookbook.import.v1"(input, ctx) {
+    if (!Array.isArray(input?.dishes) || !input.dishes.length || input.dishes.length > PART_MAX) throw refuse(`Import 1 to ${PART_MAX} dishes at a time.`);
+    const dishes = input.dishes.map((given): Dish => {
+      const f = fieldsOf(given ?? {});
+      if (!f.name) throw refuse("Give every dish a name.");
+      return withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
+    });
+    const name = (input.name === undefined ? "" : oneLine(textOf(input.name, "name", 1000)).slice(0, 120)) || "a file";
+    const { id, added, known } = await addPart(ctx, { ...(input.import === undefined ? {} : { import: textOf(input.import, "import", 100) }), name, dishes });
+    return { added, alreadyHere: known, ...(id ? { import: id, undo: { action: "cookbook.import.undo.v1", input: { import: id }, title: `Take back the dishes from ${name}`.slice(0, 80) } } : {}) };
+  },
+
+  async "cookbook.import.last.v1"(_input, ctx) {
+    const [last] = await imports(ctx);
+    return { last: last ? { id: last.id, name: last.name, at: last.at, dishes: last.dishes.length } : null };
+  },
+
+  async "cookbook.import.undo.v1"(input, ctx) { return takeBackImport(ctx, textOf(input?.import, "import", 100)); },
 
   // ---------------------------------------------------------------- the week
 
@@ -429,6 +464,14 @@ export default defineWorker<Actions>({
     const day = today(), query = typeof input?.query === "string" ? input.query.slice(0, 200) : "";
     const [{ rows }, dishes, dinners] = await Promise.all([read(ctx), besides(teamDishes(ctx, day)), besides(teamDinners(ctx, day))]);
     return dishesScreen([...rows.values()], query, day, dishes ? teamSection(dishes, dinners, query, day) : undefined);
+  },
+
+  async "cookbook.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day) => {
+      // What the shared week says must not keep the person from hearing about their own.
+      const [s, teams] = await Promise.all([read(ctx, { days: [day] }), readCopies<DinnersValue>(ctx, DINNERS, dinnerProblem, day).catch(() => [])]);
+      return tonightText(inOrder(Object.values(s.meals).filter((m) => m.date === day)).map((m) => mealOut(m, s.rows, s.shopping.meals)), teams, day);
+    });
   },
 
   async "cookbook.widget.tonight.v1"(_input, ctx) {

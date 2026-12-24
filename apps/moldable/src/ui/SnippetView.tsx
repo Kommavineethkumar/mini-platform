@@ -43,6 +43,8 @@ interface Props {
     /** Absent for a person who may only look. */
     onPin?(): void;
     onUnpin(pin: Pin): Promise<void>;
+    /** Looks after the team: can remove anyone's pin. */
+    manages?: boolean;
   };
 }
 
@@ -90,7 +92,7 @@ export function SnippetView(p: Props) {
           ))}
         </ul>
       )}
-      {code && !!shared?.pins.length && <Pins pins={shared.pins} source={s.source} run={p.run} session={p.session} onRemove={shared.onPin && shared.onUnpin} />}
+      {code && !!shared?.pins.length && <Pins pins={shared.pins} source={s.source} run={p.run} session={p.session} onRemove={shared.onPin && shared.onUnpin} all={shared.manages} />}
     </section>
   );
 }
