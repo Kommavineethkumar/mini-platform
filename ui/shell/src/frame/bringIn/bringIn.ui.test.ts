@@ -176,6 +176,15 @@ describe("exports from other apps", () => {
     await says("Make the folder a workspace");
     await vi.waitFor(() => expect(rows.value.map((r) => r.words?.places[0]?.id)).toEqual(["hand", "workspace"]));
   });
+  it("one file in a folder shows the way to its app, as the others do, and no offer about the folder", async () => {
+    openBringIn({ folders: [{ name: "Moving", inside: async () => [TRELLO(), file("home.ics", ics)].map((f) => ({ file: f, path: `Moving/${f.name}` })) }] });
+    await says("home.ics");
+    const links = [...document.querySelectorAll(".bi-row")].map((row) => [...row.querySelectorAll(".bi-acts button")].map((b) => b.textContent));
+    expect(links).toEqual([["Continue in Board"], ["Continue in Schedule"]]);
+    expect(text()).not.toContain("a workspace");
+    document.querySelector<HTMLButtonElement>(".bi-row .bi-acts button")?.click();
+    await vi.waitFor(() => expect(carry.handToApp).toHaveBeenCalledExactlyOnceWith("board", expect.any(Array)));
+  });
   it("gives a pile of files a row for each thing, not for each file", async () => {
     openBringIn({ files: Array.from({ length: 60 }, (_, i) => file(`${i}.md`, "x")) });
     await says("Notes in Markdown, 60 notes");

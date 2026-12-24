@@ -187,7 +187,7 @@ export function BringInSheet() {
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="bi-list" role="list" aria-label="Files">
             {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} making={makes && r.state === "ready" && placeOf(r)?.id === "keep" && !needs(r) ? madeWords(place) : undefined} others={othersOf(r)} busy={busy} adding={adding} solo={list.length === 1}
-              look={looks.includes(r) && quiet.length === 0 && looks[0] !== r ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
+              look={looks.includes(r) && list.length > 1 ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
           </ul>
         )}
         <span class="sr-only" role="status" aria-live="polite">{said(list, busy, only && makes && placeOf(only)?.id === "keep" ? madeWords(place) : "")}</span>
