@@ -185,14 +185,19 @@ describe("Widget preview in Glass or Flat (LIB-20)", () => {
     key: "dev.test.notes/recent", appId: "dev.test.notes", appName: "Notes", icon: "", widget: "recent", title: "Recent notes", description: "", sizes: ["s", "m"], defaultSize: "s",
     placements: ["dashboard"], preview: { kind: "metric", value: "12", caption: "notes" }, availability: "installed",
   } as unknown as GalleryWidget;
-  it("a picker beside the size switches the preview between the glass and the flat look; Glass first", () => {
+  it("the card's menu switches the preview between the glass and the flat look; Glass first", () => {
     act(() => render(h(GalleryGrid, { widgets: [W], tree: undefined, toast: () => {} }), root));
-    const group = must(root.querySelector('[aria-label="Preview Recent notes as"]'));
-    expect([...group.querySelectorAll("button")].map((b) => `${b.textContent}:${b.getAttribute("aria-selected")}`)).toEqual(["Glass:true", "Flat:false"]);
+    const pressFlat = () => {
+      act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="More for Recent notes"]')).click());
+      const row = must([...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].find((x) => x.textContent?.includes("Preview without glass")));
+      act(() => row.click());
+    };
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("glass");
-    act(() => { (group.querySelectorAll("button")[1] as HTMLButtonElement).click(); });
+    pressFlat();
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("flat");
     expect(root.querySelector(".wg-stage")?.getAttribute("aria-label")).toBe("Preview of Recent notes with sample content, Small, flat");
+    pressFlat();
+    expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("glass");
   });
 });
 

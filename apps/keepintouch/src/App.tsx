@@ -115,7 +115,7 @@ export function App() {
     setToasts((all) => all.filter((t) => t.id !== id));
   }
   /** `more`: another thing to do about it, before Undo. */
-  function say(text: string, sub?: string, undo?: Undo, holds?: string, more?: { label: string; run: () => void }) {
+  function say(text: string, sub?: string, undo?: Undo | null, holds?: string, more?: { label: string; run: () => void }) {
     const id = ++toastId.current;
     const back = undo && (async () => {
       try { await mini.call(undo.action, undo.input); } catch (e) { failed(e); }
@@ -129,7 +129,7 @@ export function App() {
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
   /** Runs a change, reads everything again and says it, with the way back. A problem goes to whoever asked. */
-  async function change(said: string, work: () => Promise<Changed>) {
+  async function change(said: string, work: () => Promise<Pick<Changed, "person"> & { undo?: Undo | null }>) {
     const r = await work();
     setDialog(null);
     await reload();

@@ -27,6 +27,7 @@ const loadCatalog = () => import("./Catalog");
 const loadGallery = () => import("./Gallery");
 const loadBuilder = () => import("./Builder");
 const loadDialogs = () => import("./Dialogs");
+const loadChoices = () => import("./ChoicesDialog");
 const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
@@ -159,6 +160,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const catalogMod = useLazy(loadCatalog, showCatalog);
   const galleryMod = useLazy(loadGallery, m?.t === "gallery");
   const builderMod = useLazy(loadBuilder, m?.t === "builder");
+  const choicesMod = useLazy(loadChoices, m?.t === "choices");
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
   const teamLinksMod = useLazy(loadTeamLinks, m?.t === "team-links");
   const noticesOn = noticesHere(store);
@@ -242,7 +244,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const embedded = inShell();
   const [scrolled, setScrolled] = useState(false);
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : m?.t === "duty" ? "Duties" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" || m?.t === "choices" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : m?.t === "duty" ? "Duties" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
@@ -300,6 +302,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "date" && noticesOn && dateMod && <dateMod.DateDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "goal" && noticesOn && goalMod && <goalMod.GoalPanel key={m.key} id={m.key} />}
         {m?.t === "goal-edit" && noticesOn && goalEditMod && <goalEditMod.GoalDialog key={m.key ?? "new"} id={m.key} />}
+        {m?.t === "choices" && choicesMod && <choicesMod.ChoicesDialog key={m.id} id={m.id} />}
         {m?.t === "duty" && noticesOn && dutyMod && <dutyMod.DutyDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>

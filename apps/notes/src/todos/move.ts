@@ -1,7 +1,7 @@
 // "Not now" for a to-do in a note: the same line with its date moved, written the way the person wrote it. Pure logic; the worker reads
 // and saves. A line whose date cannot be moved without guessing (two dates, a range) is not offered the move.
 import { TASK_LINE, withoutPictures, type UndoHint, titleOf } from "../core";
-import { addDays, dateOf, datesIn, dueOf, findTodo } from "./model";
+import { addDays, dateOf, datesIn, dueOf, findTodo, standsAt } from "./model";
 
 export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to change it there.";
 
@@ -59,7 +59,7 @@ export function rewordIn(text: string, input: TodoWords): string {
   if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
   const words = input.words;
   if (typeof words !== "string" || !words.trim() || words !== words.trim() || /[\r\n]/.test(words) || words.length > 2000) throw new Error('"words" must be the new words, on one line');
-  const line = findTodo(text, { line: input.line, text: input.text }, false);
+  const line = standsAt(text, { line: input.line, text: words }, false) && words !== input.text ? -1 : findTodo(text, { line: input.line, text: input.text }, false);
   if (line < 0) throw new Error(TODO_CHANGED);
   const lines = text.split("\n"), raw = lines[line] ?? "", cr = raw.endsWith("\r") ? "\r" : "";
   const row = cr ? raw.slice(0, -1) : raw, at = row.lastIndexOf(input.text);
