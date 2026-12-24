@@ -80,6 +80,7 @@ import { useAsk } from "./ask/useAsk";
 import { useConnections } from "./connections/useConnections";
 import { useTags } from "./tags/useTags";
 import { useCards } from "./cards/useCards";
+import { useGoThrough } from "./gothrough/useGoThrough";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { listIcon } from "./lists/model";
 import { useLists } from "./lists/useLists";
@@ -1499,7 +1500,7 @@ export function App() {
   const todos = useTodos(refs, { onOpen: ask.hide, sel, notes, blocked: inTrash || !!keptEntry || ask.shown, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote: back });
   /** The note went to Trash (or out of the room) from a page or a line of ours: off the list. */
   const dropped = (id: string) => { listVersion.current++; setNotes((c) => (c ?? []).filter((n) => n.id !== id)); void loadTrash(); };
-  const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown, closeOthers: () => { todos.close(); ask.hide(); }, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back, dropped });
+  const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown, closeOthers: () => { todos.close(); ask.hide(); }, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back, dropped, followLink });
   const tidy = useTags(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, shared: !!room || (!!scope && scope.kind !== "personal"),
     other: { shown: todos.shown || ask.shown || connections.shown, close: () => { todos.close(); ask.hide(); connections.hide(); } }, upsert, setDraft, openNote, leaveNote: back, showInList: lists.enabled ? lists.show : setTag, renamed: lists.enabled ? lists.retag : undefined });
   const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown;
@@ -1510,6 +1511,9 @@ export function App() {
     closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
     sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); }, announce });
   cardsRef.current = cards;
+  // Go through a checklist (labs): the note stays open, and its list takes the editor's place one step at a time (gothrough/).
+  const goThrough = useGoThrough(refs, { sel, draft, text: deferredDraft, notes, room, personal: !room && (!scope || scope.kind === "personal" || own), readOnly, readers: room && team && !personalCopy && scope ? `Everyone in ${scopeName(scope)} can read it.` : null,
+    blocked: !!conflict || locked || pageShown || !!history.previewing || (team && briefOpen), compact, composing: composingNote, onInput, flush, openAnywhere: (id) => openAtTodo(id, null), upsert, announce, links: { onWikiLink: followLink, onLink: openWebLink, hasNote } });
   const alone = compact || cards.on;
   const showList = !alone || (!editing && !shelfOpen && !pageShown);
   const showEditor = !alone || editing || shelfOpen;
@@ -1615,7 +1619,8 @@ export function App() {
       {todos.page}
       {connections.page}
       {tidy.page}
-      {showEditor && !keptEntry && !pageShown && (
+      {goThrough.page}
+      {showEditor && !keptEntry && !pageShown && !goThrough.shown && (
         <NoteEditor refs={refs} sel={sel} compact={alone} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
@@ -1629,7 +1634,7 @@ export function App() {
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={(...change) => { cards.forget(); listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
-          dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start}
+          dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
@@ -1642,6 +1647,7 @@ export function App() {
 
       </main>
       {lists.notice || connections.notice}
+      {connections.peek}
 
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink}

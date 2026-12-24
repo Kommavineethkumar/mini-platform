@@ -109,6 +109,7 @@ These are names we use while building. Show the plain words instead; the old wor
 | Portal (as a verb or first word) | Organisation ("Join an organisation") |
 | MCP, MCP session | Connected agent / Other AI assistants |
 | Harness | Which assistant runs your chats |
+| Sub-agent, sub-task, fan-out | Helper; "3 helpers", each named by what it does ("Check the prices") |
 | Engine (browser) | How Mini browses |
 | Ensemble | Double-check |
 | Worktree | Its own folder copy |

@@ -351,7 +351,7 @@ describe("the list", () => {
     write("u_ben", "p:tide", bens());
     write("u_ben", "p:soon", bens({ url: "https://soon.example/", title: "Soon", at: Date.now() - 9_000, needed: dayFrom(1) }));
     await open("n", { url: "mini://newtab" });
-    expect(need(root.querySelector('[data-flip-key="team-pages"]')).textContent).toContain("“Soon” from Ben, needed by tomorrow, and 1 more from the team");
+    expect(need(root.querySelector(".start-new-item")).textContent).toContain("“Soon” from Ben, needed by tomorrow, and 1 more from the team");
     await open("u", { url: "https://soon.example/", title: "Soon" });
     expect(need(note()).textContent).toContain("Needed by tomorrow.");
     await show();

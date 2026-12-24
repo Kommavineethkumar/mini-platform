@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.47.0",
+  "version": "1.48.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3217,7 +3217,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -3315,7 +3316,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -3388,7 +3390,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -3442,7 +3445,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
