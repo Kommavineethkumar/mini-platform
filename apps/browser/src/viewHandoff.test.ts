@@ -7,7 +7,9 @@ const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(), openBrowserView
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 const refreshTabs = vi.fn(async () => {});
 vi.mock("./state", () => ({ tabs, refreshTabs }));
-vi.mock("./tabActions", () => ({ activate, openTab, reopenClosedTab }));
+const openToolTab = vi.fn(), laterSide = signal("mine");
+vi.mock("./tabActions", () => ({ activate, openTab, openToolTab, reopenClosedTab }));
+vi.mock("./teamPages", () => ({ laterSide }));
 let currentInstance = "main";
 /** The view's ledger of applied hand-off ids: off (unreadable, as without app KV) unless a test turns it on. */
 const ledger = new Map<string, unknown>();
@@ -45,6 +47,20 @@ setHandoffKvForTests({
 beforeEach(() => { vi.clearAllMocks(); owners.value = {}; pages.value = {}; currentInstance = "main"; records.clear(); kvDown = false; });
 it.each([{ tabId: "a", moveTab: true }, { tabId: "a", adoptFrom: "other" }])("adopts a warm handoff %j", async (params) => {
   await handleViewParams(params); expect(activate).toHaveBeenCalledWith("a"); expect(takePage).toHaveBeenCalledWith("a");
+});
+it("opens the team's side of Read later for the Team pages widget, in the tab that has it, and never by itself again", async () => {
+  await handleViewParams({ team: "pages" });
+  expect(laterSide.value).toBe("team");
+  expect(openToolTab).toHaveBeenCalledWith("mini://readlater");
+  const before = tabs.value;
+  tabs.value = { tabs: [...before.tabs, { id: "r", url: "mini://readlater" }] };
+  await handleViewParams({ team: "pages" });
+  expect(activate).toHaveBeenCalledWith("r");
+  laterSide.value = "mine";
+  await handleViewParams({ team: "pages" }, { resume: true });
+  expect(laterSide.value).toBe("mine");
+  expect(openToolTab).toHaveBeenCalledOnce();
+  tabs.value = before;
 });
 it("reopens the last closed tab for the Open tabs widget, once, and says when there is none", async () => {
   const link = tabsWidget({ tabs: [], activeId: null }, 1, true).footer.open.params;

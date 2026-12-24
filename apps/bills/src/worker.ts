@@ -16,6 +16,7 @@ import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
 import { lookAtPages, pageChanged } from "./pageWatch";
+import { paymentsBetween, type PaymentsOut, rangeProblem } from "./payments";
 import type { Look } from "./pricePage";
 import { remind } from "./remind";
 import { questionsFor } from "./asking";
@@ -36,6 +37,7 @@ export type Actions = FileActions & {
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
+  "bills.payments.v1": { input: { from: string; to: string }; output: PaymentsOut };
   "bills.add.v1": { input: BillInput; output: Changed };
   "bills.update.v1": { input: { id: string } & BillInput & PriceInput; output: Changed };
   "bills.paid.v1": { input: Which & PaidInput; output: Changed & { dates: string[] } };
@@ -179,6 +181,13 @@ export default defineWorker<Actions>({
   async "bills.year.v1"(_input, ctx) {
     const { bills, cash } = await readAll(ctx);
     return { currency: cash.code, months: year(bills, cash, today()) };
+  },
+
+  async "bills.payments.v1"(input, ctx) {
+    const wrong = rangeProblem(input?.from, input?.to);
+    if (wrong) throw problem(wrong);
+    const { bills, cash } = await readAll(ctx);
+    return paymentsBetween(bills, cash, today(), input.from, input.to);
   },
 
   async "bills.add.v1"(input, ctx) {
