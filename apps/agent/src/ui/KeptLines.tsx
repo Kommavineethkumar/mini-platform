@@ -49,14 +49,14 @@ export function KeptLines({ c, conv, locked }: { c: Controller; conv: Conversati
         {shown.map((line, i) => (
           <li key={`${i}:${line}`} data-line={i}>
             {edit?.line === i ? (
-              <form style={{ display: "flex", gap: "var(--sp-15)", flex: 1 }} onSubmit={(e) => { e.preventDefault(); void save(String(new FormData(e.currentTarget).get("line") ?? "")); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); next.current = `[data-line="${i}"] button`; setEdit(undefined); } }}>
-                <input class="inp" name="line" aria-label="Change this note" maxLength={500} defaultValue={bare(line)} disabled={locked} style={{ flex: 1, minWidth: 0 }} />
+              <form style={{ display: "flex", gap: "var(--sp-15)", flex: 1 }} onSubmit={(e) => { e.preventDefault(); void save(String(new FormData(e.currentTarget).get("line") ?? "")); }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.requestSubmit(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); next.current = `[data-line="${i}"] button`; setEdit(undefined); } }}>
+                <textarea class="inp" name="line" aria-label="Change this note" maxLength={500} rows={Math.min(5, Math.ceil(bare(line).length / 32) || 1)} defaultValue={bare(line)} disabled={locked} style={{ flex: 1, minWidth: 0, resize: "none" }} />
                 <Button size="sm" type="submit" disabled={locked || busy}>Save</Button>
               </form>
             ) : (
               <>
                 <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{shownMasked(bare(line))}{line.endsWith(BY_PERSON) && <span class="muted"> · yours</span>}</span>
-                <IconButton icon="edit" size={12} label={`Change: ${shownMasked(bare(line)).slice(0, 60)}`} disabled={locked || busy} onClick={() => { next.current = 'input[name="line"]'; setEdit({ line: i, was: line }); }} />
+                <IconButton icon="edit" size={12} label={`Change: ${shownMasked(bare(line)).slice(0, 60)}`} disabled={locked || busy} onClick={() => { next.current = 'textarea[name="line"]'; setEdit({ line: i, was: line }); }} />
                 <IconButton icon="x" size={12} label={`Remove: ${shownMasked(bare(line)).slice(0, 60)}`} disabled={locked || busy} onClick={() => void change({ line: i, was: line }).then((ok) => { if (ok) { next.current = ".ag-kept-undo"; setRemoved(bare(line)); } })} />
               </>
             )}

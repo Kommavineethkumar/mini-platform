@@ -38,7 +38,7 @@ const draw = async (locked = false) => { await act(() => render(<KeptLines c={c}
 const open = async (lines: string[]) => { await c.store.saveConversation(chat(lines)); c.set({ conv: (await c.store.getConversation("c1"))! }); await draw(); };
 const press = async (label: string) => { await act(async () => { root.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(); await new Promise((r) => setTimeout(r, 20)); }); await draw(); };
 const submit = async (name: string, value: string) => {
-  const input = root.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  const input = root.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
   await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 20)); });
   await draw();
@@ -57,8 +57,11 @@ describe("what a chat keeps from earlier messages", () => {
     await open(["The flight is on May 3", "The hotel is booked"]);
     expect(shown()).toEqual(["The flight is on May 3", "The hotel is booked"]);
     await press("Change: The flight is on May 3");
-    expect(document.activeElement).toBe(root.querySelector('input[name="line"]'));
-    await submit("line", "The flight is on May 5");
+    expect(document.activeElement).toBe(root.querySelector('[name="line"]'));
+    const box = root.querySelector<HTMLTextAreaElement>('[name="line"]')!;
+    box.value = "The flight is on May 5";
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 20)); });
+    await draw();
     expect(shown()).toEqual(["The flight is on May 5 · yours", "The hotel is booked"]);
     const conv = await stored();
     expect(keptLines(conv.history)?.[0]).toBe("The flight is on May 5 (written by the person)");
