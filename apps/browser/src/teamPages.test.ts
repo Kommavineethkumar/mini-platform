@@ -684,3 +684,34 @@ describe("a short link", () => {
     expect(toast).toHaveBeenLastCalledWith("Pages in private tabs are not shared.");
   });
 });
+
+describe("the search on the Team side", () => {
+  it("looks through pages, tab groups, short links and notes on sites, and opens a group at the pages it found", async () => {
+    const by = people.ben, at = Date.now() - 1_000;
+    write("u_ben", "p:tides1", bens());
+    write("u_ben", "g:trip1", { v: 1, name: "Whale trip", at, by } as never);
+    for (const [i, title] of ["Boats", "Weather for sailing", "Lunch"].entries()) write("u_ben", `t:trip1:page${i}`, { v: 1, url: `https://trip${i}.example/`, title, at: at + i, by } as never);
+    write("u_ben", "l:rota", { v: 1, url: "https://rota.example/", title: "Sailing rota", at, by });
+    write("u_ben", "s:harbour1", { v: 1, site: "https://harbour.example", text: "Ask Asha for the gate code", at, by });
+    for (let i = 0; i < 5; i++) write("u_ben", `l:other${i}`, { v: 1, url: `https://other${i}.example/`, title: `Other ${i}`, at, by });
+    await open("l", { url: "mini://readlater" });
+    await press("Team");
+    const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Search the team’s list"]');
+    const names = () => [...root.querySelectorAll('.hist-rows .ti')].map((el) => el.textContent);
+    await type(field(), "sailing");
+    expect(names()).toEqual(["Whale trip", "Weather for sailing", "New: Tide tables", "go/rota"]);
+    expect(root.textContent).toContain("3 found");
+    expect(root.textContent).toContain("1 of 3 pages");
+    // Folded by the person, it stays so for this search.
+    await act(async () => { need(root.querySelector<HTMLButtonElement>(".tg-item .lnk")).click(); await wait(); });
+    expect(names()).not.toContain("Weather for sailing");
+    await type(field(), "gate");
+    expect(names()).toEqual(["harbour.example"]);
+    await type(field(), "whale");
+    expect(names()).toEqual(["Whale trip"]);
+    await type(field(), "nowhere");
+    expect(root.textContent).toContain("Nothing matches");
+    await press("Show everything");
+    expect(names()).toHaveLength(9);
+  });
+});

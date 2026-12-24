@@ -46,7 +46,7 @@ export function addYears(day: string, n: number): string {
 
 /** Whether a date needs its year said, seen from `today`. */
 const farOff = (day: string, today: string): boolean => Math.abs(daysBetween(day, today)) > 300;
-const shortDate = (day: string): string => { const [, m, d] = parts(day); return `${d} ${SHORT[m - 1]}`; };
+export const shortDate = (day: string): string => { const [, m, d] = parts(day); return `${d} ${SHORT[m - 1]}`; };
 
 /** "14 May", with the year once the day alone could be mistaken for another year's. */
 export const dateText = (day: string, today: string): string => (farOff(day, today) ? `${shortDate(day)} ${day.slice(0, 4)}` : shortDate(day));

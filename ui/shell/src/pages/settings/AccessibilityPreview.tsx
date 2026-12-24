@@ -13,7 +13,7 @@ import {
 import {
   a11yApplied, a11yPreview, applyA11yPreview, committedA11y, measureA11ySample, previewA11y, putBackApplied, putBackPreview, setA11yMeasure,
 } from "../../state/a11yPreviewStore";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
 import "./a11yPreview.css";
 
 /** Whether the OS asks for reduced motion now (Mini's own choice set aside). */
@@ -71,23 +71,27 @@ export function AccessibilityGroup() {
   const rows = diffMeasures(p?.before ?? {}, p?.after ?? {});
   const putBackOpen = !!applied && now <= applied.until && !p;
 
+  // Simple first: the rarer ones wait under More options, which opens by itself once one is set or being tried.
+  const rareSet = shown.transparency !== "system" || shown.targets !== "default" || shown.filter !== "none" || shown.vision !== "none";
   return (
-    <SettingGroup id="accessibility" title="Accessibility" sub="Each choice previews on the real Mini first. Apply keeps it; one step puts it back.">
+    <SettingGroup id="accessibility" title="Accessibility" sub="You see each change first. Press Apply to keep it.">
       <div class="a11y" onKeyDown={(e) => { if (e.key === "Escape" && a11yPreview.peek()) { e.stopPropagation(); putBackPreview("asked"); } }}>
-        <Setting id="text-size" title="Text size" sub={sub("textSize", "Scales Mini's text on this device.")} help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
+        <Setting id="text-size" title="Text size" sub={sub("textSize", "Makes Mini's text smaller or larger.")} help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> kind="choice" label="Text size" value={shown.textSize} onChange={(v) => previewA11y({ textSize: v })} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         <Setting id="motion" title="Motion" sub={sub("motion", "Reduced keeps fades, drops movement.")} help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting. App frames follow the preview too."
           control={<Segmented<"full" | "reduced" | "off"> kind="choice" label="Motion" value={motionShown} onChange={(v) => previewA11y({ motion: motionDraft(from.motion, v, osReduced) })} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
-        <Setting id="transparency" title="Reduce transparency" sub={sub("transparency", "Menus, the palette and glass turn solid.")} help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
-          control={<Segmented<Transparency> kind="choice" label="Reduce transparency" value={shown.transparency} onChange={(v) => previewA11y({ transparency: v })} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }]} />} />
         <Setting id="contrast" title="Increase contrast" sub={sub("contrast", "Stronger borders and secondary text.")} help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
           control={<Segmented<Contrast> kind="choice" label="Increase contrast" value={shown.contrast} onChange={(v) => previewA11y({ contrast: v })} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
+        <MoreOptions name="a11y-more" summary="More options · bigger buttons, less transparency, colour" open={rareSet}>
+        <Setting id="transparency" title="Reduce transparency" sub={sub("transparency", "Menus, the palette and glass turn solid.")} help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
+          control={<Segmented<Transparency> kind="choice" label="Reduce transparency" value={shown.transparency} onChange={(v) => previewA11y({ transparency: v })} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }]} />} />
         <Setting id="targets" title="Bigger targets" sub={sub("targets", "Finger-sized buttons and rows, even with a mouse.")} help="Buttons, rows, fields and segmented controls grow to 40 to 48 px, as they already do for touch. It wins over Compact density."
           control={<Segmented<Targets> kind="choice" label="Bigger targets" value={shown.targets} onChange={(v) => previewA11y({ targets: v })} items={[{ value: "default", label: "Off" }, { value: "large", label: "On" }]} />} />
         <Setting id="color-filter" title="Colour filter" sub={sub("filter", "Draw all of Mini, apps included, in greyscale.")} help="Greyscale takes the colour out of every pane and app frame. Status words and icons stay, so nothing depends on colour alone."
           control={<Segmented<ColorFilter> kind="choice" label="Colour filter" value={shown.filter} onChange={(v) => previewA11y({ filter: v })} items={[{ value: "none", label: "Off" }, { value: "greyscale", label: "Greyscale" }]} />} />
         <Setting id="color-vision" title="Check colour vision" sub={sub("vision", "See Mini as someone colour-blind does. A check, never kept.")} help="A simulation for checking, not a correction: Apply never keeps it, and it ends with the preview. Matrices from Machado, Oliveira and Fernandes (2009), at full strength."
           control={<Segmented<Vision> kind="choice" label="Check colour vision" value={shown.vision} onChange={(v) => previewA11y({ vision: v })} items={VISIONS.map((v) => ({ value: v.id, label: v.label }))} />} />
+        </MoreOptions>
 
         <div class="a11y-sample" ref={sample} data-m="hair" aria-hidden="true">
           <div class="a11y-sample-head"><span data-m="text">Plan for Thursday</span><span class="a11y-sample-app">Notes</span></div>

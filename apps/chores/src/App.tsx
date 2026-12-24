@@ -1,5 +1,6 @@
+import { saveCsv, saveIcs } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, MenuItem, Popover, Segmented, Skeleton } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Segmented, Skeleton } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { ChoreForm, type FormValues } from "./ChoreForm";
@@ -11,6 +12,7 @@ import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
 import { STARTERS, type Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
+import { ImportChores } from "./ImportChores";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
@@ -22,7 +24,7 @@ import { useTeam } from "./useTeamRoom";
 import type { Entry, Undo } from "./worker";
 
 const TITLE = "Chores";
-type Open = { kind: "add"; idea?: Idea } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" };
+type Open = { kind: "add"; idea?: Idea } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import" };
 
 const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
@@ -70,8 +72,13 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const [dialog, setDialog] = useState<Open | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
-  const { held, hold, say: tell, attempt, stack } = useMessages();
-  const say = (text: string, sub?: string, undo?: Undo, holds?: string) => tell(text, sub, undo && (async () => { try { await mini.call(undo.action, undo.input); } finally { await reload(); } }), holds);
+  const { held, hold, say: tell, failed, attempt, stack } = useMessages();
+  const say = (text: string, sub?: string, undo?: Undo, holds?: string) => tell(text, sub, undo && (async () => {
+    let said: string | undefined;
+    // Taking an import back says what stayed, because the person had done or changed it.
+    try { const r = await mini.call<{ message?: string } | undefined>(undo.action, undo.input); if (undo.action === "chores.import.undo.v1") said = r?.message; } finally { await reload(); }
+    if (said) tell(said);
+  }), holds);
 
   useEffect(() => { if (asked) { setOpenId(asked); onAsked(); } }, [asked]);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, !list.chores.length ? undefined : list.due ? `${list.due} due` : "Nothing due"); }, [list]);
@@ -170,6 +177,13 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     say(r.added.length === 1 ? `Added: ${r.added[0]?.name}` : `Added ${r.added.length} chores`, "Open one to say when it was last done.", r.undo);
   }
 
+  const exportAs = (format: "csv" | "ics") => attempt(async () => {
+    const f = await chores.call("chores.export.v1", { format });
+    if (format === "ics" && !f.count) throw new Error("Every chore is paused, so there is nothing for a calendar.");
+    if (!(format === "csv" ? saveCsv(f.name, f.text) : saveIcs(f.name, f.text))) throw new Error("The file could not be saved from this window.");
+    say(`Exported ${f.name}`, format === "ics" ? "Each chore is in it once, on the day it is due next." : undefined);
+  });
+
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const page = open && <ChorePage key={open.id} row={open} today={today} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
   const dialogs = dialog && (
@@ -180,6 +194,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "share" ? (shared ? <ShareDialog name={dialog.row.name} shared={shared} onShare={() => share(dialog.row)} onClose={() => setDialog(null)} /> : null)
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
+    : dialog.kind === "import" ? <ImportChores onDone={async (message, undo) => { await reload(); say(message, undefined, undo); }} onFail={failed} onClose={() => setDialog(null)} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team={!!shared} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await chores.call("chores.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />
   );
@@ -192,6 +207,10 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
         <MenuItem icon="list" onClick={() => { setMore(null); setDialog({ kind: "ideas" }); }}>Ideas</MenuItem>
         <MenuItem icon="bell" check={reminder.on} onClick={() => { setMore(null); setDialog({ kind: "remind" }); }}>Remind me in the morning</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted chores</MenuItem>}
+        <MenuSep />
+        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import chores</MenuItem>
+        <MenuItem icon="download" onClick={() => { setMore(null); void exportAs("csv"); }}>Export as CSV</MenuItem>
+        <MenuItem icon="cal" onClick={() => { setMore(null); void exportAs("ics"); }}>Export to a calendar</MenuItem>
       </Popover>}
       {dialogs}
       {stack}
@@ -204,6 +223,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
             <EmptyPanel fill level={2} icon="refresh" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again."
               action={{ label: "Add chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Pick from ideas", onClick: () => setDialog({ kind: "ideas" }), haspopup: "dialog" }}>
               <div class="ch-first"><ChipGroup label="Start with one of these" class="ch-starters">{STARTERS.map((i) => <Chip key={i.name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", idea: i })}>{i.name}</Chip>)}</ChipGroup>
+              <p class="muted ch-import">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton></p>
               {list.deleted > 0 && <Button size="sm" kind="ghost" onClick={() => setDialog({ kind: "deleted" })}>Deleted chores</Button>}</div>
             </EmptyPanel>
           ) : <>
