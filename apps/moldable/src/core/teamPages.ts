@@ -2,6 +2,7 @@
 // each page (its title), one for each snippet, and the order in the room's arrangement, so two people in different snippets never
 // write over each other. Everything read here was written by someone else's device: it is checked, bounded and cleaned. Pure.
 import { coverLines } from "@mini/kit/src/secretCover";
+import type { CollabRole } from "@mini/types";
 import type { Page, Snippet, SnippetKind } from "./notebook";
 
 export interface PageEntry { v: 1; title: string; /** Who shared it, as they were called then. */ by: string }
@@ -10,6 +11,9 @@ export interface PartEntry { v: 1; kind: SnippetKind; source: string; made: numb
 export type TeamEntry = PageEntry | PartEntry;
 
 export interface TeamPage extends Page { by: string }
+
+/** May take away what a teammate left in the team's lists, since that teammate may be gone. */
+export const looksAfter = (role: CollabRole): boolean => role === "owner" || role === "admin" || role === "manager";
 
 export const TITLE_MOST = 120;
 export const PARTS_MOST = 300;

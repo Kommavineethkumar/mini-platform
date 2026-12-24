@@ -9,7 +9,7 @@ import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
 import { type Minded, notesText } from "../appnotes";
 import { APP_KIT_CLASS_TEXT } from "./kit";
-import { DEFAULT_STYLE, frameFor, type Style } from "./look";
+import { DEFAULT_STYLE, frameFor, HELPER_SIGNATURES, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
@@ -134,7 +134,7 @@ ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
 - Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
 - Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
-- Files: <input type="file"> with FileReader for an import; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
+- Files: <input type="file"> with FileReader to read one; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
 - const note = await mini.open("https://site.example/page"), from a button press only, asks the person and opens a website; note is "" or a sentence to show. Never <a href>, window.open, or in a job or tool.
 
@@ -172,6 +172,9 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 >>>>>>> REPLACE
 
 Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list; when the change makes its description in the header wrong, one line: @@ABOUT followed by the new one (one sentence, under 90 characters). Any of these lines can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. To rename a word of a choice field, keep the old word last in its list and change the saved records that have it once at start, so records with either word show. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
+
+Functions Mini supplies. The file may call them and mostly does not hold them; that is right, so never write one yourself. A change that adds a form, board, calendar, chart or filter uses them:
+${HELPER_SIGNATURES}
 
 Change: `;
 

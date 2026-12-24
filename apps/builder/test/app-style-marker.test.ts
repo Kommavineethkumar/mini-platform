@@ -193,15 +193,16 @@ describe("Quick style on a new app", () => {
 });
 
 describe("the page structures", () => {
-  it("give every action a keyboard path: list rows are buttons and a board card has a Move button beside its drag", () => {
+  it("give every action a keyboard path: list rows are buttons, and the board is Mini's own, whose cards move by keys too", () => {
     expect(frameFor({ ...DEFAULT_STYLE, layout: "list-detail" }).markup).toMatch(/<li class="item"[^>]*><button /);
     const board = frameFor({ ...DEFAULT_STYLE, layout: "board" }).markup;
-    expect(board).toContain('draggable="true"');
-    expect(board).toMatch(/<button class="button quiet" data-move="a1">Move to next column<\/button>/);
+    expect(board).not.toContain("draggable"); // drag by hand is what app-blocks.test.ts holds the supplied board to
+    expect(board).toContain("board(boardDiv, { ... })");
+    expect(HELPER_SIGNATURES).toContain("drag, keys and a Move menu");
   });
 
-  it("draws the dashboard chart in a viewBox, so the chart checks read it", () => {
-    expect(frameFor({ ...DEFAULT_STYLE, layout: "dashboard" }).markup).toMatch(/<svg id="chart" viewBox="0 0 \d+ \d+"/);
+  it("leaves the dashboard's chart to Mini's own", () => {
+    expect(frameFor({ ...DEFAULT_STYLE, layout: "dashboard" }).markup).toMatch(/<div id="per-day"><\/div><\/section><!-- chart\(perDay, /);
   });
 
   it("says save keeps the examples: only export and reminders take real(list)", () => {

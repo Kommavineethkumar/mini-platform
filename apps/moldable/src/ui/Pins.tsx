@@ -60,14 +60,16 @@ interface Props {
   session: Session;
   /** Absent for a person who may only look. */
   onRemove?(pin: Pin): Promise<void>;
+  /** This person looks after the team, so they can remove anyone's. */
+  all?: boolean;
 }
 
 /** The newest is open, the others are a line each. */
-export function Pins({ pins, source, run, session, onRemove }: Props) {
+export function Pins({ pins, source, run, session, onRemove, all }: Props) {
   const now = sourceMark(source);
   return (
     <section class="sf-pins" aria-label="Pinned results">
-      {pins.map((pin, i) => <PinRow key={pin.key} pin={pin} first={i === 0} older={pin.mark !== now} mine={hasResult(run) ? run : undefined} old={run?.source !== source} session={session} onRemove={onRemove} />)}
+      {pins.map((pin, i) => <PinRow key={pin.key} pin={pin} first={i === 0} older={pin.mark !== now} mine={hasResult(run) ? run : undefined} old={run?.source !== source} session={session} onRemove={pin.mine || all ? onRemove : undefined} />)}
     </section>
   );
 }
@@ -106,7 +108,7 @@ function PinBody({ pin, mine, old, session, onRemove }: BodyProps) {
       ) : theirs}
       {beside && same && <p class="sf-muted" role="status">Both are the same.</p>}
       {mine && !pin.mine && <Button size="sm" onClick={() => setComparing(!comparing)}>{comparing ? "Hide mine" : "Compare with mine"}</Button>}
-      {pin.mine && onRemove && <Button size="sm" onClick={remove}>Remove my pin</Button>}
+      {onRemove && <Button size="sm" onClick={remove}>{pin.mine ? "Remove my pin" : `Remove ${pin.by}’s pin…`}</Button>}
       <ErrorNote error={error} />
     </div>
   );

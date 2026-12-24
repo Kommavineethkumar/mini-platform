@@ -1,0 +1,107 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "Keep a list, find anything in it and tick things off.",
+  "icon": "icon.svg",
+  "iconLayers": ["icon/1-back.svg", "icon/2-body.svg", "icon/3-detail.svg"],
+  "category": "other",
+  "kind": "__KIND__",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "__TITLE__", "slots": ["pane", "full-page", "sidebar-panel"], "default": "pane" }
+  ],
+  "actions": [
+    {
+      "id": "__NS__.list.v1",
+      "title": "Read the list",
+      "description": "Reads the items of __TITLE__, open ones first. Give words in query to get only the items that hold all of them.",
+      "input": { "type": "object", "properties": { "query": { "type": "string", "description": "Words to look for in the title and the note." } } },
+      "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "total": { "type": "integer" } }, "required": ["items", "total"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.add.v1",
+      "title": "Add an item",
+      "description": "Adds one item to __TITLE__ and returns it with its id.",
+      "input": { "type": "object", "properties": { "title": { "type": "string", "description": "Up to 200 characters." }, "note": { "type": "string", "description": "Optional. Up to 4,000 characters." } }, "required": ["title"] },
+      "output": { "type": "object", "properties": { "item": { "type": "object" } }, "required": ["item"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.update.v1",
+      "title": "Change an item",
+      "description": "Changes the title or the note of one item, or marks it done. Only the fields you give change. Read the list first to get the id.",
+      "input": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "note": { "type": "string" }, "done": { "type": "boolean" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "item": { "type": "object" } }, "required": ["item"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.remove.v1",
+      "title": "Delete an item",
+      "description": "Deletes one item and returns it, so that __NS__.restore.v1 can put it back.",
+      "input": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "item": { "type": "object" } }, "required": ["item"] },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.restore.v1",
+      "title": "Put a deleted item back",
+      "description": "Puts back an item that __NS__.remove.v1 just returned, as it was.",
+      "input": { "type": "object", "properties": { "item": { "type": "object" } }, "required": ["item"] },
+      "output": { "type": "object", "properties": { "item": { "type": "object" } }, "required": ["item"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.find.v1",
+      "title": "Search screen",
+      "description": "The search that __TITLE__ shows in the launcher.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.widget.v1",
+      "title": "Widget data",
+      "description": "What the __TITLE__ widget shows: the newest open items.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }__MANIFEST_ACTIONS__
+  ],
+  "launcher": {
+    "commands": [
+      { "id": "search", "title": "Search __TITLE__", "icon": "search", "mode": "screen", "action": "__NS__.find.v1" },
+      { "id": "add", "title": "Add to __TITLE__", "icon": "plus", "mode": "run", "action": "__NS__.add.v1", "arguments": [{ "name": "title", "title": "What to add", "required": true }] }
+    ]
+  },
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep your list on this device" }__MANIFEST_CAPABILITIES__
+  ],
+  "widgets": [
+    {
+      "id": "open",
+      "title": "__TITLE__",
+      "description": "What is still open, with a box to add more.",
+      "action": "__NS__.widget.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": ["dashboard", "sidebar"],
+      "privacy": "private",
+      "detail": { "view": "main" },
+      "preview": { "kind": "list", "title": "__TITLE__", "items": [{ "title": "First thing", "subtitle": "With a note" }, { "title": "Second thing" }] }
+    }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

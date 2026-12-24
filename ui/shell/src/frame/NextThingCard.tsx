@@ -4,7 +4,7 @@
 // (state/nextThingStore.ts `suggesting`), so the page never shows two.
 import { Button } from "@mini/kit";
 import { doWords, opensWords } from "../state/nextThing";
-import { doNextThing, notNowNextThing, shownNextThing } from "../state/nextThingStore";
+import { doNextThing, notNowNextThing, shownNextThing, useSuggestionUp } from "../state/nextThingStore";
 import { appName } from "../state/sidebar";
 import "./nextThing.css";
 
@@ -16,6 +16,7 @@ export const keepHomeFocus = () => setTimeout(() => {
 
 export function NextThingCard() {
   const t = shownNextThing.value;
+  useSuggestionUp(t !== null);
   if (!t) return null;
   return (
     <section class="next-thing" aria-labelledby="next-thing-title" aria-describedby="next-thing-because" data-next={t.kind}>
