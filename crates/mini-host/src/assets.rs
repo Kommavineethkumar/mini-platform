@@ -556,7 +556,9 @@ fn stamped_index(file: ShellFileRef) -> ShellFileRef {
 
 /// The shell's own pages: only Mini frames them, and what they frame stays on Mini. An app's page can always send its own frame
 /// to another address, and `frame-src` is what stops that address from being a website's, with whatever the app put in it.
-const SHELL_CSP: &str = "frame-ancestors 'self'; frame-src 'self'";
+/// `blob:` is for the files an app saves: the engine holds a `blob:` download from a frame against `frame-src` too, so without it an app
+/// says it exported a file and nothing arrives. A `blob:` page is made in the app itself, keeps the app's own policy, and is no way out.
+const SHELL_CSP: &str = "frame-ancestors 'self'; frame-src 'self' blob:";
 
 /// The shell file `name` with its headers, uncompressed.
 fn shell_file(bytes: &'static [u8], name: &str) -> Response {
