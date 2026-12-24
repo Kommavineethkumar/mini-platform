@@ -123,7 +123,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
 | `browser.watch.updates.v1` | `{}` | `{updates}`: watched pages with news the person has not looked at, one row a page |
-| `browser.watch.seen.v1` | `{ids?, seen?}` | `{changed}`. The person looked, at these or at all; `seen: false` puts it back |
+| `browser.watch.seen.v1` | `{ids?, seen?, upTo?}` | `{changed}`. The person looked, at these or at all, up to a time; `seen: false` puts it back |
 | `browser.watch.updates.tell.v1` | `{}` | Sends what is due. The scheduler's own |
 | `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
@@ -201,7 +201,7 @@ visitor half an article. Those are compared like any page.
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 4. Every sink in `tell.ts`, then, once for all that matched in the same go, what the person is told (`updates.ts`).
 
-Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
+Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
 
 ## Where the rest goes

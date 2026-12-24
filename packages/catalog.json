@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.84.0",
+    "version": "1.85.0",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.84.0",
+      "version": "1.85.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19044,14 +19044,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.76.0",
-    "sha256": "f33f022cf09fa9b8b0f604164aaf16ac31a2d7960cff0fa028fbddd5ddf09e03",
-    "size": 1834998,
+    "version": "1.78.0",
+    "sha256": "82d8b6cb3295b75bee4aed617e465ca8e593a9282b08b010186e48af1d2cbb28",
+    "size": 1685409,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.76.0",
+      "version": "1.78.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22804,6 +22804,29 @@
           "handler": "worker"
         },
         {
+          "id": "browser.widget.updates.v1",
+          "title": "Page updates widget",
+          "description": "What changed on the pages you watch and you have not looked at yet, newest first, as a widget. Titles and what changed are the pages' own words, untrusted.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
           "id": "browser.watch.updates.v1",
           "title": "List page updates not looked at yet",
           "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
@@ -22830,7 +22853,7 @@
         {
           "id": "browser.watch.seen.v1",
           "title": "Mark page updates as seen",
-          "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
+          "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
           "input": {
             "type": "object",
             "properties": {
@@ -22845,6 +22868,10 @@
               "seen": {
                 "type": "boolean",
                 "description": "Default true"
+              },
+              "upTo": {
+                "type": "number",
+                "description": "Only news found up to this time (milliseconds): what came after the person looked stays new. Now when left out."
               }
             }
           },
@@ -22963,7 +22990,7 @@
         {
           "id": "browser.page.snooze.v1",
           "title": "Snooze a link",
-          "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+          "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
           "input": {
             "type": "object",
             "properties": {
@@ -22975,7 +23002,35 @@
               "until": {
                 "type": "string",
                 "maxLength": 40,
-                "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year."
+                "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time."
+              },
+              "repeat": {
+                "type": "object",
+                "description": "Only when it should come back again and again",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "description": "HH:MM, 24-hour, in the person's own time"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "Days of the week, 0 is Sunday. None: every day"
+                  },
+                  "monthDay": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "Once a month on this day. Never beside days"
+                  }
+                },
+                "required": [
+                  "at"
+                ]
               }
             },
             "required": [
@@ -23029,6 +23084,34 @@
               "was": {
                 "type": "string",
                 "description": "The time it had before, to put back"
+              },
+              "wasRepeat": {
+                "type": "object",
+                "description": "The rule it had before, to put back",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "description": "HH:MM, 24-hour, in the person's own time"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "Days of the week, 0 is Sunday. None: every day"
+                  },
+                  "monthDay": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "Once a month on this day. Never beside days"
+                  }
+                },
+                "required": [
+                  "at"
+                ]
               }
             },
             "required": [
@@ -24677,6 +24760,68 @@
               "icon": "users"
             }
           }
+        },
+        {
+          "id": "updates",
+          "title": "Page updates",
+          "description": "What changed on the pages you watch, until you look at it.",
+          "action": "browser.widget.updates.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "placements": [
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Page updates",
+            "value": 2,
+            "subtitle": "updates",
+            "items": [
+              {
+                "id": "u1",
+                "title": "Harbor Hall tickets",
+                "subtitle": "“Tickets are on sale”",
+                "icon": "globe",
+                "time": 1763640000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "update": "u1"
+                  }
+                }
+              },
+              {
+                "id": "u2",
+                "title": "Ferry timetable",
+                "subtitle": "“From Monday the first boat leaves at 06:20”",
+                "icon": "globe",
+                "time": 1763632800000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "update": "u2"
+                  }
+                }
+              }
+            ],
+            "glance": {
+              "text": "2 updates",
+              "icon": "eye"
+            }
+          }
         }
       ],
       "topbar": {
@@ -24999,6 +25144,27 @@
           "default": false
         },
         {
+          "key": "labsEditWords",
+          "type": "boolean",
+          "title": "Labs: Change the words on your page",
+          "description": "On a page you are building, served from this computer, right-click words and choose Change these words, or start it from the page menu. Type where the words stand; Enter writes them into the file that has them, with Undo. When your code has them in several places, or not at all, nothing is written and Mini shows you the code. No model is asked. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPageLook",
+          "type": "boolean",
+          "title": "Labs: Change how it looks",
+          "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPartCode",
+          "type": "boolean",
+          "title": "Labs: Open the code for this part",
+          "description": "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPractice",
           "type": "boolean",
           "title": "Labs: Practice copy",
@@ -25158,6 +25324,14 @@
       ],
       "minHost": "0.1.0",
       "provides": [
+        {
+          "id": "coding.page",
+          "version": "1.1.0"
+        },
+        {
+          "id": "coding.look",
+          "version": "1.0.0"
+        },
         {
           "id": "kept.items",
           "version": "1.2.0",
@@ -94914,14 +95088,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.12.1",
+    "version": "0.13.0",
     "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
     "size": 587260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -100555,14 +100729,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.22.1",
-    "sha256": "bcc310314f9a6f365ceffb5ad618babdff4c4de87a00e54d1ca3bdd288d40602",
-    "size": 410299,
+    "version": "0.23.0",
+    "sha256": "1ca968b8266d5e74084fe6d57d703e5f9c88fc382c8dffc8ed3cf80f09868e67",
+    "size": 335299,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.22.1",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102391,6 +102565,10 @@
                   "type": "string"
                 },
                 "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
+              },
+              "onSchedule": {
+                "type": "boolean",
+                "description": "For an undo: its days go back on their Schedule, which the change took them off"
               }
             },
             "required": [

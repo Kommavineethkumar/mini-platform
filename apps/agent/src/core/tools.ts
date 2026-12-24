@@ -3,6 +3,7 @@
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { COMING_UP, SOURCES } from "./coming-up";
 import { RECEIPT_REVIEW } from "./receipt";
+import { RECIPE_FIND, RECIPES_APP } from "./recipeOffer";
 import { findOrders } from "./orders";
 import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
 import { isTableRead } from "./tableAsks";
@@ -66,7 +67,7 @@ export const CONNECT_TOOL = "mini_connect";
  * Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything.
  * Not the look at the days ahead: with every step of every chat it cost 3% (`pnpm eval:agent`), and `find_tools` brings it when a day or a week is asked about.
  */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && a.id !== COMING_UP) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && a.id !== COMING_UP) || isPlatformGuide(a) || (a.appId === RECIPES_APP && a.id === RECIPE_FIND);
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
@@ -269,6 +270,30 @@ export function toObjectSchema(schema: unknown): unknown {
   return { type: "object", properties: {} };
 }
 
+/** Inputs a model has no value for: no id of a workspace or a run is ever told to it, and Mini puts the run's own in (core/guard.ts `scope`). */
+const MINIS_OWN = new Set(["expectedWorkspace", "runId", "runName"]);
+/** An input that is not the model's to give, as its own words say: Mini or the calling app fills it in. Not "leave it out for today", which is a choice. */
+const NOT_THE_MODELS = /(?:^|[.;,] )(?:agents )?leave it out(?:\.? ids only)?\.?$/i;
+type Fields = Record<string, unknown>;
+const isFields = (v: unknown): v is Fields => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * An action's input as the model needs it. The request carries it with every step, so it goes without what only a form or
+ * another app reads: a label beside a description, and the inputs that Mini fills in or that a model is told to leave out. The host still takes all of them: its own schema does not change.
+ */
+export function schemaForModel(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(schemaForModel);
+  if (!isFields(schema)) return schema;
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  return Object.fromEntries(Object.entries(schema).flatMap(([k, v]): [string, unknown][] => {
+    if (k === "title" && typeof v === "string" && typeof schema.description === "string") return [];
+    if (k === "properties" && isFields(v)) {
+      const own = Object.entries(v).filter(([name, p]) => required.includes(name)
+        || !(MINIS_OWN.has(name) || (isFields(p) && typeof p.description === "string" && NOT_THE_MODELS.test(p.description))));
+      return [[k, Object.fromEntries(own.map(([name, p]) => [name, schemaForModel(p)]))]];
+    }
+    return [[k, k === "items" || k === "oneOf" || k === "anyOf" || k === "allOf" || k === "additionalProperties" ? schemaForModel(v) : v]];
+  }));
 /** Words of a tool's input description, at any depth. */
 function schemaWords(v: unknown, out: string[] = [], depth = 0): string[] {
   if (depth > 12 || out.length > 400) return out;
@@ -276,20 +301,14 @@ function schemaWords(v: unknown, out: string[] = [], depth = 0): string[] {
   else if (Array.isArray(v)) for (const x of v) schemaWords(x, out, depth + 1);
   else if (v && typeof v === "object") for (const x of Object.values(v)) schemaWords(x, out, depth + 1);
   return out;
-}
-
 /** The input description without what its maker wrote about it: names, types and choices stay. */
 function withoutWords(v: unknown, depth = 0): unknown {
   if (Array.isArray(v)) return v.map((x) => withoutWords(x, depth + 1));
   if (!v || typeof v !== "object" || depth > 12) return v;
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => !(typeof x === "string" && (k === "description" || k === "title"))).map(([k, x]) => [k, withoutWords(x, depth + 1)]));
-}
-
-/**
  * How the model reads a tool of an outside server (`mcp.<server>.<tool>`). Its title, description and input description are
  * written by whoever runs the server, and the model has them before any call: they are marked as the maker's words, and one
  * that gives the agent orders (./orders.ts) is offered by name alone. The connect action's words are the host's own.
- */
 export function outsideTool(a: ActionInfo): { head: string; input: unknown } | undefined {
   if (a.appId !== "mcp" || isConnectAction(a)) return undefined;
   const [, server = "", ...tool] = a.id.split(".");
@@ -311,6 +330,8 @@ export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
     nameOf.set(a.id, name);
     const app = a.appName ? `${a.appName}: ` : "";
     const note = `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`.trim();
+    const head = [`${app}${a.title}.`, a.description ?? ""].filter(Boolean).join(" ").slice(0, Math.max(0, MAX_DESCRIPTION - note.length - 1));
+    specs.push({ name, description: [head, note].filter(Boolean).join(" "), inputSchema: schemaForModel(toObjectSchema(a.input)) });
     const outside = outsideTool(a);
     const head = (outside?.head ?? [`${app}${a.title}.`, a.description ?? ""].filter(Boolean).join(" ")).slice(0, Math.max(0, MAX_DESCRIPTION - note.length - 1));
     specs.push({ name, description: [head, note].filter(Boolean).join(" "), inputSchema: toObjectSchema(outside?.input ?? a.input) });
