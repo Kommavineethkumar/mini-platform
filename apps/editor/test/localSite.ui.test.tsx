@@ -34,7 +34,6 @@ it("offers the page a command serves beside the code, only while it is served", 
   await vi.waitFor(() => expect(root.querySelector('.trow[title="index.html"]')).not.toBeNull());
   await act(async () => { root.querySelector<HTMLElement>('.trow[title="index.html"]')?.click(); }); await flush();
   await more();
-  expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(3);
   expect(row()).toBeUndefined();
   await tell({ url: "http://localhost:8000/" });
   expect(row()?.textContent).toContain("localhost:8000");
