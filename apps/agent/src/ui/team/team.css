@@ -119,8 +119,9 @@ button.tc-tipline-text:hover { color: var(--ink); }
 .tc-catch { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .tc-looked:empty { display: none; }
 
-.tc-pane { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0; padding: var(--sp-05) var(--sp-3) var(--sp-6) var(--sp-05); overflow: auto; outline: 0; }
-.tc-pane > *, .tc-pane > .ag-room > * { flex: none; width: 100%; max-width: 760px; }
+.tc-pane { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0; padding: var(--sp-05) var(--sp-3) var(--sp-6) var(--sp-05); overflow: hidden auto; outline: 0; }
+/* A dialog that is opened here dims the whole window, so its backdrop takes no width from this. */
+.tc-pane > :not(.mini-scrim), .tc-pane > .ag-room > * { flex: none; width: 100%; max-width: 760px; }
 .tc-pane > .mini-empty-panel { flex: 1; max-width: none; }
 .tc-title { display: flex; padding-top: var(--sp-1); align-items: flex-start; gap: var(--sp-2); }
 .tc-title > div { flex: 1; min-width: 0; }
@@ -132,11 +133,19 @@ button.tc-tipline-text:hover { color: var(--ink); }
 .tc-turns { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: var(--sp-3) 0 0; border-top: 1px solid var(--hair); list-style: none; }
 .tc-since { display: flex; align-items: center; gap: var(--sp-3); border-radius: var(--r-md); color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); outline: 0; }
 .tc-since::after { flex: 1; height: 1px; background: currentColor; content: ""; opacity: .4; }
-.tc-turn { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.tc-turn { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; outline: 0; }
 .tc-turn.found { margin-block: calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
 .tc-turn > .tc-who { color: var(--muted); font-size: var(--fs-sm); }
 .tc-turn.person > .tc-plain { align-self: flex-start; max-width: 100%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
-.tc-answer { display: flex; align-items: center; gap: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-15)); }
+.tc-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-inline-start: calc(-1 * var(--sp-15)); }
+.tc-under { display: flex; flex-direction: column; gap: var(--sp-1); }
+.tc-check { display: inline-flex; gap: inherit; }
+.tc-checks { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; font-size: var(--fs-sm); list-style: none; }
+.tc-checks > li { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; }
+.tc-checks svg { flex: none; margin-top: var(--sp-05); }
+.tc-checks > .right > svg { color: var(--ok-ink); }
+.tc-checks > .wrong > svg { color: var(--warn-ink); }
+.tc-checks > li > div { min-width: 0; }
 .tc-turn.found.person > .tc-plain { padding: 0; background: none; }
 
 /* Narrow: one side at a time. */

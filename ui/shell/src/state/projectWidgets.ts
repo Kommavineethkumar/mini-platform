@@ -1,6 +1,7 @@
 // "Widgets for this project…": which widgets make a set for a project, each already set to show the project's own things where its app
 // offers that ("Choose what it shows…", state/widgetOptions.ts). The model only: no signals, no host (projectWidgets.test.ts). The
 // dialog (frame/sidebar/ProjectWidgetsDialog.tsx) shows the list before anything is kept, so a wrong guess is seen and not found later.
+import * as MINI from "@mini/types/appIds";
 import { widgetOptionDefault, withWidgetOption, type WidgetChoice, type WidgetOption } from "@mini/types";
 import type { Project } from "./projects";
 import { addSidebarWidget, type SidebarWidget } from "./widgetsModel";
@@ -18,10 +19,10 @@ interface Plan {
 /** In the order they stand in the sidebar. */
 export const PROJECT_PLAN: readonly Plan[] = [
   // Board's own list of boards leaves out the one that is open, which may be this project's.
-  { app: "dev.mini.teamboard", widget: "my-open", option: "project", team: (id) => id },
-  { app: "dev.mini.notes", widget: "todos", option: "note" },
-  { app: "dev.mini.schedule", widget: "next", option: "calendar", team: () => "shared" },
-  { app: "dev.mini.schedule", widget: "days", option: "event", found: true },
+  { app: MINI.teamboard, widget: "my-open", option: "project", team: (id) => id },
+  { app: MINI.notes, widget: "todos", option: "note" },
+  { app: MINI.schedule, widget: "next", option: "calendar", team: () => "shared" },
+  { app: MINI.schedule, widget: "days", option: "event", found: true },
 ];
 
 /** One widget the apps here offer for the sidebar. */

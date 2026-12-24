@@ -1,7 +1,7 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
-import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, newDraft, newStep, placeOf, ruleOf, sameDraft, withOn } from "./ruleDraft";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, lateSince, lateTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, labelsOf, newDraft, newStep, placeOf, ruleOf, sameDraft, withOn } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -18,6 +18,10 @@ describe("in words", () => {
   it("says the same of any item: a note, a page, a file", () => {
     expect(ruleWords({ when: { on: "good" }, does: [{ do: "hand", to: PRIYA }, { do: "note", title: "Notes on" }] })).toBe("When somebody says that something looks good, hand it to Priya and start a note “Notes on”");
     expect(ruleWords({ when: { on: "handed", to: BEN }, does: [{ do: "event", title: "Look at it", days: 1, at: 600 }] })).toBe(`When something is handed to Ben, put “Look at it” on the Schedule the next day at ${new Date(2000, 0, 1, 10).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
+  });
+  it("says which tasks it is for, and who has a late one", () => {
+    expect(ruleWords({ when: { on: "done", label: "Design" }, does: [{ do: "label", label: "Shipped" }] })).toBe("When a task labelled Design is finished, add the label Shipped");
+    expect(ruleWords({ when: { on: "late" }, does: [{ do: "task", title: "Ask about it", to: "who" }] })).toBe("When a task is late, add a task “Ask about it” for whoever has it");
   });
   it("names the task a rule adds after the one it is about, cut at its end", () => {
     expect(madeTitle("Check it", "Launch page", 200)).toBe("Check it: Launch page");
@@ -41,6 +45,14 @@ describe("what is kept", () => {
     expect(parseRule(entry("rule-new", v))).toMatchObject({ newer: true, does: [], on: true });
     expect(parseRule(entry("rule-new", { ...v, does: [{ do: "shelf" }], v: 2 }))).toMatchObject({ newer: true });
     expect(rulesOf([entry("rule-x", "text"), entry("off-u_ben", { v: 1, off: true })])).toEqual([]);
+  });
+  it("is a newer rule to a Mini that would leave out which label it is for", () => {
+    const when = { on: "done" as const, label: "Design" }, value = ruleValue({ ...rule({ when }), on: true, by: BEN, pos: 1 });
+    expect([value.v, ruleValue({ ...rule(), on: true, by: BEN, pos: 1 }).v]).toEqual([2, 1]);
+    expect(parseRule(entry("rule-a", value))).toMatchObject({ when });
+    expect(parseRule(entry("rule-a", value))?.newer).toBeUndefined();
+    expect([cleanRule({ when: { on: "done", label: " " }, does: [{ do: "shelf" }] }), cleanRule({ when: { on: "good", label: "Design" }, does: [{ do: "shelf" }] }), cleanRule(rule({ does: [{ do: "label", label: "" }] }))]).toEqual([null, null, null]);
+    expect(cleanRule({ when: { on: "good" }, does: [{ do: "label", label: "Design" }] })).toBeNull();
   });
   it("takes hidden characters and line breaks out of what is typed", () => {
     expect(cleanRule(rule({ does: [{ do: "say", text: " one\u202e\n two " }] }))?.does).toEqual([{ do: "say", text: "one two" }]);
@@ -76,12 +88,30 @@ describe("does it fit", () => {
     expect(fits({ on: "given" }, did({ given: true }, { assignee: "u_ben" }))).toBe(true);
     expect(fits({ on: "given", to: PRIYA }, did({ given: true }, { assignee: "u_ben" }))).toBe(false);
   });
+  it("is only for tasks with its label, however that is written", () => {
+    const when = { on: "done" as const, label: "Design" }, done = (labels?: string[]) => fits(when, did({ moved: true }, { done: true, ...(labels ? { labels } : {}) }));
+    expect([done(["design", "web"]), done(["web"]), done()]).toEqual([true, false, false]);
+  });
   it("goes by what was done about an item", () => {
     expect([fitsMoment({ on: "kept" }, { m: "kept" }), fitsMoment({ on: "good" }, { m: "changes" }), fitsMoment({ on: "handed" }, { m: "handed", to: BEN }), fitsMoment({ on: "handed", to: PRIYA }, { m: "handed", to: BEN }), fitsMoment({ on: "done" }, { m: "settled" })]).toEqual([true, false, true, false, false]);
   });
   it("leaves out a step that would change nothing", () => {
     const now = { column: "review", done: false, assignee: "u_priya" };
-    expect([needless({ do: "give", to: PRIYA }, now), needless({ do: "move", column: REVIEW }, now), needless({ do: "give", to: BEN }, now), needless({ do: "shelf" }, now), needless({ do: "hand", to: PRIYA }, now), needless({ do: "hand", to: PRIYA }, null)]).toEqual([true, true, false, false, true, false]);
+    expect([needless({ do: "give", to: PRIYA }, now), needless({ do: "move", column: REVIEW }, now), needless({ do: "give", to: BEN }, now), needless({ do: "shelf" }, now), needless({ do: "hand", to: PRIYA }, now), needless({ do: "hand", to: PRIYA }, null), needless({ do: "label", label: "Web" }, { ...now, labels: ["web"] }), needless({ do: "label", label: "Web" }, now)]).toEqual([true, true, false, false, true, false, true, false]);
+  });
+  it("adds no task for one that a rule added", () => {
+    const now = { column: "done", done: true, assignee: null, made: true };
+    expect([needless({ do: "task", title: "Check it", to: "none" }, now), needless({ do: "task", title: "Check it", to: "none" }, { ...now, made: false }), needless({ do: "shelf" }, now)]).toEqual([true, false, false]);
+  });
+});
+
+describe("late", () => {
+  const now = new Date(2027, 2, 10, 9).getTime(), at = { workspace: { id: "ws" }, project: null };
+  const ids = (...tasks: object[]) => lateTasks({ tasks }, now).map((t) => t.id);
+  it("is what was due before today and is not finished, for a week", () => {
+    expect(ids({ id: "today", due: "2027-03-10", scope: at }, { id: "sunday", due: "2027-03-07", scope: at }, { id: "yesterday", due: "2027-03-09", scope: at }, { id: "done", due: "2027-03-09", done: true, scope: at }, { id: "old", due: "2027-03-02", scope: at }, { id: "none", due: null, scope: at }, { id: "nowhere", due: "2027-03-09" })).toEqual(["yesterday", "sunday"]);
+    expect(lateSince("2027-02-28")).toBe(new Date(2027, 2, 1).getTime());
+    expect(lateTasks(null, now)).toEqual([]);
   });
 });
 
@@ -104,6 +134,11 @@ describe("what rules did", () => {
     expect(oldRuns(all, now).map((e) => e.id)).toHaveLength(10);
     expect(oldRuns(all, now)).not.toContainEqual(expect.objectContaining({ id: "run-0" }));
     expect(oldRuns([entry("run-old", run(), "u_ben", now - RUNS_MS - 1), entry("junk", 5, "u_ben", now)], now).map((e) => e.id)).toEqual(["run-old", "junk"]);
+  });
+  it("remembers what it did about a late task until that is past, or it would be done again", () => {
+    const now = 100 * RUNS_MS, many = Array.from({ length: RUNS_MAX }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 1000, i + 1)), late = (days: number) => entry(`run-late${days}`, run({ late: true }), "u_ben", now - days * 864e5);
+    expect(oldRuns([...many, late(6), late(9)], now).map((e) => e.id).filter((id) => /late/.test(id))).toEqual(["run-late9"]);
+    expect(runsOf([late(1)])[0]?.late).toBe(true);
   });
 });
 
@@ -130,6 +165,16 @@ describe("writing one", () => {
     expect(withOn(withOn(d, "good"), "done").steps[0]?.do).toBe("give");
     expect(withOn(d, "handed").steps.map((s) => s.do)).toEqual(["task", "task", "shelf"]);
     for (const on of ["done", "kept", "settled"] as const) for (const s of withOn(d, on).steps) expect(stepsFor(on)).toContain(s.do);
+  });
+  it("offers the labels tasks have, the most used first, and the rule's own", () => {
+    const labels = labelsOf({ tasks: [{ labels: ["web"] }, { labels: ["Design", "Web"] }, {}, null] });
+    expect(labels).toEqual(["web", "Design"]);
+    expect(labelChoices(labels, "Gone").map((o) => o.label)).toEqual(["With any label or none", "Labelled Gone", "Labelled web", "Labelled Design"]);
+    expect(labelChoices(labels, "WEB").map((o) => o.value)).toEqual(["", "WEB", "Design"]);
+    const made = ruleOf({ ...newDraft(), on: "late", label: "Design", steps: [{ ...newStep("label"), label: "Late" }] }, place);
+    expect(made).toEqual({ when: { on: "late", label: "Design" }, does: [{ do: "label", label: "Late" }] });
+    expect(made && ruleOf(draftOf(made), place)).toEqual(made);
+    expect(ruleOf(withOn({ ...newDraft(), label: "Design", steps: [newStep("shelf")] }, "good"), place)).toEqual({ when: { on: "good" }, does: [{ do: "shelf" }] });
   });
   it("puts an event on a day to come, at any time a teammate chose", () => {
     const made = ruleOf({ ...newDraft(), steps: [{ ...newStep("event"), title: "Talk" }] }, place);

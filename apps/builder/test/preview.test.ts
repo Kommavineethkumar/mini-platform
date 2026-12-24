@@ -92,7 +92,7 @@ describe("the preview document", () => {
     expect(html).not.toContain("new Function(");
     expect(html).not.toContain("@font-face"); // the CSP allows no fonts; a rule would only log a blocked load
     expect(html).toContain('id="cfg"');
-    const cfg = JSON.parse(/<script type="application\/json" id="cfg">([\s\S]*?)<\/script>/.exec(html)![1]!);
+    const cfg = JSON.parse(/<script type="application\/json" id="cfg">([\s\S]*?)<\/script>/.exec(html)![1]);
     expect(cfg).toMatchObject({ app: { id: "com.acme.focus" }, caps: ["storage.kv", "notify"], theme: "dark", fsMode: "r" });
     expect(cfg.handlers["focus.widget.today.v1"]).toBe("worker");
     expect(cfg.viewCode).toBe(d.files.view);
@@ -104,8 +104,8 @@ describe("the preview document", () => {
     const doc = new DOMParser().parseFromString(html, "text/html");
     expect(doc.querySelectorAll("style").length).toBe(2); // the person's CSS cannot close its style element early
     expect(doc.querySelectorAll("script").length).toBe(4); // cfg, preact, hooks and the runtime
-    expect(doc.querySelectorAll("style")[1]!.textContent).toContain("alert(2)"); // it stayed text, inside the style
-    const cfg = JSON.parse(doc.getElementById("cfg")!.textContent!);
+    expect(doc.querySelectorAll("style")[1].textContent).toContain("alert(2)"); // it stayed text, inside the style
+    const cfg = JSON.parse(doc.getElementById("cfg")!.textContent);
     expect(cfg.viewCode).toBe('const x = "</script><script>alert(1)</script>";');
   });
   it("leaves the view out when the main view is off", () => {

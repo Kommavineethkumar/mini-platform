@@ -46,10 +46,10 @@ describe("the invite preview", () => {
 
   it("turns every failure into a plain reason", async () => {
     const at = (res: Response | Error) => fetchInvitePreview(PORTAL, "t", (async () => { if (res instanceof Error) throw res; return res; }) as unknown as typeof fetch);
-    expect(await at(new TypeError("Failed to fetch"))).toEqual({ ok: false, reason: "Mini could not reach the portal to read this invite." });
-    expect(await at(new Response("{}", { status: 404 }))).toEqual({ ok: false, reason: "The portal does not know this invite link." });
-    expect(await at(new Response("{}", { status: 429 }))).toMatchObject({ ok: false, reason: expect.stringMatching(/slow down/) });
-    expect(await at(new Response("{}", { status: 500 }))).toEqual({ ok: false, reason: "The portal could not show this invite (500)." });
+    expect(await at(new TypeError("Failed to fetch"))).toEqual({ ok: false, why: "unreachable", reason: "Mini could not reach the portal to read this invite." });
+    expect(await at(new Response("{}", { status: 404 }))).toEqual({ ok: false, why: "unknown", reason: "The portal does not know this invite link." });
+    expect(await at(new Response("{}", { status: 429 }))).toMatchObject({ ok: false, why: "busy", reason: expect.stringMatching(/slow down/) });
+    expect(await at(new Response("{}", { status: 500 }))).toEqual({ ok: false, why: "odd", reason: "The portal could not show this invite (500)." });
     expect(await at(new Response("not json", { status: 200 }))).toMatchObject({ ok: false });
     expect(await at(new Response(JSON.stringify({ nope: 1 }), { status: 200 }))).toMatchObject({ ok: false });
   });

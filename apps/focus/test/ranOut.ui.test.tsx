@@ -68,7 +68,7 @@ it("No is remembered, and a break taken after the block is the same answer", asy
 
 it("a recent block's end is changed under it: a time that cannot be is said, and Cancel changes nothing", async () => {
   await mount(); await press("Start"); await go(60);
-  const pencil = button("Change when"); if (!pencil) throw new Error("no pencil");
+  const pencil = button("Change or remove"); if (!pencil) throw new Error("no pencil");
   await act(async () => pencil.click());
   const field = root.querySelector<HTMLInputElement>(".fix-end input"); if (!field) throw new Error("no field");
   expect(field.value).toBe("19:05"); expect(document.activeElement).toBe(field);
@@ -77,11 +77,29 @@ it("a recent block's end is changed under it: a time that cannot be is said, and
   expect(root.querySelector(".fix-end p")?.textContent).toMatch(/^Pick a time from 6:41\sPM to 7:40\sPM\.$/);
   expect(root.querySelector<HTMLButtonElement>(".fix-end [type=submit]")?.disabled).toBe(true);
   await press("Cancel"); expect(log()).toMatchObject([{ focusedMin: 25 }]);
-  await act(async () => button("Change when")?.click());
+  await act(async () => button("Change or remove")?.click());
   const again = root.querySelector<HTMLInputElement>(".fix-end input"); if (!again) throw new Error("no field");
   await act(async () => { again.value = "18:55"; again.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(root.querySelector(".fix-end p")?.textContent).toBe("It will count 15 min.");
   await act(async () => { root.querySelector<HTMLFormElement>(".fix-end")?.requestSubmit(); }); await flush();
   expect(log()).toMatchObject([{ focusedMin: 15 }]); expect(root.querySelector(".fix-end")).toBeNull();
   expect(root.querySelector(".recent .fixed-end")?.textContent).toContain("now counts 15 min."); expect(root.querySelectorAll(".fixed-end")).toHaveLength(1);
+});
+
+it("a block that should not count is taken out, also right after it began, and Undo brings it back", async () => {
+  await mount(); await press("Start"); await act(async () => { await vi.advanceTimersByTimeAsync(5_000); }); await press("Finish early");
+  expect(root.querySelector(".stats")?.textContent).toContain("1 block completed today");
+  await act(async () => button("Change or remove")?.click());
+  // No other end fits in its first minute, but the pencil still opens.
+  expect(root.querySelector(".fix-end input")).toBeNull();
+  expect(root.querySelector(".fix-end p")?.textContent).toBe("Counts under a minute.");
+  const before = log();
+  await press("Remove"); await act(async () => { await vi.advanceTimersByTimeAsync(50); }); await flush();
+  expect(log()).toEqual([]);
+  expect(root.querySelector(".recent .fixed-end")?.textContent).toContain("no longer counts.");
+  expect(root.querySelector(".stats")?.textContent ?? "").not.toContain("completed today");
+  expect(document.activeElement?.textContent).toBe("Undo");
+  await press("Undo");
+  expect(log()).toEqual(before);
+  expect(root.querySelector(".stats")?.textContent).toContain("1 block completed today");
 });

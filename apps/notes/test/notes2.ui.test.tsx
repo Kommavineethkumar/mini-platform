@@ -445,7 +445,7 @@ describe("Trash", () => {
     let finish!: (note: typeof PLAN) => void;
     const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
     apiMocks.restore.mockImplementationOnce(() => pending);
-    const restore = buttons(/^Restore$/)[0]!;
+    const restore = buttons(/^Restore$/)[0];
     await act(() => { restore.click(); restore.click(); });
     const callsWhileWaiting = apiMocks.restore.mock.calls.length;
     await act(async () => { finish({ ...PLAN, id: GONE.id, text: GONE.text }); await pending; });
@@ -496,7 +496,7 @@ describe("Trash", () => {
     });
     await mount();
     await click(must(host.querySelector(".item")));
-    const restore = buttons(/^Restore$/)[0]!;
+    const restore = buttons(/^Restore$/)[0];
     await act(() => { restore.click(); restore.click(); });
     await tick();
     expect(apiMocks.restore.mock.calls).toEqual([[created.id, "local:ws_1"]]);

@@ -288,8 +288,8 @@ describe("every policy key says who enforces it", () => {
   });
   it("matches the host's ENFORCEMENT table (crates/mini-host/src/policy.rs)", () => {
     const src = readFileSync(new URL("../../../crates/mini-host/src/policy.rs", import.meta.url), "utf8");
-    const block = /pub const ENFORCEMENT[^=]*=\s*&\[([\s\S]*?)\];/.exec(src)![1]!;
-    const host = Object.fromEntries([...block.matchAll(/\("([^"]+)",\s*"([^"]+)"\)/g)].map((m) => [m[1]!, m[2]!]));
+    const block = /pub const ENFORCEMENT[^=]*=\s*&\[([\s\S]*?)\];/.exec(src)![1];
+    const host = Object.fromEntries([...block.matchAll(/\("([^"]+)",\s*"([^"]+)"\)/g)].map((m) => [m[1], m[2]]));
     expect(host).toEqual(ENFORCEMENT);
   });
   it("round-trips the dashboard area", () => {

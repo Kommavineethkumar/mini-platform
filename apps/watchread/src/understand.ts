@@ -1,6 +1,7 @@
 // Reading a line the way a person writes one down: "Dune book from Ravi", "The Bear series on Disney+", "Perfect Days, film, 2023".
 // Everything found is shown before it is kept, so this guesses only where a wrong guess is rarer than a right one, and leaves the rest
 // in the title: "Letters from Iwo Jima", "Murder on the Orient Express", "Stand by Me", "The Truman Show", "Wonder Woman 1984". Pure.
+import { titleInLink } from "./link";
 import { fold, type Kind, type Length } from "./title";
 
 export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; season?: number; episode?: number; notes?: string }
@@ -126,6 +127,10 @@ export function understand(line: string, known: Known): Understood {
   /** What was said first stands: the end of the line is read before its middle. */
   const keep = (f: Facts) => { for (const [k, v] of Object.entries(f)) if (!(k in found)) Object.assign(found, { [k]: v }); };
   s = s.replace(/https?:\/\/\S+/gi, (u) => { links.push(u); return " "; }).replace(/\s+/g, " ").trim();
+  // A link alone, or with nothing but who told of it: many links hold the title.
+  const said = links.length === 1 && (!s || /^(?:,|(?:from|via|recommended by|suggested by|told by) )/i.test(s)) ? titleInLink(links[0] ?? "", known.thisYear) : null;
+  if (said && !(s && fold(said.name).includes(fold(s)))) s = `${said.name}${s ? `, ${s.replace(/^[\s,]+/, "")}` : ""}`;
+  const linked: Facts = said ? { ...(said.kind ? { kind: said.kind } : {}), ...(said.year ? { year: said.year } : {}) } : {};
   const all = s;
   const first = KIND_FIRST.exec(s);
   if (first?.[1] && first[2]) { keep(readPiece(first[1], true, known) ?? {}); s = first[2]; }
@@ -147,6 +152,7 @@ export function understand(line: string, known: Known): Understood {
     if (!took) break;
     keep(took[1]); s = took[0];
   }
+  keep(linked);
   let name = unquote(s.replace(/\s*:$/, "").trim());
   // Nothing but facts: then it was a title after all, like “Film” or “1917”.
   if (!name) return { name: all || line.trim() };

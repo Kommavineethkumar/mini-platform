@@ -249,7 +249,7 @@ describe("the table", () => {
   it("has a row for each set, as typed, and no cell that runs as a formula", () => {
     const { csv, rows } = toCsv([{ id: "w", date: "2026-12-20", name: "=Legs, heavy", title: "", note: "a \"b\"", text: "", exercises: [{ id: "s", name: "Squat", kind: "weight", text: "", sets: [{ weight: 135, weightUnit: "lb", reps: 5 }, { reps: 6 }] }, { id: "r", name: "Run", kind: "distance", text: "", sets: [{ distance: 5, distanceUnit: "km", seconds: 1680 }] }] }]);
     expect(rows).toBe(3);
-    expect(csv.split("\r\n")).toEqual(["Date,Workout,Exercise,Set,Weight,Weight unit,Reps,Distance,Distance unit,Time,Seconds,Note", "2026-12-20,\"'=Legs, heavy\",Squat,1,135,lb,5,,,,,\"a \"\"b\"\"\"", "2026-12-20,\"'=Legs, heavy\",Squat,2,,,6,,,,,", "2026-12-20,\"'=Legs, heavy\",Run,1,,,,5,km,28:00,1680,", ""]);
+    expect(csv.split("\r\n")).toEqual(["Date,Workout,Exercise,Set,Weight,Weight unit,Reps,Distance,Distance unit,Time,Seconds,Note,Workout number", "2026-12-20,\"'=Legs, heavy\",Squat,1,135,lb,5,,,,,\"a \"\"b\"\"\",1", "2026-12-20,\"'=Legs, heavy\",Squat,2,,,6,,,,,,1", "2026-12-20,\"'=Legs, heavy\",Run,1,,,,5,km,28:00,1680,,1", ""]);
     expect([cell("+1"), cell("@x"), cell("-"), cell("plain")]).toEqual(["'+1", "'@x", "'-", "plain"]);
   });
 });

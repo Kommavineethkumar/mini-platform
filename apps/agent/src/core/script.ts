@@ -285,7 +285,7 @@ export async function runScript(input: { script: string }, host: ScriptHost): Pr
   const failed: { n: number; change: string; why: string }[] = [];
   let made = 0, inARow = 0, stopped = "", at = 0;
   for (; at < changes.length; at++) {
-    const c = changes[at]!;
+    const c = changes[at];
     stopped = host.halted() ?? "";
     if (stopped) break;
     const missing = host.pretend ? undefined : c.uses.find((u) => known(gave.get(u.from), u.path) === undefined);
@@ -313,6 +313,6 @@ export async function runScript(input: { script: string }, host: ScriptHost): Pr
     ...value(),
     changes: `${made} of ${changes.length} made`,
     ...(failed.length ? { notMade: failed.slice(0, 20), ...(failed.length > 20 ? { alsoNotMade: failed.length - 20 } : {}) } : {}),
-    ...(left ? { notTried: `${left}, from number ${changes[at]!.n} on: ${stopped}` } : {}),
+    ...(left ? { notTried: `${left}, from number ${changes[at].n} on: ${stopped}` } : {}),
   });
 }

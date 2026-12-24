@@ -133,7 +133,7 @@ describe("the list", () => {
   });
 
   it("asks with the first lines and how many are left", () => {
-    const changes: ListedChange[] = Array.from({ length: 50 }, (_, i) => ({ n: i + 1, action: ACTIONS[1]!, name: "x", input: {}, uses: [], gives: [], line: `Change a note · Note ${i + 1} · title: ${"long ".repeat(30)}` }));
+    const changes: ListedChange[] = Array.from({ length: 50 }, (_, i) => ({ n: i + 1, action: ACTIONS[1], name: "x", input: {}, uses: [], gives: [], line: `Change a note · Note ${i + 1} · title: ${"long ".repeat(30)}` }));
     const q = listQuestion("Give each note a title", changes);
     expect(q.length).toBeLessThanOrEqual(900);
     expect(q).toMatch(/^Give each note a title\. Make these 50 changes\?\n\nChange a note:\n• Note 1/);
