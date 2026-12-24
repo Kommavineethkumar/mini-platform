@@ -68,6 +68,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Project set-ups | Terminal app setting `labsSetups` | Terminal, More › Save these tabs as a set-up… and Open a set-up… | Off: profiles and SSH connections are not saved; not yet seen in a running Mini |
 | Run a project's scripts | Terminal app setting `labsScripts` | Terminal, More › Run a script…, or ⌘⇧J (Ctrl+Shift+J) | Off: reads the workspace folder only; the list, a run in place, a run in a new tab, a narrow window and light and dark were seen in a running Mini on Linux; macOS and Windows not yet |
 | Ideas from what you repeat | Recipes app setting `labsRecipeIdeas` | Recipes, a fold above the recipes when something repeats | Off: not yet tried on a real activity log; not yet seen in a running Mini |
+| Check a web page by itself | Recipes app setting `labsPageWatch` | Recipes, Watch a web page: Make it a routine | Off: the whole way seen with a stand-in for the window's page; not yet seen in Mini's own window |
 | See what a reference points to | Reader app setting `labsReferences` | Reader, point at a reference, or press an underlined one in the reading view | Off: English words only; not yet seen in a running Mini |
 | Review notes on the page | Reader app setting `labsReviewMarks` | Reader, with a review open: a marker in the margin, or a comment in the panel | Off: only comments on the revision shown; not yet seen in a running Mini |
 | Team highlights | Reader app setting `labsTeamMarks` | Reader, with a PDF open in a team workspace: More › Share highlights with … | Off: PDFs only |
@@ -80,6 +81,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | See Word, Excel, sound and video | Files app setting `labsKinds` | Files: pick a Word, Excel, PowerPoint, sound or video file | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Find a file you half remember | Files app setting `labsFinder` | Files: the folder's More, "Find a file…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new | Off: copies up to 2 MB, no notice outside Files |
+| Save a session as a note | Terminal app setting `labsSessionNote` | Terminal, More › Save this session as a note… | Off: some secrets can be missed, so look it over; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |

@@ -31,7 +31,7 @@ async function openVoice(who: string, mini: Mini) {
     gone: (what: string, ms?: number) => until(`“${what}” to go for ${who}`, () => !text().includes(what), ms),
     press: async (name: string | RegExp, within?: () => ParentNode | null) => { (await until(`${who}'s button “${name}”`, () => named(name, within?.() ?? undefined))).click(); },
     write: async (selector: string, value: string) => { const el = await until(`${who}'s ${selector}`, () => root.querySelector<HTMLTextAreaElement>(selector)); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); },
-    tab: () => until("the debrief tab", () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Team debrief"))),
+    tab: () => until("the debrief tab", () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Debrief"))),
     close: () => { render(null, root); root.remove(); },
   };
   return page;
