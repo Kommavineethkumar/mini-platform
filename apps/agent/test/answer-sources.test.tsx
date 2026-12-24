@@ -8,6 +8,7 @@ import type { Source } from "../src/core/types";
 import { Sources } from "../src/ui/AnswerSources";
 import { MessageMenu } from "../src/ui/MessageMenu";
 import { SAVE_SELECTION_MAX, SAVE_TEXT_MAX, saveToNotesView, withSources } from "../src/ui/notesFromChat";
+import { answerBoard } from "../src/ui/boardFromAnswer";
 import { ResultCards } from "../src/ui/panel/Results";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
@@ -115,5 +116,45 @@ describe("an answer kept with its sources", () => {
     } finally {
       if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard");
     }
+  });
+});
+
+describe("Put on a board", () => {
+  const md = "# Ring or list\n\nA ring is steadier[^1].\n\n## Why\n\n- It never grows, says [A page](https://a.example/x?utm_source=chat)\n- It is quick [2](https://b.example/)\n\n> Old items go first\n\n[^1]: A page";
+  const here = { kind: "chat", id: "c1", title: "Queues" };
+
+  it("the headings as groups, the points as stickies, and the sources in a group of their own", () => {
+    const page = { kind: "page", url: "https://a.example/x", title: "A page" };
+    expect(answerBoard(chat, md, read)).toEqual({ from: "agent", title: "Ring or list", about: "From the chat “Queues”", groups: [
+      { title: "Ring or list", items: [{ text: "A ring is steadier.", from: here }] },
+      { title: "Why", items: [{ text: "It never grows, says A page", from: page }, { text: "It is quick", from: here }, { text: "“Old items go first”", from: here }] },
+      { title: "Sources", items: [{ text: "A page\na.example", from: page }, { text: "Ring buffers in long running systems, p. 12", from: { kind: "document", path: "papers/ring.pdf", page: 12, title: "Ring buffers in long running systems" } }] },
+    ] });
+    expect(answerBoard(chat, md, [])?.groups.map((g) => g.title)).toEqual(["Ring or list", "Why"]);
+  });
+  it("is not made from a very short answer", () => {
+    expect(answerBoard(chat, "Use a ring.", read)).toBeNull();
+    expect(answerBoard(chat, "Use a ring.\n\nIt is quick.", read)).toBeNull();
+  });
+
+  it("is in the answer's menu, not for a short one, a message or a private run, and says when Canvas is not here", async () => {
+    const openView = vi.fn(), toastError = vi.fn(), request = vi.fn(async () => [] as unknown[]);
+    const c = { state: { conv: { id: "c1" } }, set: vi.fn(), mini: { request, ui: { openView, toast: vi.fn(), toastError } } } as never;
+    const show = async (p: { text?: string; what?: "message" | "answer"; board?: boolean }) => {
+      await act(() => render(null, root));
+      await act(() => render(<div data-item="i"><MessageMenu c={c} itemId="i" text={md} what="answer" notes={chat} sources={read} board {...p} /></div>, root));
+      await act(() => must(root.querySelector<HTMLButtonElement>(".ag-msg-more button")).click());
+      return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Put on a board"));
+    };
+    expect(await show({ text: "Use a ring." })).toBeUndefined();
+    expect(await show({ what: "message" })).toBeUndefined();
+    expect(await show({ board: false })).toBeUndefined();
+    const press = async (el: HTMLElement | undefined) => { await act(async () => { must(el).click(); }); await act(async () => { await new Promise((r) => setTimeout(r)); }); };
+    await press(await show({}));
+    expect(openView).not.toHaveBeenCalled();
+    expect(toastError.mock.calls[0]?.[0]).toBe("Canvas is not installed here. Install it from the Library, then try again.");
+    request.mockResolvedValue([{ id: "dev.mini.canvas", enabled: true }]);
+    await press(await show({}));
+    expect(openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "dev.mini.canvas", view: "main", params: { handoff: expect.objectContaining({ v: 1, from: "agent", title: "Ring or list" }) } }));
   });
 });

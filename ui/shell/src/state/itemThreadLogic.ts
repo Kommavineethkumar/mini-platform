@@ -3,12 +3,15 @@
 import { encodeMentions, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage } from "@mini/types";
 
-export { HANDOVER_SUBJECT, handoverBody } from "@mini/sdk/conversations";
+export { HANDOVER_SUBJECT, handoverBody, viaWords } from "@mini/sdk/conversations";
 
-/** Messages by one person within five minutes read as one block: the name and time once. */
+/** The agent that wrote it for the person. One on its way out was typed here, so by nobody else. */
+const viaOf = (m: ChatMessage): string | undefined => ("via" in m ? m.via : undefined);
+/** Messages by one person within five minutes read as one block: the name and time once. What an agent wrote for them does not
+ *  run on from their own words: its name has to show. */
 export const RUN_MS = 5 * 60_000;
 export const continuesRun = (before: ChatMessage | undefined, m: ChatMessage): boolean =>
-  !!before && before.from === m.from && !before.subject && !m.subject && m.at - before.at < RUN_MS && new Date(before.at).toDateString() === new Date(m.at).toDateString();
+  !!before && before.from === m.from && viaOf(before) === viaOf(m) && !before.subject && !m.subject && m.at - before.at < RUN_MS && new Date(before.at).toDateString() === new Date(m.at).toDateString();
 
 /** The time of a message: the time alone today, with the day before that. */
 export function saidAt(at: number, now: number): string {

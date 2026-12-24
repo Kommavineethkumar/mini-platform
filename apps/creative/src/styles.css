@@ -491,7 +491,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
 .creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
 /* The buttons stay in sight at the foot of a long recap, which scrolls under them. */
-.creative-app .recap-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: local stacking, the buttons over the recap that scrolls past */ display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); border-radius: 0 0 var(--c-card-r, var(--r-md)) var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
+.creative-app .recap-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: local stacking, the buttons over the recap that scrolls past */ display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); border-bottom-left-radius: var(--c-card-r, var(--r-md)); border-bottom-right-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
 .creative-app .recap-said.bad { color: var(--danger-ink); }
 .creative-app .recap-said:not(:empty) { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
@@ -811,6 +811,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Where a session started from another app came from, beside its kind; the way back is a quiet button. */
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
+/* The Board tasks it is on (OnTasks.tsx): as quiet as the words beside it and no taller, cut when the line is short. */
+.creative-app .on-tasks { max-width: 100%; }
+.creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
+.creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
+.creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); }
+.creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }
 /* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
 .creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
 .creative-offer .offer-trail { display: block; min-width: 0; }

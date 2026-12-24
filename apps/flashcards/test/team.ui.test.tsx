@@ -221,6 +221,44 @@ describe("a teammate's link", () => {
   });
 });
 
+describe("ways to remember a card", () => {
+  const WAYS = `ways-${S}`, key = async (k: string) => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  const start = async () => { ashas(["uno"]); await open(); await press("Add Spanish to my decks"); await heard(); };
+  it("are there with the answer and not before it, and one's own is left, changed and taken back", async () => {
+    await start(); team.put(WAYS, "w:card00:asha", { text: "One finger up.", who: "Asha" });
+    await press("Review 1 card"); expect(text()).not.toContain("One finger up."); await key("w"); expect(document.querySelector("[role=dialog]")).toBeNull();
+    await press("Show answer"); expect(text()).toContain("One finger up. Asha");
+    await key("w"); expect(document.querySelector("[role=dialog]")?.textContent).toContain("Everyone in Studio who has this deck sees it with the answer, and your name.");
+    await inDialog("Save"); expect(text()).toContain("Write a way to remember it.");
+    await write("Yours", "  Like the card\n game. "); await inDialog("Save");
+    expect(team.entries(WAYS).map((e) => [e.id, e.value])).toContainEqual(["w:card00:me1", { text: "Like the card game.", who: "Ben" }]);
+    expect(text()).toContain("Like the card game. You");
+    await press("Change yours"); await write("Yours", ""); await inDialog("Remove");
+    expect(team.entries(WAYS)).toHaveLength(1); expect(text()).not.toContain("Like the card game."); expect(has("Add yours")).toBe(true);
+    // The review itself went on as it was.
+    await key("4"); expect(text()).toContain("1 card reviewed");
+  });
+  it("can be left from the deck, with a way back, and go when the deck is not shared any more", async () => {
+    await add("Mine", ["uno"]); await open(); await press("Mine"); await press("More"); await press("Share with Studio"); await inDialog("Share deck"); await heard();
+    const room = `ways-${mineIs()}`;
+    await press("More for uno"); await press("A way to remember it"); await write("Yours", "One finger up."); await inDialog("Save");
+    expect(team.entries(room)).toHaveLength(1); await press("Undo"); expect(team.entries(room)).toEqual([]);
+    await press("More for uno"); await press("A way to remember it"); await write("Yours", "One finger up."); await inDialog("Save");
+    await press("More"); await press("Stop sharing"); await inDialog("Stop sharing");
+    expect(team.entries(room)).toEqual([]);
+  });
+  it("can be read and not left by someone who may only look, and are not offered in a deck of one's own", async () => {
+    team.state.scope = team.team({ role: "viewer" }); team.put(WAYS, "w:card00:asha", { text: "One finger up.", who: "Asha" });
+    await start(); await press("Review 1 card"); await press("Show answer"); expect(text()).toContain("One finger up."); expect(has("Add yours")).toBe(false); await key("w"); expect(document.querySelector("[role=dialog]")).toBeNull();
+    await press("Stop reviewing"); await press("All decks"); await add("Mine", ["x"]); await heard(); await press("Mine"); await press("Review 1 card"); await press("Show answer"); expect(has("Add a way to remember it")).toBe(false);
+  });
+  it("says so when it cannot be saved, and keeps what was written", async () => {
+    await start(); await press("Review 1 card"); await press("Show answer"); await press("Add a way to remember it"); await write("Yours", "One finger up.");
+    team.state.refuse = new Error("no"); await inDialog("Save"); expect(text()).toContain("Studio cannot be reached right now. Try again in a moment.");
+    team.state.refuse = undefined; await inDialog("Save"); expect(text()).toContain("One finger up. You");
+  });
+});
+
 describe("a live round", () => {
   const RR = `round-${S}`, LIVE = { round: true }, words = ["uno", "dos", "tres", "cuatro"];
   const entry = <T,>(id: string) => team.entries(RR).find((e) => e.id === id)?.value as T;
@@ -278,6 +316,15 @@ describe("a live round", () => {
     // Asha leaves in the middle of it, and Ben can go on.
     await go("asha"); await meet(); await press("Next card"); expect(round().n).toBe(1);
     await key("Escape"); expect(title()).toBe("Make your first deck"); expect(team.entries(RR)).toEqual([]); expect(has("Join")).toBe(false);
+  });
+  it("can be named by Mini while it is open, so a teammate who is asked in comes straight to it", async () => {
+    await add("Mine", ["x"]); ashasRound(); await open(); expect(h.shown).toBeNull();
+    await act(async () => { h.open(RR); }); await settle(); expect(text()).toContain("Asha starts the round.");
+    expect(h.shown).toEqual({ key: RR, title: "Live round of Spanish" });
+    await press("Leave the round"); expect(h.shown).toBeNull(); expect(title()).toBe("Flashcards");
+    // Too late: it says so, and shows where the deck is.
+    await change(() => team.drop("decks", `r:${S}`)); await act(async () => { h.open(RR); }); await settle();
+    expect(text()).toContain("That live round is over."); expect(nameOf(document.activeElement as Element)).toBe("Add Spanish to my decks");
   });
   it("keeps the end on screen when the others have cleared it away, and goes along to another one", async () => {
     ashasRound({ n: 3 }); await open(); await press("Join the live round of Spanish"); await key("4");

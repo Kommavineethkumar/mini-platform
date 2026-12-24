@@ -78,7 +78,11 @@ export function sharedOut({ shopping, got }: SharedList, me: string, today: stri
   return { groups, left, ticked: all.length - left, text: listText(groups) };
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Whether two values say the same. The order of the fields says nothing: the Portal gives them back in its own. */
+export function same(a: unknown, b: unknown): boolean {
+  const said = (x: unknown): string | undefined => JSON.stringify(x, (_, v: unknown) => (typeof v === "object" && v && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v));
+  return said(a) === said(b);
+}
 const lineValue = ({ name, group, parts, at }: Line): LineValue => ({ name, group, parts, at });
 
 /** What to write so that `was` becomes `now`. `me`: the name on a tick that is new, or "" when Undo puts one back. */
