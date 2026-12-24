@@ -114,7 +114,7 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
   const ready = document.body.querySelector('[data-testid="install-ready"]')!;
   expect(document.body.textContent).toContain("Terminal Buddy is ready");
   expect(document.body.textContent).toContain("Installed for you only.");
-  expect(ready.textContent).toContain("It can reach its own storage, Terminal and Network, and nothing else.");
+  expect(ready.textContent).toContain("It can reach its own storage, terminal and network, and nothing else.");
   // Not in the shell's app list yet: no Open button, only Done.
   expect(button("Open Terminal Buddy")).toBeUndefined();
   act(() => button("Done")!.click());
@@ -125,7 +125,7 @@ it("the ready screen leads with what the app is good for, then what it can reach
   const app = { id: "dev.test.term", scope: { kind: "user" }, manifest: { name: "Terminal Buddy", description: "From its manifest.", capabilities: [] } } as never;
   const text = () => document.body.querySelector('[data-testid="install-ready"]')?.textContent ?? "";
   act(() => render(h(ReadyDialog, { app, reach: ["notify"], about: "Runs your builds.", name: "Terminal Buddy", tree: undefined, onDone: () => {} }), root));
-  expect(text()).toMatch(/^Runs your builds\.It can reach Notifications, and nothing else\. You can change that in its settings, in the Library\.$/);
+  expect(text()).toMatch(/^Runs your builds\.It can reach notifications, and nothing else\. You can change that in its settings, in the Library\.$/);
   act(() => render(h(ReadyDialog, { app, reach: [], name: "Terminal Buddy", tree: undefined, onDone: () => {} }), root));
   expect(text()).toContain("From its manifest.");
 });
@@ -253,7 +253,7 @@ it("offers Open on the ready screen once the app is in the shell with a view to 
   const onDone = vi.fn();
   act(() => render(h(ReadyDialog, { app, reach: ["notify"], name: "Terminal Buddy", tree: undefined, onDone }), root));
   expect(button("Open Terminal Buddy")).toBeUndefined();
-  expect(document.body.textContent).toContain("It can reach Notifications, and nothing else.");
+  expect(document.body.textContent).toContain("It can reach notifications, and nothing else.");
   act(() => { apps.value = [{ id: "dev.test.term", enabled: true, manifest: { name: "Terminal Buddy", views: [{ id: "main" }], capabilities: [] } } as never]; });
   act(() => render(h(ReadyDialog, { app, reach: [], name: "Terminal Buddy", tree: undefined, onDone }), root));
   expect(button("Open Terminal Buddy")).toBeDefined();
