@@ -18,7 +18,7 @@ export interface GlanceUnfoldButton { id: string; label: string; icon?: string }
 export interface GlanceUnfoldRow {
   /** Names the row in a press. */
   key: string;
-  title: string; sub?: string; badge?: string; tint?: string; icon?: string; at?: number;
+  title: string; sub?: string; badge?: string; tint?: string; icon?: string; at?: number; /** It counts down to this, or up from `since`. */ endsAt?: number; since?: number;
   /** `icon: "check"` is a tick box. */
   button?: GlanceUnfoldButton;
   /** A press on its title opens the thing itself. Where that is stays with the main shell (`rowTarget`). */
@@ -32,7 +32,7 @@ export interface GlanceUnfolded {
   /** How many there are beyond `rows`, and how many of all have a private name. */
   more?: number; hidden?: number;
   actions: GlanceUnfoldButton[];
-  add?: { id: string; label: string; placeholder?: string; /** It has a field for a day. */ day?: true };
+  add?: { id: string; label: string; placeholder?: string; /** It has a field for a day, for a time with its repeat, or for a length. */ day?: true; when?: true; minutes?: true };
 }
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= ID_MAX;
@@ -101,7 +101,7 @@ export function unfoldOf(o: UnfoldInput): GlanceUnfolded {
     const button = key === undefined ? undefined : buttonOf(it.action, o.allowed);
     return {
       key: key ?? `#${i}`, title: line(it.title, TITLE_MAX), ...(sub ? { sub } : {}), ...(badge ? { badge } : {}), ...(tint ? { tint } : {}), ...(icon ? { icon } : {}),
-      ...(typeof it.time === "number" && Number.isFinite(it.time) ? { at: it.time } : {}), ...(button ? { button } : {}),
+      ...(typeof it.time === "number" && Number.isFinite(it.time) ? { at: it.time } : {}), ...(typeof it.endsAt === "number" ? { endsAt: it.endsAt } : {}), ...(typeof it.since === "number" ? { since: it.since } : {}), ...(button ? { button } : {}),
       ...(key !== undefined && it.open && isId(it.open.app) ? { opens: true as const } : {}),
     };
   });
@@ -113,7 +113,7 @@ export function unfoldOf(o: UnfoldInput): GlanceUnfolded {
     appId: o.appId, widget: o.widget, appName: line(o.appName, 40), rows,
     ...(timeline ? { timeline: true as const } : {}), ...(more > 0 ? { more } : {}), ...(hidden ? { hidden } : {}),
     actions: buttonsOf(d.actions, o.allowed).slice(0, UNFOLD_ACTIONS_MAX).map((b) => b.shown),
-    ...(add && d.add ? { add: { id: d.add.id, label: add, ...(hint ? { placeholder: hint } : {}), ...(isId(d.add.day) ? { day: true as const } : {}) } } : {}),
+    ...(add && d.add ? { add: { id: d.add.id, label: add, ...(hint ? { placeholder: hint } : {}), ...(isId(d.add.day) ? { day: true as const } : {}), ...(isId(d.add.when) ? { when: true as const } : {}), ...(isId(d.add.minutes) ? { minutes: true as const } : {}) } } : {}),
   };
 }
 

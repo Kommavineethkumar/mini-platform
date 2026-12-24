@@ -30,8 +30,8 @@ export type WgMode = "auto" | "light" | "dark";
 export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; /** A few quiet words after the label, in a row's menu: "Mon 28 Dec". */ hint?: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
-export interface WgAdd { id: string; label: string; field: string; /** The input field that takes a day (`YYYY-MM-DD`): one in the words is read, shown and sent there (widgetAddBox.tsx). */ day?: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; /** The last days of the row, on its second line (widgetDays.tsx). */ days?: WgDays; private?: boolean }
+export interface WgAdd { id: string; label: string; field: string; /** The input field that takes a day (`YYYY-MM-DD`): one in the words is read, shown and sent there (widgetAddBox.tsx). */ day?: string; /** The same for a time with its repeat, and for a length in minutes (widgetWhen.ts). */ when?: string; minutes?: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; /** When it comes, or since when it runs: its badge is kept from the clock (widgetCountdown.ts). */ endsAt?: number; since?: number; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; /** The last days of the row, on its second line (widgetDays.tsx). */ days?: WgDays; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
   /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
@@ -132,10 +132,13 @@ export function wgWhen(ms: number, now = Date.now()): string {
   const d = new Date(ms), n = new Date(now);
   const t = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (sameDay(d, n)) return t;
-  const tm = new Date(now + 86_400_000);
+  // By the date: the day after is not always 24 hours on.
+  const tm = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
   if (sameDay(d, tm)) return `Tomorrow ${t}`;
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${t}`;
 }
+/** The second line of a row that comes at a moment: the time itself, then what the app says. */
+const dueSub = (it: { subtitle?: string }, at: number, now: number): string => [wgWhen(at, now), it.subtitle].filter(Boolean).join(" · ");
 /** Relative time: "Just now", "5 min ago", "3 h ago", "Yesterday", "Nov 21". */
 export function wgAgo(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
@@ -164,6 +167,10 @@ export function plainLines(md: string, max: number): string[] {
 export function sampleNow(sample: WgData, now = Date.now()): WgData {
   const { endsAt, ...still } = sample;
   const d = endsAt === undefined ? sample : still;
+  const from = d.updatedAt;
+  if (from !== undefined && d.items?.some((it) => it.endsAt !== undefined || it.since !== undefined)) {
+    return { ...d, updatedAt: now, items: d.items.map(({ endsAt: ends, since: _s, time: _t, ...it }) => (ends === undefined ? it : { ...it, subtitle: dueSub(it, ends + now - from, now) })) };
+  }
   const times = (d.items ?? []).flatMap((it) => (typeof it.time === "number" ? [it.time] : []));
   if (!times.length) return d;
   const lead = d.kind === "timeline" ? (typeof d.value === "number" ? d.value : 10) * 60_000 : 0;
@@ -296,10 +303,11 @@ const SHORT = 14;
 function Row({ it, act, now, timeline, isNow, under }: { it: WgItem; act?: WgActions; now: number; timeline?: boolean; isNow?: boolean; under?: boolean }) {
   const tone = it.tint ? { color: tintVar(it.tint) } : undefined;
   const when = timeline && typeof it.time === "number" ? wgWhen(it.time, now) : "";
-  const ago = !timeline && typeof it.time === "number" && <span class="wv-time num">{wgAgo(it.time, now)}</span>;
+  const sub = typeof it.endsAt === "number" && !timeline ? dueSub(it, it.endsAt, now) : it.subtitle;
+  const ago = !timeline && typeof it.time === "number" && it.endsAt === undefined && <span class="wv-time num">{wgAgo(it.time, now)}</span>;
   const second = when
     ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} /><span class="wv-when-t">{when}{it.subtitle ? ` · ${it.subtitle}` : ""}</span></span>
-    : it.subtitle && <span class="wv-sub" data-short={it.subtitle.length <= SHORT ? "" : undefined}>{localKeys(it.subtitle)}</span>;
+    : sub && <span class="wv-sub" data-short={sub.length <= SHORT ? "" : undefined}>{localKeys(sub)}</span>;
   // The words come first and stay; the days stand before them, and leave whole where there is no room for both (widgets.css).
   const strip = dayCells(it.days).length > 0 && <DayStrip days={it.days} />;
   const last = strip ? <span class="wv-with-days">{second}{strip}</span> : second;
@@ -335,11 +343,11 @@ function ListRow({ it, act, now, timeline, hot, under, wrap }: { it: WgItem; act
 
 /** Each row's words, for reckoning what fits beside its title. */
 const rowWords = (d: WgData, now: number): RowWords[] => (d.items ?? []).map((it) => {
-  const timed = typeof it.time === "number", timeline = d.kind === "timeline";
+  const timeline = d.kind === "timeline", due = typeof it.endsAt === "number" && !timeline, timed = typeof it.time === "number" && !due;
   return {
     text: it.title,
     beside: [it.badge, it.action?.icon === "check" ? "" : it.action?.label, timed && !timeline ? wgAgo(it.time as number, now) : ""].filter(Boolean).join("   "),
-    sub: [timed && timeline ? `  ${wgWhen(it.time as number, now)}` : "", it.subtitle].filter(Boolean).join(" · "),
+    sub: [timed && timeline ? `  ${wgWhen(it.time as number, now)}` : due ? wgWhen(it.endsAt as number, now) : "", it.subtitle].filter(Boolean).join(" · "),
   };
 });
 

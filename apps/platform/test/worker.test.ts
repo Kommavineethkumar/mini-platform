@@ -269,6 +269,9 @@ describe("platform worker", () => {
         { capability: "schedule", op: "remove", args: { id: "reminder-mum" } },
         { capability: "notify", op: "toast", args: { text: "Reminder: Call mum", deliver: true } },
         { capability: "storage.kv", op: "delete", args: { key: "reminder:mum" } },
+        // It is no longer set, and waits to be marked as done.
+        { capability: "storage.kv", op: "get", args: { key: "reminders-came" } },
+        { capability: "storage.kv", op: "set", args: { key: "reminders-came", value: [{ id: "mum", text: "Call mum", at: AT + 2_000 }] } },
       ]);
     });
     it("one that comes every month is shown, then waits for the next, on its own day", async () => {
@@ -281,7 +284,7 @@ describe("platform worker", () => {
       vi.setSystemTime(Date.parse("2026-01-31T08:00:01Z"));
       const { c, calls } = timer({ "storage.kv/get": () => ({ value }) });
       expect(await run("platform.reminder.fire.v1", { id: "rent" }, c)).toEqual({ shown: true });
-      expect(calls.map((x) => `${x.capability} ${x.op}`)).toEqual(["storage.kv get", "schedule remove", "notify toast", "storage.kv set", "schedule set"]);
+      expect(calls.map((x) => `${x.capability} ${x.op}`)).toEqual(["storage.kv get", "schedule remove", "notify toast", "storage.kv set", "schedule set", "storage.kv get", "storage.kv set"]);
       expect(calls[3]?.args).toMatchObject({ value: { at: Date.parse("2026-02-28T08:00Z"), again: { day: 31 } } });
     });
     it("one missed for months is shown once; a zone left out is the offset of its time", async () => {
@@ -316,7 +319,7 @@ describe("platform worker", () => {
       vi.setSystemTime(AT);
       const first = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: true }) }), second = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: false }) });
       expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, first.c)).toEqual({ shown: true });
-      expect(first.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove", "notify/toast", "storage.kv/delete"]);
+      expect(first.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove", "notify/toast", "storage.kv/delete", "storage.kv/get", "storage.kv/set"]);
       expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, second.c)).toEqual({ shown: false });
       expect(second.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove"]);
     });
