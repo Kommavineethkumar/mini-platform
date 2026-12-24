@@ -17,6 +17,7 @@ import { randomWord } from "../state/starterValues";
 import { eventTaps, toast } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
+import { LookBackFacts } from "./LookBackFacts";
 import { PlaceTask } from "./PlaceTask";
 import { lookText } from "./lookBackText";
 import { cameWords, some, starterWords, wroteWords } from "./lookBackWords";
@@ -170,6 +171,7 @@ function Write({ scope, busy, act, show, error, box, shut, l, step, place }: Par
         <StepsBar done={step} current={step} total={PARTS.length} label={`Question ${step + 1} of ${PARTS.length}`} />
         <TextArea key={part} ariaLabel={w.ask} rows={6} value={draft.text[part]} disabled={busy} placeholder={w.hint} hint="One thing on each line. Leave it empty if nothing comes to mind." onInput={change} />
         <p class="look-line" role="status">{ended ? "This look back closed before you shared this, so only you have it. Copy it to keep it." : long ? LONG : over ? `${NOTES_MAX} lines are the most for one person. Take ${some(mine + n - NOTES_MAX, "line")} out.` : last ? `Everyone in ${place} sees who wrote what.` : "Nobody sees this until you share it."}</p>
+        {!ended && <LookBackFacts scope={scope} asked={l.look.asked} />}
         <ErrorNote error={error} />
       </div>
     </Dialog>
