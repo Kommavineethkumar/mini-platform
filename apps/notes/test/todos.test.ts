@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
-import { addDays, countTodos, datedTodos, dueOf, filterTodos, findTodo, groupTodos, openParam, openParamOf, plainWords, setTodo, todosIn, weekEnd, withoutDate } from "../src/todos/model";
+import { addDays, countTodos, datedTodos, dueOf, filterTodos, findLine, findTodo, groupTodos, openParam, openParamOf, plainWords, setTodo, todosIn, weekEnd, withoutDate } from "../src/todos/model";
 
 const TODAY = "2026-12-24"; // a Thursday
 const due = (s: string) => dueOf(s, TODAY);
@@ -112,4 +112,11 @@ describe("dated to-dos, for the Schedule", () => {
     expect(got.todos.map((t) => [t.noteId, t.text, t.due])).toEqual([[first.id, "Sooner", "2026-12-26"], [first.id, "Later", "2026-12-30"]]);
     await expect(worker["notes.todos.dated.v1"]({ from: "2026-02-31", to: "2027-01-31" }, ctx)).rejects.toThrow(/"from" must be a day/);
   });
+});
+
+it("finds any line again by its words, the nearest to where it was (a link from Files)", () => {
+  const text = "Lisbon\n[plan](a.pdf) one\r\nx\n[plan](a.pdf) one";
+  expect(findLine(text, { line: 1, text: "[plan](a.pdf) one" })).toBe(1);
+  expect(findLine(text, { line: 5, text: "[plan](a.pdf) one" })).toBe(3);
+  expect(findLine(text, { line: 1, text: "gone" })).toBe(-1);
 });

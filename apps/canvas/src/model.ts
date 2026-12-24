@@ -4,6 +4,7 @@
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
+import type { TextSize } from "./textLayout";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
@@ -27,6 +28,11 @@ export interface BoxShape {
   x: number; y: number; w: number; h: number; rot: number;
   fill: Fill; stroke: Fill;
   text?: string;
+  /**
+   * How large the shape's words are drawn (textSize.ts). Absent: the usual size. Read leniently (`textPx`): a value this build
+   * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
+   */
+  textSize?: TextSize;
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
@@ -100,6 +106,13 @@ export interface BoxShape {
    * the rest of the shape stands. A build that does not know the field keeps it and shows no button.
    */
   source?: unknown;
+  /**
+   * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count }`, the days its
+   * columns cover. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
+   * its ruler, and a copy of the frame carries it. Read strictly (`timelineOf`): one that does not read is no timeline and the rest of
+   * the frame stands. A build that does not know the field keeps it and draws a plain frame.
+   */
+  timeline?: unknown;
   /**
    * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
    * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
@@ -275,7 +288,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "thing"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -317,8 +330,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk` and `review` are not refused here: one that does not read
-  // (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`) is read as none, and the rest of the shape stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
+  // read (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }
