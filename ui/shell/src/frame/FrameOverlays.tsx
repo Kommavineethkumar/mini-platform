@@ -50,6 +50,7 @@ import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
+import { widgetGlanceOpen } from "../state/widgetGlance";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
@@ -73,6 +74,8 @@ const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m)
 /** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+// Widgets at a glance (labs.widgetglance)
+const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
@@ -108,6 +111,7 @@ export function Overlays() {
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <Launcher />}
+      {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
       {starterSheet.value && <StarterDialog />}

@@ -61,6 +61,9 @@ describe("dishes", () => {
     const r = await run("cookbook.dish.add.v1", { text: "Toast\nServes 1\nIngredients\n2 slices bread\nMethod\nToast it.", name: "Plain toast" });
     expect(r.dish).toMatchObject({ name: "Plain toast", serves: 1, steps: ["Toast it."] });
   });
+  it("counts what is needed, not the headings between", async () => {
+    expect((await run("cookbook.dish.add.v1", { name: "Dal", ingredients: ["For the pan:", "1 onion"] })).message).toBe("Added Dal with 1 ingredient.");
+  });
   it("changes only the fields given, and undoes it unless it was changed again", async () => {
     const id = await add("Dal", ["1 cup dal"], { minutes: 30, notes: "x" });
     const a = await run("cookbook.dish.update.v1", { id, name: "Dal fry", minutes: null });
@@ -296,6 +299,30 @@ describe("in the rest of Mini", () => {
     const w = await run("cookbook.widget.tonight.v1", {});
     expect(checkWidgetData(w)).toBeNull();
     expect(w).toMatchObject({ kind: "list", items: [{ title: "Dal", subtitle: "For 2 · 30 minutes" }], footer: { text: "2 things to buy" } });
+  });
+  it("plans dinner from the box: a dish by its name, anything else as it was typed", async () => {
+    await add("Dal", ["1 cup dal"], { minutes: 30 });
+    const box = (await run("cookbook.widget.tonight.v1", {})).add;
+    for (const words of ["dal", "Leftovers"]) await host.run(worker, box?.id ?? "", { ...box?.input, [box?.field ?? ""]: words });
+    expect((await run("cookbook.widget.tonight.v1", {})).items).toMatchObject([{ title: "Dal", icon: "book" }, { title: "Leftovers", icon: "note" }]);
+    await run("cookbook.week.plan.v1", { date: "2026-12-26", text: "Dal" });
+    expect(await week()).toContain("12-26 Dal"); // as a line: a dish would say for how many
+  });
+  it("is a shopping list to tick off and add to, with Undo and a glance that is a count", async () => {
+    const widget = async () => { const w = await run("cookbook.widget.shopping.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+    const none = await widget(), box = none.add;
+    expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing to buy." }, glance: { text: "Nothing to buy" } });
+    await host.run(worker, box?.id ?? "", { [box?.field ?? ""]: "2 onions, milk" });
+    const w = await widget();
+    expect(w).toMatchObject({ kind: "list", value: 2, subtitle: "to buy", glance: { text: "2 to buy" } });
+    const onions = w.items?.find((i) => /onion/i.test(i.title));
+    expect(onions).toMatchObject({ badge: "2", action: { icon: "check", done: "Ticked off" } });
+    await host.run(worker, onions?.action?.id ?? "", onions?.action?.input);
+    expect(await widget()).toMatchObject({ value: 1, glance: { text: "1 to buy" } });
+    await host.run(worker, onions?.action?.undo?.id ?? "", onions?.action?.undo?.input);
+    expect(await widget()).toEqual(w);
+    for (const ctx of [{ surface: "topbar" as const }, { presenting: true }, { locked: true }]) expect(JSON.stringify(redactWidgetOutput(w, "private", ctx))).not.toMatch(/onion|milk/i);
+    for (const x of manifest.widgets) expect(checkWidgetData(x.preview), x.id).toBeNull();
   });
   it("shows no word of the person's where others may look, and has a believable preview", async () => {
     await run("cookbook.week.plan.v1", { text: "Secret supper" });
