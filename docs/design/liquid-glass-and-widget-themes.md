@@ -68,7 +68,7 @@ type WidgetStyle = {
 
 - **Dashboard**: in edit mode a **Catalog** panel opens on the Dashboard's own sidebar edge: search, app filter chips, every widget of every installed app (and Library apps, with their static `preview`) as live-looking cards at each supported size, with a size switcher. **Drag a card onto the grid** to place it (drop shows the target cells, snaps, others reflow); click or Enter also adds (keyboard path), with a visible focus ring and an `aria-live` confirmation. Existing keyboard move/resize stays.
 - **Per-widget theme control**: Control-click / right-click / the card's "..." in edit mode opens "Edit widget": size, theme mode (Auto, Light, Dark), tint, settings form (`input` schema).
-- **Shell sidebar**: the sidebar's widget section gets an "Add widget" row that opens the same catalog (Widget Gallery page) and accepts a drop of a catalog card; at most six, reorder, remove (existing rule).
+- **Shell sidebar**: the sidebar's widget section gets an "Add widget" button on its heading (a row while it has no widget) that opens the same catalog (Widget Gallery page) and accepts a drop of a catalog card; at most six, reorder, remove (existing rule).
 - Placements stay as D23 says (`topbar`, `sidebar`, `dashboard`); a widget cannot be dropped where it lists no placement (show a clear "not available here" drop state).
 
 ## 4. Widgets for every app

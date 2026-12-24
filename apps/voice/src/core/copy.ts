@@ -18,12 +18,12 @@ export function copyFor(s: Session, f: Face, wake: Wake): Copy {
   const muteLabel = s.muted ? "Unmute" : "Mute";
   const call = s.call;
   if (call && f === "starting") return { status: `Calling ${call.title}`.slice(0, 40), text: "Getting the voice ready…", soft: true, action: null, muteLabel };
-  if (call && f === "ready") return { status: "On a call", text: "I didn't catch that. Tap the orb to talk again.", soft: true, action: null, muteLabel };
+  if (call && f === "ready") return { status: "On a call", text: "I didn't catch that. Tap the microphone to talk again.", soft: true, action: null, muteLabel };
   if (s.leaving && f === "listening") return { status: `Message for ${s.leaving.title}`.slice(0, 40), text: s.interim || "Say your message, then press Send.", soft: !s.interim, action: null, muteLabel };
   switch (f) {
     case "off": return { status: "", text: "", soft: true, action: null, muteLabel };
     case "starting": return { status: "Starting", text: "Getting ready…", soft: true, action: null, muteLabel };
-    case "ready": return { status: "Ready", text: wake === "tap" ? "Tap the orb when you want to talk." : "Tap the orb to talk.", soft: true, action: null, muteLabel };
+    case "ready": return { status: "Ready", text: wake === "tap" ? "Tap the microphone when you want to talk." : "Tap the microphone to talk.", soft: true, action: null, muteLabel };
     case "muted": return { status: "Muted", text: "The microphone is off. Unmute to talk.", soft: true, action: null, muteLabel };
     case "listening": return { status: "Listening", text: s.interim || "Go ahead, I'm listening.", soft: !s.interim, action: null, muteLabel };
     case "thinking": return { status: s.heard ? "Sending" : "Thinking", text: s.heard || "Working out what you said…", soft: !s.heard, action: null, muteLabel };

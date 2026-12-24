@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -18,6 +18,7 @@
   "views": [
     {
       "id": "main",
+      "outsideLinks": true,
       "keepAlive": true,
       "title": "Agent",
       "slots": [
@@ -420,6 +421,10 @@
               "full"
             ],
             "description": "A stricter mode than the person's setting for this run (a looser one is ignored)."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "For the person's own window only: keep the answer readable while it is written (agent.run.get.v1 with live). Ignored for any other caller."
           },
           "mustExist": {
             "type": "boolean",
@@ -2326,6 +2331,10 @@
             "type": "boolean",
             "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
           },
+          "live": {
+            "type": "boolean",
+            "description": "For the person's own window only: also return the answer as far as it is written, while the run goes (soFar), for a run asked with live. Ignored for any other caller."
+          },
           "startingConversation": {
             "type": "string",
             "description": "For the person's phone card poll only: the conversation of this exact starting run, as published in the sidebar."
@@ -2356,6 +2365,10 @@
           },
           "text": {
             "type": "string"
+          },
+          "soFar": {
+            "type": "string",
+            "description": "With live: the answer as far as it is written."
           },
           "error": {
             "type": "string"
@@ -2590,6 +2603,10 @@
             "type": "string",
             "maxLength": 200,
             "description": "Same as id, for callers that use this name."
+          },
+          "turns": {
+            "type": "boolean",
+            "description": "Also give the turns one by one, for an app that draws them."
           }
         }
       },
@@ -2613,6 +2630,29 @@
           "cut": {
             "type": "boolean",
             "description": "Some of the chat was left out to fit."
+          },
+          "turns": {
+            "type": "array",
+            "description": "With turns: who said each turn and its words, oldest first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string",
+                  "enum": [
+                    "you",
+                    "mini"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "who",
+                "text"
+              ]
+            }
           },
           "untrusted": {
             "type": "object",

@@ -43,7 +43,7 @@ fn custom_json(r: &BoardTemplateRow) -> Value {
     })
 }
 
-fn find_template(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<Value> {
+fn find_template(tx: &mut Tx<'_>, org_id: &str, id: &str) -> MiniResult<Value> {
     if let Some(t) = builtin(id) {
         return Ok(t);
     }
@@ -54,7 +54,7 @@ fn find_template(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<Value> {
 }
 
 /// `GET /orgs/{org}/board-templates`: the shipped templates, then the org's own.
-pub fn list_templates(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list_templates(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out: Vec<Value> = builtin_ids().iter().filter_map(|i| builtin(i)).collect();
@@ -78,7 +78,7 @@ pub struct SaveIn {
 }
 
 /// `POST /orgs/{org}/board-templates`: saves a board's current setup as an org template (org admins).
-pub fn save_template(tx: &mut dyn Tx, user: &User, org_key: &str, input: SaveIn) -> MiniResult<Value> {
+pub fn save_template(tx: &mut Tx<'_>, user: &User, org_key: &str, input: SaveIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
     let name = crate::service::clean_name(&input.name, "Template name")?;
@@ -133,7 +133,7 @@ pub fn save_template(tx: &mut dyn Tx, user: &User, org_key: &str, input: SaveIn)
 }
 
 /// `DELETE /orgs/{org}/board-templates/{id}`: custom templates only.
-pub fn delete_template(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn delete_template(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
     if builtin(id).is_some() {
@@ -176,7 +176,7 @@ struct Move {
 }
 
 /// `POST /orgs/{org}/board-templates/{id}/apply`.
-pub fn apply_template(tx: &mut dyn Tx, user: &User, org_key: &str, template_id: &str, input: ApplyIn) -> MiniResult<Value> {
+pub fn apply_template(tx: &mut Tx<'_>, user: &User, org_key: &str, template_id: &str, input: ApplyIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let level = Level::parse(&input.level)?;
     let target = match level {
@@ -273,7 +273,7 @@ pub fn apply_template(tx: &mut dyn Tx, user: &User, org_key: &str, template_id: 
 }
 
 /// Drops the template keys from the rows below `level`; returns how many rows changed.
-fn reset_lower_levels(tx: &mut dyn Tx, user: &User, scope: &ScopeIds, level: Level) -> MiniResult<usize> {
+fn reset_lower_levels(tx: &mut Tx<'_>, user: &User, scope: &ScopeIds, level: Level) -> MiniResult<usize> {
     let rows = tx.app_configs_for_app(&scope.org_id, TEAMBOARD_ID)?;
     let ws_projects: Vec<String> = match (level, &scope.workspace_id) {
         (Level::Workspace, Some(w)) => tx.projects_for_workspace(w)?.into_iter().map(|p| p.id).collect(),

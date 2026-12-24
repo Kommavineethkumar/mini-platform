@@ -36,9 +36,9 @@ describe("healthRow", () => {
     expect(healthRow({ overall: "healthy", components: [comp("gw", "Gateway"), comp("sso", "SSO"), comp("siem", "SIEM")] }))
       .toEqual({ healthy: true, title: "Gateway, SSO and SIEM", line: "All reporting", pill: "Healthy" });
   });
-  it("names the components that need attention", () => {
+  it("names only the components that need attention", () => {
     expect(healthRow({ overall: "attention", components: [comp("gw", "Gateway"), comp("b", "Backups", "stale")] }))
-      .toEqual({ healthy: false, title: "Gateway and Backups", line: "Backups stale", pill: "Needs attention" });
+      .toEqual({ healthy: false, title: "Server health", line: "Backups: out of date", pill: "Needs attention" });
   });
   it("trusts the server's overall word even when every component reads healthy", () => {
     expect(healthRow({ overall: "attention", components: [comp("gw", "Gateway")] })?.pill).toBe("Needs attention");

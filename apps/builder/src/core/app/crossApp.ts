@@ -10,6 +10,7 @@
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
 import type { RepairProblem } from "./prompt";
 
@@ -113,7 +114,7 @@ const CATALOG_INTRO =
   "OTHER APPS ON THIS MINI (the app may read from these, and only these; this replaces \"other apps' data\" under \"Not there\"). Use one only when the request is about what the person already keeps there.";
 const CATALOG_OUTRO = [
   'How it is called: const out = await mini.use("<id>", { ...input }); the id is written as plain text in quotes, never built from variables. It only reads; nothing here can change another app.',
-  "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, the other app is not installed, or this is Builder's preview, where it always fails), show the empty state with one line saying what would show there. Never invent sample data in its place.",
+  "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, or the other app is not installed), show the empty state with one line saying what would show there. Builder's preview answers with a sample answer the page brings for the id; the app itself never invents data.",
   "In the brief's MINI line write each id used, the input sent and the fields read from the answer.",
 ].join("\n");
 
@@ -146,7 +147,7 @@ export function usedActions(html: string): UsedActions {
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
     const type = scriptType(script[1] ?? "");
-    if (type && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
+    if (type && !isPagelessType(type) && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
     const body = script[2] ?? "";
     for (const m of body.matchAll(USE_RE)) {
       const rest = body.slice(m.index + m[0].length);

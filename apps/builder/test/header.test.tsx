@@ -175,7 +175,7 @@ describe("More menu", () => {
     expect(rows).not.toContain("Share with my team");
     expect(rows).not.toContain("Edit the page");
     expect(rows).not.toContain("Try the bot");
-    expect(rows).toEqual(["Home widget", "Check before sharing", "What it can access", "Export a copy", "Keyboard shortcuts", "Code"]);
+    expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
   });
 
   it("puts the developer rows under a \"For developers\" separator", async () => {
@@ -183,7 +183,7 @@ describe("More menu", () => {
     await openMore();
     const dev = menu()?.querySelector<HTMLElement>('[role="group"][aria-label="For developers"]');
     expect(dev?.textContent).toContain("For developers");
-    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code"]);
+    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code", "Export the project"]);
     expect(dev?.previousElementSibling?.getAttribute("role")).toBe("separator");
   });
 
@@ -194,12 +194,18 @@ describe("More menu", () => {
     expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
   });
 
+  it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
+    await mount();
+    await openMore();
+    await pickRow("Code");
+    await settle();
+    const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
+    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
+  });
+
   const paneRows: [string, string][] = [
-    ["Home widget", "Widget"],
-    ["Check before sharing", "Readiness"],
-    ["What it can access", "Problems"],
-    ["Export a copy", "Ship"],
     ["Code", "Code"],
+    ["Export the project", "Ship"],
   ];
   it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
     await mount();

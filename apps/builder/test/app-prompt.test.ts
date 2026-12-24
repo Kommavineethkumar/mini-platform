@@ -60,7 +60,7 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("shows examples until the person has a record of their own");
     expect(prompt).toContain("Keep settings and single values under app: keys with load() and save().");
     // The declaration it is shown is one the checks take.
-    const shown = /<script type="application\/json"[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
+    const shown = /<script type="application\/json" data-mini-tables>[\s\S]*?<\/script>/.exec(prompt)?.[0] ?? "";
     expect(tableProblems(shown, 'mini.table("leads"); mini.table("contacts");')).toEqual([]);
   });
 
@@ -161,8 +161,9 @@ describe("repairMessages", () => {
 });
 
 describe("budgets", () => {
-  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000))", () => {
-    expect(maxTokens("")).toBe(22000);
+  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000)), and all of it for a new app", () => {
+    expect(maxTokens("")).toBe(28000);
+    expect(maxTokens(sized(1 * KB))).toBe(22000);
     expect(maxTokens(sized(40 * KB))).toBe(22000);
     expect(maxTokens(sized(50 * KB))).toBe(25187);
     expect(maxTokens(sized(60 * KB))).toBe(28000);

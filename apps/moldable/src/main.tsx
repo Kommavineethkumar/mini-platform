@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { App } from "./ui/App";
 import { makeServices } from "./host";
 import { moldTalkOn } from "./core/molds";
+import { pageRequest, type PageRequest } from "./openPages";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -12,11 +13,12 @@ mini.ready().then(async () => {
   mini.ui.setTitle("Moldable");
   const services = await makeServices();
   // Moldable's own Labs settings, followed live: a new render keeps the app's state and only changes what the labs show.
-  // `{ page }` opens that notebook page: when the view opens, and on every later hand-off (`command view.params`).
-  let open: { page: string; seq: number } | undefined;
+  // `{ page }` opens that notebook page and `{ newPage }` makes one: when the view opens, and on every later hand-off
+  // (`command view.params`).
+  let open: (PageRequest & { seq: number }) | undefined;
   const take = (p: unknown) => {
-    const page = (p as { page?: unknown } | null)?.page;
-    if (typeof page === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(page)) open = { page, seq: (open?.seq ?? 0) + 1 };
+    const asked = pageRequest(p);
+    if (asked) open = { ...asked, seq: (open?.seq ?? 0) + 1 };
   };
   take(mini.view.params);
   const draw = () => render(<App services={services} labs={{ moldTalk: moldTalkOn(mini.settings) }} open={open} />, root);

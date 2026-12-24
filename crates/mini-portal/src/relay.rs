@@ -543,7 +543,7 @@ async fn create_session(
     SessionOwner(address): SessionOwner,
     Json(body): Json<CreateSessionBody>,
 ) -> ApiResult {
-    if !state.self_serve && caller.is_none() {
+    if !state.self_serve() && caller.is_none() {
         return Err(ApiError(MiniError::new(
             ErrorCode::Unauthenticated,
             "Sign in to a portal account to create a relay session on a closed portal.",

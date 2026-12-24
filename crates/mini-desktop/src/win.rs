@@ -23,6 +23,17 @@ use windows::Win32::System::Com::{CoTaskMemFree, IStream, STREAM_SEEK_SET};
 use windows::Win32::UI::Shell::{SHCreateMemStream, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Downloads, KF_FLAG_DEFAULT};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+/// The part of the screen at this physical point that windows may use (without the taskbar), physical `(x, y, w, h)`.
+pub fn work_area_at(x: f64, y: f64) -> Option<(f64, f64, f64, f64)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: a plain query; `info` is a live struct of the size it says it is.
+    let ok = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT { x: x as i32, y: y as i32 }, MONITOR_DEFAULTTONEAREST), &mut info) };
+    let r = info.rcWork;
+    (ok.as_bool() && r.right > r.left && r.bottom > r.top).then(|| (f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top)))
+}
+
 /// What sits behind the window's content (the saved choice and its override live in `window_state`, which every
 /// platform builds and tests).
 pub use crate::window_state::Backdrop;

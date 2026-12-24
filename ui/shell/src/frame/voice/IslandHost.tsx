@@ -317,7 +317,7 @@ export function IslandHost() {
       };
       shell.shortcutResult = (r) => {
         const x = r as { name?: string; ok?: boolean; reason?: string; accelerator?: string } | null;
-        if (!x || x.name !== "voice") return false;
+        if (!x || x.name !== "voice") return saved.shortcutResult?.(r) ?? false;
         if (x.ok) { lastGood = shortcut.value; markRegistered(); return true; }
         const failed = shortcut.value;
         toast(`${shortcutLabel(failed)} could not be used${x.reason ? `: ${x.reason}` : ""}. Keeping ${shortcutLabel(lastGood)}.`, { icon: "warn" });

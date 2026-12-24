@@ -1,3 +1,6 @@
+import type { PageBridge } from "@mini/sdk/team-records";
+import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
+import type { RecordStore } from "./app/records";
 import type { AppHost } from "./app/runtime";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
@@ -12,10 +15,19 @@ export interface InstalledHost {
   call(action: string, input: unknown): Promise<unknown>;
   /** A capability (`/api/v1/cap/{capability}/{op}`): what an html app's storage shim uses (build plan §1.8, E12). */
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** Moves one of this app's own daily triggers (`/api/v1/running/{app}/time`); null puts its own time back. */
+  moveTime(app: string, trigger: string, at: string | null): Promise<unknown>;
   /** Calls `fn` with the keys of this app's storage that changed, by whom ever; null when some may have been missed. */
   watch(fn: (keys: string[] | null) => void): void;
   /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
   origin(): Promise<string | null>;
+  /**
+   * What shared records need (sdk/js/src/teamRecordsPage.ts), once the handshake has arrived; null outside Mini. Team room
+   * paths of this app's workspace only, and only the messages about them: the token stays here.
+   */
+  bridge(): Promise<PageBridge | null>;
+  /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
+  commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
 }
 
 /**
@@ -26,7 +38,29 @@ export interface InstalledHost {
 export function installedHost(): InstalledHost {
   const send = fetch.bind(globalThis);
   const Socket = globalThis.WebSocket;
-  let init: { hostUrl: string; token: string; context: unknown } | null = null;
+  let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown } | null = null;
+  let resolveAnswerer: (fn: (name: string, args: unknown) => Promise<unknown>) => void = () => {};
+  const answerer = new Promise<(name: string, args: unknown) => Promise<unknown>>((resolve) => {
+    resolveAnswerer = resolve;
+  });
+  const command = (m: Record<string, unknown>) => {
+    if (typeof m.id !== "string" || typeof m.name !== "string" || !m.name.endsWith("-shared.v1")) return;
+    const { id, name, args } = m;
+    const say = (answer: object) => parent.postMessage({ ...answer, mini: 1, type: "commandResult", re: id }, "*");
+    void answerer.then((fn) => fn(name, args)).then(
+      (output) => say({ output }),
+      (err) => say({ error: { code: "invalid_input", message: err instanceof Error ? err.message : String(err) }, handled: true }),
+    );
+  };
+  const heard: Record<string, ((m: Record<string, unknown>) => void)[]> = {
+    command: [command],
+    context: [],
+    "collab.scope": [],
+    "collab.local": [],
+    visibility: [],
+    "host.event": [],
+    "events.status": [],
+  };
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve;
@@ -127,6 +161,8 @@ export function installedHost(): InstalledHost {
           hostUrl: data.hostUrl,
           token: data.token,
           context: "context" in data ? data.context : undefined,
+          app: "app" in data ? data.app : undefined,
+          collab: "collab" in data ? data.collab : undefined,
         };
         applyTheme("theme" in data && data.theme === "dark");
         applyLook(data as Record<string, unknown>);
@@ -148,6 +184,8 @@ export function installedHost(): InstalledHost {
         init.token = data.token;
       if (data.type === "context" && init && "context" in data)
         init.context = data.context;
+      if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
+      if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]!) cb(data as Record<string, unknown>);
     },
     true,
   );
@@ -195,6 +233,11 @@ export function installedHost(): InstalledHost {
       if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
       return data;
     },
+    moveTime: async (app, trigger, at) => {
+      const { ok, data, message } = await post(`/api/v1/running/${encodeURIComponent(app)}/time`, { trigger, at }, "Open this app inside Mini to change its times.");
+      if (!ok) throw Error(message ?? "Mini could not change it.");
+      return data;
+    },
     // Mini's event stream, narrowed to this app's own storage. The address holds the token, so it is built here and never
     // handed out. A socket that closes (a new token, a restart, a sleeping computer) is opened again, slower each time.
     watch: (fn) => {
@@ -232,6 +275,35 @@ export function installedHost(): InstalledHost {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
     },
+    commands: (fn) => resolveAnswerer(fn),
+    bridge: async () => {
+      await ready;
+      const context = init?.context, app = init?.app;
+      if (!init || !context || typeof context !== "object" || !app || typeof app !== "object" || !("id" in app)) return null;
+      const appId = String(app.id);
+      return {
+        init: () => ({ context: init?.context as never, appId, collab: init?.collab }),
+        on: (type, cb) => void heard[type]?.push(cb),
+        post: (type, payload) => {
+          if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+        },
+        raw: async (method, path, body) => {
+          if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
+          const response = await send(init.hostUrl + path, {
+            method,
+            headers: { Authorization: `Bearer ${init.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          });
+          return { status: response.status, data: await response.json().catch(() => null), retryAfter: response.headers.get("retry-after") };
+        },
+        cap: async (capability, op, args) => {
+          if (capability !== "storage.kv") throw Error("This app may not use that.");
+          const { ok, data, message } = await post(`/api/v1/cap/storage.kv/${encodeURIComponent(op)}`, args, "Open this app inside Mini to use this.");
+          if (!ok) throw Error(message ?? `Mini refused storage.kv ${op}.`);
+          return data;
+        },
+      };
+    },
   };
 }
 
@@ -255,13 +327,14 @@ export function installedRuntime(
  * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
  * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
  * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
- * `caps.watch` (an app that keeps records, records.ts) leaves that one Mini's WebSocket open too, for its event stream.
+ * `caps.team` is the key an app that keeps records shares them under (core/app/team.ts).
+ * `caps.watch` (an app that keeps records or has scheduled jobs) leaves that one Mini's WebSocket open too, for its event stream.
  * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page. `caps.use` is the
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
- * `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
+ * `caps.jobsOf` is the app's id when it has scheduled jobs, whose times the person may move. `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
  * for a use the manifest declares, and the host checks the declaration, the grant and the constraints on every call.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -275,6 +348,14 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       meta.setAttribute("content", `connect-src ${origin ? `${origin}${caps.watch ? ` ${origin.replace(/^http/, "ws")}` : ""}` : "'none'"}`);
       document.head.append(meta);
     }));
+  // One event stream for the page, however many parts of it listen (records.ts, jobs.ts).
+  const watchers: Array<(keys: string[] | null) => void> = [];
+  const watch = (fn: (keys: string[] | null) => void) => {
+    if (watchers.push(fn) > 1) return;
+    void fence().then(() => host.watch((keys) => {
+      for (const each of watchers) each(keys);
+    }));
+  };
   mb.kv(
     {
       cap: async (capability, op, args) => {
@@ -289,7 +370,20 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
         }
         return host.cap(capability, op, args);
       },
-      ...(caps.watch ? { watch: (fn: (keys: string[] | null) => void) => void fence().then(() => host.watch(fn)) } : {}),
+      ...(caps.team
+        ? {
+            // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
+            share: async (own: RecordStore, tables: string[]) => {
+              const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
+              await fence();
+              const bridge = team ? await host.bridge() : null;
+              return team && bridge ? team.open(bridge, { key: String(caps.team), tables, store: own }) : own;
+            },
+            onCommand: host.commands,
+          }
+        : {}),
+      ...(caps.watch ? { watch } : {}),
+      ...(caps.jobsOf ? { moveTime: (trigger: string, at: string | null) => fence().then(() => host.moveTime(caps.jobsOf ?? "", trigger, at)) } : {}),
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },

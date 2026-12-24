@@ -557,7 +557,8 @@ describe("Team portal: 1-click launcher", () => {
     expect(field("Setup code (optional)").value).toBe("");
     await click(button("Back"));
     await click(button("Team server"));
-    expect(text()).toContain("--public-url https://mini.example.com");
+    expect(text()).toContain("mini portal --data ~/mini-portal --listen 127.0.0.1:7420");
+    expect(text()).not.toContain("LOCAL-CODE");
     await click(button("Enter portal address"));
     expect(field("Portal address").value).toBe("");
     await click(button("Create an account"));

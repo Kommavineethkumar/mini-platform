@@ -11,7 +11,7 @@ pub const TITLE_MAX: usize = 80;
 pub struct ReportingLines(HashMap<String, String>);
 
 impl ReportingLines {
-    pub fn load(tx: &mut dyn Tx, org_id: &str) -> MiniResult<Self> {
+    pub fn load(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<Self> {
         Ok(Self(
             tx.org_members(org_id)?
                 .into_iter()
@@ -50,7 +50,7 @@ impl ReportingLines {
 
 /// May `manager` hand work to `report` in `org_id`? Only while `report` reports to them (directly or not) and they are an
 /// active member who is not a guest: a demotion to guest leaves the line on the chart but takes away what it granted.
-pub fn manages(tx: &mut dyn Tx, org_id: &str, manager: &str, report: &str) -> MiniResult<bool> {
+pub fn manages(tx: &mut Tx<'_>, org_id: &str, manager: &str, report: &str) -> MiniResult<bool> {
     let can_manage = tx.org_member(org_id, manager)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest);
     Ok(can_manage && ReportingLines::load(tx, org_id)?.reports_to(report, manager))
 }
@@ -63,13 +63,13 @@ fn clean_title(raw: &str) -> MiniResult<Option<String>> {
     Ok(Some(t.to_string()).filter(|t| !t.is_empty()))
 }
 
-fn name_of(tx: &mut dyn Tx, id: &str) -> MiniResult<String> {
+fn name_of(tx: &mut Tx<'_>, id: &str) -> MiniResult<String> {
     Ok(tx.user_by_id(id)?.map(|u| u.name).unwrap_or_else(|| "Someone".into()))
 }
 
 /// Refuses `manager` for `member`: themselves, someone who is not an active member, a guest, or anyone below `member`
 /// (a cycle).
-fn check_manager(tx: &mut dyn Tx, org_id: &str, member: &str, manager: &str) -> MiniResult<()> {
+fn check_manager(tx: &mut Tx<'_>, org_id: &str, member: &str, manager: &str) -> MiniResult<()> {
     if manager == member {
         return Err(MiniError::invalid("A person cannot be their own manager.").with_detail(json!({"code": "manager_self"})));
     }
@@ -119,7 +119,7 @@ pub struct MemberPatch {
 }
 
 /// `PATCH /orgs/{o}/members/{u}`: role and manager for org owners and admins; a title for them or for the person themself.
-pub fn patch_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str, p: MemberPatch) -> MiniResult<Value> {
+pub fn patch_member(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str, p: MemberPatch) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     let target = Target::Org(org.id.clone());
     perm::require(tx, user, Perm::ReadOrg, &target)?;
@@ -170,7 +170,7 @@ pub const PEOPLE_PAGE_MAX: usize = 500;
 /// `GET /orgs/{o}/people`: the active members, ordered by user id and paged by the last id seen, with what an org chart
 /// needs. Teams are the workspaces the caller can see. Guests get names only.
 pub fn list_people(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     key: &str,
     q: Option<&str>,
@@ -234,7 +234,7 @@ pub fn list_people(
 
 /// The person `m` leaves the org: whoever reported to them now reports to their manager (or to nobody), and their own
 /// line is dropped. Derived from the rows as they are, so it is safe to run again.
-pub fn leave_reporting_line(tx: &mut dyn Tx, actor: Option<&User>, m: &mut OrgMember) -> MiniResult<()> {
+pub fn leave_reporting_line(tx: &mut Tx<'_>, actor: Option<&User>, m: &mut OrgMember) -> MiniResult<()> {
     let mut next = m.manager_user_id.take();
     if let Some(id) = &next {
         if !tx.org_member(&m.org_id, id)?.is_some_and(|x| x.status != MemberStatus::Removed) {
@@ -265,7 +265,7 @@ pub fn leave_reporting_line(tx: &mut dyn Tx, actor: Option<&User>, m: &mut OrgMe
 }
 
 /// `user`'s status in `org_id` while they are still in it: active, or offboarding that is scheduled but not final.
-fn still_in_org(tx: &mut dyn Tx, org_id: &str, user: &str) -> MiniResult<Option<MemberStatus>> {
+fn still_in_org(tx: &mut Tx<'_>, org_id: &str, user: &str) -> MiniResult<Option<MemberStatus>> {
     Ok(tx.org_member(org_id, user)?.map(|m| m.status).filter(|s| *s != MemberStatus::Removed))
 }
 
@@ -275,7 +275,7 @@ fn still_in_org(tx: &mut dyn Tx, org_id: &str, user: &str) -> MiniResult<Option<
 /// have no permissions meanwhile, so sight is not asked) until the offboarding is final and this runs again. Reads the
 /// rows as they are, so a repeat is a no-op.
 pub fn drop_stale_leads(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     actor: Option<&User>,
     ws_id: &str,
     left_project: Option<(&str, &[String])>,
