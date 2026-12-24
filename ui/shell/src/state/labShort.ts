@@ -397,6 +397,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notecards: "Browse your notes as a wall of cards, grouped by day, tag or kind.",
   notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
+  todowho: "Type @ in a shared note's to-do to say who does it, and tell them.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
