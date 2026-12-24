@@ -62,16 +62,12 @@ function NoOrganisation() {
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
-          <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
-        <div style={{ fontSize: textPx(12.5), color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
-          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
-          {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
-        </div>
-        <Disclosure class="pt-flush-disc" title="For the person setting up the server">
+        <p class="muted" style={{ fontSize: textPx(12.5), margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
+        {tried && <p role="status" style={{ fontSize: textPx(12.5), margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
+        <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
-            <div>Run this command on the server, then give your team its address:</div>
+            <div>Run this on the computer that will host the portal. Then connect to its address in Settings, and give your team the same address.</div>
             <div class="pt-cmd">
               <code class="mono">{SERVER_COMMAND}</code>
               <CopyButton text={SERVER_COMMAND} />

@@ -22,7 +22,7 @@ export interface GlanceTurn {
   text: string;
   /** Mini's turns only. */
   state?: GlanceTurnState;
-  /** While working: the step the run is on, in plain words. */
+  /** While working: the step the run is on, in plain words. `text` is then what is written so far. */
   line?: string;
   /** While working with a plan: how far it is. */
   done?: number;
