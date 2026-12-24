@@ -141,7 +141,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-filter { -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.pop > .lg-overlay { background: var(--lg-tint-strong); }
+.pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 25%, var(--page-bg)); /* a menu lies on lines of text: where the blur is not drawn, they read through its words */ }
 .pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(290px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 .pop.more { width: min(250px, calc(100% - 20px)); }
