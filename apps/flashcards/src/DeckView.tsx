@@ -99,9 +99,9 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     tell(`${deck.name} is only yours now. What changes in ${where} no longer comes in.`, () => team?.rejoin(deck) ?? Promise.resolve());
   });
   const sharing: MoreItem[] = !team ? [] : !deck.team
-    ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "users", onSelect: () => setOpen({ kind: "share" }) }] : [])
-    : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "users", onSelect: () => setOpen({ kind: "stop" }) }]
-      : [{ label: "Keep my own copy", icon: "users", onSelect: leave }];
+    ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "share", onSelect: () => setOpen({ kind: "share" }) }] : [])
+    : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "lock", onSelect: () => setOpen({ kind: "stop" }) }]
+      : [{ label: "Keep my own copy", icon: "user", onSelect: leave }];
   const mayAsk = !!team?.mayWrite && deck.team?.place === team.key && cards.length >= CHOICES, mayStart = mayAsk && !team.rounds.some((r) => r.id === deck.team?.id);
   const own = team?.ownRounds.find((r) => r.id === deck.team?.id && r.day >= dayOf(Date.now()));
   const plan = team?.plans.find((p) => p.id === deck.team?.id && p.at + LATE_MS > Date.now());

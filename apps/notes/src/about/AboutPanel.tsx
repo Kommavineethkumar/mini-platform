@@ -192,7 +192,7 @@ export function AboutPanel() {
       <header class="about-head">
         <h2>{ABOUT_TITLE}</h2>
         <div class="about-card">
-          <span class="about-icon"><Icon name={SUBJECT_ICON[subject.kind]} size={15} /></span>
+          <span class="about-icon"><Icon name={SUBJECT_ICON[subject.kind]} size={14} /></span>
           <div class="what">
             <div class="t" title={subject.title}>{subject.title}</div>
             <div class="d" title={subjectDetail(subject)}>{subjectDetail(subject)}</div>

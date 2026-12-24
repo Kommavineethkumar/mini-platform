@@ -138,8 +138,8 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           <span class="wh-r">
             {st.busy && st.data !== undefined && <span class="wh-spin" aria-label="Refreshing"><Spinner size={10} /></span>}
             {st.at && !still && <span class="wh-when num" title={new Date(st.at).toLocaleString()}>{ago(st.at)}</span>}
-            {!still && <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={13} />}
-            {look && <ToolbarButton icon="search" iconSize={13} label={`Look closer at ${title}`} title="Look closer (L)" keyshortcuts="L" haspopup="dialog" onClick={(e) => lookCloser(inst.id, e.currentTarget as HTMLElement)} />}
+            {!still && <IconButton icon="refresh" label={`Refresh ${title}`} onClick={() => store.refresh(inst.id)} size={14} />}
+            {look && <ToolbarButton icon="search" iconSize={14} label={`Look closer at ${title}`} title="Look closer (L)" keyshortcuts="L" haspopup="dialog" onClick={(e) => lookCloser(inst.id, e.currentTarget as HTMLElement)} />}
             {hasMenu && <IconButton icon="more" label={`More for ${title}`} haspopup="menu" onClick={(e) => openTileMenu(inst.id, menuSpot(e.currentTarget as HTMLElement))} size={14} />}
           </span>
         ) : undefined}

@@ -77,7 +77,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem><MenuSep /></>}
         {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it in My things</MenuItem>}
         {item.fault ? !fixes && <MenuItem icon="check" onClick={pick(onWorks)}>It works again</MenuItem> : <MenuItem icon="warn" onClick={pick(onBroken)}>Say it does not work…</MenuItem>}
-        {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="x" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
+        {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="lock" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
       </Popover>}
     </div>
   );

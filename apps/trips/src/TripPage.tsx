@@ -75,7 +75,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       {!fixed && <MenuItem icon="edit" onClick={pick(edit)}>Edit trip…</MenuItem>}
       <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy the plan…</MenuItem>
       <MenuItem icon="layers" onClick={pick(() => setOpen("duplicate"))}>Duplicate trip…</MenuItem>
-      {!shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
+      {!shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
       {shared?.iGo && !fixed && <MenuItem icon="x" onClick={pick(() => void leave())}>I’m not going</MenuItem>}
       {(!shared || sharing?.canStop) && <MenuSep />}
       {shared ? sharing?.canStop && <MenuItem icon="lock" onClick={pick(() => setOpen("stop"))}>Stop sharing…</MenuItem>

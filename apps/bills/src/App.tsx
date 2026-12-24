@@ -296,7 +296,7 @@ export function App() {
       {!wide && shown && <Sheet title={shownName} width={420} scrim onClose={close}>{shown}</Sheet>}
       {menu && <Popover x={menu.x} y={menu.y} width={team ? 250 : 210} label={`More for ${menu.bill.name}`} onClose={() => setMenu(null)}>
         {team && (theirs(menu.bill) ? <MenuItem icon="users" onClick={pick(() => openTeams(subKey(menu.bill.id)))}>{`Open it on ${team}'s list`}</MenuItem>
-          : subs.can && menu.bill.group !== "over" && <MenuItem icon="users" onClick={pick(() => setDialog({ kind: "tell", bill: menu.bill }))}>{`Share with ${team}…`}</MenuItem>)}
+          : subs.can && menu.bill.group !== "over" && <MenuItem icon="share" onClick={pick(() => setDialog({ kind: "tell", bill: menu.bill }))}>{`Share with ${team}…`}</MenuItem>)}
         {menu.bill.group !== "over" && <><MenuItem icon="x" onClick={pick(() => cancel(menu.bill.id))}>I cancelled it</MenuItem><MenuSep /></>}
         <MenuItem icon="trash" danger onClick={pick(() => remove(menu.bill))}>Delete</MenuItem>
       </Popover>}
