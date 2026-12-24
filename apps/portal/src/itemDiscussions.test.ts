@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation } from "@mini/types";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
-import { aboutChannel, aboutWords, appsIn, itemRefOf, itemsIn, named, titleRefusal } from "./itemDiscussions";
+import { aboutChannel, aboutWords, appsIn, itemRefOf, itemsIn, linkPlace, linkWords, named, titleRefusal } from "./itemDiscussions";
 
 const CANVAS = "dev.mini.canvas";
 const channel = (title: string, o: Partial<Conversation> = {}) => ({ kind: "channel" as const, open: true, title, scope: { kind: "workspace" as const, id: "ws1" }, ...o });
@@ -68,6 +68,27 @@ describe("whether the item can be opened", () => {
     expect(aboutChannel(c, known(room(), [{ id: CANVAS, name: "Canvas", enabled: false }]))?.closed).toMatch(/^Canvas is turned off in this workspace/);
     expect(aboutChannel(c, { items: null, apps: null })?.closed).toBeNull();
     expect(appsIn({ error: "no" })).toBeNull();
+  });
+});
+
+describe("a link to an item", () => {
+  const link = { app: CANVAS, key: "launch", workspace: "ws1" };
+  const org = (id: string, ws: string) => ({ id, name: id, role: "member", workspaces: [{ id: ws, name: "Studio", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }] });
+  const s = { org: org("acct/org1", "acct/ws1"), me: { user: { id: "amy" }, orgs: [org("org1", "ws1"), org("org2", "ws2")] } } as unknown as Parameters<typeof linkPlace>[0];
+
+  it("leads to a place of the person's, here or in another of their organisations", () => {
+    expect(linkPlace(s, link)).toEqual({ org: "org1", place: { kind: "workspace", id: "ws1" } });
+    expect(linkPlace(s, { ...link, workspace: "ws2", project: "p1" })).toEqual({ org: "org2", place: { kind: "project", id: "p1", workspaceId: "ws2" } });
+  });
+  it("leads nowhere when it is none of theirs or does not say", () => {
+    for (const l of [{ ...link, workspace: "ws9" }, { ...link, project: "p9" }, { app: CANVAS, key: "launch" }]) expect(linkPlace(s, l)).toBeNull();
+  });
+  it("is called by the index's name, else the shelf's, else by its app", () => {
+    const shelf = itemsIn(room(entry(CANVAS, "launch", "On the shelf")));
+    expect(linkWords(link, { ...known(room(entry(CANVAS, "launch", "Launch plan"))), shelf }).words).toBe("Launch plan · Canvas");
+    expect(linkWords(link, { ...known(room()), shelf })).toEqual({ words: "On the shelf · Canvas", label: "Open On the shelf in Canvas" });
+    expect(linkWords(link, undefined)).toEqual({ words: "An item in Canvas", label: "Open an item in Canvas" });
+    expect(linkWords(link, known(room(entry(CANVAS, "launch", "comments:dev.mini.vault:secret")))).words).toBe("An item in Canvas");
   });
 });
 
