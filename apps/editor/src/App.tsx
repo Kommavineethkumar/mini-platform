@@ -2974,7 +2974,7 @@ export function App() {
           {tab && shown === "diff" && (
             <div class="ed-pane">
               <div class="pane-bar diff-bar">
-                <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
+                <Segmented kind="choice" label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }, ...(git.ready && frontFile ? [{ value: "commit" as const, label: "Last commit" }] : [])]} value={diffBase} onChange={setDiffBase} />
                 <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
@@ -3109,7 +3109,8 @@ export function App() {
       {answer && (
         <Dialog title={answer.title} sub="Answered by Mini's agent" width={620} onClose={() => { askSeq.current++; setAnswer(null); }}
           footer={<Button kind="primary" onClick={() => { askSeq.current++; setAnswer(null); }}>{answer.text === undefined ? "Stop waiting" : "Done"}</Button>}>
-          {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
+          <div class="sr-only" role="status">{answer.text === undefined ? "Asking the agent…" : "The agent has answered."}</div>
+          {answer.text === undefined ? <div class="asking"><Spinner label="" /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
       {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}

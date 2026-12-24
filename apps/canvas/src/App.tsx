@@ -15,8 +15,9 @@ import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
 import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
-import { frameOf, frameTitle, layerName, pinTally, shapeName, } from "./review";
-import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords } from "./boardSay";
+import { frameOf, frameTitle, layerName, layerRowName, layerWhere, pinTally, shapeName, } from "./review";
+import { viewShowing, walkOrder, walkStep } from "./shapeWalk";
+import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords, walkedWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
@@ -28,7 +29,7 @@ import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
@@ -94,7 +95,7 @@ import { peekLab } from "./peek";
 import { PeekLayer, type PeekHandle } from "./PeekLayer";
 import { addMinute, newTimer, TIMER_CHOICES, TIMER_UP_MS, timerLab, type LiveTimer } from "./timer";
 import { TimerPill } from "./TimerPill";
-import { newVote, resultWords, runningVote, togglePick, voteLab, votedCount, voteMarks, voters, type LiveVote, type VoteMark } from "./vote";
+import { dotsLeft, dotsOn, newVote, resultWords, runningVote, togglePick, votable, voteLab, votedCount, voteMarks, voters, type LiveVote, type VoteMark } from "./vote";
 import { VotePill } from "./VotePill";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
@@ -470,7 +471,7 @@ export function App() {
   myPicksRef.current = myPicks;
   const voteTaking = useRef(false);
   const voteDrawn = useRef<readonly VoteMark[] | null>(null);
-  const voteAct = useRef({ start: () => {}, show: () => {}, end: () => {}, clear: () => {}, running: (): boolean => false, mine: (): boolean => false, shown: (): boolean => false });
+  const voteAct = useRef({ start: () => {}, show: () => {}, end: () => {}, clear: () => {}, pick: (_id: ShapeId | undefined) => {}, has: (_id: ShapeId | undefined): boolean => false, running: (): boolean => false, mine: (): boolean => false, shown: (): boolean => false });
   // Line up (Labs, lineup.ts): the plan of the last line-up and the way in use, while its note shows.
   const [lineUpOn, setLineUpOn] = useState(() => { try { return lineUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const lineUpOnRef = useRef(lineUpOn);
@@ -1050,6 +1051,8 @@ export function App() {
       commands.register({ id: "vote.start", label: "Start a dot vote", keywords: ["vote", "dot vote", "dot voting", "poll", "choose"], enabled: (ctx) => voteOnRef.current && !ctx.presenting && !voteAct.current.running(), run: () => voteAct.current.start() }),
       commands.register({ id: "vote.show", label: "Show the votes", keywords: ["vote", "reveal", "results"], enabled: () => voteOnRef.current && voteAct.current.mine() && !voteAct.current.shown(), run: () => voteAct.current.show() }),
       commands.register({ id: "vote.end", label: "End the vote", keywords: ["vote", "stop", "finish"], enabled: () => voteOnRef.current && voteAct.current.mine(), run: () => voteAct.current.end() }),
+      // The same for the selected shape as a click on it, for a person who has no pointer.
+      ...[false, true].map((has) => commands.register({ id: has ? "vote.untake" : "vote.give", label: has ? "Take my dot back from the selected shape" : "Give the selected shape a dot", shortcut: ".", keywords: ["vote", "dot"], enabled: (ctx) => voteTaking.current && !ctx.presenting && ctx.selection.length === 1 && votable(ctx.doc.get(ctx.selection[0] as ShapeId)?.kind) && voteAct.current.has(ctx.selection[0]) === has, run: (ctx) => voteAct.current.pick(ctx.selection[0]) })),
       commands.register({ id: "vote.clear", label: "Take back my dots", keywords: ["vote", "clear", "undo dots"], enabled: () => voteOnRef.current && voteAct.current.running() && !voteAct.current.shown() && !!myPicksRef.current?.picks.length, run: () => voteAct.current.clear() }),
       commands.register({ id: "find.open", label: "Find on the board", shortcut: "Mod+F", keywords: ["find", "search", "look for", "text", "where is"], enabled: (ctx) => findOnRef.current && !ctx.presenting, run: () => findAct.current.open() }),
       // Tidy up, and with Line up (Labs) the other ways when they apply.
@@ -1566,17 +1569,29 @@ export function App() {
     if (!running || running.shown) return;
     const was = myPicksRef.current?.v === running.key ? myPicksRef.current.picks : [];
     const next = togglePick(was, id, running.dots);
-    if (next.full) { setToast(`You have used all ${running.dots} dots. Click one of your dots to move it.`); return; }
+    if (next.full) { setToast(`You have used all ${running.dots} dots. Take one back to move it.`); return; }
     setBallot({ v: running.key, picks: next.picks });
-    const left = running.dots - next.picks.length;
-    say(next.given ? `Dot given to ${shapeWords(id)}. ${left === 1 ? "1 dot" : `${left} dots`} left.` : `Dot taken back from ${shapeWords(id)}.`);
+    sayEdit(`Dot ${next.given ? "given to" : "taken back from"} ${shapeWords(id)}. ${dotsLeft(running, next.picks.length)}.`);
+  };
+  /** The dot key and the command: a dot for the one shape selected, or mine taken back, as a click on it does. */
+  const votePick = (id: ShapeId | undefined) => {
+    const kind = id && selRef.current.length === 1 ? store.current.doc.get(id)?.kind : undefined;
+    if (id && votable(kind)) votePickRef.current(id);
+    else sayEdit(kind ? `A ${kind} takes no dot.` : "Select one shape to give it a dot.");
+  };
+  const voteKey = (held: boolean): boolean => {
+    if (!voteTaking.current) return false;
+    if (!held) votePick(selRef.current[0]);
+    return true;
   };
   const setVote = (v: LiveVote | null) => { myVoteRef.current = v; setMyVote(v); sendVote(v); };
   voteAct.current = {
-    start: () => { setVote(newVote(Date.now(), myVoteRef.current?.s ?? 0)); say("Dot vote started. Everyone has 3 dots: click a note to give it one."); },
+    start: () => { setVote(newVote(Date.now(), myVoteRef.current?.s ?? 0)); say("Dot vote started. Everyone has 3 dots: click a note to give it one, or select it and press the period key."); },
     show: () => { const v = myVoteRef.current; if (v && !v.shown) setVote({ ...v, shown: true }); },
     end: () => { if (myVoteRef.current) { setVote(null); say("Vote ended."); } },
     clear: () => { if (myPicksRef.current) { setBallot(null); say("Your dots are taken back."); } },
+    pick: votePick,
+    has: (id) => !!id && myDots.includes(id),
     running: () => !!running,
     mine: () => !!running?.mine,
     shown: () => !!running?.shown,
@@ -1586,6 +1601,14 @@ export function App() {
   useEffect(() => { if (!voteOn) { if (myVoteRef.current) setVote(null); if (myPicksRef.current) setBallot(null); } }, [voteOn]);
   // Once the votes are shown, a screen reader hears the leaders; once, for each vote.
   const voteSaid = useRef("");
+  // Someone else's vote starting or ending shows only as the note at the top, so it is told; my own is told as I press.
+  const voteHeard = useRef<{ key: string; mine: boolean } | null>(null);
+  useEffect(() => {
+    const was = voteHeard.current;
+    voteHeard.current = running && { key: running.key, mine: running.mine };
+    if (running && !running.mine && !running.shown) say(`${running.who} started a dot vote. You have ${running.dots} dots: select a note and press the period key to give it one.`);
+    else if (!running && was && !was.mine) say("The dot vote has ended.");
+  }, [running?.key]);
   useEffect(() => {
     if (!running?.shown || !marks || voteSaid.current === running.key) return;
     voteSaid.current = running.key;
@@ -1732,6 +1755,19 @@ export function App() {
   };
   /** The keyboard's pan, resize and place (keyMoves.ts), for the same keys on every board. */
   const pan = (dir: Dir, far: boolean) => setViewport(panned(vpRef.current, dir, far));
+  /** Page Down and Page Up: the next shape as the board is read, or the one before, brought into view and named. */
+  const walk = (dir: 1 | -1) => {
+    const layout = store.current, order = walkOrder(layout), was = selRef.current, to = walkStep(order, was, dir), st = stageRef.current;
+    if (!to) { sayEdit("There is nothing on the board yet."); return; }
+    if (was.length !== 1 || was[0] !== to.id) setSelection([to.id]);
+    const box = layout.visible(to.id);
+    const view = box && st?.clientWidth && st.clientHeight ? viewShowing(vpRef.current, box, { w: st.clientWidth, h: st.clientHeight }) : null;
+    if (view) easeTo(view);
+    const s = layout.doc.get(to.id);
+    const holds = s?.kind === "frame" ? descendants(layout.tree, to.id).filter((id) => layout.visible(id)).length : undefined;
+    const more = running ? dotsOn(running, marks?.find((m) => m.id === to.id)) : "";
+    sayEdit(walkedWords(layerRowName(s, (id) => layout.doc.get(id)), layerWhere(to.id, layout), { holds, more }, to.at, order.length, was.at(-1) === to.id));
+  };
   const resize = (dir: Dir) => { const [, more] = selRef.current; if (more) return; const [id] = freeNow(); if (id) commit(resizeStepOps(store.current.doc, id, dir)); };
   const place = (): boolean => {
     const t = toolRef.current;
@@ -1746,8 +1782,8 @@ export function App() {
   // A locked node stays when Delete is pressed, like any other locked shape.
   const mindKey = (e: KeyboardEvent): boolean => ((e.key === "Delete" || e.key === "Backspace") && !freeOf(store.current, selRef.current).free.length ? false : mind.key(e));
   const flagKey = (flag: LayerFlag) => flagAct.current([...selRef.current], flag, flagNext(store.current.doc, selRef.current, flag));
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey, stays: freeNow, flag: flagKey });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey, stays: freeNow, flag: flagKey };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey, stays: freeNow, flag: flagKey });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey, stays: freeNow, flag: flagKey };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1966,7 +2002,7 @@ export function App() {
       : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
-    removeSelection, duplicateSelection, reorderSelection, zoomBy, fit, overview: { on: overview.on, set: overview.set },
+    removeSelection, duplicateSelection, reorderSelection, walk, zoomBy, fit, overview: { on: overview.on, set: overview.set },
     peers: room?.presence() ?? [], present, speakerNotes: speakerNotes.notesFor, phone: mini.phone,
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
@@ -3090,7 +3126,7 @@ export function App() {
       findNote={nav.presenting ? null : findNote}
       notesPanel={nav.presenting ? null : speakerNotes.panel}
       lineUp={readOnly ? null : () => lineUp("grid")}
-      voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
+      voting={!!running && !running.shown} voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && (deleted.hid ? hiddenText(deleted.n) : deletedText(deleted.n, deleted.stayed))} deletedIcon={deleted?.hid ? "eyeoff" : "trash"} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
