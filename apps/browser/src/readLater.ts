@@ -17,6 +17,7 @@ import { KV, type Tab } from "./core/types";
 import { isWebUrl, pageTitle } from "./core/url";
 import { mini } from "./mini";
 import { fetchArticle, pages } from "./pages";
+import { noteTrailSaved } from "./projectTrail";
 import { allHistory, bookmarks, tabs, uid } from "./state";
 import { keepCopy } from "./articles";
 import { closeTabWithUndo } from "./closeUndo";
@@ -225,6 +226,7 @@ export async function saveTabForLater(id: string | null | undefined): Promise<bo
     const count = t.agent ? Promise.resolve(undefined) : countMinutes(t.id, url);
     const done = await put(url, t.title, t.profile);
     if (!done) return false;
+    noteTrailSaved(t, tabs.peek().tabs, url);
     // With the Articles app on, the page itself is kept as well, before its tab may close.
     const copying = t.agent ? Promise.resolve(null) : keepCopy(t.id);
     const copy = await Promise.race([copying, new Promise<null>((go) => setTimeout(() => go(null), COPY_MS))]);
@@ -253,11 +255,13 @@ async function undoSaveAndClose(tabId: string, done: Exclude<LaterAdded, { kind:
 }
 
 /** Save a link of the page in tab `from` without opening it. */
-export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> | undefined): Promise<boolean> {
+export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> & Partial<Pick<Tab, "id">> | undefined): Promise<boolean> {
   if (!from || from.private) { say(PRIVATE_REFUSED); return false; }
   if (!isWebUrl(url)) { say("Only links to web pages can be saved."); return false; }
   const done = await put(url, "", from.agent ? undefined : from.profile);
   if (!done) return false;
+  const open = tabs.peek().tabs;
+  noteTrailSaved(open.find((t) => t.id === from.id), open, url);
   if (wasWaiting(done)) { say(savedText(done)); return true; }
   say("Saved the link to Read later.", {
     words: BUTTONS.unsave, page: laterName(done.item),

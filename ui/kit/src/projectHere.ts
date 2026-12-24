@@ -13,6 +13,8 @@ export interface ProjectHere {
   color: string;
   /** This app's own ids: the ones its sidebar rows have. */
   ids: ReadonlySet<string>;
+  /** Only the Browser hears this: which project it is, the same each time. For its own notes, never shown. */
+  key?: string;
   /** Only the Browser hears these: its own pages in the project, a closed one too. */
   pages: readonly ProjectPage[];
 }
@@ -22,15 +24,17 @@ const MAX = 300;
 
 /** What the shell said, or null when there is no project or the message does not read. */
 export function parseProjectHere(args: unknown): ProjectHere | null {
-  const a = args as { name?: unknown; color?: unknown; ids?: unknown; pages?: unknown } | null | undefined;
+  const a = args as { key?: unknown; name?: unknown; color?: unknown; ids?: unknown; pages?: unknown } | null | undefined;
   const name = text(a?.name, 80).trim();
   if (!a || !name || !Array.isArray(a.ids)) return null;
   const pages = (Array.isArray(a.pages) ? a.pages : []).slice(0, MAX).flatMap((p: { id?: unknown; title?: unknown; url?: unknown } | null) => {
     const id = text(p?.id, 2100), url = text(p?.url, 4096);
     return id && /^https?:\/\//i.test(url) ? [{ id, url, title: text(p?.title, 200).trim() || url }] : [];
   });
+  const key = text(a.key, 200);
   return {
     name, pages,
+    ...(/^[\w:.-]{1,120}$/.test(key) ? { key } : {}),
     color: /^#[0-9a-f]{6}$/i.test(text(a.color, 9)) ? String(a.color) : "",
     ids: new Set(a.ids.slice(0, MAX).filter((i): i is string => typeof i === "string" && i.length > 0)),
   };
@@ -41,6 +45,14 @@ const subs = new Set<(p: ProjectHere | null) => void>();
 export function setProjectHere(p: ProjectHere | null): void {
   here = p;
   for (const fn of [...subs]) fn(p);
+}
+/** The project the person is in now, for code that is not drawing. */
+export const projectHere = (): ProjectHere | null => here;
+/** Told at once of the project the person is in, and each time it changes. */
+export function onProjectHere(fn: (p: ProjectHere | null) => void): () => void {
+  subs.add(fn);
+  fn(here);
+  return () => { subs.delete(fn); };
 }
 /** Listen for the shell. Call before the handshake, so nothing said right after it is missed. */
 export const watchProjectHere = (m: LabCommandSource): (() => void) =>
@@ -63,4 +75,4 @@ export function inProjectFirst<T>(list: readonly T[], project: ProjectHere | nul
   return inside.length ? { inside, rest: list.filter((x) => !project?.ids.has(idOf(x))) } : { inside: [], rest: [...list] };
 }
 /** The words over the part of a list that is in the project. */
-export const inProjectLabel = (p: ProjectHere): string => `In ${p.name}`;
+export const inProjectLabel = (p: Pick<ProjectHere, "name">): string => `In ${p.name}`;

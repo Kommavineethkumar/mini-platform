@@ -44,6 +44,7 @@ import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
+import { startProjectTrail } from "./projectTrail";
 import { watchKinPage } from "./kinPage";
 import { registerPageChecks } from "./pagecheck/actions";
 
@@ -64,8 +65,9 @@ watchPagePlaceUndo(mini);
 const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });
 // Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
 watchKinPage(mini);
-// Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page.
+// Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page and in the Browser's lists.
 watchProjectHere(mini);
+startProjectTrail();
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));

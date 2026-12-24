@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { projectWord } from "./projectFrames";
+import { projectKey, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
 import { PROJECT_COMMAND as HEARD } from "@mini/kit";
 import type { Project } from "../state/projects";
@@ -18,6 +18,12 @@ describe("what an app is told of the project", () => {
     expect(projectWord(p, N)).toMatchObject({ name: "Trip", ids: ["n1"] });
     expect(JSON.stringify(projectWord(p, N))).not.toMatch(/Tram|Packing|t1|c1/);
     expect(projectWord(p, B)).toMatchObject({ ids: ["t1"], pages: [{ id: "t1", title: "Tram", url: "https://a.test/" }] });
+  });
+  it("is which project it is for the Browser alone, the same before and after a team's project is the person's too", () => {
+    expect(projectWord(p, B)).toMatchObject({ key: "pj_1" });
+    expect(projectWord(p, N)).not.toHaveProperty("key");
+    expect(projectKey({ id: "team:p9", team: "p9" })).toBe("team:p9");
+    expect(projectKey({ id: "pj_2", team: "p9" })).toBe("team:p9");
   });
   it("is nothing for an app with nothing in it, for the Agent, for other apps, and with no project", () => {
     expect(projectWord(p, "dev.mini.creative")).toEqual({});

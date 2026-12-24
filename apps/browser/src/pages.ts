@@ -33,6 +33,7 @@ import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
+import { noteTrailSaved } from "./projectTrail";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
@@ -2903,6 +2904,8 @@ function onEvent(e: WebviewEvent) {
       const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
       if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
       const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
+      // Labs, Projects: Downloads can show one project's (projectTrail.ts).
+      if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
       if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
       if (policy.rule === "block") {
         if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }

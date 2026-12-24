@@ -48,6 +48,28 @@ places are the sidebar's rows, which the project already lists. A search still
 looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
+### One project's pages in the Browser's lists
+
+History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
+it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
+chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
+everything again at once.
+
+* **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
+  tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.
+* **How it is known.** The shell also tells the Browser, and no other app, which project it is (`key`; a team's project keeps the team's
+  id). The Browser keeps a note for each: addresses as History compares them, without sign-in parts, and when. Never a title or text,
+  never from a private or an agent's tab. At most 1,000 pages in each of 60 projects; the longest unused go first. No action hands it out.
+* **Forgetting.** Deleting history in the Browser takes the same pages out of every project's note, a page saved in that time too, and
+  Undo puts them back where History has an Undo. History deleted elsewhere (Settings, the time Mini keeps things) is seen when a project
+  is opened or a list is shown: a visited page goes with its visit, a saved one when it is saved nowhere any more. The Browser is not told
+  when a project is deleted. Its note then holds nothing the lists do not, and goes when newer projects need the room.
+* **Deleting while the list is narrow.** "Clear history" always covers all of history, because Mini's own sealed history can hold older
+  visits than the page lists; it says "not only Lisbon" when it asks. Bookmarks removes only what is ticked and showing. Downloads says
+  "Clear these" and takes only the files that show.
+
+Code: `apps/browser/src/core/projectTrail.ts` (pure), `projectTrail.ts` (storage), `ui/ProjectOnly.tsx` (the row).
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
