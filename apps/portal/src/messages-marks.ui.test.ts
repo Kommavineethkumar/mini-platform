@@ -9,7 +9,7 @@ import type { Session } from "./session";
 
 const me = "user:amy" as Address;
 const world = vi.hoisted(() => ({ sent: [] as Record<string, unknown>[], refuse: false, members: ["user:amy", "user:bea"], mine: true, asked: [] as unknown[],
-  marks: {} as Record<string, { emoji: string; by: string[] }[]>, can: true, old: false, reads: [] as [number, number][], put: [] as unknown[], on: {} as Record<string, (e: unknown) => void> }));
+  marks: {} as Record<string, { emoji: string; by: string[] }[]>, can: true, old: false, reads: [] as [number, number][], put: [] as unknown[], on: {} as Record<string, ((e: unknown) => void)[]> }));
 const msg = (n: number, from: string, body: string, more: object = {}) => ({ id: `m${n}`, conversation: "c1", seq: n, from, body, mentions: [], hops: 0, at: n, ...more });
 
 vi.mock("./portal", async (orig) => ({
@@ -45,7 +45,7 @@ vi.mock("./host", async (orig) => {
     mail: { inbox: async () => [] }, at: () => messages,
   };
   return { ...(await orig<typeof import("./host")>()), appsAt: async () => [],
-    mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: (type: string, f: (e: unknown) => void) => { world.on[type] = f; return () => {}; }, shared: { openItem: () => true }, ui: { openView() {} } } };
+    mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: (type: string, f: (e: unknown) => void) => { (world.on[type] ??= []).push(f); return () => { world.on[type] = (world.on[type] ?? []).filter((x) => x !== f); }; }, shared: { openItem: () => true }, ui: { openView() {} } } };
 });
 
 const root = document.createElement("div");
@@ -67,7 +67,7 @@ const shown = (id: string) => chips(id).map((x) => x.textContent);
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
 const choose = (label: string) => press(rows().find((x) => x.textContent?.includes(label)));
 const press = async (b?: HTMLElement | null) => { if (!b) throw new Error("nothing to press"); await act(async () => b.click()); await settle(); };
-const reacted = async (seq: number, more: object = {}) => { await act(async () => world.on["portal.event"]?.({ action: "message.reacted", account: "acct", orgId: "acct/org1", targetId: "c1", detail: { conversation: "c1", message: `m${seq}`, seq }, ...more })); await settle(); };
+const reacted = async (seq: number, more: object = {}) => { await act(async () => { for (const f of world.on["portal.event"] ?? []) f({ action: "message.reacted", account: "acct", orgId: "acct/org1", targetId: "c1", detail: { conversation: "c1", message: `m${seq}`, seq }, ...more }); }); await settle(); };
 
 it("puts a mark on a message from its menu, and takes it back by pressing it", async () => {
   world.marks = { m128: [{ emoji: "👍", by: ["bea"] }] };
