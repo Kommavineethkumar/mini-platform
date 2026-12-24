@@ -165,12 +165,13 @@ const DATE = /^\d{4}[-/. ]\d{1,2}[-/. ]\d{1,2}\b|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4
 export function numberKind(s: string): DetailKind | null {
   const d = s.replace(/\D/g, ""), whole = s.trim(), plain = whole.replace(/^\p{Lu}{1,4}[ -]?(?=[\d+(])/u, "");
   if (DATE.test(plain)) return null;
+  if (/^\d{3}-\d{2}-\d{4}$/.test(plain)) return "number";
+  if (/^(?:(?:19|20)\d\d[ -]?)+$/.test(plain)) return null; // a run of years
   if (/^\(?\+/.test(plain)) return d.length >= 8 && d.length <= 15 ? "phone" : null;
   if (d.length >= 13 && d.length <= 19 && /^[\d -]+$/.test(plain) && luhn(d)) return "number";
   if (/^\(\d{2,5}\)/.test(plain) && d.length >= 8 && d.length <= 13) return "phone";
   if (/^\d{3}([-. \u00a0])\d{3}\1\d{3,4}$/.test(plain)) return "phone";
   if (/^0\d[\d ()./-]+$/.test(plain) && d.length >= 9 && d.length <= 12) return "phone";
-  if (/^\d{3}-\d{2}-\d{4}$/.test(plain)) return "number";
   // One long unbroken number (an account, a tax or a card number), with letters in front or without.
   if (/^(?:\p{Lu}{1,4}[ -]?)?\d{9,}$/u.test(whole)) return "number";
   // Digits in even groups of three or four, long enough to be an account.
@@ -182,25 +183,30 @@ export function numberKind(s: string): DetailKind | null {
 export function findDetails(words: readonly Word[], fields: readonly Filled[]): Detail[] {
   const out: Detail[] = [];
   const idOf = (kind: DetailKind, r: Rect) => `${kind}:${Math.round(r.x / 4)}:${Math.round(r.y / 4)}`;
-  for (let i = 0; i < words.length;) {
-    // One block's words as a line of text, with where each word starts in it.
-    let text = "", j = i;
-    const at: number[] = [];
-    for (; j < words.length && words[j]!.block === words[i]!.block; j++) { if (words[j]!.gap && text) text += " "; at.push(text.length); text += words[j]!.t; }
-    const taken: [number, number][] = [];
-    const take = (from: number, to: number, kind: DetailKind) => {
-      if (taken.some(([a, b]) => from < b && to > a)) return;
-      taken.push([from, to]);
-      const hit = words.slice(i, j).filter((w, k) => at[k]! < to && at[k]! + w.t.length > from).map((w) => w.r);
-      const rects = lines(hit);
+  for (const run of blocksOf(words)) {
+    // One block's words as a line of text, with where each word is in it.
+    let text = "";
+    const placed = run.map((w) => { if (w.gap && text) text += " "; const from = text.length; text += w.t; return { from, to: text.length, r: w.r }; });
+    const taken: { from: number; to: number }[] = [];
+    const take = (m: RegExpMatchArray, kind: DetailKind) => {
+      const from = m.index ?? 0, to = from + m[0].length;
+      if (taken.some((t) => from < t.to && to > t.from)) return;
+      taken.push({ from, to });
+      const rects = lines(placed.filter((p) => p.from < to && p.to > from).map((p) => p.r));
       if (rects[0]) out.push({ id: idOf(kind, rects[0]), kind, rects });
     };
-    for (const m of text.matchAll(EMAIL)) take(m.index, m.index + m[0].length, "email");
-    for (const m of text.matchAll(IBAN)) if ((m[0].match(/\d/g)?.length ?? 0) >= 10) take(m.index, m.index + m[0].length, "number");
-    for (const m of text.matchAll(DIGITS)) { const kind = numberKind(m[0]); if (kind) take(m.index, m.index + m[0].length, kind); }
-    i = j;
+    for (const m of text.matchAll(EMAIL)) take(m, "email");
+    for (const m of text.matchAll(IBAN)) if ((m[0].match(/\d/g)?.length ?? 0) >= 10) take(m, "number");
+    for (const m of text.matchAll(DIGITS)) { const kind = numberKind(m[0]); if (kind) take(m, kind); }
   }
   for (const f of fields) out.push({ id: idOf("field", f.r), kind: "field", rects: [{ ...f.r, x: f.r.x + 2, y: f.r.y + 2, w: Math.max(1, f.r.w - 4), h: Math.max(1, f.r.h - 4) }] });
+  return out;
+}
+/** The words of each block, in order. */
+function blocksOf(words: readonly Word[]): Word[][] {
+  const out: Word[][] = [];
+  let last: number | undefined;
+  for (const w of words) { const run = out.at(-1); if (run && w.block === last) run.push(w); else out.push([w]); last = w.block; }
   return out;
 }
 /** Words' boxes as one box per line they are on, with a little room around. */

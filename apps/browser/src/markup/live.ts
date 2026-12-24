@@ -5,24 +5,21 @@
 // memory, one set per tab, and go when that tab moves on, closes or becomes the agent's; they wait while another tab is in front.
 // Private tabs, agent tabs and pages that are not websites are refused before anything is pictured (`canLassoRegion`). Nothing leaves
 // until a button is pressed, and then only what out.ts lets through.
-import { computed, signal } from "@preact/signals";
-import { canLassoRegion } from "../core/regionLasso";
+import { signal } from "@preact/signals";
+import { canLassoRegion, regionCapture } from "../core/regionLasso";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { evalIn, onPageClosed, pageContainerRect, pages } from "../pages";
 import { copyPng, still, visitOf, type PageVisit } from "../regionLasso";
-import { regionCapture } from "../core/regionLasso";
-import { activeTab, settings, tabs } from "../state";
+import { activeTab, tabs } from "../state";
 import { wv } from "../webview";
 import { flatten, fitted, pngOf, type Inks } from "./draw";
+import { keepInFiles, keepProblem, type KeepInput } from "./files";
 import { covers, edit, EMPTY_DOC, keptArea, redo, startHistory, undo, type Doc, type History, type Rect } from "./model";
 import { AGENT_PICTURES_B64, agentAsk, agentScale, KEEP_B64, noteCapture, outgoing, pictureName, pieces, readKept, taskData, type KeptPicture, type Outgoing, type Picture } from "./out";
 import { BACK_SCRIPT, readStep, stepScript, stops, MAX_STITCH } from "./stitch";
 import { findDetails, readWords, steadyWords, wordsScript, type Detail, type Filled, type Word } from "./words";
 
-/** The Browser app's own Labs switch (manifest setting `labsMarkup`, off by default). */
-export const markupOn = computed(() => settings.value.labsMarkup === true);
-export const FILES_KEEP = "files.picture.keep.v1";
 
 export type Scope = "view" | "page";
 export interface Shot {
@@ -42,6 +39,8 @@ export interface Markup {
   scope: Scope;
   /** A picture is being taken: the editor is out of the way, because the page has to be on screen for it. */
   taking: boolean;
+  /** The whole page is being pictured behind the editor, which stays as it is meanwhile. */
+  whole?: boolean;
   /** The whole page is longer than what shows, so there is a choice. */
   longer: boolean;
   shots: Partial<Record<Scope, Shot>>;
@@ -75,7 +74,8 @@ export interface MarkupDeps {
   png(shot: Shot, doc: Doc, area: Rect, scale: number): Promise<Picture | null>;
   ask(data: ReturnType<typeof agentAsk>): Promise<{ ok: boolean; status?: string; error?: { message?: string } }>;
   task(data: ReturnType<typeof taskData>): Promise<{ ok: boolean; status?: string; error?: { message?: string } }>;
-  keep(input: { name: string; mediaType: string; data: string; source?: { url: string; title: string } }): Promise<unknown>;
+  /** Rejects with what `keepProblem` can say in words. */
+  keep(input: KeepInput): Promise<unknown>;
   notes(params: Record<string, unknown>): void;
   copy(p: Picture): Promise<boolean>;
   note(text: string): void;
@@ -132,7 +132,7 @@ const live: MarkupDeps = {
   png: (shot, doc, area, scale) => pngOf(flatten(shot.img, shot.area, area, area, doc, scale, inks())),
   ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
   task: (data) => mini.intents.send({ intent: "create.task", data }),
-  keep: (input) => mini.call(FILES_KEEP, input),
+  keep: keepInFiles,
   notes: (params) => { mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params }); },
   copy: (p) => copyPng({ mediaType: "image/png", data: p.data }),
   note: (text) => { quietToast(text); },
@@ -180,17 +180,18 @@ async function stitched(tabId: string, d: MarkupDeps, on: () => boolean): Promis
   } finally { await quiet(d.run(tabId, BACK_SCRIPT)); }
 }
 
-async function takePage(tabId: string, d: MarkupDeps, on: () => boolean): Promise<Taken | null> {
+/** `scrolled`: put the picture together from what shows, a screen at a time; else ask the engine for the whole page, which needs nothing on screen. */
+async function takePage(tabId: string, d: MarkupDeps, scrolled: boolean, on: () => boolean): Promise<Taken | null> {
   const before = readWords(await quiet(d.run(tabId, wordsScript(true))));
-  let src = await quiet(d.capture(tabId, "fullPage")), img = src ? await d.load(src) : null;
-  // What came back is only what shows, on an engine that does not know the area.
-  if (img && before && img.naturalHeight / img.naturalWidth < (before.vh / before.vw) * 1.04 && before.dh > before.vh * 1.2) img = null;
-  let width = before?.dw ?? 1000;
-  if (!img && on()) {
+  let src: string | null, width = before?.dw ?? 1000;
+  if (scrolled) {
     const s = await stitched(tabId, d, on);
-    src = s?.src ?? null; img = src ? await d.load(src) : null;
+    src = s?.src ?? null;
     if (s) width = s.w;
-  }
+  } else src = await quiet(d.capture(tabId, "fullPage"));
+  const img = src ? await d.load(src) : null;
+  // What came back is only what shows, on an engine that does not know the area.
+  if (img && before && !scrolled && img.naturalHeight / img.naturalWidth < (before.vh / before.vw) * 1.04 && before.dh > before.vh * 1.2) return null;
   if (!src || !img) return null;
   const after = readWords(await quiet(d.run(tabId, wordsScript(true))));
   const area = { x: 0, y: 0, w: width, h: width * (img.naturalHeight / img.naturalWidth) };
@@ -228,14 +229,20 @@ export async function startMarkup(tabId: string, part?: { rect: Rect; bounds: Re
 /** Switch between what shows and the whole page. The whole page is pictured the first time it is asked for. */
 export async function setScope(tabId: string, scope: Scope, d: MarkupDeps = live): Promise<void> {
   const m = markupOf(tabId);
-  if (!m || m.taking || m.busy || m.scope === scope) return;
+  if (!m || m.taking || m.whole || m.busy || m.scope === scope) return;
   if (m.shots[scope]) { change(tabId, { scope, problem: undefined, done: undefined }); return; }
-  const taking: Markup = { ...m, taking: true, problem: undefined, done: undefined };
-  put(taking);
-  const on = () => markupOf(tabId) === taking && activeTab.peek()?.id === tabId && !!still(taking);
-  const got = (await d.onScreen(tabId)) && on() ? await takePage(tabId, d, on) : null;
-  if (markupOf(tabId) !== taking) return;
-  if (!still(taking)) { drop(tabId); return; }
+  let now: Markup = { ...m, whole: true, problem: undefined, done: undefined };
+  put(now);
+  const on = () => markupOf(tabId) === now && !!still(now);
+  let got = await takePage(tabId, d, false, on);
+  if (!got && on() && activeTab.peek()?.id === tabId) {
+    // The engine pictures only what shows: the editor steps aside while the page is scrolled through.
+    now = { ...m, taking: true, problem: undefined, done: undefined };
+    put(now);
+    if ((await d.onScreen(tabId)) && on()) got = await takePage(tabId, d, true, () => on() && activeTab.peek()?.id === tabId);
+  }
+  if (markupOf(tabId) !== now) return;
+  if (!still(now)) { drop(tabId); return; }
   if (!got) { put({ ...m, problem: { text: NO_WHOLE } }); return; }
   // A cut made on what shows would hide most of the whole page: the whole page starts whole, and Undo brings the cut back.
   put({ ...m, scope, shots: { ...m.shots, [scope]: got.shot }, history: m.history.now.cut ? edit(m.history, { ...m.history.now, cut: null }) : m.history });
@@ -262,10 +269,10 @@ onPageClosed((tabId) => drop(tabId));
 
 export function editDoc(tabId: string, doc: Doc, tag?: string): void {
   const m = markupOf(tabId);
-  if (m && !m.busy && doc !== m.history.now) change(tabId, { history: edit(m.history, doc, tag), problem: undefined, done: undefined });
+  if (m && !m.busy && !m.whole && doc !== m.history.now) change(tabId, { history: edit(m.history, doc, tag), problem: undefined, done: undefined });
 }
-export const undoMark = (tabId: string): void => { const m = markupOf(tabId); if (m && !m.busy) change(tabId, { history: undo(m.history), done: undefined }); };
-export const redoMark = (tabId: string): void => { const m = markupOf(tabId); if (m && !m.busy) change(tabId, { history: redo(m.history), done: undefined }); };
+export const undoMark = (tabId: string): void => { const m = markupOf(tabId); if (m && !m.busy && !m.whole) change(tabId, { history: undo(m.history), done: undefined }); };
+export const redoMark = (tabId: string): void => { const m = markupOf(tabId); if (m && !m.busy && !m.whole) change(tabId, { history: redo(m.history), done: undefined }); };
 
 /** Is there something here that leaving would lose? */
 export const hasUnsent = (m: Markup): boolean => m.sent !== m.history.now && m.history.now.marks.some((x) => x.kind !== "cover");
@@ -279,7 +286,7 @@ interface Going { m: Markup; shot: Shot; doc: Doc; out: Outgoing; area: Rect; de
 /** Take what is on screen now and hold the editor still while it goes. Null when there is nothing to send, or the page moved on. */
 function begin(tabId: string, busy: Sending, d: MarkupDeps): Going | null {
   const m = markupOf(tabId), shot = m?.shots[m.scope];
-  if (!m || !shot || m.busy || m.taking) return null;
+  if (!m || !shot || m.busy || m.taking || m.whole) return null;
   if (!still(m)) { drop(tabId); d.note("The page changed, so its picture was dropped."); return null; }
   const doc = m.history.now, area = keptArea(shot.area, doc.cut);
   const going = { ...m, busy, problem: undefined, done: undefined };
@@ -312,31 +319,32 @@ export async function sendToAgent(tabId: string, d: MarkupDeps = live): Promise<
   }
 }
 
-/** Keep the picture in Files (its Pictures folder). Null when it could not be kept: Files is older, is not there, or said no. */
-async function keepPicture(g: Going, d: MarkupDeps): Promise<{ kept: KeptPicture; shrunk: boolean } | null> {
+/** Keep the picture in Files (its Pictures folder), or say why it could not be: Files is older, is not there, or said no. */
+async function keepPicture(g: Going, d: MarkupDeps): Promise<{ kept: KeptPicture; shrunk: boolean } | { why: string }> {
   const had = kept.get(g.m.tabId);
   if (had && had.doc === g.doc && had.scope === g.m.scope) return { kept: had.picture, shrunk: false };
   // A picture to keep holds on to its detail: as sharp as it was taken, up to a page twice as sharp as the screen.
   const p = await quiet(d.picture(g.shot, g.doc, g.area, g.area, Math.min(g.dense, 2), KEEP_B64));
-  if (!p) return null;
-  const answer = await quiet(d.keep({
+  if (!p) return { why: "The picture could not be made. Cut to a smaller part and try again." };
+  let answer: unknown, failed: unknown;
+  try { answer = await d.keep({
     name: pictureName(g.out, p.picture.mediaType, d.now()), mediaType: p.picture.mediaType, data: p.picture.data,
     ...(g.out.address ? { source: { url: g.out.address, title: g.out.title } } : {}),
-  }));
+  }); } catch (e) { failed = e; }
   const picture = readKept(answer);
-  if (!picture) return null;
+  if (!picture) return { why: keepProblem(failed) };
   if (mine(g)) kept.set(g.m.tabId, { doc: g.doc, scope: g.m.scope, picture });
   return { kept: picture, shrunk: p.shrunk };
 }
 
-const NOT_KEPT = "Couldn't keep the picture in Files.";
+const notKept = (k: { why: string }) => `Couldn't keep the picture in Files. ${k.why} Your remarks are still here.`;
 
 /** "Save picture to Files". */
 export async function saveToFiles(tabId: string, d: MarkupDeps = live): Promise<void> {
   const g = begin(tabId, "files", d);
   if (!g) return;
   const k = await keepPicture(g, d);
-  finish(g, k ? { sent: g.doc, done: `Saved in Files as ${k.kept.path}${k.shrunk ? ". It is a little smaller, so that it fits." : ""}` } : { problem: { text: `${NOT_KEPT} Check that the Files app is on and up to date. Nothing here was lost.` } });
+  finish(g, "kept" in k ? { sent: g.doc, done: `Saved in Files as ${k.kept.path}${k.shrunk ? ". It is a little smaller, so that it fits." : ""}` } : { problem: { text: notKept(k) } });
 }
 
 /** "Save to Notes": the picture goes to Files, then Notes' own sheet opens with the remarks. Nothing is saved there until Save is pressed. */
@@ -345,7 +353,7 @@ export async function saveToNotes(tabId: string, withPicture = true, d: MarkupDe
   if (!g) return;
   const k = withPicture ? await keepPicture(g, d) : null;
   if (!mine(g)) return;
-  if (withPicture && !k) { finish(g, { problem: { text: `${NOT_KEPT} Your remarks are still here.`, without: "notes" } }); return; }
+  if (k && "why" in k) { finish(g, { problem: { text: notKept(k), without: "notes" } }); return; }
   const tab = still(g.m);
   if (!tab) { drop(tabId); return; }
   // The tab this came from, as the page's own "Save page to Notes" says it. It names the page's address too, so not when that was cut back.
@@ -363,7 +371,7 @@ export async function addTask(tabId: string, withPicture = true, d: MarkupDeps =
   if (!g) return;
   const k = withPicture ? await keepPicture(g, d) : null;
   if (!mine(g)) return;
-  if (withPicture && !k) { finish(g, { problem: { text: `${NOT_KEPT} Your remarks are still here.`, without: "task" } }); return; }
+  if (k && "why" in k) { finish(g, { problem: { text: notKept(k), without: "task" } }); return; }
   try {
     const r = await d.task(taskData(g.out, k?.kept ?? null));
     if (r.ok) finish(g, { sent: g.doc, done: "Task added" });

@@ -8,7 +8,7 @@ import { activeTab, tabs } from "../state";
 import { anchorBelow, Popup } from "../ui/common";
 import { focusFell } from "../ui/focusFell";
 import { addTask, cancelTaking, closeMarkup, copyMarked, coverRects, dropStaleMarkup, editDoc, hasUnsent, markups, redoMark, saveToFiles, saveToNotes, sendToAgent, setScope, undoMark, type Markup, type Sending } from "./live";
-import { addMarks, clamp, covers, isNoted, keptArea, markInMiddle, moveMark, NOTE_MAX, numbered, outside, removeMark, replaceMark, resizeMark, setNote, type CoverMark, type Doc, type Rect, type Tool } from "./model";
+import { addMarks, clamp, covers, isNoted, keptArea, markInMiddle, moveMark, NOTE_MAX, numbered, outside, removeMark, replaceMark, resizeMark, setNote, type CoverMark, type Doc, type Tool } from "./model";
 import { coveredCount, pointsAt } from "./out";
 import { Stage, type StageHandle } from "./Stage";
 import { openDetails, shownWords, type Detail, type DetailKind } from "./words";
@@ -36,7 +36,8 @@ export function MarkupLayer() {
     return () => window.removeEventListener("keydown", onKey);
   }, [taking]);
   if (!m) return null;
-  if (m.taking) return <span class="sr-only" role="status">Taking a picture of the page</span>;
+  // A page drawn by the engine sits over this; where it is not back yet, this says what is going on.
+  if (m.taking) return m.shots.view ? <div class="mkp-taking" role="status"><Spinner color="var(--muted)" label="" /> Taking a picture of the whole page…</div> : <span class="sr-only" role="status">Taking a picture of the page</span>;
   return <Editor key={m.tabId} m={m} />;
 }
 
@@ -68,7 +69,7 @@ function Editor({ m }: { m: Markup }) {
   const [asking, setAsking] = useState(false); // "leave without sending?"
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const shot = m.shots[m.scope] ?? m.shots.view;
-  const doc = m.history.now, busy = !!m.busy;
+  const doc = m.history.now, busy = !!m.busy || !!m.whole;
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -94,7 +95,7 @@ function Editor({ m }: { m: Markup }) {
   useEffect(() => { if (picked && !doc.marks.some((x) => x.id === picked)) setPicked(null); }, [doc, picked]);
 
   const focusNote = (id: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>(`textarea[data-mark="${id}"]`)?.focus({ preventScroll: false }));
-  const leave = () => { if (busy) return; if (hasUnsent(m)) setAsking(true); else closeMarkup(m.tabId); };
+  const leave = () => { if (m.busy) return; if (hasUnsent(m)) setAsking(true); else closeMarkup(m.tabId); };
   const remove = (id: string) => { change(removeMark(doc, id)); setPicked(null); root.current?.focus({ preventScroll: true }); };
   const coverAll = () => {
     const put: CoverMark[] = offer.flatMap((d) => d.rects.map((rect) => ({ id: newId(), kind: "cover" as const, rect, found: d.id })));
@@ -156,7 +157,6 @@ function Editor({ m }: { m: Markup }) {
 
   const say = tool === "none" ? "" : tool === "cut" ? "Drag over the part to keep" : tool === "cover" ? "Drag over what to hide" : tool === "box" ? "Drag a box around something" : "Drag, or press the place to point at";
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the editor's own shortcuts, for whatever in it has focus
     <div ref={root} class="mkp" role="dialog" aria-label="Mark up this page" tabIndex={-1} data-narrow={narrow ? "" : undefined} onKeyDown={onKey}>
       <div class="mkp-bar">
         {m.longer && (
@@ -176,10 +176,10 @@ function Editor({ m }: { m: Markup }) {
           <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={busy || !m.history.past.length} onClick={() => undoMark(m.tabId)} />
           <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !m.history.next.length} onClick={() => redoMark(m.tabId)} />
         </div>
-        <IconButton icon="x" label="Close" onClick={leave} disabled={busy} />
+        <IconButton icon="x" label="Close" onClick={leave} disabled={!!m.busy} />
       </div>
       <div class="mkp-main">
-        <Stage ref={stage} shot={shot} doc={doc} area={area} tool={busy ? "none" : tool} picked={picked} hint={say} newId={newId} still={busy}
+        <Stage ref={stage} shot={shot} doc={doc} area={area} tool={busy ? "none" : tool} picked={picked} hint={say} newId={newId} still={busy} narrow={narrow}
           onPick={setPicked} onChange={change} onMade={made} onRemove={remove}
           onCut={(cut) => { change({ ...doc, cut }); setTool("none"); setPicked(null); root.current?.focus({ preventScroll: true }); }} />
         <aside class="mkp-side" aria-label="Remarks">
@@ -214,7 +214,7 @@ function Editor({ m }: { m: Markup }) {
       </div>
       <div class="mkp-foot">
         <p class="mkp-said" role="status" data-kind={m.problem ? "problem" : undefined}>
-          {m.problem ? m.problem.text : m.busy ? <><Spinner color="var(--muted)" label="" /> {BUSY[m.busy]}</> : m.done ?? ""}
+          {m.problem ? m.problem.text : busy ? <><Spinner color="var(--muted)" label="" /> {m.busy ? BUSY[m.busy] : "Taking a picture of the whole page…"}</> : m.done ?? ""}
           {m.problem?.without === "notes" && <Button size="sm" onClick={() => void saveToNotes(m.tabId, false)}>Save without the picture</Button>}
           {m.problem?.without === "task" && <Button size="sm" onClick={() => void addTask(m.tabId, false)}>Add without the picture</Button>}
         </p>

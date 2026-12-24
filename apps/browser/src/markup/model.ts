@@ -161,21 +161,21 @@ export function arrowShape(from: Point, to: Point, u: number): { end: Point; hea
 /** Where each number sits: on a box's top left corner or an arrow's start, always whole inside `area`, stepping aside from one already there. */
 export function badgePlaces(list: readonly Numbered[], area: Rect, u: number): Map<string, Point> {
   const r = Math.min((BADGE + HALO) * u, area.w / 2, area.h / 2), out = new Map<string, Point>();
-  const fit = (p: Point): Point => ({ x: clamp(p.x, area.x + r, area.x + area.w - r), y: clamp(p.y, area.y + r, area.y + area.h - r) });
+  const held = (p: Point): Point => ({ x: clamp(p.x, area.x + r, area.x + area.w - r), y: clamp(p.y, area.y + r, area.y + area.h - r) });
   for (const { mark } of list) {
-    const want = fit(mark.kind === "arrow" ? mark.from : { x: mark.rect.x, y: mark.rect.y });
+    const want = held(mark.kind === "arrow" ? mark.from : { x: mark.rect.x, y: mark.rect.y });
     const free = (p: Point) => [...out.values()].every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= r * 1.9);
     const step = r * 2;
-    const spots = [want, { x: want.x + step, y: want.y }, { x: want.x, y: want.y + step }, { x: want.x - step, y: want.y }, { x: want.x, y: want.y - step }, { x: want.x + step, y: want.y + step }].map(fit);
+    const spots = [want, { x: want.x + step, y: want.y }, { x: want.x, y: want.y + step }, { x: want.x - step, y: want.y }, { x: want.x, y: want.y - step }, { x: want.x + step, y: want.y + step }].map(held);
     out.set(mark.id, spots.find(free) ?? want);
   }
   return out;
 }
 
-/** How large the picture is drawn in a stage of `w` by `h`: all of it in sight, unless that makes it tiny (a long page): then its width fits and it scrolls. */
-export function fitScale(area: Rect, w: number, h: number, most: number): number {
+/** How large the picture is drawn in a stage of `w` by `h`: all of it in sight, unless that makes it tiny (a long page): then its width fits and it scrolls. `tiny`: the share of that width below which it is. */
+export function fitScale(area: Rect, w: number, h: number, most: number, tiny = .55): number {
   const across = Math.min(most, w / area.w), down = h / area.h;
-  return Math.max(.05, down >= across * .55 ? Math.min(across, down) : across);
+  return Math.max(.05, down >= across * tiny ? Math.min(across, down) : across);
 }
 
 /** The whole output pixels a cover hides: rounded outwards and a little more, so no edge of what is under it is left mixed in. */

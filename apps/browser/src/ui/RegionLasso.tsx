@@ -5,13 +5,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { REGION_KEYS_TIP, REGION_TIP, regionByKey, regionOf, type Point, type Rect } from "../core/regionLasso";
 import { askAboutRegion, cancelRegionLasso, copyRegion, dropStaleRegion, finishRegion, regionLasso, saveRegionText } from "../regionLasso";
-import { markupOn, startMarkup } from "../markup/live";
 import { occlude } from "../shell";
 import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
 import { focusFell } from "./focusFell";
 
-export function RegionLasso() {
+/** `onMarkUp`: Labs, Mark up a page (markup/): the part goes to its editor. Absent while the switch is off. */
+export function RegionLasso({ onMarkUp }: { onMarkUp?: (tabId: string, part: { rect: Rect; bounds: Rect }) => void }) {
   const st = regionLasso.value;
   const captureFocus = useRef<Element | null>();
   useLayoutEffect(() => {
@@ -40,13 +40,13 @@ export function RegionLasso() {
     return () => window.removeEventListener("keydown", onKey);
   }, [!!st]);
   if (!st || st.phase === "starting") return null;
-  return <Layer key={st.tabId + st.url} focusFrom={captureFocus.current} />;
+  return <Layer key={st.tabId + st.url} focusFrom={captureFocus.current} onMarkUp={onMarkUp} />;
 }
 
 /** How much of the page the part covers, as one number: "9% of the page". */
 const partOfPage = (r: { w: number; h: number }, b: { w: number; h: number }) => `${Math.min(100, Math.max(1, Math.round((r.w * r.h * 100) / Math.max(1, b.w * b.h))))}% of the page`;
 
-function Layer({ focusFrom }: { focusFrom?: Element | null }) {
+function Layer({ focusFrom, onMarkUp }: { focusFrom?: Element | null; onMarkUp?: (tabId: string, part: { rect: Rect; bounds: Rect }) => void }) {
   const st = regionLasso.value;
   useLayoutEffect(() => occlude("Lasso a region"), []);
   const drag = useRef<{ pointer: number; from: Point }>();
@@ -110,7 +110,7 @@ function Layer({ focusFrom }: { focusFrom?: Element | null }) {
           <h4 class="region-title">Part selected <span class="muted">· {partOfPage(st.rect, b)}</span></h4>
           <div class="region-acts">
             <Button kind="primary" size="sm" icon="agent" busy={!!st.asking} disabled={!!st.reading || !!st.copying} onClick={() => void askAboutRegion()}>Ask about it</Button>
-            {markupOn.value && <Button size="sm" icon="edit" disabled={!!st.asking || !!st.reading || !!st.copying} onClick={() => { const { tabId, rect, bounds } = st; cancelRegionLasso(); void startMarkup(tabId, { rect, bounds }); }}>Mark it up</Button>}
+            {onMarkUp && <Button size="sm" icon="edit" disabled={!!st.asking || !!st.reading || !!st.copying} onClick={() => { const { tabId, rect, bounds } = st; cancelRegionLasso(); onMarkUp(tabId, { rect, bounds }); }}>Mark it up</Button>}
             <Button size="sm" icon="copy" busy={!!st.copying} disabled={!!st.asking || !!st.reading} onClick={() => void copyRegion()}>Copy image</Button>
             <Button size="sm" icon="note" busy={!!st.reading} disabled={!!st.asking || !!st.copying} onClick={() => void saveRegionText()}>Save text to Notes</Button>
             <Button size="sm" kind="ghost" onClick={cancelRegionLasso}>Cancel</Button>

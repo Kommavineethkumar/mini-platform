@@ -25,7 +25,12 @@ export function flatten(img: CanvasImageSource & { naturalWidth: number }, shot:
   c.fillStyle = inks.halo; c.fillRect(0, 0, cv.width, cv.height);
   c.drawImage(img, (part.x - shot.x) * dense, (part.y - shot.y) * dense, part.w * dense, part.h * dense, 0, 0, cv.width, cv.height);
   c.fillStyle = inks.cover;
-  for (const cover of covers(doc)) { const r = coverPixels(cover.rect, part, s); if (r) c.fillRect(r.x, r.y, r.w, r.h); }
+  const hidden = covers(doc).flatMap((cover) => coverPixels(cover.rect, part, s) ?? []);
+  for (const r of hidden) c.fillRect(r.x, r.y, r.w, r.h);
+  // A fine light edge on the cover itself, so it is seen on a dark page too.
+  c.strokeStyle = inks.halo; c.globalAlpha = .35; c.lineWidth = 1;
+  for (const r of hidden) c.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
+  c.globalAlpha = 1;
 
   // Marks keep their size on a picture at the page's own size, and do not shrink away on a smaller one.
   const px = Math.max(1, s), u = px / s, list = numbered(doc, area), places = badgePlaces(list, area, u);

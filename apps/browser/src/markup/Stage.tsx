@@ -16,7 +16,7 @@ export interface StageHandle {
   show(m: Mark): void;
 }
 interface Props {
-  shot: Shot; doc: Doc; area: Rect; tool: Tool; picked: string | null; hint: string; still: boolean;
+  shot: Shot; doc: Doc; area: Rect; tool: Tool; picked: string | null; hint: string; still: boolean; narrow: boolean;
   newId(): string;
   onPick(id: string | null): void;
   onChange(doc: Doc, tag?: string): void;
@@ -29,7 +29,7 @@ let drags = 0;
 /** The least a cut keeps, on each side, in screen pixels. */
 const MIN_CUT = 24;
 
-export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, area, tool, picked, hint, still, newId, onPick, onChange, onMade, onRemove, onCut }, ref) {
+export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, area, tool, picked, hint, still, narrow, newId, onPick, onChange, onMade, onRemove, onCut }, ref) {
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const drag = useRef<Drag | null>(null);
@@ -45,7 +45,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
   }, []);
   // While a part is being cut the whole picture is there to choose from.
   const view = tool === "cut" ? shot.area : area;
-  const s = room.w && room.h ? fitScale(view, room.w, room.h, view === shot.area ? 1.25 : 1.6) : 1, u = 1 / s;
+  const s = room.w && room.h ? fitScale(view, room.w, room.h, view === shot.area ? 1.25 : 1.6, narrow ? .9 : undefined) : 1, u = 1 / s;
   const x = (v: number) => (v - view.x) * s, y = (v: number) => (v - view.y) * s;
 
   useImperativeHandle(ref, () => ({
@@ -64,7 +64,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
     },
   }));
 
-  const at = (e: PointerEvent): Point => { const r = svg.current!.getBoundingClientRect(); return { x: view.x + (e.clientX - r.left) * u, y: view.y + (e.clientY - r.top) * u }; };
+  const at = (e: PointerEvent): Point => { const r = svg.current?.getBoundingClientRect(); return { x: view.x + (e.clientX - (r?.left ?? 0)) * u, y: view.y + (e.clientY - (r?.top ?? 0)) * u }; };
   const begin = (e: PointerEvent, next: Drag) => { svg.current?.setPointerCapture?.(e.pointerId); drag.current = next; };
   const onDown = (e: PointerEvent) => {
     if (still || e.button !== 0 || drag.current) return;
@@ -111,7 +111,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
   const cutting = tool === "cut" ? (draft ? rectOf(draft.a, draft.b) : doc.cut ? meet(doc.cut, view) : null) : null;
   const W = view.w * s, H = view.h * s;
   const line = (m: Mark, key: string) => {
-    if (m.kind === "cover") return <rect key={key} class="mkp-cover" x={x(m.rect.x)} y={y(m.rect.y)} width={m.rect.w * s} height={m.rect.h * s} />;
+    if (m.kind === "cover") return <g key={key}><rect class="mkp-cover" x={x(m.rect.x)} y={y(m.rect.y)} width={m.rect.w * s} height={m.rect.h * s} /><rect class="mkp-cover-edge" x={x(m.rect.x) + .5} y={y(m.rect.y) + .5} width={Math.max(0, m.rect.w * s - 1)} height={Math.max(0, m.rect.h * s - 1)} /></g>;
     if (m.kind === "box") {
       const r = { x: x(m.rect.x), y: y(m.rect.y), width: m.rect.w * s, height: m.rect.h * s, rx: 4 };
       return <g key={key}><rect class="mkp-halo" {...r} stroke-width={LINE + HALO * 2} /><rect class="mkp-line" {...r} stroke-width={LINE} /></g>;
@@ -130,7 +130,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
     <div ref={box} class="mkp-stage">
       <div class="mkp-paper mini" style={{ width: W, height: H }}>
         <img src={shot.src} alt="" draggable={false} style={{ width: shot.area.w * s, height: shot.area.h * s, left: (shot.area.x - view.x) * s, top: (shot.area.y - view.y) * s }} />
-        {/* biome-ignore lint/a11y/noSvgWithoutTitle: named by aria-label */}
+        {/* biome-ignore lint/a11y/useSemanticElements: a drawing cannot be a fieldset */}
         <svg ref={svg} class="mkp-svg" data-tool={tool} width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Marks on the picture"
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onLost} onLostPointerCapture={onLost}>
           {hidden.map(({ c }) => line(c, c.id))}
@@ -141,8 +141,8 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
             <g key={m.id} data-mark={m.id} class="mkp-mark" role="button" tabIndex={still ? -1 : 0} aria-label={named(m)} aria-pressed={picked === m.id} onFocus={() => { if (!drag.current) onPick(m.id); }}>
               {grip(m)}
               {isNoted(m) && (() => {
-                const p = places.get(m.id)!, n = list.find((l) => l.mark.id === m.id)!.n;
-                return <g class="mkp-badge" transform={`translate(${x(p.x)} ${y(p.y)})`}><circle class="ring" r={BADGE + HALO} /><circle r={BADGE} /><text dy=".36em">{n}</text></g>;
+                const p = places.get(m.id), n = list.find((l) => l.mark.id === m.id)?.n;
+                return p && <g class="mkp-badge" transform={`translate(${x(p.x)} ${y(p.y)})`}><circle class="ring" r={BADGE + HALO} /><circle r={BADGE} /><text dy=".36em">{n}</text></g>;
               })()}
             </g>
           ))}
@@ -162,7 +162,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
         </svg>
         {bin && chosen && !still && !draft && <div class="mkp-bin" style={bin}><IconButton icon="trash" size={14} label={chosen.kind === "cover" ? "Uncover this place" : "Remove this mark"} onClick={() => onRemove(chosen.id)} /></div>}
       </div>
-      {hint && !draft && (
+      {hint && !draft && !picked && (
         <div class="mkp-hint">
           <span class="chip">{hint}</span>
           {tool === "cut" && doc.cut && <Button size="sm" onClick={() => onCut(null)}>Use the whole picture</Button>}

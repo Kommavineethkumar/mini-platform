@@ -83,7 +83,8 @@ export function pieces(area: Rect, words: readonly Word[], doc: Doc): Rect[] {
     ...words.map((w) => ({ from: w.r.y - 1, to: w.r.y + w.r.h + 1, cost: 1 })),
     ...doc.marks.map((m) => (m.kind === "arrow" ? { from: Math.min(m.from.y, m.to.y) - 16, to: Math.max(m.from.y, m.to.y) + 16, cost: 1000 } : { from: m.rect.y - 16, to: m.rect.y + m.rect.h + 4, cost: 1000 })),
   ];
-  const cuts = [area.y];
+  const out: Rect[] = [];
+  let from = area.y;
   for (let i = 1; i < n; i++) {
     const want = area.y + step * i, reach = step * .2;
     let best = want, least = Number.POSITIVE_INFINITY;
@@ -91,10 +92,11 @@ export function pieces(area: Rect, words: readonly Word[], doc: Doc): Rect[] {
       const cost = solid.reduce((sum, s) => sum + (y > s.from && y < s.to ? s.cost : 0), 0);
       if (cost < least) { least = cost; best = y; }
     }
-    cuts.push(Math.round(best));
+    const to = Math.round(best);
+    out.push({ ...area, y: from, h: to - from });
+    from = to;
   }
-  cuts.push(area.y + area.h);
-  return cuts.slice(0, -1).map((y, i) => ({ ...area, y, h: cuts[i + 1]! - y }));
+  return [...out, { ...area, y: from, h: area.y + area.h - from }];
 }
 /** How much larger or smaller than the page a piece is drawn for the Agent. `dense`: picture pixels per page pixel. */
 export const agentScale = (piece: Rect, count: number, dense: number): number =>
@@ -129,8 +131,8 @@ export function agentAsk(o: Outgoing, pictures: readonly Picture[], parts: reado
 
 // ---------------------------------------------------------------- Notes, a task, Files
 
-/** One request to an app's action may be 2 MB (the host's default): the most base64 a picture kept in Files may be. */
-export const KEEP_B64 = 1_900_000;
+/** The most base64 a picture kept in Files may be: 6 MB of file, under the 10 MB Files takes. */
+export const KEEP_B64 = 8_000_000;
 export interface KeptPicture { path: string; name: string; bytes: number }
 /** The Files action's answer, read defensively. */
 export function readKept(v: unknown): KeptPicture | null {

@@ -2,6 +2,7 @@
    (`.mini` on .mkp-paper and .mkp-num) and carry a halo: they read on a light page and on a dark one. */
 .mkp { position: absolute; inset: 0; z-index: 5; /* style-ok: over the page area, under its toasts */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); color: var(--ink); outline: none; animation: mini-fade var(--dur-fast) var(--ease); }
 .mkp-bar { flex: none; display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.mkp-taking { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 .mkp-tools { display: flex; gap: var(--sp-05); }
 .mkp-tool { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .mkp-tool:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
@@ -24,6 +25,7 @@
 .mkp-head { fill: var(--peer-7); }
 .mkp-head-halo { fill: var(--raised); stroke: var(--raised); stroke-linejoin: round; }
 .mkp-cover { fill: var(--ink-fill); shape-rendering: crispEdges; }
+.mkp-cover-edge { fill: none; stroke: var(--raised); stroke-opacity: .35; } /* so a cover is seen on a dark page too */
 .mkp-grip { fill: none; stroke: transparent; pointer-events: stroke; stroke-linecap: round; }
 .mkp-grip[data-solid] { pointer-events: all; }
 .mkp-mark { cursor: move; outline: none; }
@@ -50,8 +52,8 @@
 .mkp-offer p, .mkp-empty p, .mkp-facts p, .mkp-words .inp { text-wrap: wrap; }
 .mkp-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
 .mkp-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.mkp-num { flex: none; width: 20px; height: 20px; margin-top: calc((var(--field-h) - 20px) / 2); border-radius: var(--r-round); display: grid; place-items: center; background: var(--peer-7); color: var(--on-peer); font-size: var(--fs-meta); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
-.mkp-row[data-picked] .mkp-num { box-shadow: 0 0 0 2px var(--ground-solid), 0 0 0 4px var(--peer-7); }
+.mkp-num { flex: none; width: var(--sp-5); height: var(--sp-5); margin-top: calc((var(--field-h) - var(--sp-5)) / 2); border-radius: var(--r-round); display: grid; place-items: center; background: var(--peer-7); color: var(--on-peer); font-size: var(--fs-meta); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.mkp-row[data-picked] .mkp-num { outline: 2px solid var(--peer-7); outline-offset: 2px; }
 .mkp-words { flex: 1; min-width: 0; }
 .mkp-words .inp { display: block; width: 100%; height: auto; min-height: var(--field-h); padding: var(--sp-15) var(--sp-2); overflow: hidden auto; }
 .mkp-at { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -73,7 +75,7 @@
 .mkp[data-narrow] .mkp-steps { margin: 0 auto 0 0; }
 .mkp[data-narrow] .mkp-main { flex-direction: column; }
 .mkp[data-narrow] .mkp-stage { flex: 1 1 58%; padding: var(--sp-2); }
-.mkp[data-narrow] .mkp-side { flex: 0 1 auto; width: auto; max-height: 42%; border-left: 0; border-top: 1px solid var(--hair); }
+.mkp[data-narrow] .mkp-side { flex: 0 1 auto; width: auto; max-height: 38%; border-left: 0; border-top: 1px solid var(--hair); }
 .mkp[data-narrow] .mkp-foot { flex-wrap: wrap; padding: var(--sp-2); }
 .mkp[data-narrow] .mkp-said { flex: 1 0 100%; }
 .mkp[data-narrow] .mkp-said:empty { display: none; }

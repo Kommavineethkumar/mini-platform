@@ -95,6 +95,19 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(card.querySelector("[role=status]")).toBeNull();
   });
 
+  it("offers Mark it up only where Main hands it the way there (Labs, Mark up a page)", async () => {
+    const rect = { x: 120, y: 308, w: 620, h: 204 };
+    regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect, share: "62×34%", picture: page };
+    await show();
+    const button = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Mark it up");
+    expect(button()).toBeUndefined();
+    const onMarkUp = vi.fn();
+    await act(async () => { render(h(RegionLasso, { onMarkUp }), root); });
+    await act(async () => { button()?.click(); });
+    expect(onMarkUp).toHaveBeenCalledWith("t1", { rect, bounds });
+    expect(cancelRegionLasso).toHaveBeenCalled();
+  });
+
   it("says plainly when the region has no text for Notes", async () => {
     regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page, notice: "This area has no text to keep. Notes keeps text." };
     await show();
