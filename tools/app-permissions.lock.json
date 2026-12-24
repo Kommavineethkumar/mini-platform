@@ -637,7 +637,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.12.1",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -737,7 +737,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.22.2",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
