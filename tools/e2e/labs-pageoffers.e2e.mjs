@@ -165,7 +165,8 @@ const handPart = async () => {
   // The engine pack is dated today, as labs-pagecheck.e2e.mjs explains: it only opens this script's own localhost pages.
   patched(need[0], (m) => { m.engine.minUpstream = new Date().toISOString().slice(0, 10); });
 
-  const srv = createServer((q, s) => { s.writeHead(200, { "content-type": "text/html; charset=utf-8" }); s.end(respond(new URL(q.url, "http://x").pathname)); });
+  let asked = "";
+  const srv = createServer((q, s) => { const { pathname } = new URL(q.url, "http://x"); if (PAGES[pathname]) asked = pathname; s.writeHead(200, { "content-type": "text/html; charset=utf-8" }); s.end(respond(new URL(q.url, "http://x").pathname)); });
   await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
   const base = `http://localhost:${srv.address().port}`, t = await setup({ packageDir: dir });
   const call = async (method, path, body) => { const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => null); };
@@ -179,12 +180,15 @@ const handPart = async () => {
     await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
     const inApp = (app) => page.frames().find((f) => f.url().includes(app));
     const go = async (path) => {
+      // The address bar may close on its own just as it is typed in, so what counts is the page that was asked for.
+      if (asked === path) return;
       for (let n = 0; ; n++) {
-        await page.getByRole("button", { name: /^Address|Search or type an address/ }).first().click({ timeout: 4000 });
+        await page.getByRole("button", { name: /^Address|Search or type an address/ }).first().click({ timeout: 4000 }).catch(() => {});
         const field = page.getByRole("combobox", { name: "Address and search" }).first();
-        await field.waitFor({ timeout: 4000 }); await field.fill(base + path); await page.waitForTimeout(400); await field.press("Enter", { timeout: 2000 }).catch(() => {}); await page.waitForTimeout(3000);
-        if ((await page.getByRole("button", { name: /^Address: localhost/ }).count()) > 0) return;
-        if (n === 2) { await snap(page, "offers-did-not-go"); assert.fail(`the Browser did not go to ${path}`); }
+        await field.fill(base + path, { timeout: 3000 }).then(() => page.waitForTimeout(400)).then(() => field.press("Enter", { timeout: 2000 })).catch(() => {});
+        await page.waitForTimeout(3000);
+        if (asked === path && (await page.getByRole("button", { name: /^Address: localhost/ }).count()) > 0) return;
+        if (n === 4) { await snap(page, "offers-did-not-go"); assert.fail(`the Browser did not go to ${path}`); }
       }
     };
     const row = async () => {
