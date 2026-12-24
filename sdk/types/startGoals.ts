@@ -32,6 +32,9 @@ const notesFor = (title: string): StartGoalOpen => ({ app: "dev.mini.notes", vie
 /** Each of the small everyday apps opens at the first thing a person does in it. */
 const first = (app: string): [StartGoalOpen] => [main(app, "first")];
 
+/** The Reader's own sample document, by the path the Reader knows it under: a start is asked for once, and the path brings it back after a restart. */
+const SAMPLE: StartGoalOpen = { app: "dev.mini.reader", view: "main", params: { startWith: "sample", path: "mini:reading-in-mini.pdf" } };
+
 /** The goals, most common first. A screen shows the first few (`GOALS_IN_SIGHT`) and keeps the rest behind "More". */
 export const START_GOALS: readonly StartGoal[] = [
   { id: "write", title: "Write something down", sub: "A new note, ready to type in.", icon: "note", at: "work",
@@ -41,7 +44,7 @@ export const START_GOALS: readonly StartGoal[] = [
   { id: "project", title: "Keep track of a project", sub: "A board for what is next, under way and done.", icon: "kanban", at: "work",
     words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")] },
   { id: "read", title: "Read a PDF and keep notes", sub: "A document to try, with your notes beside it.", icon: "reader", at: "work",
-    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [main("reader", "sample"), notesFor("Notes from my reading")] },
+    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [SAMPLE, notesFor("Notes from my reading")] },
   { id: "bills", title: "See which bills come next", sub: "What comes out soon, and what it costs in a year.", icon: "bell", at: "home",
     words: ["bill", "subscription", "renewal", "renew", "rent", "insurance"], also: ["track", "list", "cancel", "monthly", "month", "yearly", "pay", "due"], open: first("bills") },
   { id: "research", title: "Look something up and keep what matters", sub: "The web, with your notes beside it.", icon: "globe", at: "work",

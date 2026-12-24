@@ -58,12 +58,13 @@ const usedOnce = (appId: string, params: Record<string, unknown>): boolean => ty
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * "Start something" (`startWith`, with the `title` of a new note; docs/CONTRACT.md) is asked for once, of any app. Kept with the pane,
- * every start of Mini would begin over what the person has done since: a blank note, the first step again.
+ * "Start something" (`startWith`, docs/CONTRACT.md) is asked for once, of any app. Kept with the pane, every start of Mini would
+ * begin over what the person has done since: a blank note, the first step again. One with a `title` stays: it means the thing of that
+ * name, which is there after a restart too ("Notes from my reading").
  */
-const starts = (params: Record<string, unknown>): boolean => typeof params.startWith === "string";
+const starts = (params: Record<string, unknown>): boolean => typeof params.startWith === "string" && typeof params.title !== "string";
 const withoutStart = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
-  const { startWith: _startWith, title: _title, ...rest } = params;
+  const { startWith: _startWith, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
 

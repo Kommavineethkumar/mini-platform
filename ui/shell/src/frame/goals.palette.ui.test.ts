@@ -52,7 +52,7 @@ it("finds a goal by its words, opens its apps side by side, and lists none in th
   act(() => must(goals()[0]).click());
   await flush();
   expect(paletteOpen.value).toBe(false);
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample", path: "mini:reading-in-mini.pdf" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
 });
 
 it("stays silent for a goal that cannot start here, and for words that are not one", async () => {

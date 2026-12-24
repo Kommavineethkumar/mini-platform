@@ -158,16 +158,17 @@ describe("a session to begin in Creative fills its form once", () => {
 });
 
 describe("something to start is started once", () => {
-  const NOTES = "dev.mini.notes", note = { startWith: "note", title: "Notes from my reading" };
+  const NOTES = "dev.mini.notes", note = { startWith: "note" };
   it("leaves the pane of any app once its frame has it, and is not kept in anything saved", () => {
     expect(withoutHandoff(NOTES, note)).toBeUndefined();
-    expect(withoutHandoff("com.acme.plants", { startWith: "first", plant: "p1" })).toEqual({ plant: "p1" });
+    expect(withoutHandoff("dev.mini.reader", { startWith: "sample", path: "mini:reading-in-mini.pdf" })).toEqual({ path: "mini:reading-in-mini.pdf" });
     const l = toLayout({ mode: 1, items: [{ id: "a", appId: NOTES, viewId: "main", slot: "pane", params: note }] });
     expect(fromLayout(l).items[0]?.params).toBeUndefined();
   });
-  it("does not touch the note that was open, or a title that is not part of a start", () => {
-    const open = { noteId: "n1", title: "Offsite" };
-    expect(withoutHandoff(NOTES, open)).toBe(open);
-    expect(restingParams(NOTES, open)).toBe(open);
+  it("does not touch the note that was open, or one that was started under a name: that is the note to come back to", () => {
+    for (const p of [{ noteId: "n1", title: "Offsite" }, { startWith: "note", title: "Notes from my reading" }]) {
+      expect(withoutHandoff(NOTES, p)).toBe(p);
+      expect(restingParams(NOTES, p)).toBe(p);
+    }
   });
 });
