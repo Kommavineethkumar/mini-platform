@@ -19,10 +19,11 @@ export function UpdateAllButton({ offers, mayStart, onDone, onGone, class: cls }
   useLayoutEffect(() => (shown ? () => queueMicrotask(() => onGone?.()) : undefined), [shown]);
   if (!shown) return null;
   const n = plan.now.length;
+  const only = n === 1 ? plan.now[0]?.name : undefined;
   const waits = waitingLine(plan.review);
   const start = async () => {
     if (run) return;
-    announce(n === 1 ? `Updating ${plan.now[0]?.name}` : `Updating ${n} apps`);
+    announce(`Updating ${only ?? `${n} apps`}`);
     const s = await updateAll(plan.now, mayStart);
     if (!s) return;
     toast([s.text, waits].filter(Boolean).join(" "), { icon: s.error ? "warn" : "check" });
@@ -30,8 +31,8 @@ export function UpdateAllButton({ offers, mayStart, onDone, onGone, class: cls }
   };
   // It stays pressable by name while it works, so the keyboard does not lose its place; a press then does nothing.
   return (
-    <Button size="sm" kind="ghost" class={cls} busy={!!run} title={run ? undefined : [n === 1 ? `Updates ${plan.now[0]?.name}.` : "Updates one app after the other.", waits].filter(Boolean).join(" ")} onClick={() => void start()}>
-      {run ? `Updating ${run.at} of ${run.of}…` : n === 1 ? "Update 1 app" : `Update all ${n}`}
+    <Button size="sm" kind="ghost" class={cls} busy={!!run} title={run ? undefined : [only ? undefined : "Updates one app after the other.", waits].filter(Boolean).join(" ") || undefined} onClick={() => void start()}>
+      {run ? `Updating ${run.at} of ${run.of}…` : only ? `Update ${only}` : `Update all ${n}`}
     </Button>
   );
 }

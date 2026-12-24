@@ -20,7 +20,7 @@ const entry = (id: string, added: unknown[] = []) => ({ packageId: id, name: id.
 const done = { status: "updated" as const, app: {} as never };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const icon = (id: string) => document.querySelector(`.upd-btn[data-app="${id}"]`);
-const all = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^(Update all \d|Update 1 app|Updating \d)/.test(b.textContent ?? ""));
+const all = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => /^(Update all \d|Update [A-Z]$|Updating \d)/.test(b.textContent ?? ""));
 const offers = (...xs: UpdateOffer[]) => { apps.value = xs.map((x) => app(x.appId)); updateOffers.value = Object.fromEntries(xs.map((x) => [x.appId, x])); };
 /** `updateApp`, each call answered by hand. */
 const held = () => {
@@ -49,7 +49,7 @@ describe("in the launcher", () => {
     act(() => { offers(offer("a", { added: more }), offer("b", { policy: "off" })); });
     expect(all()).toBeUndefined();
     act(() => { offers(offer("a", { added: more }), offer("b")); });
-    expect(all()?.textContent).toBe("Update 1 app");
+    expect(all()?.textContent).toBe("Update B");
     act(() => { offers(offer("a", { added: more }), offer("b"), offer("c")); });
     expect(all()?.textContent).toBe("Update all 2");
     expect(all()?.title).toBe("Updates one app after the other. A asks for more access, so it waits for your review.");
@@ -75,7 +75,7 @@ describe("in the launcher", () => {
     expect(icon("d")?.getAttribute("data-needs")).toBe("review");
     expect(updateReview.value).toBeNull();
     expect(toasts.value.map((t) => t.text)).toEqual(["Couldn’t update B. Updated A and C. D asks for more access, so it waits for your review."]);
-    expect(all()?.textContent).toBe("Update 1 app"); // B, to try again
+    expect(all()?.textContent).toBe("Update B"); // to try again
   });
 
   it("gives the search field the keyboard when the last update takes the button away", async () => {
