@@ -8,7 +8,7 @@ import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type Te
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
 export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string }
-interface Choice { label: string; run?: () => Promise<void>; go?: Panel; on?: BarAt["on"]; /** What the person wrote is sent: the box is empty after it. */ sends?: true; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true }
+interface Choice { label: string; run?: () => Promise<void>; go?: Panel; on?: BarAt["on"]; /** What the person wrote is sent: the box is empty after it. */ sends?: true; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true; /** The person goes on in the app: the line stays as it is and leaves the keyboard alone. */ leaves?: true }
 export interface BarView { icon: "mine" | "team"; text: string; more?: string; choices: Choice[]; /** What teammates changed, newest first, and how many more a press shows. */ rows?: NewsRow[]; rest?: number; /** The line at rest: it asks nothing, so it is drawn as a line also with more than one button. */ quiet?: true;
   /** What is not shown is older and stands above the rows. */ earlier?: true;
   /** A box to write in: `find` narrows the rows under it, `say` stands under them and holds what is to be sent. */ box?: { kind: "find" | "say"; key: string; label: string; most: number } }
@@ -195,7 +195,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         ...(s.readOnly ? {} : { box: { kind: "say" as const, key: `say ${on.table}/${on.id}`, label: `Your comment on ${title}`, most: COMMENT_CHARS } }),
         choices: [
           ...(s.readOnly || s.offline ? [] : [{ label: "Comment", primary: true as const, stay: true as const, sends: true as const, run: async () => { await team.comment(on.table, on.id, at.text?.() ?? ""); app.did?.("commented on", on.table); } }]),
-          ...(open ? [{ label: `Open ${title}`, stay: true as const, run: async () => open(on.table, on.id) }] : []),
+          ...(open ? [{ label: `Open ${title}`, leaves: true as const, run: async () => open(on.table, on.id) }] : []),
           back,
         ],
       };
@@ -317,6 +317,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   };
   const run = async (c: Choice) => {
     if (busy) return;
+    if (c.leaves) { await c.run?.(); await count(); draw(); return; }
     focusNext = true;
     error = "";
     // What is offered next names how many records there are now, not when the app opened.

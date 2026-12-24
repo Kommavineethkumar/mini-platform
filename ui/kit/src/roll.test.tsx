@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { Chip, PageHead, ROLL_EM, ROLL_MAX_PX, RollingNumber, applyMotion, changedFromRight, markActed, rollWay } from "./index";
+import { Chip, PageHead, ROLL_EM, ROLL_MAX_PX, RollingFigures, RollingNumber, applyMotion, changedFromRight, figureValue, markActed, rollWay } from "./index";
 
 let played: { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions }[] = [];
 let root: HTMLElement;
@@ -32,6 +32,16 @@ describe("changedFromRight and rollWay", () => {
     expect(rollWay("3", "4")).toBe("up");
     expect(rollWay("10", "9")).toBe("down");
     expect(rollWay("99", "99+")).toBe("up");
+  });
+  it("reads an amount however a language writes it", () => {
+    expect(figureValue("$1,250.50")).toBe(1250.5);
+    expect(figureValue("1.250,50 €")).toBe(1250.5);
+    expect(figureValue("1 250,50 €")).toBe(1250.5);
+    expect(figureValue("CHF 1’250")).toBe(1250);
+    expect(figureValue("₹12,34,567")).toBe(1234567);
+    expect(figureValue("-$5")).toBe(-5);
+    expect(rollWay("1.200,50", "1.199,00")).toBe("down");
+    expect(rollWay("999,00", "1.200,50")).toBe("up");
   });
 });
 
@@ -62,6 +72,20 @@ describe("RollingNumber", () => {
     expect(played.map((p) => p.el.textContent)).toEqual(["9", "1"]);
     expect(String(first().frames[0]?.transform)).toBe(`translateY(-${ROLL_EM}em)`);
     expect(played[1]?.opts.delay).toBeGreaterThan(played[0]?.opts.delay ?? 0);
+  });
+  it("a longer figure that gains a place rolls as one, so half of an amount is never read", () => {
+    show("$950");
+    show("$1,050");
+    expect(played.map((p) => p.el.textContent).sort()).toEqual([..."$1,050"].sort());
+    expect(new Set(played.map((p) => p.opts.delay))).toEqual(new Set([0]));
+  });
+  it("in a sentence, only the figures roll, and only after a press", () => {
+    const say = (text: string) => act(() => { render(<p><RollingFigures text={text} /></p>, root); });
+    say("About $40 to come in 2 days");
+    markActed();
+    say("About $45 to come in 2 days");
+    expect(played.map((p) => p.el.textContent)).toEqual(["5"]);
+    expect(root.textContent).toBe("About $45 to come in 2 days");
   });
   it("takes figures such as 99+", () => {
     show(99);
