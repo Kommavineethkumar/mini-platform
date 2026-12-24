@@ -1,11 +1,12 @@
-import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
+import { Bars, Button, Card, LinkButton, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, LoadingRows, Note, Page, RiskPill, StatusPill, useResource, PageHead } from "../kitx";
-import { Fold, ShowMore } from "../fold";
+import { Fold, ShowMore, useFold } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 import { healthRow, waitingRow, type HealthRow } from "../overviewRows";
 import { readWaiting, waitingTotal } from "../waitingApprovals";
@@ -55,19 +56,22 @@ export function Overview() {
   const [view, choose] = useGlanceView();
   const shown: GlanceView = floor ? view : "numbers";
   const s = useSession();
+  // Put away by hand, for this organisation: the way back is in More actions for as long as a step is left.
+  const [away, toggleAway] = useFold(`overview-steps-away.${s.account}.${bare(s.org.id)}`);
+  const [stepsLeft, setStepsLeft] = useState(false);
   return (
     <Page>
-      <PageHead title="Overview" sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
+      <PageHead title="Overview" more={away && stepsLeft && shown === "numbers" ? [{ label: "Show first steps", icon: "check", onClick: toggleAway }] : undefined} sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
         right={floor || isAdminRole(s.role) ? <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           {floor && <Segmented<GlanceView> label="Show as" value={shown} onChange={choose} items={[{ value: "plan", label: "Floor plan" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           {isAdminRole(s.role) && <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>}
         </div> : undefined} />
-      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers /> : <OrgAtAGlance view={shown} />}</Panel>
+      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers stepsAway={away} onStepsAway={toggleAway} onStepsLeft={setStepsLeft} /> : <OrgAtAGlance view={shown} />}</Panel>
     </Page>
   );
 }
 /** The Overview in numbers: counts that are not zero, what waits for an admin, and (folded) recent activity. */
-function OverviewNumbers() {
+function OverviewNumbers({ stepsAway, onStepsAway, onStepsLeft }: { stepsAway: boolean; onStepsAway: () => void; onStepsLeft: (left: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const ov = useResource(() => api.overview(org), [org]);
@@ -91,7 +95,9 @@ function OverviewNumbers() {
   const rules = useResource(() => api.policies(org), [org, setting], !setting);
   const setup = facts && { ...facts, agentPolicy: rules.data?.some((p) => p.area === "agent" && !p.isDraft) };
   const isNew = !!setup && looksNew(setup);
-  const steps = setup && showsSteps(setup, Date.now()) ? <FirstSteps facts={setup} /> : null;
+  const stepsLeft = !!setup && showsSteps(setup, Date.now());
+  useEffect(() => { onStepsLeft(stepsLeft); }, [stepsLeft]);
+  const steps = setup && stepsLeft && !stepsAway ? <FirstSteps facts={setup} onAway={onStepsAway} /> : null;
 
   /** The kinds that are decided on a page of their own: one row each, which opens that page. */
   const others = w ? [
@@ -102,7 +108,7 @@ function OverviewNumbers() {
   ].filter(Boolean) : [];
 
   if (isNew && !w) return <LoadingRows rows={3} />;
-  if (isNew && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
+  if (isNew && steps && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
 
   return (
     <>
@@ -204,13 +210,14 @@ function HealthCard({ row }: { row: HealthRow }) {
 }
 
 /** What a new organisation needs first, in order, each ticked once it is there. Invite people is the page's own button above, so the steps are rows and not more buttons. */
-function FirstSteps({ facts }: { facts: SetupFacts }) {
+function FirstSteps({ facts, onAway }: { facts: SetupFacts; onAway: () => void }) {
   const s = useSession();
   const done = stepsDone(facts), left = Object.values(done).filter((d) => !d).length;
   const step = (id: FirstStep, icon: string, title: string, sub: string, there: string, onClick: () => void) =>
     <ListRow key={id} icon={done[id] ? "check" : icon} wrap title={title} sub={done[id] ? there : sub} trail={done[id] ? <Pill kind="ok">Done</Pill> : undefined} onClick={onClick} />;
   return (
-    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}>
+    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}
+      right={<LinkButton tone="muted" onClick={onAway}>Hide steps</LinkButton>}>
       <div class="portal-list" data-testid="overview-first-steps">
         {step("invite", "users", "Invite your team", "They get a link by email and join from their own Mini.",
           facts.members > 1 ? `${facts.members} people are here.` : `${plural(facts.invited, "person", "people")} invited.`, () => s.go("members", done.invite ? {} : { invite: "1" }))}
