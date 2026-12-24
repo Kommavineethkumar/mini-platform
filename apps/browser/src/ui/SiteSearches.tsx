@@ -31,6 +31,17 @@ export function SiteSearchesDialog() {
   const [view, setView] = useState<View>(() => startView(opened));
   const [said, setSaid] = useState<Said | null>(null);
   const fromPage = opened?.view === "page";
+  // The list and the form are dialogs of their own, so only this knows what all of it was opened from.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => () => {
+    setTimeout(() => {
+      if (!focusFell()) return;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+      if (focusFell()) document.querySelector<HTMLElement>('.br-bar button[aria-label="More"], .omni input')?.focus({ preventScroll: true });
+    }, 0);
+  }, []);
+  /** The site whose form was open: the list comes back at its row. */
+  const last = useRef<string>();
   // A private tab came to the front, or another workspace: the panel was about something else.
   useEffect(() => mini.on?.("context", close), []);
   useEffect(() => { if (tab?.private) close(); }, [tab?.private]);
@@ -61,14 +72,15 @@ export function SiteSearchesDialog() {
     );
   }
   if (view.kind === "form") {
-    return <SiteForm key={view.draft.site?.id ?? "new"} draft={view.draft} onCancel={() => { if (fromPage) close(); else setView({ kind: "list" }); }}
+    return <SiteForm key={view.draft.site?.id ?? "new"} draft={view.draft} onCancel={() => { last.current = view.draft.site?.id; if (fromPage) close(); else setView({ kind: "list" }); }}
       onList={fromPage ? () => { setSaid(null); setView({ kind: "list" }); } : undefined}
       onSaved={(site, changed) => {
+        last.current = site.id;
         const text = changed ? `Saved ${site.name}.` : `Added ${site.name}. ${howTo(site.word, site.name)}`;
         if (fromPage) { close(); quietToast(text); } else { setSaid({ text }); setView({ kind: "list" }); }
       }} />;
   }
-  return <SiteList said={said} onSaid={setSaid} onForm={(draft) => setView({ kind: "form", draft })} />;
+  return <SiteList at={last.current} said={said} onSaid={setSaid} onForm={(draft) => setView({ kind: "form", draft })} />;
 }
 
 const NONE = {
@@ -96,11 +108,13 @@ function newDraft(name: string, template: string): Draft {
 
 // ---------------------------------------------------------------- the list
 
-function SiteList({ said, onSaid, onForm }: { said: Said | null; onSaid(s: Said | null): void; onForm(d: Draft): void }) {
+function SiteList({ at, said, onSaid, onForm }: { /** Start at this site. */ at?: string; said: Said | null; onSaid(s: Said | null): void; onForm(d: Draft): void }) {
   const tab = activeTab.value, sites = allSitesFor(tab);
   const [problem, setProblem] = useState("");
   const list = useRef<HTMLUListElement>(null);
   const add = useRef<HTMLSpanElement>(null);
+  // After the dialog has put the keyboard on its first control.
+  useEffect(() => { if (at) list.current?.querySelector<HTMLElement>(`[data-site="${CSS.escape(at)}"] button`)?.focus(); }, []);
   const busy = useRef(false);
   const change = async (fn: Parameters<typeof changeSiteSearches>[0], done: Said | null) => {
     if (busy.current) return;
@@ -141,7 +155,7 @@ function SiteList({ said, onSaid, onForm }: { said: Said | null; onSaid(s: Said 
       {sites.length
         ? <ul ref={list} class="ss-list" aria-label="Sites you can search">
             {sites.map((s, i) => (
-              <li key={s.id} class="ss-row" data-off={s.off ? "" : undefined}>
+              <li key={s.id} data-site={s.id} class="ss-row" data-off={s.off ? "" : undefined}>
                 <SiteTile url={s.template} title={s.name} />
                 <span class="ss-t">
                   <span class="ss-n" dir="auto">{s.name}</span>

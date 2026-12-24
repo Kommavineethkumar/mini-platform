@@ -156,7 +156,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

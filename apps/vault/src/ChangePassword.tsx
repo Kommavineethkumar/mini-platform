@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { siteLabel, type Item } from "./core";
 import { changedSince, passwordPageUrl, type SaveTarget } from "./changeCore";
 import { LOCK_CHECK_MS, type Change, type Step } from "./changeFlow";
-import { focusFell } from "./focus";
+import { focusFell, useFocusBack } from "./focus";
 
 /** The generator publishes the password it holds here, so the card's one Copy button can take it. */
 export interface GeneratedStore { secret: string; rating: string; listeners: Set<() => void>; /** Make another one, hidden: the one on offer now protects a saved login, and a second login must not get it too. */ renew?: () => void }
@@ -86,6 +86,9 @@ export function ChangePassword({ change, target, earlier, asideFirst, generator,
     next?.focus({ preventScroll: true });
     (asking ? next?.closest(".change-ask") : next)?.scrollIntoView?.({ block: "nearest" });
   }, [at]);
+
+  // A save that did not go through, or a copy that is deleted, had its own button turned off or taken away.
+  useFocusBack(!!busy || old.busy, () => card.current?.querySelector<HTMLElement>(asking ? ".change-ask .btn" : ".change-main"));
 
   const goTo = (next: Step) => { setShown(false); change.set({ step: next, problem: "", bare: false }); };
   function go(url: string) { openPage(url); if (!asideFirst) goTo("copy"); }
