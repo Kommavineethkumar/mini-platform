@@ -14,9 +14,11 @@
 .term .after-said[data-kind="danger"] { color: var(--danger-ink); }
 .term .after-said[data-kind="ok"] { color: var(--ok-ink); }
 .term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What went wrong, beside a server that keeps running (serverLine.tsx): as much of it as there is room for. */
+.term .after-why { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 /* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
-@container (max-width: 520px) { .term .after-fold { display: none; } }
+@container (max-width: 520px) { .term .after-fold, .term .after-why { display: none; } }
 /* Beside the errors there is room for half of the words: the sign and the errors say it. */
 @container (max-width: 380px) { .term .after-said:has(+ .btn) .after-words { display: none; } }
 @container (max-width: 280px) { .term .after-words { display: none; } }

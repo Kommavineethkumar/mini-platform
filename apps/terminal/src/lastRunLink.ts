@@ -9,11 +9,12 @@
 // `read` is for the Agent, on the person's press there: the run as "Ask the Agent about it" hands it over (askLast.ts), so what
 // looks like a secret is covered. Nothing is sent by it.
 import { mini } from "@mini/sdk";
-import { LAST_RUN_AGAIN, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords } from "@mini/sdk/last-run";
+import { LAST_RUN_AGAIN, LAST_RUN_DISMISS, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords } from "@mini/sdk/last-run";
 import type { LastRuns } from "./lastRun";
 import type { LiveSession } from "./live";
 import { projectFiles } from "./projectFiles";
 import { rerunPlan } from "./rerun";
+import type { ServerSaid } from "./serverErrors";
 import { putCommand } from "./setupsLab";
 
 const EDITOR_APP = "dev.mini.editor", AGENT_APP = "dev.mini.agent";
@@ -24,12 +25,20 @@ export interface LastRunLinkDeps {
   agent(id: string): boolean;
   /** Bring Terminal and this session forward. */
   show(id: string): void;
+  /** The Editor began to ask, or stopped: the errors of what keeps running are read for it (servers.tsx). */
+  asked(): void;
+  /** The person has seen the errors of what runs there. */
+  dismiss(id: string): void;
 }
 
 export interface LastRunLink {
   started(id: string): void;
   ended(id: string): void;
   printed(id: string): void;
+  /** Somebody asks. */
+  readonly asks: boolean;
+  /** The errors of the command that keeps running in this session; null: none any more. */
+  server(id: string, said: ServerSaid | null): void;
   close(): void;
 }
 
@@ -57,7 +66,8 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
     const at = runs?.place(id), s = at && d.sessions().get(at.session);
     if (!at) return no("There is a newer run now. Add it again");
     const { askLastIntent } = await import("./askLast");
-    const said = askLastIntent({ entry: at.entry, output: s ? s.last.lines(at.entry) : null, title: "Terminal", session: at.session }).data.attachments[0];
+    const live = at.entry.running ? s?.errorsNow?.said : undefined;
+    const said = askLastIntent({ ...(live ? { live } : {}), entry: at.entry, output: s ? s.last.lines(at.entry) : null, title: "Terminal", session: at.session }).data.attachments[0];
     return said ? { ok: true, title: said.title, text: said.text, ...(said.ran ? { ran: said.ran } : {}) } : no("Terminal could not read that command");
   };
 
@@ -67,6 +77,7 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
     if (closed || !open || mine !== turn || runs) return;
     runs = new LastRuns({ sessions: () => d.sessions(), publish: (state) => link?.publish(state), place: (run, e) => placeGoTests(run, e, projectFiles) });
     runs.begin();
+    d.asked();
   };
 
   const link = mini.link?.provide(LAST_RUN_LINK, {
@@ -78,10 +89,15 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
       return true;
     },
     onClose: () => {
-      if (open > 0 && --open === 0) { runs?.close(); runs = null; link?.publish({ v: 1, run: null }); }
+      if (open > 0 && --open === 0) { runs?.close(); runs = null; link?.publish({ v: 1, run: null }); d.asked(); }
     },
     onCall: (name, args, from) => {
       if (name === LAST_RUN_READ && from.appId === AGENT_APP) return read((args as { id?: unknown } | null)?.id);
+      if (name === LAST_RUN_DISMISS && from.appId === EDITOR_APP) {
+        const at = runs?.place((args as { id?: unknown } | null)?.id);
+        if (at) d.dismiss(at.session);
+        return { ok: true };
+      }
       if (name !== LAST_RUN_AGAIN || from.appId !== EDITOR_APP) return no("Only the Editor can ask for that");
       return again((args as { id?: unknown } | null)?.id);
     },
@@ -93,6 +109,8 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
     started: (id) => soon((r) => r.started(id)),
     ended: (id) => soon((r) => r.ended(id)),
     printed: (id) => runs?.printed(id),
+    get asks() { return runs !== null; },
+    server: (id, said) => runs?.server(id, said),
     close: () => { closed = true; runs?.close(); runs = null; link?.close(); },
   };
 }

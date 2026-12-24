@@ -1483,6 +1483,7 @@ export function App() {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
       settingsRef.current = next;
+      servers.current?.look();
       setReading(next.screenReader);
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
@@ -1607,7 +1608,7 @@ export function App() {
     });
     checks.current = checksLink({ same, session: (id) => live.current.get(id), title: (id) => sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal" });
     lastRuns.current = lastRunLink({
-      sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent,
+      sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent, asked: () => servers.current?.look(), dismiss: (id) => servers.current?.dismiss(id),
       show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
     });
     // "Show" on an alert about a command: back to its session, in this view or, when Terminal is not on screen, in the one the shell opens.
@@ -1795,6 +1796,7 @@ export function App() {
   });
   const serving = useServers({
     activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
+    wants: () => settingsRef.current.labsAfterFail || !!lastRuns.current?.asks, tell: (id, said) => lastRuns.current?.server(id, said),
   });
   servers.current = serving;
   const lists = useCommandLabs({

@@ -55,6 +55,8 @@ export function whoseRun(run: LastRun, desk: DeskRun | null): "ours" | "theirs" 
   // Terminal tells of the runs it starts for Run and fix as well. One that began before that one was over is that one, by whichever clock.
   const same = sameCommand(run, desk.what.command) && run.endedAt >= desk.startedAt && run.endedAt - run.took <= ended;
   if (!same && run.endedAt > ended) return "ours";
+  // It runs and has printed errors: only Terminal reads them, and Run and fix keeps its place, with Stop in it.
+  if (same && going && run.watching) return "marks";
   return same || desk.result || desk.phase === "passed" || desk.phase === "failed" ? "theirs" : "marks";
 }
 
@@ -80,6 +82,8 @@ const many = (n: number, what: string, more = false) => `${n}${more ? "+" : ""} 
 export type RunTone = "danger" | "ok" | "quiet";
 /** The one line in the status bar. */
 export function runWords(run: LastRun): { words: string; tone: RunTone } {
+  // A server that runs has not ended: it printed this, and goes on.
+  if (run.server) return { words: `Server: ${many(run.errors, "error", run.more)}`, tone: "danger" };
   if (run.running) return { words: run.watching ? "Checking again" : "Running again", tone: "quiet" };
   if (run.exit === 0 && !run.errors) return { words: "Last run passed", tone: "ok" };
   if (run.tests?.failed) return { words: `Last run: ${many(run.tests.failed, "test")} failed`, tone: "danger" };
@@ -89,6 +93,8 @@ export function runWords(run: LastRun): { words: string; tone: RunTone } {
   return { words: "Last run failed", tone: "danger" };
 }
 export const CHANGED = "Changed since the run";
+/** Where the list ends, for what goes on by itself. */
+export const goesOn = (run: Pick<LastRun, "server">): string => (run.server ? "These go when the server starts again or builds." : "It checks again by itself when a file is saved.");
 
 /** Under the command in the list: what is not in the list, so its rows never read as all there is. */
 export function listNote(run: LastRun, errors: readonly RunError[]): string | null {
@@ -132,5 +138,5 @@ export function runAsk(run: LastRun, errors: readonly RunError[], gone: Readonly
       attachments.push({ kind: "file", title: `${file}:${from}–${to}`, text: code });
     }
   }
-  return { intent: "ask.agent" as const, data: { prompt: errors.length ? `Fix the ${what} from my last run.` : "Find out why my last run failed and fix it.", attachments } };
+  return { intent: "ask.agent" as const, data: { prompt: run.server ? "Fix the errors that my running server printed." : errors.length ? `Fix the ${what} from my last run.` : "Find out why my last run failed and fix it.", attachments } };
 }

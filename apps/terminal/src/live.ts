@@ -2,6 +2,7 @@
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
 import { focusOrFirstKey } from "@mini/kit/src/firstKey";
 import type { AfterFail } from "./afterFailBar";
+import type { ServerNow } from "./serverLine";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
@@ -392,6 +393,9 @@ export class LiveSession {
   private readonly promptLine = new PromptLine();
   /** Labs, What to do after a command fails: the line at the foot of the pane. */
   private afterFail: AfterFail | null = null;
+  /** The errors of the command that keeps running (serverErrors.ts), as servers.tsx tells them. */
+  errorsNow: ServerNow | null = null;
+  serverSaid(now: ServerNow | null): void { this.errorsNow = now; this.afterFail?.server(now); }
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
@@ -515,6 +519,7 @@ export class LiveSession {
       start: () => h.onShowLast?.(this.id),
       shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
+    if (this.errorsNow) this.afterFail.server(this.errorsNow);
     this.afterFail.schedule();
   }
   /** The line after a failure is on screen and says that it failed. */

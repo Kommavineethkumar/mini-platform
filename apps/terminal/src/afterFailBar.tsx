@@ -15,12 +15,13 @@ import type { CmdEntry } from "./cmdLog";
 import { cmdPill } from "./cmdStatus";
 import type { LastCommand } from "./lastCommand";
 import type { Clash } from "./clash";
-import type { Found } from "./problems";
+import { flat, type Found } from "./problems";
 import { TELL_WORDS, type Tell } from "./sameChat";
 import { maskedText } from "./secretCover";
 import { projectFiles } from "./projectFiles";
 import type { Refused } from "./setAside";
 import type { FileLink } from "./shellint";
+import { ServerLine, type ServerNow } from "./serverLine";
 import type { TestTries, TestTry } from "./testTries";
 import type { TestListProps } from "./testList";
 import "./afterFail.css";
@@ -104,6 +105,8 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules
 export class AfterFail {
   private box: HTMLDivElement | null = null;
   private shown: Shown | null = null;
+  /** The command that runs now printed errors (serverErrors.ts). */
+  private live: ServerNow | null = null;
   private rules: Rules | null = null;
   /** The reader and the list of tests, loaded with the first run that has some. */
   private tests: Tests | null = null;
@@ -133,11 +136,21 @@ export class AfterFail {
   /** The line offers the errors now, so nothing else needs to. */
   get offersErrors(): boolean { return this.shown?.say.kind === "failed" && !!this.shown.found?.total; }
 
+  /** What the running command printed, while it runs; null once that is over. */
+  server(now: ServerNow | null): void {
+    if (!now) { if (this.live) this.clear(); return; }
+    if (this.disposed || !this.last.entry?.running) return;
+    if (this.live?.said.mark !== now.said.mark) this.at = -1;
+    this.live = now;
+    this.draw();
+  }
+
   /** The shell sent a mark. */
   changed(): void {
     const e = this.last.entry;
     if (!e) return;
-    if (e.running) { this.clear(); return; }
+    if (e.running) { if (!this.live) this.clear(); return; }
+    if (this.live) this.clear();
     if (e.n === this.seen) return;
     this.seen = e.n;
     // No end time: the screen was replayed. That is news only when the command began while this pane was here, or the shell is its own.
@@ -194,8 +207,8 @@ export class AfterFail {
   }
 
   private draw(): void {
-    const s = this.shown, rules = this.rules;
-    if (!s || !rules) return;
+    const s = this.shown, rules = this.rules, live = this.live;
+    if (!live && (!s || !rules)) return;
     if (!this.box) {
       const box = document.createElement("div");
       box.className = "after-box";
@@ -213,6 +226,13 @@ export class AfterFail {
       this.box = box;
     }
     this.host.classList.add("has-after");
+    if (live) {
+      render(<ServerLine said={live.said} at={this.at} canAsk={this.d.canAsk()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }}
+        onOpen={() => this.openLive()} onAsk={() => { this.d.went(); this.d.ask(); }} onClose={() => live.dismiss()} />, this.box);
+      this.fit();
+      return;
+    }
+    if (!s || !rules) return;
     const list = this.d.list();
     const words = s.tests && this.tests?.tryWords(s.tests), rows = this.listProps(s), List = this.tests?.TestList;
     render(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
@@ -230,6 +250,15 @@ export class AfterFail {
     this.at = next.at;
     this.d.went();
     this.d.open({ start: 0, end: 0, path: next.file.path, line: next.problem.line, ...(next.problem.col ? { col: next.problem.col } : {}) }, s.entry.cwd);
+    this.draw();
+  }
+
+  private openLive(): void {
+    const all = this.live ? flat(this.live.said.found) : [], i = this.at + 1 < all.length ? this.at + 1 : 0, it = all[i];
+    if (!it) return;
+    this.at = i;
+    this.d.went();
+    this.d.open({ start: 0, end: 0, path: it.file.path, line: it.problem.line, ...(it.problem.col ? { col: it.problem.col } : {}) }, this.last.entry?.cwd ?? "");
     this.draw();
   }
 
@@ -275,7 +304,7 @@ export class AfterFail {
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     if (this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
     const was = this.shown;
-    this.shown = null;
+    this.shown = null; this.live = null;
     if (was) this.d.shown();
     if (!this.box) return;
     const held = this.box.contains(document.activeElement);
