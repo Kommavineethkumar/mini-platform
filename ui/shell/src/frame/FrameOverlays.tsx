@@ -49,6 +49,7 @@ import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { BringInMount } from "./bringIn/Mount"; // Bring something in: the sheet, and a file dropped on an empty pane
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
+import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
@@ -162,6 +163,7 @@ export function Overlays() {
       {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />
+      <PlaceCopyMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />

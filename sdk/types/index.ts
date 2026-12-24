@@ -63,6 +63,7 @@ import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ProjectEnv } from "./projectEnv";
+import type { PlaceAsk, PlaceCopied } from "./placeCopy";
 import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
@@ -1131,6 +1132,15 @@ export type BridgeMessage =
   // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
   // only. No items: the drag is over.
   | { mini: 1; type: "project.carry"; items: PickItem[] }
+  // Copy to another workspace (labs, the Files setting `labsOtherWorkspace`): Files names what the person means and the shell asks which
+  // workspace in its own panel. Heard only from the Files frame the person is using, offered while the shell says `command
+  // labs.places.copy {on: true}`, and answered with `command labs.places.picked {id, to?, name?}`: one destination, after the press.
+  | ({ mini: 1; type: "place.pick" } & PlaceAsk)
+  // Copy to another workspace (labs): what Files made there, what an Undo took back, and a press on Show. Heard only for a destination the
+  // shell handed that frame.
+  | ({ mini: 1; type: "place.copied" } & PlaceCopied)
+  | { mini: 1; type: "place.undone"; id: string; paths: string[] }
+  | { mini: 1; type: "place.show"; id: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

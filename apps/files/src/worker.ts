@@ -1,3 +1,4 @@
+import { type ArriveActions, arriveActions } from "./across/receive";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
@@ -16,7 +17,7 @@ import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRena
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & ArriveActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text"; mtime?: number }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -404,6 +405,7 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
 
 const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
 const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv, prune: (ctx) => pruneMany(kv, ctx) });
+const arrive = arriveActions({ stat, list: listWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
@@ -411,6 +413,7 @@ export default defineWorker<FilesActions>({
   ...tidy,
   ...writeMany,
   ...pageFiles,
+  ...arrive,
   ...keep,
 
   async "files.list.v1"(input, ctx) {

@@ -1,6 +1,8 @@
 import { mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
+import type { Context } from "@mini/types";
+import type { ArriveInput } from "./across/receive";
 import type { RestoreReview } from "./core";
 import type { PutBackAsk } from "./keepfolder/putBack";
 import type { FilesActions } from "./worker";
@@ -22,6 +24,10 @@ export const api = {
   /** Leave `to` out to duplicate beside the original. */
   copy: (path: string, to?: string) => files.call("files.copy.v1", to === undefined ? { path } : { path, to }),
   move: (path: string, to: string) => files.call("files.move.v1", { path, to }),
+  /** In a workspace the person has, wherever this view is (across/): the host refuses one it does not know. */
+  listIn: (context: Context, path: string) => files.call("files.list.v1", { path, includeHidden: true, includeGit: true }, { context }),
+  arriveIn: (context: Context, input: ArriveInput) => files.call("files.arrive.v1", input, { context }),
+  trashIn: (context: Context, path: string, state?: string) => files.call("files.trash.v1", { path, ...(state ? { expectedState: state } : {}) }, { context }),
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),
