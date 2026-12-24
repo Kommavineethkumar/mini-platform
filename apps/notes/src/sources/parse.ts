@@ -43,7 +43,7 @@ const PDF = /^(.*?\S\.pdf)(?:, page (\d{1,6}))?$/i;
 const FILE = /^(\S.*?\.[A-Za-z0-9]{1,8})$/;
 const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*#*\s*$/;
 /** The colours the Browser marks a highlight with, at the start of its quote (apps/browser/src/core/highlights.ts NOTE_MARKS). */
-const MARK = /^(?:\u{1F7E1}|\u{1F535}|\u{1FA77}|\u{1F7E2})\uFE0F?(?:\s+|$)/u;
+export const MARK = /^(?:\u{1F7E1}|\u{1F535}|\u{1FA77}|\u{1F7E2})\uFE0F?(?:\s+|$)/u;
 
 /** An address as `provenanceLine` wrote it, with the brackets it had to write as escapes. */
 const address = (raw: string): string => raw.replace(/%28/g, "(").replace(/%29/g, ")");
@@ -93,12 +93,15 @@ const quoteOf = (from: number, lines: readonly string[]): Quote | null => {
   return text ? { from: from + a, to: from + b - 1, text } : null;
 };
 
-/** Every source a note names that can be opened, in the order they stand. */
-export const citesOf = (text: string): Cite[] => readAll(text).cites;
+/** A source line that names no place that opens ("Source: My grandmother's diary, page 4", a book): what it says, and the quotes above it. */
+export interface Unread { line: number; what: string; quotes: Quote[] }
+
+/** Every source a note names that can be opened, in the order they stand. `unread` hears of the source lines that name no place. */
+export const citesOf = (text: string, unread?: (line: Unread) => void): Cite[] => readAll(text, unread).cites;
 /** The books a note quotes, each at its place: words that were read where nothing here can open them (books.ts). */
 export const booksOf = (text: string): BookCite[] => readAll(text).books;
 
-function readAll(text: string): { cites: Cite[]; books: BookCite[] } {
+function readAll(text: string, unread?: (line: Unread) => void): { cites: Cite[]; books: BookCite[] } {
   const books: BookCite[] = [];
   // Most notes name none: nothing more is looked at.
   if (!/^\s{0,3}>/m.test(text)) return { cites: [], books };
@@ -141,7 +144,11 @@ function readAll(text: string): { cites: Cite[]; books: BookCite[] } {
       const near = above ? [above] : run;
       const all = read?.via === "Browser" && marked.length ? [...marked, ...near.filter((q) => !marked.includes(q))] : near;
       if (read) out.push({ line: from + k, form: "source", ...read, quotes: all });
-      else { const book = readBook(what); if (book) books.push({ line: from + k, ...book, quotes: near }); }
+      else {
+        const book = readBook(what);
+        if (book) books.push({ line: from + k, ...book, quotes: near });
+        unread?.({ line: from + k, what, quotes: all });
+      }
       run = []; marked = []; page = null; since = k + 1; named = true;
     });
     if (named) continue;

@@ -80,7 +80,7 @@ const NUMBER = /^\d{1,9}[.)]\s+/;
 const PDF_LINE = / · \S.*\.pdf$|\.pdf, pages? \d[\d, ]*(?: and \d+)?$/i;
 
 /** Whether a line is one `listMarkdown` writes. Anything else in the section is the person's own, and stays. */
-function written(line: string): boolean {
+export function written(line: string): boolean {
   if (!NUMBER.test(line)) return false;
   const words = line.replace(NUMBER, "").trim(), link = /^\[(.*)\]\((https?:\/\/\S+)\)(?: · (\S+))?$/i.exec(words);
   if (link) return siteOf(link[2] ?? "") === (link[3] ?? link[1]);

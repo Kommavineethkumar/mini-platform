@@ -114,7 +114,7 @@ export interface NoteEditorProps {
   /** A new note with the same words (App.tsx `copyNote`). */
   onCopyNote: () => void;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
-  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "print" | "pick">;
+  files: Pick<NoteFiles, "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   /** The notes this one links with (labs): opens the Connections page around it. Absent while the switch is off. */
   onConnections?: (id: string) => void;
