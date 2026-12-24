@@ -337,6 +337,7 @@ button { -webkit-tap-highlight-color: transparent; }
    where the panes go. The band is bare; a strip over the inert sidebar's header drags the window in its place. */
 .shell.setup .setup-main { background: var(--ground); overflow: auto; }
 .setup-band { padding-right: var(--sp-3); }
+.setup-band > .grow { flex: 1; min-width: 0; }
 .setup-drag { position: absolute; left: 0; top: 0; width: var(--sbw); height: var(--band-h); z-index: 6; -webkit-app-region: drag; }
 /* Narrow window during first run: the locked sidebar (252px) would squeeze the card to a sliver and push Continue off
    screen. The page already names the steps in its own stepper, so the sidebar steps aside and the card gets the width. */
