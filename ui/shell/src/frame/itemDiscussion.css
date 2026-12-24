@@ -101,5 +101,7 @@ button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .idisc-decw { color: var(--ink); }
 .mini-sheet .idisc-list { padding: var(--sp-15); gap: var(--sp-2); }
 .idisc-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--sys-accent); }
+/* How many of "Yours" have comments not read yet: a number in the accent, no badge. */
+.idisc-fresh { color: var(--link); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .idisc-n { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .idisc-msg[data-lit] { outline: 2px solid Highlight; } .idisc-dot { background: Highlight; forced-color-adjust: none; } .idisc-people > div[aria-selected="true"] { outline: 2px solid Highlight; } }

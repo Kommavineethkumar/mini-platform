@@ -7,7 +7,7 @@
 .job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .job-strip .job-ask { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); line-height: 24px; }
 /* Once there is an answer it is what is read, and the question is its caption. */
-.job-strip:where([data-state="done"], [data-state="failed"]) .job-ask { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+.job-strip:where([data-state="done"], [data-state="failed"]) .job-ask { font-weight: var(--fw-regular); font-size: var(--fs-sm); color: var(--muted); }
 .job-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--ink); max-width: 80ch; }
 .job-strip .job-answer { max-height: min(30vh, 240px); overflow-y: auto; }
