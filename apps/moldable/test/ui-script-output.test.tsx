@@ -6,7 +6,7 @@ import { Session } from "../src/core/session";
 import { specToText } from "../src/core/render";
 import { Pane } from "../src/ui/Pane";
 import { ViewHost } from "../src/ui/ViewHost";
-import { fakeServices, mount, settle } from "./ui-helpers";
+import { fakeServices, mount, must, settle } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 const reached = vi.fn();
@@ -62,7 +62,7 @@ describe("what a script returns is only ever words on the page", () => {
       (async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); rows[0].label = el; spec.rows.push({ label: el }); })();
       return spec;
     } })` });
-    const def = s.views.list().find((d) => d.id === "tool:late")!;
+    const def = must(s.views.list().find((d) => d.id === "tool:late"));
     const drawn = await def.build({ reached });
     await settle();
     current = mount(<ViewHost spec={drawn} onInspect={() => {}} />);
