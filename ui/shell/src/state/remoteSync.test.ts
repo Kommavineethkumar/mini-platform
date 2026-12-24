@@ -251,6 +251,11 @@ vi.mock("./runCardStore", async () => {
   const { signal } = await import("@preact/signals");
   return { runCardDigest: signal(null), takeRunCardFromPhone: vi.fn(async () => {}), wireRunCard: vi.fn() };
 });
+// Send to my phone is its own store (toPhoneStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./toPhoneStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { toPhoneDigest: signal(null), takeToPhone: vi.fn(), wireToPhone: vi.fn() };
+});
 // The pad an app puts on the phone is its own store (phonePadStore.ui.test.ts); here only what remoteSync hands it and publishes.
 vi.mock("./phonePadStore", async () => {
   const { signal } = await import("@preact/signals");
@@ -417,6 +422,33 @@ describe("reactive bridge", () => {
     expect(say.takeFromPhone).toHaveBeenCalledTimes(1);
     expect(store.openView).not.toHaveBeenCalled();
     (say.sayDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands Send to my phone's messages (focus_app core/tophone) to its store on the desktop only, with the host's word on who sent them, opening nothing", async () => {
+    const { store, send } = await setup();
+    const phone = await import("./toPhoneStore");
+    expect(phone.wireToPhone).toHaveBeenCalledTimes(1);
+    const params = { tophone: 1, kind: "takeback", id: "tp_1" };
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false });
+    expect(phone.takeToPhone).toHaveBeenLastCalledWith(params, false);
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false, via: "paired" });
+    expect(phone.takeToPhone).toHaveBeenLastCalledWith(params, true);
+    // A word the host never says reads as this computer; the host's own word is nothing anyone sent.
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false, via: "host" });
+    expect(phone.takeToPhone).toHaveBeenCalledTimes(2);
+    (phone.toPhoneDigest as unknown as { value: unknown }).value = { v: 1, items: [], done: [{ id: "tp_1", phone: "iPhone", at: 1 }] };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.tophone", tophone: { v: 1 } }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "tophone", params, targetRelaySession: "mrs_1" });
+    expect(phone.takeToPhone).toHaveBeenCalledTimes(2);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    (phone.toPhoneDigest as unknown as { value: unknown }).value = null;
   });
   it("hands a move or click from the phone (focus_app core/remotehand) to the remote hand on the desktop only, opening nothing, and publishes its state", async () => {
     const { store, send } = await setup();
