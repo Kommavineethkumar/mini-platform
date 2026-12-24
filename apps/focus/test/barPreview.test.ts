@@ -92,6 +92,22 @@ describe("changing a running block", () => {
   });
 });
 
+describe("more time for a block", () => {
+  it("says the new end, or the time left while paused, and that Undo takes it back", () => {
+    const r = must(ask("extend", { minutes: 5 }, running({ remainingSeconds: 600 })));
+    expect(r.label).toBe("“Pricing copy” would get 5 more minutes, ending at 10:15");
+    expect(dryDetail(r.run, timeOf)).toBe("15 minutes left, ending at 10:15.");
+    expect(dryUndo(r.run)).toBe("For 10 minutes, Undo in the bar can take the minutes back.");
+    expect(must(ask("extend", {}, running({ status: "paused", remainingSeconds: 600 }))).label).toBe("“Pricing copy” would get 5 more minutes, with 15 minutes left");
+  });
+
+  it("refuses with no block, past the longest block, and says so before the timer is read", () => {
+    expect(ask("extend")?.run).toMatchObject({ kind: "refused", problem: "No focus block is running." });
+    expect(ask("extend", { minutes: 10 }, running({ durationMin: 175 }))?.label).toBe("Focus would refuse this: a focus block can be at most 180 minutes long");
+    expect(ask("extend", {}, idle({ status: null }))?.run).toMatchObject({ kind: "extend", known: false });
+  });
+});
+
 it("draws nothing for its reads, the alarm, presets and other apps' actions", () => {
   for (const id of ["focus.session.status.v1", "focus.session.alarm.v1", "focus.presets.save.v1", "focus.widget.active.v1", "notes.create.v1"]) {
     expect(focusDryRun({ action: id, input: {} }, running())).toBeNull();
@@ -108,7 +124,7 @@ it("counts focused minutes and time left the way the worker and the dial do", ()
 
 it("declares a valid preview on exactly the actions it dry-runs, so the shell asks for those alone", () => {
   const declared = manifest.actions.filter((a) => "preview" in a);
-  expect(declared.map((a) => a.id).sort()).toEqual(["focus.session.cancel.v1", "focus.session.complete.v1", "focus.session.pause.v1", "focus.session.restore.v1", "focus.session.resume.v1", "focus.session.start.v1"]);
+  expect(declared.map((a) => a.id).sort()).toEqual(["focus.session.cancel.v1", "focus.session.complete.v1", "focus.session.extend.v1", "focus.session.pause.v1", "focus.session.restore.v1", "focus.session.resume.v1", "focus.session.start.v1"]);
   for (const a of declared) {
     expect(checkActionPreview((a as { preview: unknown }).preview, a.input).ok).toBe(true);
     expect(a.sideEffect).toBe("local");

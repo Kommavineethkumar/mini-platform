@@ -258,6 +258,37 @@
       "handler": "worker"
     },
     {
+      "id": "focus.session.extend.v1",
+      "title": "Add time to a focus block",
+      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. A block is at most 180 minutes long.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "description": "How many minutes to add, 1 to 60. A negative number takes them off again."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Gives the focus block that is on 5 more minutes, or as many as you say"
+      },
+      "handler": "worker"
+    },
+    {
       "id": "focus.session.alarm.v1",
       "title": "Session Alarm",
       "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",

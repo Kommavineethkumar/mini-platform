@@ -334,6 +334,29 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* The last 7 days: a thin column a day, today in full ink (WeekBars.tsx). */
+.week { display: grid; justify-items: center; gap: var(--sp-15); }
+.week h2 {
+  margin: 0;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.week ul { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.week li { display: grid; justify-items: center; gap: var(--sp-05); width: 24px; border-radius: var(--r-xs); }
+.week li:hover { background: var(--hover); }
+.week-bar { display: flex; align-items: flex-end; width: 10px; height: 36px; }
+.week-bar i { width: 100%; min-height: 2px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--faint); }
+.week .today .week-bar i { background: var(--ink); }
+.week-day { font-size: var(--fs-micro); color: var(--muted); }
+.week .today .week-day { color: var(--ink); font-weight: var(--fw-semibold); }
+@media (forced-colors: active) {
+  .week-bar i { background: CanvasText; forced-color-adjust: none; }
+  .week .today .week-bar i { background: Highlight; }
+}
+
 .recent {
   display: grid;
   gap: var(--sp-15);
