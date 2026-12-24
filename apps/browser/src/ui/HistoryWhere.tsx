@@ -38,7 +38,7 @@ export function useHistoryWhere(): HistoryWhere {
   const showing = lab && everyWorkspace.value;
   useEffect(() => {
     if (!showing) return;
-    const read = () => { if (!document.hidden) void loadHostHistory(); };
+    const read = () => { if (document.visibilityState !== "hidden") void loadHostHistory(); };
     read();
     addEventListener("focus", read);
     document.addEventListener("visibilitychange", read);

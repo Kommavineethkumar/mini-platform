@@ -117,15 +117,15 @@ describe("with it on", () => {
   beforeEach(async () => { await lab(true); await both(); });
 
   it("shows a page another workspace opened a moment ago, as soon as all of them are asked for", async () => {
+    await seed();
     await show();
-    await act(async () => { await S.loadHostHistory(); });
     rows.push(host("just-now", 0, "work"));
     expect(titles()).not.toContain("just-now");
     await press("All workspaces");
-    expect(titles()).toContain("just-now");
+    await vi.waitFor(async () => { await act(async () => { await wait(5); }); expect(titles()).toContain("just-now"); });
     rows.push(host("later-still", 0, "work"));
     await act(async () => { dispatchEvent(new Event("focus")); await wait(); });
-    expect(titles()).toContain("later-still");
+    await vi.waitFor(async () => { await act(async () => { await wait(5); }); expect(titles()).toContain("later-still"); });
   });
 
 
