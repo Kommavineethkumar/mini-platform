@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.33.0",
+  "version": "1.34.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3872,7 +3872,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
     },
     {
       "id": "condense",

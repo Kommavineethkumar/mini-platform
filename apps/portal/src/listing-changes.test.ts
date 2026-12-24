@@ -155,7 +155,7 @@ it("shows a listing's declared connection changes without implying availability"
     expect(root.textContent).toContain("voice.session");
     expect(root.textContent).toContain("Used range: ^1.0.0 → ^2.0.0");
     expect(root.textContent).toContain("Optional → required");
-    expect(root.textContent).toContain("not a permission or a check that a connection works");
+    expect(root.textContent).toContain("It gives no permission, and nobody has checked that a connection works.");
     expect(load.mock.calls).toEqual([[listing.packageId]]);
     expect(root.querySelector("button")).toBeNull();
   } finally {

@@ -3,6 +3,7 @@ import { handoverBody } from "@mini/briefs/handover";
 import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
+import { itemLine } from "@mini/sdk/conversations";
 import { answerBody, answersFor, arrived, commentTarget, givenTarget, handedOver, haveBody, linesOfTalk, linesOfTask, messageTarget, plainWords, saidIn } from "./inboxAnswerLogic";
 
 const base = { id: "n1", sender: "Ana", title: "Plan", workspaceId: "ws_1", projectId: null, createdAt: 100, readAt: null };
@@ -18,6 +19,9 @@ const comment = (id: string, by: string, body: string, o: { createdAt?: number; 
 it("shows names, never ids", () => {
   expect(plainWords("@{user:me} ask @{bot:x} or\n@{zed}", "me")).toBe("@you ask @bot or @teammate");
   expect(plainWords("@{user:zed} hi", "me", () => "Zed")).toBe("@Zed hi");
+  const card = itemLine({ kind: "task", id: "tsk_1" });
+  expect(plainWords(`@{user:me}\n${card}`, "me")).toBe("@you Shared a task");
+  expect(plainWords(`@{user:me} can you look?\n${card}`, "me")).toBe("@you can you look?");
 });
 
 it("knows an item handed over in its discussion, and only when it is for the reader", () => {

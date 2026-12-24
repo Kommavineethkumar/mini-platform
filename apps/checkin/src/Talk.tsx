@@ -1,4 +1,5 @@
 // Under one shared check-in: its blockers' tasks, a quiet row to reply or make a task, and the replies once opened. See useTalk.ts.
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion } from "@mini/kit";
@@ -10,8 +11,8 @@ import { FULL, readTo, type Talk } from "./useTalk";
 
 const MENU_WIDTH = 280;
 
-/** `visible`: this app's view is on screen, so what is open here is being read. */
-export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void }) {
+/** `visible`: this app's view is on screen, so what is open here is being read. `stands`: where a blocker's task is now. */
+export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void; stands?(task: string, blocker: string): ComponentChildren }) {
   const { replies, tasks } = talk.thread(u.id), who = u.author?.name.trim() || "";
   const [open, setOpen] = useState(false), [writing, setWriting] = useState(false);
   /** Replies later than this stay marked while the thread is open, though they now count as read. */
@@ -97,7 +98,7 @@ export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Tal
 
   return <div class="talk" ref={root}>
     {rows.length > 0 && <ul class="talk-tasks" aria-label="Tasks from its blockers">{rows.map(t => <li key={t.key} data-task={t.key}>
-      {t.state === "made" ? <LinkButton icon="check" tone="muted" title="Open this task on the Board" onClick={() => openTask(t.task)}>{`Task: ${t.title}`}</LinkButton>
+      {t.state === "made" ? <><LinkButton icon="kanban" tone="muted" title="Open this task on the Board" onClick={() => openTask(t.task)}>{`Task: ${t.title}`}</LinkButton>{stands?.(t.task, t.key)}</>
         : <span class="muted">{t.mine ? "You are" : `${t.name} is`} making a task for “{blockers.find(b => b.key === t.key)?.text ?? t.words}”</span>}
     </li>)}</ul>}
     <div class="talk-row">
