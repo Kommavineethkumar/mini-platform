@@ -2,7 +2,7 @@
 
 If your app knows days, a trip, a renewal, a birthday, a due date, Schedule can show them beside the person's events. Your app keeps **owning and storing** its things. Schedule asks, shows a quiet item on the day, and opens it in **your** app when it is pressed. It never keeps, copies or shares them.
 
-Apps that provide today: Trips, Bills, Chores, Keep in touch and Cookbook. The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
+Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook and Portal. The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
 
 It works like [`kept.items`](kept-items.md): you answer one read-only worker action, so your app does not need to be open. The shapes, limits and helpers are in `@mini/sdk/dates` (also exported from `@mini/sdk`).
 
@@ -53,6 +53,16 @@ At most 300 dates are read from one answer.
 ## What Schedule does
 
 It drops a date it cannot trust (a day that does not exist, an end before its start, an `open` with no view) and never guesses another day for it. It waits 4 seconds for an answer; after that, or when the answer is not one, what was read before stays. An app with many dates on one day shows two in a week or a month, and one line with how many more.
+
+## Time set aside for a date
+
+While the Labs switch "Time for your dates" is on, a person can set aside an hour in Schedule for one of your dates. Show it where the date is, with the kit's `AsideTime`:
+
+```tsx
+<AsideTime host={mini} date={{ id: plant.id, title: "Water the fern", day: plant.next, open: { view: "main", params: { plant: plant.id } } }} />
+```
+
+It is one button: "Set aside time" opens Schedule with the event filled in, and afterwards it says when that time is. It is nothing at all without Schedule or while the switch is off, so you need no switch of your own. Give it the same `id` as in your list, without spaces, and declare `schedule.about.list.v1` under `actions.invoke`, and `shell.views`. Only you can ask about your dates, and the answer holds ids and times alone.
 
 ## Testing it
 

@@ -43,6 +43,7 @@ import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { ComingCard } from "./ComingCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
 import { FinishedCard, ReadyCard } from "./FinishedCard";
@@ -341,6 +342,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <FirstDayCard quiet={quiet === true} />
             <WorkLeftCard quiet={quiet === true} />
             <ReadyCard quiet={quiet === true} />
+            <ComingCard quiet={quiet === true} />
           </>
         )}
         {p ? (

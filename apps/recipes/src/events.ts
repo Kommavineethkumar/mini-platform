@@ -11,6 +11,8 @@ export interface EventThing {
   use: string;
   /** The most characters of it, when that is not a name's (`TEXT_MAX`). Longer is left out: half an address opens nothing. */
   max?: number;
+  /** Not every one has it, so an answer that is not required stays empty without it. */
+  maybe?: true;
 }
 
 export interface KnownEvent {
@@ -86,13 +88,42 @@ const FINISHED_EVENT: KnownEvent = {
   ],
 };
 
+/** What `Routine.when` waits for (when.ts). */
+export const FILE_EVENT = "files.arrived";
+export const MEETING_EVENT = "schedule.event.soon";
+export const DOWNLOAD_EVENT = "browser.download.finished";
+/**
+ * The same for what `Routine.when` waits for (docs/design/recipes-when.md). Each has a card of its own in the routine's sheet
+ * and is told by the host, by Schedule's list or by the Browser when asked, so none of them is in the list of app events.
+ */
+const WHEN_EVENTS: Readonly<Record<string, KnownEvent>> = {
+  [FILE_EVENT]: {
+    appId: "mini", app: "Mini", label: "A file arrives", when: "a file arrives", past: "a file arrived", cooldown: 0,
+    things: [{ key: "path", types: ["path"], use: "the file that arrived" }, { key: "name", types: ["text"], use: "what the file is called" }, { key: "folder", types: ["folder"], use: "the folder it arrived in" }],
+  },
+  [MEETING_EVENT]: {
+    appId: "dev.mini.schedule", app: "Schedule", label: "An event starts soon", when: "an event is about to start", past: "an event was about to start", cooldown: 0,
+    things: [
+      { key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called"), { key: "time", types: ["text"], use: "its day and time" }, { key: "start", types: ["text"], use: "when it starts" },
+      { key: "people", types: ["text"], use: "who is coming", max: 2000 }, { key: "link", types: ["url", "text"], use: "the link to join", max: 2000, maybe: true },
+    ],
+    causes: ["schedule.event.create.v1"],
+  },
+  [DOWNLOAD_EVENT]: {
+    appId: "dev.mini.browser", app: "Browser", label: "A download finishes", when: "a download finishes", past: "a download finished", cooldown: 0,
+    things: [{ key: "name", types: ["text"], use: "what the file is called" }, { key: "site", types: ["text"], use: "the site it came from" }],
+  },
+};
+
 /** Events that used to be offered and that no app sends. A routine that waits for one still says what it waits for. */
 const RETIRED: Readonly<Record<string, { label: string; when: string }>> = {
   "notes.updated": { label: "A note changes", when: "a note changes" },
   "portal.bot.published": { label: "A Bot is published", when: "a Bot is published" },
 };
 
-export const knownEvent = (event: string | undefined): KnownEvent | undefined => (event === FINISHED ? FINISHED_EVENT : event && Object.hasOwn(EVENTS, event) ? EVENTS[event] : undefined);
+export const knownEvent = (event: string | undefined): KnownEvent | undefined => (!event ? undefined : event === FINISHED ? FINISHED_EVENT : Object.hasOwn(EVENTS, event) ? EVENTS[event] : Object.hasOwn(WHEN_EVENTS, event) ? WHEN_EVENTS[event] : undefined);
+/** An app's own event, which a recipe can be offered on by its name alone. The lab's three need more: which folder, how long before. */
+export const isAppEvent = (event: string): boolean => Object.hasOwn(EVENTS, event);
 export const isRetired = (event: string): boolean => Object.hasOwn(RETIRED, event);
 export const eventLabel = (event: string): string | undefined => knownEvent(event)?.label ?? (isRetired(event) ? RETIRED[event]?.label : undefined);
 /** "a page is bookmarked"; an event typed in by hand is named as it is. */
@@ -149,6 +180,14 @@ const oneLine = (s: string, whole?: number): string => {
 /** A result for an input that takes several lines keeps its lines. */
 const lines = (s: string): string => s.replace(/\r\n?/g, "\n").replace(/[\u202a-\u202e\u2066-\u2069]|(?![\n\t])\p{Cc}/gu, "").trim();
 
+const KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
+/** What a step can use of an app's event, as `{{event.title}}`: its names, numbers and addresses, each on one line. */
+export function eventParts(payload: unknown): Record<string, string | number> {
+  const p = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  return Object.fromEntries(Object.entries(p).slice(0, 40).flatMap(([key, v]): [string, string | number][] =>
+    !KEY_RE.test(key) ? [] : typeof v === "number" && Number.isFinite(v) ? [[key, v]] : typeof v === "string" ? [[key, oneLine(v, /^https?:/i.test(v) ? 2000 : undefined)]] : []));
+}
+
 /** A run's answers with the ones taken from the event filled in. Throws, in words, when the event did not carry one. */
 export function answersFromEvent(event: string, payload: unknown, inputs: readonly Asks[], values: Readonly<Record<string, string>>, fill: Readonly<Record<string, string>>): Record<string, string> {
   const p = (typeof payload === "object" && payload !== null ? payload : {}) as Record<string, unknown>;
@@ -156,10 +195,11 @@ export function answersFromEvent(event: string, payload: unknown, inputs: readon
   for (const i of inputs) {
     const key = fill[i.name];
     if (key === undefined) continue;
+    const thing = knownEvent(event)?.things.find((t) => t.key === key);
     const raw = Object.hasOwn(p, key) ? p[key] : undefined;
-    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : event === FINISHED && i.multiline ? lines(raw) : oneLine(raw, knownEvent(event)?.things.find((t) => t.key === key)?.max)) : "";
+    const v = typeof raw === "number" && Number.isFinite(raw) ? String(raw) : typeof raw === "string" ? (i.type !== "text" ? raw.trim() : event === FINISHED && i.multiline ? lines(raw) : oneLine(raw, thing?.max)) : "";
     if (!v) {
-      if (!i.required && i.type === "text") { out[i.name] = ""; continue; } // a block or a page without a name is common
+      if (!i.required && (i.type === "text" || thing?.maybe)) { out[i.name] = ""; continue; } // a block or a page without a name is common
       throw new Error(`“${i.label}” uses ${useOf(event, key)}, and ${event === FINISHED ? (typeof p.recipe === "string" ? `“${oneLine(p.recipe)}”` : "it") : knownEvent(event)?.app ?? "the app"} did not say. Nothing was run.`);
     }
     out[i.name] = v;

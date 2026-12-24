@@ -76,6 +76,17 @@ describe("the meter", () => {
     expect(c.toggleInspector).toHaveBeenCalledWith(true, "context");
   });
 
+  it("opens the details in place in the side panel, which has none beside it", async () => {
+    const f = fake({ ways: REPORT });
+    await act(async () => { render(<ContextMeter c={f.c as never} s={f.s as never} inPlace />, root); });
+    await press("Conversation memory");
+    await press("4 ways to save in this chat");
+    expect(f.c.toggleInspector).not.toHaveBeenCalled();
+    await press("Shorten them");
+    expect(f.c.shortenResults).toHaveBeenCalledWith(["a", "b"]);
+    expect(root.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
   it("while the Agent works it still explains, but cannot summarize", async () => {
     const { c } = await meter({ running: true, ways: REPORT });
     await press("Conversation memory");
