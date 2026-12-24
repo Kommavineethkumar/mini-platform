@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog } from "./dialogs";
+import { ExportDialog } from "./ExportDialog";
 import { type Picture, readPicture } from "./image";
+import { ImportDialog } from "./ImportDialog";
 import { coming, search, type Filter, type ThingRow } from "./rows";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
 import { ThingForm } from "./ThingForm";
@@ -21,7 +23,7 @@ const SEARCH_FROM = 8;
 const STARTERS = ["Washing machine", "Laptop", "Bicycle", "Drill"];
 const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty", "Under warranty"], ["lent", "Lent out"], ["returnable", "Can still be returned"]];
 
-type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" };
+type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "import" | "export" };
 
 const thingOf = (params: unknown): string | null => {
   const id = (params as { thing?: unknown } | null | undefined)?.thing;
@@ -67,8 +69,11 @@ export function App() {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
-      try { if (undo) await mini.call(undo.action, undo.input); } catch (e) { failed(e); }
+      let done: { message?: string } | undefined;
+      try { if (undo) done = await mini.call<{ message?: string }>(undo.action, undo.input); } catch (e) { failed(e); }
       await reload();
+      // Taking back an import says what it left in place.
+      if (done?.message) say(done.message);
     };
     const actions = [...(show ? [{ label: "Open", run: () => { drop(id); openThing(show, true); } }] : []), ...(undo ? [{ label: "Undo", run: () => void back() }] : [])];
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(actions.length ? { actions } : {}) }]);
@@ -151,6 +156,8 @@ export function App() {
     dialog.kind === "add" ? <ThingForm {...form} name={dialog.name} onSave={add} />
     : dialog.kind === "edit" ? <ThingForm {...form} row={dialog.row} onSave={(f) => edit(dialog.row, f)} />
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
+    : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} currency={currency} onSay={say} reload={reload} onClose={close} />
+    : dialog.kind === "export" ? <ExportDialog count={rows.length} today={today} currency={currency} onSay={say} onClose={close} />
     : dialog.kind === "insurance" ? <InsuranceDialog today={today} onClose={close} />
     : dialog.kind === "currency" ? <CurrencyDialog currency={currency} onSave={setCurrency} onClose={close} />
     : <DeletedDialog onRestore={async (id) => { await belongings.call("belongings.restore.v1", { id }); setToasts([]); await reload(); }} onClear={async () => { await belongings.call("belongings.deleted.clear.v1", {}); setToasts([]); await reload(); }} onClose={close} />
@@ -168,6 +175,7 @@ export function App() {
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it." action={addButton}>
               <div class="bl-first"><ChipGroup label="Start with one of these" class="bl-starters">{STARTERS.map((name) => <Chip key={name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", name })}>{name}</Chip>)}</ChipGroup>
+              <Button size="sm" kind="ghost" icon="upload" haspopup="dialog" onClick={() => setDialog({ kind: "import" })}>Import a list</Button>
               {list.deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Deleted things</Button>}</div>
             </EmptyPanel>
           ) : <>
@@ -195,6 +203,8 @@ export function App() {
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={closePage}>{page}</Sheet>}
       {more && <Popover x={more.x} y={more.y} width={210} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="shield" onClick={() => { setMore(null); setDialog({ kind: "insurance" }); }}>For insurance</MenuItem>
+        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import</MenuItem>
+        <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export</MenuItem>
         <MenuItem icon="gear" sub={currency} onClick={() => { setMore(null); setDialog({ kind: "currency" }); }}>Currency</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted things</MenuItem>}
       </Popover>}
