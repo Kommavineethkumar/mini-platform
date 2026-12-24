@@ -138,7 +138,7 @@ it("takes it off again with Undo, and leaves it alone once it was changed there"
   expect(onIt()).toEqual([]);
   expect(lines()[1]).toBe("2:00 PM · Launch post | Planned · Learning");
   await press("More for Launch post"); await press("Put on my schedule");
-  host.events[0]!.version = 8;
+  host.events = host.events.map((e) => ({ ...e, version: 8 }));
   await press("Undo");
   expect(onIt()).toEqual(["14:00 Launch post"]);
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("That event changed after it was added, so it was left on your schedule.");
@@ -162,7 +162,7 @@ it("keeps the event where it is when it was changed in Schedule before an update
   seed("a", "14:00", "Launch post");
   await open();
   await press("More for Launch post"); await press("Put on my schedule");
-  host.events[0]!.version = 9;
+  host.events = host.events.map((e) => ({ ...e, version: 9 }));
   await moveTo("16:00");
   await press("More for Launch post"); await press("Update on my schedule");
   expect(onIt()).toEqual(["14:00 Launch post"]);
