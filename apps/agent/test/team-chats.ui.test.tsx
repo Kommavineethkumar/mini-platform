@@ -761,6 +761,41 @@ describe("shared chats", () => {
     expect(pane()?.textContent).not.toContain("newer message");
   });
 
+  it("shows Ben which messages came since he read it, and nothing of the kind the next time", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    const id = list()[0]?.id ?? "", since = () => pane()?.querySelector(".tc-since");
+    await act(() => { ben.link(id); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    expect(since()).toBeNull();
+    await ben.hide();
+    await amy.show();
+    const held = await amy.c.store.getConversation("c1");
+    await amy.c.store.saveConversation({ ...(held as Conversation), items: [...PLAN.items, said("u3", "And the price?"), said("u4", "Is it 12?")] });
+    await act(() => { amy.link(id); });
+    await until(() => button("Update…", pane()));
+    await press("Update…", pane());
+    await until(() => button("Update shared chat", dialog()) && !button("Update shared chat", dialog())?.disabled);
+    await press("Update shared chat", dialog());
+    await until(() => pane()?.textContent?.includes("Is it 12?"));
+    // Her own messages are no news to Amy.
+    expect(since()).toBeNull();
+    await amy.hide();
+    await ben.show();
+    await act(() => { ben.link(id); });
+    await until(() => since());
+    expect(since()?.nextElementSibling?.textContent).toContain("And the price?");
+    expect(pane()?.textContent).toContain("2 new messages since you read it");
+    await press("Show what's new", pane());
+    expect(document.activeElement).toBe(since());
+    await ben.hide();
+    await ben.show();
+    await act(() => { ben.link(id); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 6);
+    expect(since()).toBeNull();
+  });
+
   it("asks before it stops, then says to a reader that the chat is gone", async () => {
     const amy = team.person("usr_amy", "Amy"), page = await amyShares(await agent(amy, PLAN, RUNS));
     await page.hide();

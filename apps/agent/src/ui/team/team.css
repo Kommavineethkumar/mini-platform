@@ -119,6 +119,8 @@
 .tc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .tc-acts:empty { display: none; }
 .tc-turns { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: var(--sp-3) 0 0; border-top: 1px solid var(--hair); list-style: none; }
+.tc-since { display: flex; align-items: center; gap: var(--sp-3); border-radius: var(--r-md); color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); outline: 0; }
+.tc-since::after { flex: 1; height: 1px; background: currentColor; content: ""; opacity: .4; }
 .tc-turn { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .tc-turn.found { margin-block: calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
 .tc-turn > .tc-who { color: var(--muted); font-size: var(--fs-sm); }

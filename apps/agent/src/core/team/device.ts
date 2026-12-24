@@ -1,5 +1,7 @@
 // What this device remembers about shared chats, in the Agent's own storage: which of the person's own chats is behind each one
 // they shared, which messages they left out, and which copies still have to be cleared away. None of it goes into a shared room.
+import type { ReadTo } from "./since";
+
 export interface DeviceKv {
   get(key: string, workspace?: string): Promise<unknown>;
   set(key: string, value: unknown, workspace?: string): Promise<unknown>;
@@ -13,7 +15,7 @@ export interface Mine { chat: string; sent: string[]; kept: string[]; /** Teamma
 export interface Loose { at: number; drop?: true }
 /** What a question to the team was asked for: the chat, the agent's step that waits, and which part of it, when it asked several things. */
 export interface Asked { chat: string; step: string; part?: string }
-interface Shapes { mine: Mine; loose: Loose; seen: number; asks: Asked }
+interface Shapes { mine: Mine; loose: Loose; seen: number; /** How far the person read in each. */ read: ReadTo; asks: Asked }
 type Kind = keyof Shapes;
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -22,6 +24,7 @@ const good: { [K in Kind]: (v: unknown) => boolean } = {
   mine: (v) => isMap(v) && typeof v.chat === "string" && isIds(v.sent) && isIds(v.kept) && (v.tells === undefined || v.tells === true),
   loose: (v) => isMap(v) && typeof v.at === "number",
   seen: (v) => typeof v === "number",
+  read: (v) => isMap(v) && typeof v.n === "number" && typeof v.last === "string",
   asks: (v) => isMap(v) && typeof v.chat === "string" && typeof v.step === "string" && (v.part === undefined || typeof v.part === "string"),
 };
 
