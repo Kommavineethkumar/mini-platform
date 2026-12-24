@@ -11,6 +11,7 @@ import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKn
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
 import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
+import { waitForAnswer, type TeamAnswer } from "./teamWait";
 import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
@@ -85,7 +86,8 @@ export type Actions = {
   "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
   "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
   "platform.team.waiting.v1": { input: { person?: string; limit?: number }; output: Waiting };
-  "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string } };
+  "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string; after: number } };
+  "platform.team.wait.v1": { input: { conversation?: string; app?: string; key?: string; task?: string; after: number; people?: number; from?: string; seconds?: number }; output: TeamAnswer };
   "platform.team.question.close.v1": { input: ItemInput & { seq: number; text: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
   "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
@@ -365,6 +367,7 @@ export default defineWorker<Actions>({
   "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
   "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
   "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
+  "platform.team.wait.v1": (input, ctx) => waitForAnswer(ctx, input),
   "platform.team.question.close.v1": (input, ctx) => closeQuestion(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
   "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
