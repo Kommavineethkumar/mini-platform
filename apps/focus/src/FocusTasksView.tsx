@@ -1,7 +1,7 @@
 // Start from your tasks (Labs): the list under the Start button. And the link from a block to the task it came from, picked
 // from that list or handed over by another app, which works whether or not the lab is on.
 import { mini } from "@mini/sdk";
-import { Disclosure, LinkButton } from "@mini/kit";
+import { Disclosure, LinkButton, listStep } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkOf, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
 import { changeKey, readKey } from "./store";
@@ -16,6 +16,8 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** On
   const [shown, setShown] = useState(FIRST_TASKS);
   const turn = useRef(0);
   const list = useRef<HTMLUListElement>(null);
+  /** The task Tab comes to: the list is one stop, and the arrow keys go from task to task. */
+  const [at, setAt] = useState<string>();
   // "Show more" may leave with the press, so focus goes to the first task it brought in.
   const focusAt = useRef<number>();
   useLayoutEffect(() => {
@@ -59,11 +61,19 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** On
   const tasks = props.hidden ? read.tasks.filter((t) => !props.hidden?.(t)) : read.tasks;
   if (tasks.length === 0) return null;
   const now = Date.now(), rest = tasks.length - shown;
+  const drawn = tasks.slice(0, shown), stop = [at, props.pickedId].find((id) => drawn.some((t) => t.id === id)) ?? drawn[0]?.id;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>("button") ?? [])], to = listStep(e.key, rows.indexOf(e.target as HTMLElement), rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  };
   const showMore = () => { focusAt.current = shown; setShown(shown + MORE_TASKS); };
   const body = <>
-    <ul ref={list}>
-      {tasks.slice(0, shown).map((t) => <li key={t.id}>
-        <button type="button" class="lab-task" disabled={props.disabled} aria-pressed={props.pickedId === t.id} title={t.title} onClick={() => props.onPick(t, read.place)}>
+    <ul ref={list} onKeyDown={onKeyDown}>
+      {drawn.map((t) => <li key={t.id}>
+        <button type="button" class="lab-task" tabIndex={t.id === stop ? 0 : -1} onFocus={() => setAt(t.id)} disabled={props.disabled} aria-pressed={props.pickedId === t.id} title={t.title} onClick={() => props.onPick(t, read.place)}>
           <span class="lab-task-t">{t.title}</span>
           <span class="lab-task-m">{[t.due ? dueWords(t.due, now) : "", t.column].filter(Boolean).join(" · ")}</span>
         </button>
