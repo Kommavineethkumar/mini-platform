@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.42.0",
+    "version": "1.43.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.42.0",
+      "version": "1.43.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14173,8 +14173,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.38.1",
-    "sha256": "beebb4d54caac3129b76da20b54651786b2b93ef8c73f4f894e6a27dba5e5fdc",
-    "size": 1154013,
+    "sha256": "5f99c13eb0916e4d5e4cf01b77aa722515bf723a6c4e6480ee90da93cdec0611",
+    "size": 1231750,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -18688,6 +18688,27 @@
           "type": "boolean",
           "title": "Labs: Compare pages",
           "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNotices",
+          "type": "boolean",
+          "title": "Labs: Say no to cookie notices",
+          "description": "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information turns it off for a site. Private tabs are answered too, with nothing about them kept, and the Agent's tabs never are. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDarkPages",
+          "type": "boolean",
+          "title": "Labs: Dark websites",
+          "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDetails",
+          "type": "boolean",
+          "title": "Labs: Fill in your details",
+          "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -29305,14 +29326,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43916,14 +43937,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.37.0",
+    "version": "1.38.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51340,14 +51361,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52265,8 +52286,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.19.0",
-    "sha256": "cc632036cc20915e3461925d916c8bafef437c582cb5c86d4ed388a54ea3546b",
-    "size": 451466,
+    "sha256": "6d778634128e5450f7fece6ce176190dbc59cbc78b3e1599f7e856f215e20e72",
+    "size": 451564,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -54866,14 +54887,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.28.0",
-    "sha256": "9d8a91606772306b11f51886a610d35a0c5d52efbad9ce70c72e0d33f0268fd4",
-    "size": 400790,
+    "version": "0.30.0",
+    "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
+    "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.28.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56292,6 +56313,13 @@
           "default": false
         },
         {
+          "key": "labsDateTime",
+          "type": "boolean",
+          "title": "Labs: Time for your dates",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
@@ -56310,6 +56338,13 @@
           "type": "boolean",
           "title": "Labs: Earlier times of a meeting",
           "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAfterwards",
+          "type": "boolean",
+          "title": "Labs: After a meeting",
+          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

@@ -48,6 +48,7 @@ import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
 import { registerPageChecks } from "./pagecheck/actions";
+import { watchNotices } from "./noticesLab";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
@@ -152,6 +153,8 @@ async function start() {
     startLoginOffer();
     startLoginSave();
     startArticles();
+    // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
+    watchNotices();
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

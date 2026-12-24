@@ -58,6 +58,7 @@ vi.mock("./shell", () => ({ postShell: vi.fn() }));
 vi.mock("./pagePlaceRun", () => ({ watchPagePlaceUndo: vi.fn() }));
 vi.mock("./kinPage", () => ({ watchKinPage: vi.fn() }));
 vi.mock("./pagecheck/actions", () => ({ registerPageChecks: vi.fn() }));
+vi.mock("./noticesLab", () => ({ watchNotices: vi.fn() }));
 
 let root: HTMLDivElement;
 beforeEach(() => {
