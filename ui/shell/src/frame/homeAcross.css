@@ -18,7 +18,7 @@
 .ha-head { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .ha-name { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; min-height: var(--ha-h); box-sizing: border-box; font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.3; color: var(--ink); text-align: start; }
 .ha-name > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.ha-sub { font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); text-align: start; }
+.ha-sub { font-weight: var(--fw-regular); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); text-align: start; }
 .ha-head > button { margin: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; font-family: inherit; }
 .ha-head > button.ha-sub { min-height: var(--hit-sm); }
 .ha-head > button:hover { color: var(--ink); text-decoration: underline; }

@@ -73,9 +73,8 @@ function LaneRow({ lane, axis, least, clashes, open }: { lane: Lane; axis: Axis;
   return (
     <li class="ha-lane" style={{ "--ha-hue": mosaicSpec(place.context.workspace).palette[1], "--ha-lines": String(Math.max(1, ...blocks.map((b) => b.line + 1))) }}>
       <div class="ha-head">
-        {place.here ? <span class="ha-name"><WorkspaceMosaic seed={place.context.workspace} /><span>{place.name}</span></span>
+        {place.here ? <span class="ha-name"><WorkspaceMosaic seed={place.context.workspace} /><span>{place.name} <span class="ha-sub">Here</span></span></span>
           : <button type="button" class="ha-name ha-stop" title={`Go to ${place.name}`} aria-label={`Go to ${place.name}`} onClick={() => void switchContext(place.context)}><WorkspaceMosaic seed={place.context.workspace} /><span>{place.name}</span></button>}
-        {place.here && <span class="ha-sub">Here</span>}
         {tasks > 0 && <button type="button" class="ha-sub ha-stop" aria-label={`${dueWords(tasks)} in ${place.name}. Open Board`} onClick={() => openIn(place, TEAMBOARD_APP, undefined, open)}>{dueWords(tasks)}</button>}
         {any && note && <span class="ha-sub">{note}</span>}
       </div>

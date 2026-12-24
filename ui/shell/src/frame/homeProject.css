@@ -25,12 +25,13 @@
   .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-card[data-wide]:nth-last-child(odd) { grid-column: span 2; }
 }
-/* Three: the largest takes two, and two lines when that closes the last one. */
+/* Three: the largest takes two, and two lines when that closes the last one; or the last card takes two. */
 @container home (min-width: 880px) {
   .home[data-in-project] > .home-col { width: min(100%, 1040px); }
   .home-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .home-card[data-wide] { grid-column: span 2; }
   .home-card[data-wide]:nth-last-child(3n) { grid-row: span 2; }
+  .home-card[data-wide]:nth-last-child(3n + 1) ~ .home-card:last-child { grid-column: span 2; }
   .home-card[data-wide]:only-child { grid-column: 1 / -1; }
 }
 :root[data-density="compact"][data-pointer="fine"] .home-card-head { padding-block: var(--sp-2) var(--sp-1); }
