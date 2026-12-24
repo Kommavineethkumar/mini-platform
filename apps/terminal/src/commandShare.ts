@@ -14,15 +14,12 @@ export const COMMAND_MAX = 4000;
 export const OUTPUT_BYTES = 44 * 1024;
 export const OUTPUT_LINES = 1000;
 export const NOTE_MAX = 300;
-export const REPLY_MAX = 500;
 /** Stands where a covered value was. secretCover.ts reads "<…>" as a place for a value, so it is not covered twice. */
 export const COVERED = "<covered>";
 
 /** How a command ended: `exit` null means it was stopped, `took` null that the time is not known. */
 export interface Run { exit: number | null; took: number | null; running?: true }
 export interface SharedCommand { v: 1; kind: "command"; by: string; at: number; command: string; output: string; /** Earlier lines that were left out. */ left: number; run: Run | null; note: string }
-export interface SharedReply { v: 1; kind: "reply"; by: string; at: number; /** The share it is under (`shareIdOf`). */ to: string; text: string }
-export type Shared = SharedCommand | SharedReply;
 
 // ---- text
 
@@ -149,14 +146,9 @@ function readRun(v: unknown): Run | null {
 }
 
 /** What a room's entry says, made safe to show, or null when it is not one of ours. */
-export function readShared(v: unknown): Shared | null {
-  if (!isRec(v) || v.v !== 1) return null;
+export function readShared(v: unknown): SharedCommand | null {
+  if (!isRec(v) || v.v !== 1 || v.kind !== "command" || typeof v.command !== "string" || typeof v.output !== "string") return null;
   const by = plainName(v.by), at = typeof v.at === "number" && v.at > 0 && v.at < 1e14 ? v.at : 0;
-  if (v.kind === "reply") {
-    const text = typeof v.text === "string" ? plainWords(v.text.slice(0, REPLY_MAX * 4), REPLY_MAX) : "";
-    return text && typeof v.to === "string" && SHARE_ID.test(v.to) ? { v: 1, kind: "reply", by, at, to: v.to, text } : null;
-  }
-  if (v.kind !== "command" || typeof v.command !== "string" || typeof v.output !== "string") return null;
   const command = plainText(v.command).trim();
   // Half a command is not one to run: too long is not a command at all.
   if (command.length > COMMAND_MAX) return null;
@@ -170,21 +162,19 @@ export function readShared(v: unknown): Shared | null {
 
 // ---- keys. The last part is who wrote it, so nobody can write under a teammate's name (shareRoom.ts checks it against the server's word).
 
-const SHARE_ID = /^[a-z0-9]{8,20}~[\s\S]{1,200}$/;
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 export const shareKey = (me: string) => `s~${newId()}~${me}`;
-export const replyKey = (me: string) => `r~${newId()}~${me}`;
-/**
- * What a share's replies name it by, or null when the key is something else or names another person than `by`. The sharer is part
- * of it, so a second share made with a copied id does not take the replies of the first.
- */
-export function shareIdOf(key: string, by: string): string | null {
-  const m = /^s~([a-z0-9]{8,20}~([\s\S]+))$/.exec(key);
-  return m && m[2] === by ? m[1] ?? null : null;
-}
-export const isReplyKey = (key: string, by: string): boolean => /^r~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
+export const isShareKey = (key: string, by: string): boolean => /^s~[a-z0-9]{8,20}~([\s\S]+)$/.exec(key)?.[1] === by;
+/** Terminal 1.16 kept replies beside the shares. Mini's discussion has their place; each writer's own go when they share again. */
+export const isOldReply = (key: string): boolean => key.startsWith("r~");
 
 // ---- words
+
+/** One line that tells a share from the others: its command, or what the text begins with. */
+export function shareTitle(s: Pick<SharedCommand, "command" | "output">, max = 200): string {
+  const [first = "", ...more] = (s.command || s.output.trim()).split("\n");
+  return cut(first, max) + (first.length > max ? "…" : more.length && s.command ? " …" : "");
+}
 
 export const runWord = (r: Run): string => (r.running ? "Still running" : r.exit === null ? "Stopped" : r.exit === 0 ? "Done" : "Failed");
 /** "Failed with exit code 1, took 3s", or null when nothing is known. */

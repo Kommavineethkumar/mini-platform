@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMMAND_MAX, COVERED, NOTE_MAX, OUTPUT_BYTES, OUTPUT_LINES, REPLY_MAX, coverText, draftOfCommand, draftOfText, isReplyKey, lastThatFits, plainName, plainText, problemWith,
-  readShared, replyKey, runLine, secretsIn, shareIdOf, shareKey, stored,
+  COMMAND_MAX, COVERED, NOTE_MAX, OUTPUT_BYTES, OUTPUT_LINES, coverText, draftOfCommand, draftOfText, isShareKey, lastThatFits, plainName, plainText, problemWith,
+  readShared, runLine, secretsIn, shareKey, shareTitle, stored,
 } from "../src/commandShare";
 
 const entry = { command: "npm test", untold: null, running: false, exit: 1, startedAt: 1000, endedAt: 4200 } as const;
@@ -79,13 +79,12 @@ describe("what goes", () => {
 describe("what comes in", () => {
   it("is read when it is one of ours", () => {
     expect(readShared(share)).toEqual(share);
-    expect(readShared({ v: 1, kind: "reply", by: "Kim", at: 5, to: TO, text: " Try with sudo -E " })).toMatchObject({ text: "Try with sudo -E" });
   });
 
   it("is dropped when it is not", () => {
     for (const bad of [null, 1, "x", [], {}, { ...share, v: 2 }, { ...share, kind: "stream" }, { ...share, command: 3 }, { ...share, output: ["a"] }, { ...share, command: "", output: " \n" },
-      { ...share, command: "x".repeat(COMMAND_MAX + 1) }, { v: 1, kind: "reply", to: "../x", text: "hi" }, { v: 1, kind: "reply", to: "a".repeat(16), text: "hi" }, { v: 1, kind: "reply", to: `${TO}${"x".repeat(300)}`, text: "hi" }, { v: 1, kind: "reply", to: { toString: () => TO }, text: "hi" },
-      JSON.parse('{"__proto__":{"v":1,"kind":"command","command":"ls","output":""}}'), { ...share, command: null }, { ...share, output: undefined }, { v: 1, kind: "reply", to: TO, text: "\u200b\u202e" }]) expect(readShared(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull();
+      { ...share, command: "x".repeat(COMMAND_MAX + 1) }, { v: 1, kind: "reply", by: "Kim", at: 5, to: "a".repeat(16), text: "from an older Terminal" },
+      JSON.parse('{"__proto__":{"v":1,"kind":"command","command":"ls","output":""}}'), { ...share, command: null }, { ...share, output: undefined }]) expect(readShared(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull();
   });
 
   it("holds nothing that hides: no control, direction, zero-width, tag or blank letters", () => {
@@ -100,25 +99,23 @@ describe("what comes in", () => {
   it("is bounded", () => {
     const s = readShared({ ...share, output: `${"\n".repeat(60_000)}end`, note: "n".repeat(9999), by: "b".repeat(9999), left: -4, run: { exit: 1.5, took: Number.POSITIVE_INFINITY, running: "yes" } });
     expect(s).toMatchObject({ run: { exit: null, took: null }, left: 59_001 });
-    if (s?.kind !== "command") throw new Error("not a command");
+    if (!s) throw new Error("not a command");
     expect(s.output.split("\n")).toHaveLength(OUTPUT_LINES);
     expect([s.note.length, s.by.length]).toEqual([NOTE_MAX, 60]);
-    expect((readShared({ v: 1, kind: "reply", by: "", at: -1, to: TO, text: "t".repeat(9999) }) as { text: string }).text).toHaveLength(REPLY_MAX);
     expect(plainName({ toString: () => "x" })).toBe("");
   });
 
   it("belongs to who the workspace says wrote it", () => {
     const key = shareKey("usr_kim");
-    expect(shareIdOf(key, "usr_kim")).toBe(key.slice(2));
+    expect(isShareKey(key, "usr_kim")).toBe(true);
     expect(key).not.toBe(shareKey("usr_kim"));
-    expect(shareIdOf(key, "usr_lee")).toBeNull();
-    expect(shareIdOf("s~x~usr_kim", "usr_kim")).toBeNull();
-    expect(shareIdOf("s~__proto__~usr_kim", "usr_kim")).toBeNull();
-    // A copied id under another name is another share, so it does not take the replies of the first.
-    expect(shareIdOf(key.replace("usr_kim", "usr_lee"), "usr_lee")).not.toBe(shareIdOf(key, "usr_kim"));
-    expect(readShared({ v: 1, kind: "reply", by: "Lee", at: 5, to: shareIdOf(key, "usr_kim"), text: "hi" })).not.toBeNull();
-    expect(isReplyKey(replyKey("usr_kim"), "usr_kim")).toBe(true);
-    expect(isReplyKey(replyKey("usr_kim"), "usr_lee")).toBe(false);
-    expect(isReplyKey(key, "usr_kim")).toBe(false);
+    for (const [k, by] of [[key, "usr_lee"], ["s~x~usr_kim", "usr_kim"], ["s~__proto__~usr_kim", "usr_kim"], [key.replace("s~", "r~"), "usr_kim"]] as const) expect(isShareKey(k, by)).toBe(false);
+  });
+
+  it("is named by one line", () => {
+    expect(shareTitle({ command: "make", output: "x" })).toBe("make");
+    expect(shareTitle({ command: "make \\\n  all", output: "" })).toBe("make \\ …");
+    expect(shareTitle({ command: "", output: "\nfirst\nsecond" })).toBe("first");
+    expect(shareTitle({ command: "x".repeat(300), output: "" }, 80)).toBe(`${"x".repeat(80)}…`);
   });
 });

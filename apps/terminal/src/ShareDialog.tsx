@@ -2,9 +2,8 @@
 // in the fields when it is pressed is what goes; nothing has left this device before that.
 import { Banner, Button, Dialog, ErrorNote, TextArea, useKeepFocus } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { NOTE_MAX, OUTPUT_LINES, coverText, linesLeftOut, problemWith, runLine, secretsIn, stored, type Draft } from "./commandShare";
+import { NOTE_MAX, OUTPUT_LINES, coverText, linesLeftOut, problemWith, runLine, secretsIn, shareTitle, stored, type Draft } from "./commandShare";
 import { MINE_MOST, type Outgoing, type TeamShare } from "./shareRoom";
-import { shareTitle } from "./SharedPanel";
 import "./teamShare.css";
 
 const WHY: Record<string, string> = {

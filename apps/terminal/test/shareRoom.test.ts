@@ -1,7 +1,7 @@
 // Two people, each on their own device, in the room of one workspace.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stored } from "../src/commandShare";
-import { LIST_MOST, MINE_MOST, MY_REPLIES_MOST, REPLIES_MOST, ROOM_MOST, openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
+import { LIST_MOST, MINE_MOST, ROOM_MOST, openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
 import { device, personalScope, portal, teamScope } from "./teamNet";
 
 const SAM = { id: "usr_sam", name: "Sam" }, KIM = { id: "usr_kim", name: "Kim" }, LEE = { id: "usr_lee", name: "Lee" };
@@ -24,7 +24,7 @@ describe("a shared command", () => {
     kim.onChange(heard);
     expect(await sam.share({ ...what("npm test", "1 failed"), run: { exit: 1, took: 3000 }, note: "Why?" })).toBe(false);
     expect(heard).toHaveBeenCalled();
-    expect(kim.list()).toMatchObject([{ command: "npm test", output: "1 failed", by: "Sam", mine: false, note: "Why?", run: { exit: 1, took: 3000 }, replies: [] }]);
+    expect(kim.list()).toMatchObject([{ command: "npm test", output: "1 failed", by: "Sam", mine: false, note: "Why?", run: { exit: 1, took: 3000 } }]);
     expect(sam.list()).toMatchObject([{ by: "You", mine: true }]);
     const back = await sam.stop(first(sam).key);
     expect(kim.list()).toEqual([]);
@@ -32,40 +32,20 @@ describe("a shared command", () => {
     expect(kim.list()).toMatchObject([{ command: "npm test", by: "Sam" }]);
   });
 
-  it("carries replies under it, each its own, and they come back with an undo", async () => {
-    const net = portal(), sam = await join(net, SAM), kim = await join(net, KIM);
-    await sam.share(what("make"));
-    const { id, key } = first(sam);
-    await Promise.all([kim.reply(id, "Try with sudo -E"), sam.reply(id, "Same")]);
-    expect(first(sam).replies.map((r) => [r.by, r.text]).sort()).toEqual([["Kim", "Try with sudo -E"], ["You", "Same"]]);
-    const back = await sam.stop(key);
-    expect(kim.list()).toEqual([]);
-    await back();
-    expect(first(kim).replies).toHaveLength(2);
-    const again = await kim.unreply(first(kim).replies.find((r) => r.mine)?.key ?? "");
-    expect(first(sam).replies.map((r) => r.by)).toEqual(["You"]);
-    await again();
-    expect(first(sam).replies.map((r) => r.by).sort()).toEqual(["Kim", "You"]);
-  });
-
   it("cannot be taken over with its id, and one person cannot crowd the others out", async () => {
     const net = portal(), sam = await join(net, SAM), kim = await join(net, KIM), lee = device(teamScope("member", LEE), net);
     await sam.share(what("real"));
-    const { id, key } = first(sam);
-    await kim.reply(id, "from Kim");
+    const { key } = first(sam);
+    await kim.share(what("from Kim"));
     const raw = await lee.collab.room("shared-commands", { scope: "team" });
     const share = { v: 1, kind: "command", by: "You", at: Date.now(), command: "copy", output: "", left: 0, run: null, note: "" };
     await raw.update(key.replace(SAM.id, LEE.id), share);
     const copy = sam.list().find((s) => s.command === "copy");
-    expect(copy).toMatchObject({ mine: false, by: "A teammate", replies: [] }); // not "You", which stands for one's own
-    expect(sam.list().find((s) => s.command === "real")?.replies).toHaveLength(1);
+    expect(copy).toMatchObject({ mine: false, by: "A teammate" }); // not "You", which stands for one's own
     const pad = (i: number) => String(i).padStart(10, "0");
-    for (let i = 0; i < REPLIES_MOST + 10; i++) await raw.update(`r~${pad(i)}~${LEE.id}`, { v: 1, kind: "reply", by: "Lee", at: Date.now(), to: id, text: `flood ${i}` });
     for (let i = 0; i < LIST_MOST + 10; i++) await raw.update(`s~${pad(i)}~${LEE.id}`, { ...share, command: `flood ${i}` });
-    const real = sam.list().find((s) => s.command === "real");
-    expect(real?.replies.map((r) => r.by)).toContain("Kim");
-    expect(real?.replies.filter((r) => r.by === "Lee")).toHaveLength(MY_REPLIES_MOST);
-    expect(sam.list().filter((s) => !s.mine)).toHaveLength(MINE_MOST);
+    expect(sam.list().map((s) => s.command)).toEqual(expect.arrayContaining(["real", "from Kim"]));
+    expect(sam.list()).toHaveLength(MINE_MOST + 2);
     raw.close();
   });
 
@@ -118,7 +98,6 @@ describe("who and how much", () => {
     expect(lee.list()).toHaveLength(1);
     expect(lee.canWrite()).toBe(false);
     await expect(lee.share(what("no"))).rejects.toThrow("You can read what is shared here, but not add to it");
-    await expect(lee.reply(first(lee).id, "no")).rejects.toThrow("not add to it");
     expect(net.entries.size).toBe(1);
   });
 
@@ -149,17 +128,17 @@ describe("who and how much", () => {
     sam.close();
   });
 
-  it("removes my own replies whose share is long gone, when I share again", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: 1_800_000_000_000 });
+  it("ignores the replies of an older Terminal, and removes my own when I share again", async () => {
     const net = portal(), sam = await join(net, SAM), kim = await join(net, KIM);
     await sam.share(what("a"));
-    await kim.reply(first(kim).id, "hm");
-    await sam.stop(first(sam).key);
-    await kim.share(what("b"));
-    const replies = () => [...net.entries].filter(([k, e]) => k.startsWith("r~") && !("tomb" in e)).length;
-    expect(replies()).toBe(1);
-    vi.setSystemTime(1_800_000_000_000 + 2 * 3600_000);
-    await kim.share(what("c"));
-    expect(replies()).toBe(0);
+    const reply = (id: string, who: typeof SAM) => net.entries.set(`r~${id}~${who.id}`, { value: { v: 1, kind: "reply", by: who.name, at: 1, to: first(sam).key.slice(2), text: "hm" }, seq: 50, by: who.id, at: 1 });
+    reply("aaaaaaaaaa", KIM); reply("bbbbbbbbbb", SAM);
+    const again = await join(net, KIM);
+    expect(again.list()).toMatchObject([{ command: "a" }]);
+    const replies = () => [...net.entries].filter(([k, e]) => k.startsWith("r~") && !("tomb" in e)).map(([k]) => k);
+    expect(replies()).toHaveLength(2); // looking removes nothing
+    await again.share(what("b"));
+    expect(replies()).toEqual([`r~bbbbbbbbbb~${SAM.id}`]); // Sam's is his to remove
+    kim.close();
   });
 });
