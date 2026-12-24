@@ -69,7 +69,7 @@ describe("lab switches in an app's Library settings form", () => {
       if (!existsSync(file)) continue;
       const m = JSON.parse(readFileSync(file, "utf8")) as { id?: string; settings?: { key: string }[] };
       if (!m.id || !Array.isArray(m.settings)) continue;
-      const labKeys = LABS.flatMap((l) => (l.switch.kind === "app" && l.switch.app === m.id ? [l.switch.key] : []));
+      const labKeys = LABS.flatMap((l) => (l.switch.kind === "app" && l.switch.app === m.id ? [l.switch.key, ...(l.was ?? [])] : []));
       const listed = libraryFormDefs(m.id, m.settings).map((d) => d.key);
       for (const k of labKeys) { expect(listed, `${m.id}: ${k}`).not.toContain(k); seen++; }
       const owned: readonly string[] = m.id === BROWSER_APP ? TAB_KEYS : m.id === AGENT_APP ? RUN_COST_KEYS : [];

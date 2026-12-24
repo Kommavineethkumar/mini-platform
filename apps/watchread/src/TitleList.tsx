@@ -5,7 +5,7 @@ import { useRef } from "preact/hooks";
 import { yearOf } from "./days";
 import { stepWord } from "./glances";
 import { type Row, STATE_WORD, type Year } from "./rows";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { Dots, Tile } from "./Tile";
 
 interface RowActions { openId: string | null; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; onFinish: (row: Row) => void }
@@ -26,7 +26,7 @@ function TitleRow({ row, openId, onOpen, onStart, onNext, onFinish }: RowActions
   );
 }
 
-/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (the kit's rowStops.ts has the Tab stops). */
 function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

@@ -6,7 +6,7 @@ import { compareRows, type ChoreRow, type Status } from "./core";
 import { capital, spokenDates } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useFolding } from "./motion";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 
 /** Rows marked done a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, ListedChore>;
@@ -36,7 +36,7 @@ function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResum
 
 const GROUPS: readonly { status: Status; title: string }[] = [{ status: "due", title: "Due" }, { status: "soon", title: "Soon" }, { status: "later", title: "Later" }];
 
-/** Up and Down go to the same control of the next row, or to its first; Home and End to the first and last row (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, or to its first; Home and End to the first and last row (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
