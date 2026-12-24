@@ -34,14 +34,14 @@
 .pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
 .pt-lead { font-size: var(--pt-fs-lead); line-height: 1.45; }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
-.portal-page .btn:not(.sm):not(.lg) {
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn) {
   min-height: var(--hit-lg);
   padding: 0 var(--sp-35);
   border: var(--bw) solid var(--hair2);
   border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
-.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
+.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm, .lg, .mini-linkbtn) { border-color: transparent; }
 .portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
 .portal-page .tbl th { font-family: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); text-transform: none; letter-spacing: 0; height: auto; padding: var(--sp-2) var(--sp-25); }
@@ -63,6 +63,11 @@
 .pt-need-dot { color: var(--accent); font-size: var(--fs-micro); }
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
+
+/* Home › Your workspaces and projects: a workspace's projects under its name, on its own left edge. */
+.portal-projectlinks { display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0; padding: 0 0 0 calc(var(--sp-8) + var(--sp-1)); list-style: none; min-width: 0; }
+.portal-projectlinks > li { max-width: 100%; min-width: 0; }
+.portal-projectlinks-old { padding-left: calc(var(--sp-8) + var(--sp-3)); font-size: var(--fs-sm); }
 
 /* List on the left, detail on the right; stacks in narrow panes. */
 .portal-split {
@@ -107,6 +112,18 @@
   min-width: 0;
 }
 
+/* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
+.portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
+.portal-sentence > span { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
+.portal-sentence > button { margin-left: var(--sp-1); }
+.portal-quiet { position: relative; display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink2); vertical-align: middle; transition: background-color var(--dur-fast) var(--ease); }
+.portal-quiet > [aria-hidden]:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portal-quiet > svg { flex: none; color: var(--muted); }
+.portal-quiet.set { color: var(--ink); font-weight: var(--fw-semibold); }
+.portal-quiet:hover { background: var(--hover); color: var(--ink); }
+.portal-quiet:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.portal-quiet > select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: default; }
+
 .portal-list {
   list-style: none;
   margin: 0;
@@ -115,6 +132,7 @@
   flex-direction: column;
 }
 
+.portal-since { margin: 0; font-size: var(--pt-fs-sm); }
 .portal-list.gap { gap: var(--sp-15); }
 /* Short facts on one muted line ("Engineering · Target Dec 19 · Lead Tomas Lind") that breaks between facts, never inside one. */
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
@@ -361,7 +379,6 @@
 
 @container (max-width: 600px) {
   .portal-home-columns { grid-template-columns: minmax(0, 1fr); }
-  .portal-audit .tbl th:nth-child(4), .portal-audit .tbl td:nth-child(4) { display: none; }
 }
 
 /* AI Gateway, Team bots and Organisation access: one fluid layout that collapses with the pane (container query). */
@@ -457,6 +474,7 @@
   .portal-split { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 520px) {
+  .pt-queue-keys { display: none; }
   .portal-page { padding: var(--sp-4) var(--sp-4) var(--sp-8); gap: var(--sp-35); }
   .portal-hide-narrow { display: none; }
   .portal-provider { grid-template-columns: minmax(0, 1fr); }
@@ -473,6 +491,7 @@
   .portal-choice { min-height: 44px; padding: 0 var(--sp-2); }
   .portal-page .mini-seg > button, .portal-page [role="tab"] { min-height: 40px; }
   .portal-row { padding: var(--sp-1) 0; }
+  .portal-quiet { min-height: 44px; }
 }
 
 /* The remove button on an email chip in the invite dialog. */
@@ -737,6 +756,9 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
+.pt-queue-keys { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
+.pt-queue-key { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+@media (pointer: coarse) { .pt-queue-keys { display: none; } }
 .pt-queue-hint { font-size: var(--fs-sm); margin-right: auto; }
 .pt-facts-card { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .pt-facts-small { font-size: var(--pt-facts-small-size); }
@@ -847,6 +869,15 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-policy-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .portal-policy-main { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .portal-policy-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.portal-policy-affects { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.portal-policy-change { margin-top: var(--sp-05); color: var(--ink); }
+.portal-policy-changes { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--wash); }
+.portal-policy-changes > p { margin: 0; font-size: var(--fs-sm); }
+.portal-policy-changes > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.portal-policy-delta { gap: var(--sp-1); font-size: var(--fs-sm); }
+.portal-policy-delta > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
+.portal-policy-delta-what { flex: 0 1 240px; font-weight: var(--fw-medium); }
+.portal-policy-delta-how { flex: 1 1 200px; min-width: 0; }
 .portal-policy-pick { display: none; }
 .portal-policy-pick select { width: 100%; }
 @container (max-width: 640px) {

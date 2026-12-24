@@ -1,11 +1,12 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
-  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseNote, parsePast, problem, putOffTo, readChore, removeEntry, rowOf, summaryText, withFields,
+  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { doneScreen, dueWidget } from "./glances";
+import { remind } from "./remind";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -28,6 +29,7 @@ export type Actions = {
   "chores.delete.v1": { input: Which & { ids?: string[] }; output: { deleted: { id: string; name: string }[]; undo: Undo } };
   "chores.restore.v1": { input: Which & { ids?: string[] }; output: { restored: { id: string; name: string }[]; undo: Undo } };
   "chores.deleted.v1": { input: Record<string, never>; output: { chores: { id: string; name: string; when: string }[] } };
+  "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -223,6 +225,8 @@ export default defineWorker<Actions>({
     const day = today();
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
   },
+
+  async "chores.remind.v1"(_input, ctx) { return remind(ctx, async (day) => reminderText((await readAll(ctx)).map((c) => rowOf(c, day)))); },
 
   async "chores.widget.due.v1"(_input, ctx) {
     const day = today();

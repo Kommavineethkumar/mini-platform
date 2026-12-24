@@ -88,7 +88,10 @@ it("lists an hour left open on an earlier day, to close out or bring to today", 
   expect(host.textContent).toContain("Still open from earlier days");
   expect(rows()).toEqual(["Yesterday 3:00 PM · Forgotten"]);
   await press("More for Forgotten");
-  await press("Move to today at 11:00 AM");
+  await press("Close out with details");
+  expect(host.querySelector<HTMLInputElement>("#close-activity")?.value).toBe("Forgotten");
+  await press("Cancel");
+  await press("Move to today: Forgotten");
   expect(rows()).toEqual(["11:00 AM · Forgotten"]);
   expect(host.textContent).not.toContain("Still open from earlier days");
 });
@@ -150,7 +153,8 @@ it("reads today's hours in time order, with the time now between the ones behind
   expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
   expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
   const line = host.querySelector(".now-line");
-  expect(line?.nextElementSibling?.textContent).toContain("Later");
+  expect(plain(line?.nextElementSibling?.textContent)).toContain("11:00 AM – 3:00 PM · 4 free hours");
+  expect(line?.nextElementSibling?.nextElementSibling?.textContent).toContain("Later");
   expect(line?.previousElementSibling?.textContent).toContain("Middle");
 });
 
@@ -162,7 +166,7 @@ it("starts an empty day from the last one's plan, leaving out what is already pa
   await press("Use the plan from yesterday (2 hours)");
   await settle();
   expect(rows()).toEqual(["1:00 PM · Write", "3:00 PM · Review"]);
-  expect(host.textContent).toContain("Planned 2 hours, the same as yesterday.");
+  expect(host.textContent).toContain("Planned 2 hours, the same as yesterday");
   expect(named("Use the plan")).toBeUndefined();
 });
 

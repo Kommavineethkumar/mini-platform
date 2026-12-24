@@ -589,7 +589,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (id === undefined || !roomRef.current || roomRef.current.readOnly) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
     if (!isBox(s) || !m) return null;
-    const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m);
+    const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m, vpRef.current.zoom);
     return handle ? { handle, rot: turnOf(m) } : null;
   };
   const between = (a: Pt, b: Pt) => ({ mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) });
@@ -647,7 +647,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   /** The pointer says a copy is in hand, or no longer is, as Alt goes down or up without it moving. */
   const copyCursor = () => {
     const { mode, canvasRef } = hostRef.current, m = mode.current;
-    if (canvasRef.current && m.kind === "dragging") canvasRef.current.style.cursor = m.copy ? "copy" : "";
+    if (canvasRef.current && m.kind === "dragging") canvasRef.current.style.cursor = m.copy ? "copy" : m.moved ? "move" : "";
   };
   // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
   // keeps the proportions of the one being resized or keeps a drag straight. Alt does the same for a copy of the shapes being dragged.
@@ -657,7 +657,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       if ((e.key !== "Shift" && e.key !== "Alt") || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
       if (e.key === "Alt") {
-        if (m.kind !== "dragging" || !p) return;
+        if ((m.kind !== "dragging" && m.kind !== "resizing") || !p) return;
         // On Windows, Alt let go would take the keyboard to the window's menu.
         e.preventDefault();
         if (e.repeat) return;
@@ -755,9 +755,9 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
-    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" ? { alt: e.altKey } : {}) });
-    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
-    // board is pulled along; elsewhere the stylesheet's cursor for the tool.
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" || m.kind === "resizing" ? { alt: e.altKey } : {}) });
+    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; four arrows while
+    // shapes are moved, a closed hand while the board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
     const sprouting = now.kind === "idle" && !grip ? sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setSproutHot(sprouting);
@@ -767,7 +767,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setMeasureHot(at, e.altKey);
     const turning = now.kind === "idle" && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
+    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || spaceDown.current ? "grab" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
     // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.

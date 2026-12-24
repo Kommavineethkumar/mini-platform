@@ -34,7 +34,7 @@ export interface Thing {
 }
 
 /** A sentence for the person; the worker's errors are all of these. */
-export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
 // ---------------------------------------------------------------- what is stored
 
