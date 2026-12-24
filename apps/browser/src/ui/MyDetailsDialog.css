@@ -11,7 +11,7 @@
 .md-said { flex: 1 1 100%; min-width: 0; margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .md-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
 .md-form > .wide, .md-form > details { grid-column: 1 / -1; }
-.md-form summary { width: fit-content; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.md-form summary { width: fit-content; white-space: nowrap; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
 .md-form summary:hover { color: var(--ink); }
 .md-form details > .md-form { margin-top: var(--sp-2); }
 .md-about { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
