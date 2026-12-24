@@ -1,7 +1,7 @@
 // The names inside a long group in Settings › Labs: Canvas has 37 labs, so its open group is split into a few parts a person
 // can look through. Words for the screen, so plain ones. A lab not named here still shows, last in its group under "More", and a
 // group with no entry here is one list. Give a group shelves when it passes fifteen labs. docs/design/labs-page.md.
-import { AGENT_APP, BROWSER_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, EDITOR_APP, FILES_APP, NOTES_APP, READER_APP, SCHEDULE_APP, type Lab, type LabId } from "./labs";
+import { AGENT_APP, BROWSER_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, EDITOR_APP, FILES_APP, NOTES_APP, READER_APP, SCHEDULE_APP, TERMINAL_APP, type Lab, type LabId } from "./labs";
 
 type Shelf = readonly [name: string, labs: readonly LabId[]];
 
@@ -86,6 +86,12 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Running it", ["runandfix", "runerrors"]],
     ["Changes and commits", ["filechanges", "gitchanges", "commitfiles", "branchwork"]],
     ["With your team", ["linecomments", "edittogether"]],
+  ],
+  [TERMINAL_APP]: [
+    ["Typing commands", ["copilot", "termsay", "termdrop", "scripts", "runtime"]],
+    ["When a command ends", ["afterfail", "openerrors", "repeatrun", "termcard"]],
+    ["Finding your place", ["cmdlist", "stickycmd", "outputfilter", "coversecrets"]],
+    ["Projects and notes", ["localsite", "termsetups", "sessionnote", "notesteps"]],
   ],
 };
 

@@ -18,10 +18,10 @@ const bareNumber = (words: string): boolean => /^\[?\d{1,3}\]?$/.test(words);
 
 const refOf = (s: Source): SourceRef | null => s.ref ?? parseSource({ kind: "page", url: s.url, title: s.title });
 
-/** What the answer puts on a board, or null when it is too short. `sources` are the ones that may leave with it (`keptSources`). */
-export function answerBoard(chat: { id: string; title: string }, text: string, sources: readonly Source[]): BoardPutInput | null {
+/** What the answer puts on a board, or null when it is too short. `sources` are the ones that may leave with it (`keptSources`). `least`: the fewest points worth sending. */
+export function answerBoard(chat: { id: string; title: string }, text: string, sources: readonly Source[], least = BOARD_FROM): BoardPutInput | null {
   const sections = boardSections(withoutMarks(text));
-  if (sections.reduce((n, s) => n + s.items.length, 0) < BOARD_FROM) return null;
+  if (sections.reduce((n, s) => n + s.items.length, 0) < least) return null;
   const title = answerTitle(text) ?? (chat.title.trim() || "Answer"), here = parseSource({ kind: "chat", id: chat.id, title: chat.title });
   const read = new Map(sources.flatMap((s) => { const ref = refOf(s); return ref?.kind === "page" ? [[ref.url, ref] as const] : []; }));
   const groups = sections.map((s) => ({
