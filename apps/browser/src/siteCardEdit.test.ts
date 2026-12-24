@@ -99,3 +99,32 @@ it("goes when its tab closes, moves on or the switch goes off", async () => {
   siteCardsOn.value = false; expect(m.cardDraft.value).toBeNull();
   stop();
 });
+
+describe("a card the agent suggests", () => {
+  const words = [{ label: "Status", text: "Paid" }, { label: "Due", text: "Friday" }];
+  const page = (at: unknown) => async (_: string, src: string) => (src.includes("createTreeWalker") ? at : { text: "Paid", rows: [], label: "From page", mark: null });
+  it("opens as a draft under the agent's labels, and is not kept", async () => {
+    expect(await m.suggestCardDraft("t", "My order", words, { evalIn: page(["#a", null]) })).toEqual({ state: "shown", found: [true, false] });
+    expect(must()).toMatchObject({ name: "My order", suggested: true, changed: true, parts: [{ label: "Status", find: { path: "#a" } }] });
+    expect(saveSiteCard).not.toHaveBeenCalled();
+  });
+  it("never replaces a card the person is working on", async () => {
+    await add("#mine", part("a"));
+    expect(await m.suggestCardDraft("t", "x", words, { evalIn: page(["#a", "#b"]) })).toEqual({ state: "busy" });
+    expect(must().parts[0]?.find.path).toBe("#mine");
+  });
+  it("shows nothing when no words were found, the page made up a place, or the tab moved on", async () => {
+    m.closeCardDraft();
+    expect(await m.suggestCardDraft("t", "x", words, { evalIn: page([null, null]) })).toEqual({ state: "none" });
+    expect(await m.suggestCardDraft("t", "x", words, { evalIn: page([{}, 7]) })).toEqual({ state: "none" });
+    expect(await m.suggestCardDraft("t", "x", words, { evalIn: page("nope") })).toEqual({ state: "unavailable" });
+    expect(await m.suggestCardDraft("t", "x", words, { evalIn: async (id, src) => { tabs.value = { tabs: [{ id: "t", url: "https://bank.example/" }] }; return page(["#a", "#b"])(id, src); } })).toEqual({ state: "unavailable" });
+    expect(m.cardDraft.value).toBeNull();
+  });
+  it("is asked for in the person's words, with the site and nothing the page wrote", () => {
+    const ask = m.describeAsk({ tabId: "t", host: "shop.example" }, "status\n and day");
+    expect(ask).toContain("I want it to show: status and day");
+    expect(ask).toContain("browser.card.suggest.v1");
+    expect(ask).toContain("I check the card before it is saved.");
+  });
+});

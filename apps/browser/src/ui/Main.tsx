@@ -36,7 +36,7 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
-import { cardEditAsked, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
+import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
 import { groupNameLine } from "../core/sidebar";
@@ -378,7 +378,6 @@ export function Main() {
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
   const [practised, setPractised] = useState(false);
-  const [carded, setCarded] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
@@ -1839,7 +1838,7 @@ export function Main() {
       )}
       {pointedOut && <LazyDesignPickDialog />}
       {practised && <LazyPracticeDialog />}
-      {carded && <LazySiteCardDialog />}
+      {cardShown.value && <LazySiteCardDialog front={tab?.id} />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -1853,7 +1852,7 @@ export function Main() {
 
   /** Live cards (Labs): make a card for the tab's site, or change the one it has. Loaded on first use, like the picker. */
   async function editCard(tabId: string) {
-    setCarded(true);
+    cardShown.value = true;
     const flow = await import("../siteCardEdit").catch(() => null);
     if (!flow || !(await flow.openCardDraft(tabId))) mini.ui.toastError("This page can't have a live card.");
   }
