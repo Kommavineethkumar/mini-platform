@@ -49,6 +49,12 @@ it("is what is unread and can be answered, what waits on the person first, with 
   expect(entries[1]).not.toHaveProperty("read");
   for (const no of ["cv_1", "ms_1", "t_1", "n1", "acct_1", "org_1"]) expect(JSON.stringify(entries)).not.toContain(no);
 });
+it("leaves the phone out of it for a guest of the organisation, who may only read", () => {
+  show(said("n1", "@{user:u} is 3 PM fine?", 20), given("n2", 10));
+  expect(inboxWaiting.value.length).toBe(2);
+  contexts.value = JSON.parse(JSON.stringify(contexts.value).replace('"role":"member"', '"role":"guest"'));
+  expect(inboxWaiting.value).toEqual([]);
+});
 it("says who would read a reply once asked, and sends one that names who wrote, leaving what is typed on the computer out of it", async () => {
   show(said("n1", "@{user:u} is 3 PM fine?", 20));
   expect(saidEntry(row("n1"))).not.toHaveProperty("reads");

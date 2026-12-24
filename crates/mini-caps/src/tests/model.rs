@@ -1380,6 +1380,13 @@ fn anthropic_cache_breakpoints() {
     assert_eq!(b["messages"][1]["content"][0]["cache_control"], mark);
     assert!(b["messages"][1]["content"][1].get("cache_control").is_none());
 
+    // a longer conversation has a fourth, before its newest four messages: those older are what an agent short of room shortens
+    let turns: Vec<Value> = (0..9).map(|i| json!({"role": if i % 2 == 0 { "user" } else { "assistant" }, "content": format!("m{i}")})).collect();
+    let long = anthropic_body(&Request::parse(&with(convo(), "messages", json!(turns))).unwrap(), "claude-sonnet-5-5");
+    let marked: Vec<usize> = long["messages"].as_array().unwrap().iter().enumerate().filter(|(_, m)| m.to_string().contains("cache_control")).map(|(i, _)| i).collect();
+    assert_eq!(marked, [4, 8]);
+    assert_eq!(long.to_string().matches("cache_control").count(), 4, "all that the provider allows");
+
     // switched off
     let off = anthropic_body(&Request::parse(&with(convo(), "cache", json!(false))).unwrap(), "claude-sonnet-5-5");
     assert!(!off.to_string().contains("cache_control"));

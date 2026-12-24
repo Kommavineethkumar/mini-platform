@@ -54,7 +54,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Ask for a look:** Ask named teammates to look at an item, get "Looks good" or "Needs changes" from each, and remind the ones who have not answered.
 - **Going away:** Say when you are back, who covers for you and what they should know, then hand your tasks, discussions and topics to a teammate in one go.
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
-- **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, and it closes by itself.
+- **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, it closes by itself, and what came out can go on the Board as a task.
 - **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
 - **Team rules:** Set what Mini does by itself when a task is finished or given to somebody, or when a note or page is handed over, looks good or has a decision. It can add a task, tell a teammate, start a note or find a time. See what each rule did, take it back, or switch it off.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
@@ -563,6 +563,7 @@ In Labs, off until you turn it on:
 - **See page updates where you look:** A watched page that changed gets a mark on its tab, a row in the sidebar and a place in the "Page updates" widget on the Dashboard.
 - **Get one thing from a page:** Ask for a price or an opening time, once or every hour, day or week, and see just the answer with the page's own line under it.
 - **Open pages at a set time:** Give a tab group a time, and its pages wait for you as one group, already loaded.
+- **Have a few saved pages ready:** At the time you set, Mini picks a few from Read later, says why, and keeps their words so you can read offline.
 
 In Labs, off until you turn them on:
 

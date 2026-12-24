@@ -121,7 +121,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
     if (!r) return;
     downloadBytes(backupFileName(), base64ToBytes(r.file));
     const older = olderLeftOutLine(r.olderLeftOut);
-    onDone(`Saved ${backupFileName()} (${sizeLabel(r.bytes)}). Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${older ? ` ${older}` : ""}`);
+    onDone(`Your backup is ready: ${backupFileName()} (${sizeLabel(r.bytes)}). Check that it is where you save files. Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${older ? ` ${older}` : ""}`);
   };
   return (
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}
