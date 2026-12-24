@@ -20,28 +20,31 @@ import f15 from "./dev.mini.files/icon.svg?raw";
 import f16 from "./dev.mini.flashcards/icon.svg?raw";
 import f17 from "./dev.mini.focus/icon.svg?raw";
 import f18 from "./dev.mini.habits/icon.svg?raw";
-import f19 from "./dev.mini.island/icon.svg?raw";
-import f20 from "./dev.mini.keepintouch/icon.svg?raw";
-import f21 from "./dev.mini.moldable/icon.svg?raw";
-import f22 from "./dev.mini.notes/icon.svg?raw";
-import f23 from "./dev.mini.people/icon.svg?raw";
-import f24 from "./dev.mini.platform/icon.svg?raw";
-import f25 from "./dev.mini.portal/icon.svg?raw";
-import f26 from "./dev.mini.reader/icon.svg?raw";
-import f27 from "./dev.mini.recipes/icon.svg?raw";
-import f28 from "./dev.mini.remote/icon.svg?raw";
-import f29 from "./dev.mini.schedule/icon.svg?raw";
-import f30 from "./dev.mini.sharedcosts/icon.svg?raw";
-import f31 from "./dev.mini.spending/icon.svg?raw";
-import f32 from "./dev.mini.sysmon/icon.svg?raw";
-import f33 from "./dev.mini.tables/icon.svg?raw";
-import f34 from "./dev.mini.teamboard/icon.svg?raw";
-import f35 from "./dev.mini.terminal/icon.svg?raw";
-import f36 from "./dev.mini.testing/icon.svg?raw";
-import f37 from "./dev.mini.theme-dusk/icon.svg?raw";
-import f38 from "./dev.mini.trips/icon.svg?raw";
-import f39 from "./dev.mini.vault/icon.svg?raw";
-import f40 from "./dev.mini.voice/icon.svg?raw";
+import f19 from "./dev.mini.invoices/icon.svg?raw";
+import f20 from "./dev.mini.island/icon.svg?raw";
+import f21 from "./dev.mini.keepintouch/icon.svg?raw";
+import f22 from "./dev.mini.moldable/icon.svg?raw";
+import f23 from "./dev.mini.notes/icon.svg?raw";
+import f24 from "./dev.mini.people/icon.svg?raw";
+import f25 from "./dev.mini.platform/icon.svg?raw";
+import f26 from "./dev.mini.portal/icon.svg?raw";
+import f27 from "./dev.mini.reader/icon.svg?raw";
+import f28 from "./dev.mini.recipes/icon.svg?raw";
+import f29 from "./dev.mini.remote/icon.svg?raw";
+import f30 from "./dev.mini.schedule/icon.svg?raw";
+import f31 from "./dev.mini.sharedcosts/icon.svg?raw";
+import f32 from "./dev.mini.spending/icon.svg?raw";
+import f33 from "./dev.mini.sysmon/icon.svg?raw";
+import f34 from "./dev.mini.tables/icon.svg?raw";
+import f35 from "./dev.mini.teamboard/icon.svg?raw";
+import f36 from "./dev.mini.terminal/icon.svg?raw";
+import f37 from "./dev.mini.testing/icon.svg?raw";
+import f38 from "./dev.mini.theme-dusk/icon.svg?raw";
+import f39 from "./dev.mini.trips/icon.svg?raw";
+import f40 from "./dev.mini.vault/icon.svg?raw";
+import f41 from "./dev.mini.voice/icon.svg?raw";
+import f42 from "./dev.mini.watchread/icon.svg?raw";
+import f43 from "./dev.mini.workouts/icon.svg?raw";
 
 /** Each app's icon in this pack, as SVG text, by app id. */
 export const ICONS: Readonly<Record<string, string>> = {
@@ -64,26 +67,29 @@ export const ICONS: Readonly<Record<string, string>> = {
   "dev.mini.flashcards": f16,
   "dev.mini.focus": f17,
   "dev.mini.habits": f18,
-  "dev.mini.island": f19,
-  "dev.mini.keepintouch": f20,
-  "dev.mini.moldable": f21,
-  "dev.mini.notes": f22,
-  "dev.mini.people": f23,
-  "dev.mini.platform": f24,
-  "dev.mini.portal": f25,
-  "dev.mini.reader": f26,
-  "dev.mini.recipes": f27,
-  "dev.mini.remote": f28,
-  "dev.mini.schedule": f29,
-  "dev.mini.sharedcosts": f30,
-  "dev.mini.spending": f31,
-  "dev.mini.sysmon": f32,
-  "dev.mini.tables": f33,
-  "dev.mini.teamboard": f34,
-  "dev.mini.terminal": f35,
-  "dev.mini.testing": f36,
-  "dev.mini.theme-dusk": f37,
-  "dev.mini.trips": f38,
-  "dev.mini.vault": f39,
-  "dev.mini.voice": f40,
+  "dev.mini.invoices": f19,
+  "dev.mini.island": f20,
+  "dev.mini.keepintouch": f21,
+  "dev.mini.moldable": f22,
+  "dev.mini.notes": f23,
+  "dev.mini.people": f24,
+  "dev.mini.platform": f25,
+  "dev.mini.portal": f26,
+  "dev.mini.reader": f27,
+  "dev.mini.recipes": f28,
+  "dev.mini.remote": f29,
+  "dev.mini.schedule": f30,
+  "dev.mini.sharedcosts": f31,
+  "dev.mini.spending": f32,
+  "dev.mini.sysmon": f33,
+  "dev.mini.tables": f34,
+  "dev.mini.teamboard": f35,
+  "dev.mini.terminal": f36,
+  "dev.mini.testing": f37,
+  "dev.mini.theme-dusk": f38,
+  "dev.mini.trips": f39,
+  "dev.mini.vault": f40,
+  "dev.mini.voice": f41,
+  "dev.mini.watchread": f42,
+  "dev.mini.workouts": f43,
 };

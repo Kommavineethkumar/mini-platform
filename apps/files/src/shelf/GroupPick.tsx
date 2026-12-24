@@ -1,5 +1,6 @@
 // Which group a shared file goes into: one that is there, a new one, or none. In the share dialogs and in "Move to a group".
-import { Banner, Button, Dialog, Field, Select } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon, Select } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useFocusBack } from "../focus";
@@ -13,8 +14,10 @@ export interface Choice { to: string; name: string }
 export const NO_GROUP: Choice = { to: "", name: "" };
 /** A new group needs its name first. */
 export const unnamed = ({ to, name }: Choice): boolean => to === NEW && !cleanGroup(name);
+/** The group that was picked. Two of one name are shown as one, under either id. */
+const picked = ({ to }: Choice, groups: readonly Group[]): Group | undefined => groups.find((g) => g.ids.includes(to));
 /** What is on screen: a group that somebody took apart meanwhile is not offered any more, and "No group" stands there. */
-const seen = (choice: Choice, groups: readonly Group[]): string => choice.to === NEW || groups.some((g) => g.id === choice.to) ? choice.to : "";
+const seen = (choice: Choice, groups: readonly Group[]): string => choice.to === NEW ? NEW : picked(choice, groups)?.id ?? "";
 export const placeOf = (choice: Choice, groups: readonly Group[]): Place => { const to = seen(choice, groups); return to === NEW ? { name: choice.name } : to ? { group: to } : { none: true }; };
 
 function NameField({ label, name, groups, but, disabled, onName, onEnter }: { label: string; name: string; groups: readonly Group[]; /** The one that is renamed. */ but?: Group; disabled?: boolean; onName: (name: string) => void; onEnter: () => void }) {
@@ -24,9 +27,11 @@ function NameField({ label, name, groups, but, disabled, onName, onEnter }: { la
 }
 
 export function GroupPick({ label, groups, value, disabled, onChange, onEnter }: { label: string; groups: readonly Group[]; value: Choice; disabled?: boolean; onChange: (next: Choice) => void; onEnter: () => void }) {
-  const to = seen(value, groups);
+  const to = seen(value, groups), group = picked(value, groups), last = useRef(group?.name);
+  if (group) last.current = group.name;
   return <>
     <Select label={label} value={to} disabled={disabled} onChange={(next) => onChange({ ...value, to: next })} options={[{ value: "", label: "No group" }, ...groups.map((g) => ({ value: g.id, label: g.name })), { value: NEW, label: "New group…" }]} />
+    {value.to !== "" && to === "" && <p class="shelf-note" role="status"><Icon name="info" size={13} /><span>{last.current ? `“${last.current}”` : "That group"} is no longer there. Pick another group, or leave it at “No group”.</span></p>}
     {to === NEW && <NameField label="Name of the group" name={value.name} groups={groups} disabled={disabled} onName={(next) => onChange({ ...value, name: next })} onEnter={onEnter} />}
   </>;
 }
@@ -43,7 +48,8 @@ function Small({ title, sub, action, doing, ready, online, run, onClose, childre
     setBusy(true);
     setError("");
     try { await run(); if (alive.current) onClose(); }
-    catch (e) { if (alive.current) { setError(groupWords(e)); setBusy(false); } }
+    // Closed meanwhile, what went wrong still has to reach the person.
+    catch (e) { if (alive.current) { setError(groupWords(e)); setBusy(false); } else mini.ui.toastError(`${sub}: ${groupWords(e)}`); }
   };
   return <Dialog title={title} sub={sub} width={400} onClose={onClose}
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready || !online || busy} onClick={() => void go()}>{busy ? doing : action}</Button></>}>
