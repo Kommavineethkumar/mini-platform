@@ -7,6 +7,7 @@ import { capital, counted } from "./days";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
+import { KnowByLine, SetDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
 import { More, type MoreItem, Top, Words } from "./parts";
 import { CHOICES, LATE_MS } from "./round";
@@ -18,7 +19,7 @@ import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
 import { LeaveWay } from "./WaysView";
 
-type Open = { kind: "edit" | "move" | "way"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" } | null;
+type Open = { kind: "edit" | "move" | "way"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" } | null;
 /** From this many cards on, a deck has a search box. */
 const SEARCH_FROM = 8;
 
@@ -26,8 +27,8 @@ const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined
 const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onReview, onAll, onRound, onJoin, onAdd }: {
-  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void;
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onJoin, onAdd }: {
+  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
   const [error, setError] = useState("");
@@ -108,6 +109,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
           ...(mayStart ? [{ label: "Start a live round", icon: "play" as const, onSelect: () => run(() => onRound(deck)) }, ...(plan ? [] : [{ label: "Set a time for a live round", icon: "clock" as const, onSelect: () => setOpen({ kind: "plan" }) }])] : []),
+          ...(team?.mayWrite && cards.length && deck.team?.place === team.key && !team.dayFor(deck.team.id) ? [{ label: "Set a day to know it by", icon: "cal" as const, onSelect: () => setOpen({ kind: "by" }) }] : []),
           ...sharing,
           { label: "Delete deck", icon: "trash", danger: true, onSelect: removeDeck },
         ]} />
@@ -128,6 +130,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
               : deck.newWaiting > 0 ? <Button size="lg" onClick={more}>{`Learn ${Math.min(MORE_NEW, deck.newWaiting)} more now`}</Button>
               : inUse && <Button size="lg" onClick={onAll}>Go through all cards</Button>}
           </section>
+          {team && deck.team?.place === team.key && <KnowByLine deck={deck} team={team} limit={limit} tell={tell} refresh={refresh} onChange={() => setOpen({ kind: "by" })} />}
           {news && <NewsLine news={news} all={cards.length} only={only} onOnly={setOnlyNews} />}
           <div class="list-head" ref={search}>
             <h2><Counted text={query.trim() ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : counted(cards.length, "card")} /></h2>
@@ -175,6 +178,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
         await refresh();
       }} />}
       {open?.kind === "plan" && team && deck.team && <PlanRound team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
+      {open?.kind === "by" && team && deck.team && <SetDay team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
       {open?.kind === "share" && team && <ShareDeck deck={deck} place={team.place} onClose={() => setOpen(null)} onShare={async () => {
         await team.share(deck);
         setOpen(null);

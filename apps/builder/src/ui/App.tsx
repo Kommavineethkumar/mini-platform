@@ -367,6 +367,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A teammate's app that is looked at (ui/TeamAppView.tsx), and the project whose "With the team" dialog is open.
   const [teamKey, setTeamKey] = useState<string | null>(null);
   const [teamDialog, setTeamDialog] = useState<string | null>(null);
+  // An app of the person's own that they look at as the team has it, for the comments on it.
+  const [teamLook, setTeamLook] = useState<string | null>(null);
+  useEffect(() => { if (teamKey === null) setTeamLook(null); }, [teamKey]);
   const [duplicated, setDuplicated] = useState<{ id: string; name: string } | null>(null);
   const [changesAt, setChangesAt] = useState<number | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -1441,7 +1444,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setTeamDialog(mine.id);
     return true;
   };
-  const teamUi = useTeamApps(host, working && draft.app ? draft.projectId : undefined, teamKey, setTeamKey, openTeamOwn);
+  const teamUi = useTeamApps(host, working && draft.app ? draft.projectId : undefined, teamKey, setTeamKey, openTeamOwn, teamLook);
   const { team } = teamUi;
   teamNow.current = team;
   const origin = team && !draft.visual ? suggestTo(draft, team.list()) : undefined;
@@ -1977,7 +1980,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}`}>
         {teamViewMod && team
-          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && originBase.app === teamKey ? { copy: originBase } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)} />
+          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && originBase.app === teamKey ? { copy: originBase } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)}
+              {...(!atStart && working && teamUi.card?.key === teamKey ? { onChange: (c: TeamComment) => { setTeamKey(null); setSide("chat"); fillBox(changeAsk([c])); } } : {})} />
           : <Loading what="Getting your team's apps…" />}
       </div>
     );
@@ -2227,7 +2231,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} waiting={draft.projectId ? team.waitingFor(draft.projectId) : []} {...(teamUi.card ? { shown: teamUi.card } : {})}
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card.number) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) } } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
-            onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
+            onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={() => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}

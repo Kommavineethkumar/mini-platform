@@ -298,6 +298,38 @@ describe("showing an app to the team", () => {
     expect(dialog()?.textContent).toContain("done in version 3");
     ben.close();
   });
+  it("marks the comments on the app, and takes the maker from a mark to the change", async () => {
+    const { team, asha } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    const ben = await openTeamApps(team.person("ub", "Ben")) as TeamApps, app = ben.list()[0];
+    await act(async () => { await ben.say(app, "I like it"); });
+    await until("the comment", () => dialog()?.textContent?.includes("I like it"));
+    expect(asha.button("See it on the app", document)).toBeUndefined();
+    await act(async () => { await ben.say(app, "Bigger title", { label: "Heading: Two", path: "body > h1" }); });
+    await until("the way to them", () => asha.button("See them on the app", document));
+    await press(asha.button("See them on the app", document));
+    await until("the app", () => asha.root.querySelector(".bd-team-frame iframe"));
+    const frame = asha.root.querySelector(".bd-team-frame iframe") as HTMLIFrameElement;
+    const sent = vi.spyOn(frame.contentWindow as Window, "postMessage"), spots = () => sent.mock.calls.map(([m]) => m as unknown as { type: string; paths?: string[] }).filter((m) => m.type === "spots").at(-1)?.paths;
+    await act(async () => { frame.dispatchEvent(new Event("load")); });
+    expect(spots()).toEqual(["body > h1"]);
+    expect(asha.root.querySelector(".bd-say-part")?.textContent).toBe("1Heading: Two");
+    const channel = /"channel":"([^"]+)"/.exec(frame.getAttribute("srcdoc") ?? "")?.[1];
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { miniPreview: 1, channel, payload: JSON.stringify({ type: "spot", n: 1 }) }, source: frame.contentWindow, origin: "null" })); });
+    const lit = asha.root.querySelector(".bd-say[data-lit]");
+    expect(lit?.textContent).toContain("Bigger title");
+    const toggle = () => asha.root.querySelector<HTMLElement>('[aria-label="Mark the comments on the app"]');
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    await press(toggle());
+    expect(spots()).toEqual([]);
+    // From there the maker asks for the change in their own app.
+    await press([...(lit?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Change this"));
+    const box = () => asha.root.querySelector<HTMLTextAreaElement>(".bd-work textarea, textarea");
+    await until("the words in the box", () => box()?.value === "On “Heading: Two”: Bigger title");
+    expect(asha.root.querySelector(".bd-team")).toBeNull();
+    ben.close();
+  });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
     await press(asha.button("Show it", document));
