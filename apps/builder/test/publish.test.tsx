@@ -69,7 +69,8 @@ async function until(check: () => boolean, what: string) {
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")];
 const press = (label: string) => act(async () => { buttons().find((b) => b.textContent?.trim() === label)?.click(); });
 const publishButton = () => buttons(root.querySelector(".bd-work-head") ?? root).find((b) => b.textContent?.trim() === "Publish");
-const addRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Add to my Mini"));
+const panel = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Publish"]');
+const addRow = () => buttons(panel() ?? root).find((b) => /^(Add to|Update in) my Mini$/.test(b.textContent?.trim() ?? ""));
 const page$ = () => document.body.textContent ?? "";
 
 async function mount(over: Partial<Host> = {}, initial?: Draft) {
@@ -114,7 +115,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     const app = await commit(undefined, { html: weather, header: { ...header, name: "Weather", uses }, ask: "Weather", status: "done", reply: "@@SAY done", at: 1 });
     await mount({}, { ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Weather", version: "1.0.0", surfaces: ["main"] });
     await act(async () => { publishButton()?.click(); });
-    expect(addRow()?.textContent).toContain("It will be able to send and receive data with api.open-meteo.com. Mini asks you before it is added.");
+    expect(panel()?.textContent).toContain("It will be able to send and receive data with api.open-meteo.com. Mini asks you before it is added.");
     await act(async () => { addRow()?.click(); });
     await until(() => sent.length === 1, "the package");
     expect((sent[0]?.manifest as { capabilities?: unknown } | undefined)?.capabilities).toEqual([{ id: "net.fetch", hosts: ["api.open-meteo.com"], publicOnly: true, reason: "Get the forecast." }]);
@@ -123,7 +124,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
   it("an app that only keeps its own data gets the plain note", async () => {
     await mount();
     await act(async () => { publishButton()?.click(); });
-    expect(addRow()?.textContent).toContain("Install it here so it opens like any other app.");
+    expect(panel()?.textContent).toContain("Install it here so it opens like any other app.");
   });
 
   it("the version goes 1.0.0 → 1.0.1 and the app id is stable across 2 publishes", async () => {

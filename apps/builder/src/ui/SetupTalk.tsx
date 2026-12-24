@@ -93,7 +93,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
   const plan = talk.plan;
   const asks = permissions(talk).map((id) => review({ id }).title);
   return (
-    <section class="st" aria-label="Set up by talking" onKeyDown={(e) => { if (e.key === "Escape" && !editing) close(); }}>
+    <section class="st-talk" aria-label="Set up by talking" onKeyDown={(e) => { if (e.key === "Escape" && !editing) close(); }}>
       <div class="st-chat">
         <div class="ph">
           <h2 class="cap-t">Set up a new app</h2>
