@@ -451,7 +451,7 @@ describe("milestones", () => {
       });
       expect(title.value).toBe("設計レビュー");
     }
-    await click(button("Close", must(title.parentElement)));
+    await click(button("Close", must(title.closest(".quick"))));
     await click(target);
     expect(draftInput("To do")).toBeNull();
     expect(must(draftInput("Doing")).value).toBe("");
@@ -467,7 +467,7 @@ describe("milestones", () => {
     await mount();
     await click(byLabel("Add a task to To do", host));
     const input = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
-    const add = must(button("Add task", must(input.parentElement)));
+    const add = must(button("Add task", must(input.closest(".quick"))));
     await type(input, "設");
     await act(() => {
       input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles:true }));
@@ -518,8 +518,8 @@ describe("milestones", () => {
     expect(input.isConnected).toBe(true);
     expect(attempts).toBe(0);
 
-    const add = button("Add task", must(input.parentElement));
-    const done = button("Close", must(input.parentElement));
+    const add = button("Add task", must(input.closest(".quick")));
+    const done = button("Close", must(input.closest(".quick")));
     await act(() => { press({ key: "Enter" }); add.click(); done.click(); });
     expect(attempts).toBe(1);
     expect(done.disabled).toBe(true);

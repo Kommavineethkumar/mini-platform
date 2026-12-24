@@ -3,12 +3,15 @@ import { mini } from "@mini/sdk";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { bare, dayString, dueInfo, explain, isBotTask } from "./core";
-import type { Ctx, MyTask } from "./core";
+import type { BoardData, Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
+import { LineInput } from "./LineInput";
+import { itemOf, lineContext, sentFields, useLine } from "./useLine";
+import { namesById } from "./boardPeople";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
@@ -19,16 +22,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quickAddUser, setQuickAddUser] = useState("");
-  const [text, setText] = useState("");
+  const today = dayString(new Date());
+  // What the line can name is this board's, the one a task added here goes to.
+  const [home, setHome] = useState<BoardData | null>(null);
+  const homeDefs = home?.board?.fields ?? [], homePeople = home?.people ?? [];
+  const adds = useMemo(() => lineContext({ tasks: home?.tasks ?? [], defs: homeDefs, people: homePeople, meId: quickAddUser, today }), [home, quickAddUser, today]);
+  const line = useLine(adds);
+  const addBox = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
-  const composingInput = useRef<HTMLInputElement>();
-  const finishComposition = (input: HTMLInputElement, commit: boolean) => {
-    if (composingInput.current !== input) return;
-    composingInput.current = undefined;
-    // The finished value can arrive on compositionend before a separate input event.
-    if (commit) setText(input.value);
-  };
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
   const [checkingScope, setCheckingScope] = useState<typeof scope>();
@@ -65,7 +67,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const ticket = ++scope.accessTicket;
     try {
       const [user, board] = await Promise.all([whoAmI(ctx.account ?? ""), api.board({ assignee: "me" })]);
-      if (scope.active && ticket === scope.accessTicket) setQuickAddUser(board.can.write ? user.id : "");
+      if (scope.active && ticket === scope.accessTicket) { setHome(board); setQuickAddUser(board.can.write ? user.id : ""); }
     } catch {
       if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
     }
@@ -90,7 +92,6 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return mini.activeInterval(() => void load(), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
   }, [load, live]);
 
-  const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
   const groups = useMemo(() => {
@@ -112,15 +113,16 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
-  const add = async (draft: string) => {
-    const title = draft.trim();
-    const assignee = userAddress(quickAddUser);
+  const add = async () => {
+    const { text: draft, read } = line.now(), item = itemOf(read, {}, adds);
+    const title = item.title.trim(), fields = sentFields(homeDefs, item.fields);
+    const assignee = userAddress(item.person ?? quickAddUser);
     if (!scope.active || !title || submission.current || !assignee) return;
     const previousIds = new Set((scope.confirmed ?? tasks ?? []).map(task => task.id));
     submission.current = true;
     setAdding(true);
     try {
-      const created = await api.createTask({ title, assignee });
+      const created = await api.createTask({ title, assignee, ...(item.due ? { due: item.due } : {}), ...(item.labels ? { labels: item.labels } : {}), ...(fields ? { fields } : {}) });
       if (!scope.active) return;
       const expectedTitle = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
       if (typeof created?.id !== "string" || !created.id.trim() || previousIds.has(created.id) ||
@@ -128,8 +130,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
           created.projectId !== (bare(ctx.project) || null)) {
         throw new Error("Team Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
       }
-      setText(current => current === draft ? "" : current);
-      mini.ui.toast("Task added.");
+      if (line.now().text === draft) line.clear();
+      // One for somebody else is not in this list, so it says where it went.
+      const other = item.person && item.person !== quickAddUser ? namesById(homePeople, quickAddUser).get(item.person) : undefined;
+      mini.ui.toast(other ? `Task added for ${other}.` : "Task added.");
       void load();
     } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
     finally { submission.current = false; setAdding(false); }
@@ -194,15 +198,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       </div>
       {quickAddUser && (
         <div class="panel-add">
-          <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
-            onInput={(e) => setText((e.target as HTMLInputElement).value)}
-            onCompositionStart={e => { composingInput.current = e.currentTarget; }}
-            onCompositionEnd={e => finishComposition(e.currentTarget, true)} onBlur={e => finishComposition(e.currentTarget, false)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || composingInput.current === e.currentTarget || e.isComposing || e.keyCode === 229 || e.repeat) return;
-              e.preventDefault();
-              void add(e.currentTarget.value);
-            }} />
+          <LineInput line={line} input={addBox} label="Add a task for yourself" placeholder="Add a task for yourself" busy={adding}
+            onBlur={() => line.setComposing(false)} onEnter={() => void add()} />
         </div>
       )}
       <div ref={listRef} class="panel-scroll">

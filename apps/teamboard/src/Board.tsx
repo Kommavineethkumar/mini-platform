@@ -16,7 +16,12 @@ import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collabora
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
-import { CardField, FieldControl } from "./fields";
+import { CardField } from "./fields";
+import { QuickAdd, QuickCatch, parseQuickDraft, quickDraftKey } from "./QuickAdd";
+import type { QuickDraft, ReadQuickAddDraft } from "./QuickAdd";
+import { lineContext, sentFields } from "./useLine";
+import type { QuickItem } from "./useLine";
+import type { LineContext } from "./quickLine";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
 import { openTasks, shownTask, type OpenTasks, type RowKind } from "./openTasks";
 import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
@@ -172,7 +177,6 @@ const SEARCH_DEBOUNCE_MS = 120;
 const NO_TASKS: Task[] = [];
 /** Turned down here, before anything was sent. */
 const notReady = (why: string): Error => Object.assign(new Error(why), { code: "not_ready" });
-type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
 const VIEW_ROW = ["view"];
@@ -581,8 +585,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (draft !== "composing") draft.input?.focus({ preventScroll: true });
       return;
     }
-    setAdding(column);
+    // The timeline has no column to add in: the small box over it does.
+    if (currentViewPrefs.current.view === "timeline") setCatching(true);
+    else setAdding(column);
   };
+  // Add a task from anywhere (Q). An unfinished line waits here, and on this device, for the next time.
+  const [catching, setCatching] = useState(false);
+  const caught = useRef<QuickDraft | null>(null);
+  const catchKey = quickDraftKey(bare(ctx.project));
+  useEffect(() => {
+    let off = false;
+    caught.current = null; setCatching(false);
+    prefs.get(catchKey).then((raw) => { if (!off) caught.current ??= parseQuickDraft(raw); }, () => { /* then only this window remembers it */ });
+    return () => { off = true; };
+  }, [prefs, catchKey]);
+  const closeCatch = () => { setCatching(false); void prefs.set(catchKey, caught.current).catch(() => {}); };
   const switchView = (v: ViewMode) => {
     viewSwitches.current++;
     const next = { ...currentViewPrefs.current, view: v };
@@ -761,7 +778,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const meId = me?.id ?? "";
   const openBy = useOpenTasksBy(presenceRoom, meId);
   const can = data?.can ?? { write: false, delete: false, columns: false };
-  const tasks = data?.tasks ?? [];
+  const tasks = data?.tasks ?? NO_TASKS;
   const people = data?.people ?? [];
   const defs = data?.board.fields ?? [];
   const shownDefs = visibleFields(defs);
@@ -776,6 +793,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const columns = data?.board.columns ?? [];
   useDayTurn(labs.due || labs.plan); // Labs
   const today = dayString(new Date());
+  const adds = useMemo(() => lineContext({ tasks, defs, people, meId, today }), [tasks, data?.board, data?.people, meId, today]);
   const doneColumn = boardDoneColumn(data?.board);
   const reviewWorkflow = data?.board.reviewWorkflow;
   const firstAddColumn = columns.find((c) => c.id !== reviewWorkflow?.doneColumn)?.id ?? "todo";
@@ -819,6 +837,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const due = useDueAhead({ on: labs.due, tasks: passing, today, doneColumn }); // Labs: one day of what passes the filters
   const shown = due.shown;
   // A share preview should match the typed query, even while the visible board is waiting for search to settle.
+  /** Whether what is shown now shows this task too. */
+  const passes = (t: Task) => applyDue(pick(applyMilestone(searchTasks(applyFieldFilter(applyKind(applyFilter([t], filter, meId), kind), ffDef, fieldFilter?.value ?? "", people), effectiveQuery), effMs)), due.only, today, doneColumn).length > 0;
   const typed = shareOpen && query !== effectiveQuery ? applyMilestone(searchTasks(fieldMatched, query), effMs) : null;
   const snapshotTasks = typed ? applyDue(pick(typed), due.only, today, doneColumn) : shown;
   const totalByColumn = useMemo(() => groupByColumn(columns, tasks), [columns, tasks]);
@@ -1130,22 +1150,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
 
   // ---- adding
-  const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
-    const t = title.trim();
+  const quickAdd = async (column: string, item: QuickItem): Promise<boolean> => {
+    const t = item.title.trim();
     if (!data || !t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
-    const fields = fieldsPatch(shownDefs, {}, values);
+    const fields = sentFields(shownDefs, item.fields) ?? {};
     // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
     if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
     // …and while one day of Due dates ahead (Labs) is shown alone, it is due that day
-    const day = due.only && due.only !== "past" ? due.only : undefined;
+    const day = item.due ?? (due.only && due.only !== "past" ? due.only : undefined);
+    const person = item.person ?? (filter === "me" ? meId : "");
     quickAddFlight.current = true;
     try {
       const result = await write(async () => ({
-        task: await api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined,
-          fields: Object.keys(fields).length ? fields : undefined, milestoneId, ...(day ? { due: day } : {}) }),
+        task: await api.createTask({ title: t, column, assignee: person ? userAddress(person) ?? undefined : undefined,
+          fields: Object.keys(fields).length ? fields : undefined, milestoneId, ...(day ? { due: day } : {}), ...(item.labels ? { labels: item.labels } : {}) }),
       }));
       if (!result || liveBoardApi.current !== api) return false;
       const made = result.task;
@@ -1162,6 +1183,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       say(`${made.title} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`);
+      if (filtering && !passes(made)) mini.ui.toast("Added. The filters that are on hide it.");
       return true;
     } finally { quickAddFlight.current = false; }
   };
@@ -1590,11 +1612,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: catching || !!several.menu || !!openId || !!arrival || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
     else if (intent === "create") startAdding(firstAddColumn);
+    else if (intent === "quick") setCatching(true);
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "filters") setFiltersOpen((o) => !o);
     else if (intent === "undo") { if (undo) undoLast(); else void several.undo(); }
@@ -1868,7 +1891,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
+          addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} context={adds} onSubmit={(item) => quickAdd(adding, item)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {view === "timeline" && (
@@ -1894,7 +1917,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
-              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
+              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} adds={adds} onQuickAdd={(item) => quickAdd(c.id, item)}
               onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
           </OpenBy.Provider>
@@ -1926,6 +1949,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
             mini.ui.toast(words);
             say(words);
           }} onClose={() => labs.show(null)} />
+      )}
+      {data && can.write && catching && (
+        <QuickCatch columns={columns.filter((c) => c.id !== reviewWorkflow?.doneColumn)} column={firstAddColumn} draft={caught.current} onKeep={(d) => { caught.current = d; }}
+          defs={requiredDefs} people={people} agents={allAgents} meId={meId} context={adds} onSubmit={quickAdd} onClose={closeCatch} />
       )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
@@ -2167,7 +2194,7 @@ function ColumnView(p: {
   several: Several;
   /** Room in a column (Labs): whether this one can have a number, and the number. */
   roomOffered: boolean; room: number | null; roomOpen: boolean; onRoom: (opener: HTMLElement) => void;
-  canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
+  canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; /** What this board gives a new task's line to read by. */ adds: LineContext; onQuickAdd: (item: QuickItem) => Promise<boolean>;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const items: preact.ComponentChildren[] = [];
@@ -2215,115 +2242,13 @@ function ColumnView(p: {
           <ul class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</ul>
         )}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && !p.nothingMatches && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
-        {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
+        {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} context={p.adds} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
       {/* One way to add, where the next card would land: at the foot of the column. It stays in sight when a long column scrolls. */}
       {p.canWrite && p.allowAdd && !p.adding && <button type="button" class="col-add" data-flip-key={`foot:${p.column.id}`} aria-label={`Add a task to ${p.column.name}`} onClick={p.onAdd}>
         <Icon name="plus" size={12} /> Add task
       </button>}
     </section>
-  );
-}
-
-function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draftProbe }: {
-  column: string; defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; onSubmit: (title: string, values: FieldValues) => Promise<boolean>; onClose: () => void;
-  draftProbe: { current: ReadQuickAddDraft | undefined };
-}) {
-  const [text, setText] = useState("");
-  const [values, setValues] = useState<FieldValues>({});
-  const currentTitle = useRef("");
-  const currentValues = useRef<FieldValues>({});
-  const [sending, setSending] = useState(false);
-  const submitting = useRef(false);
-  const composingTitle = useRef(false);
-  const [titleComposing, setTitleComposing] = useState(false);
-  const draftVersion = useRef(Symbol());
-  const updateTitle = (title: string) => {
-    if (title !== currentTitle.current) draftVersion.current = Symbol();
-    currentTitle.current = title;
-    setText(title);
-  };
-  const ref = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    const read: ReadQuickAddDraft = () => {
-      if (composingTitle.current) return "composing";
-      if (currentTitle.current || Object.values(currentValues.current).some(value => !isEmptyValue(value))) {
-        return { version: draftVersion.current, input: ref.current };
-      }
-    };
-    draftProbe.current = read;
-    return () => { if (draftProbe.current === read) draftProbe.current = undefined; };
-  }, [draftProbe]);
-  // The whole form comes into view, its buttons too, not just the line you type on.
-  const box = useRef<HTMLDivElement>(null);
-  const reveal = () => box.current?.scrollIntoView?.({ block: "nearest" });
-  useEffect(() => { ref.current?.focus({ preventScroll: true }); reveal(); }, []);
-  const missing = missingRequired(defs, values);
-  const ready = !!text.trim() && missing.length === 0;
-  const submit = async () => {
-    const title = currentTitle.current;
-    const fields = currentValues.current;
-    if (submitting.current || composingTitle.current || !title.trim() || missingRequired(defs, fields).length) return;
-    submitting.current = true;
-    setSending(true);
-    try {
-      if (await onSubmit(title, fields)) {
-        currentTitle.current = ""; currentValues.current = {};
-        setText(""); setValues({});
-        const input = ref.current;
-        const focus = document.activeElement;
-        if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
-        // the new card pushed the form down: bring it back for the next one
-        requestAnimationFrame(reveal);
-      }
-    } finally {
-      submitting.current = false;
-      setSending(false);
-    }
-  };
-  const close = () => {
-    if (submitting.current) return;
-    const col = box.current?.closest(".col");
-    const inside = box.current?.contains(document.activeElement);
-    onClose();
-    // the keyboard goes back to where the next one starts, not to the top of the page
-    if (col && inside) requestAnimationFrame(() => {
-      if (document.activeElement === document.body) col.querySelector<HTMLElement>(".col-add")?.focus({ preventScroll: true });
-    });
-  };
-  return (
-    <div ref={box} class="quick mini-settle-sm" data-flip-key={`foot:${column}`}>
-      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
-        onInput={(e) => { if (!submitting.current) updateTitle(e.currentTarget.value); }}
-        onCompositionStart={() => { composingTitle.current = true; setTitleComposing(true); }}
-        onCompositionEnd={(e) => {
-          composingTitle.current = false; setTitleComposing(false);
-          if (!submitting.current) updateTitle(e.currentTarget.value);
-        }}
-        onKeyDown={(e) => {
-          if (composingTitle.current || e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
-          else if (e.key === "Escape") { e.stopPropagation(); close(); }
-        }} />
-      {defs.map((d) => {
-        const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
-        return (
-          <div class="quick-f" key={d.id}>
-            <label id={`${id}-l`} for={id} class="lbl">{d.name} <span class="req" aria-label="required">*</span></label>
-            <FieldControl def={d} value={values[d.id]} onChange={(v) => {
-              if (submitting.current) return;
-              draftVersion.current = Symbol();
-              currentValues.current = { ...currentValues.current, [d.id]: v };
-              setValues(currentValues.current);
-            }} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
-          </div>
-        );
-      })}
-      <div class="quick-actions">
-        <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending || titleComposing} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
-        <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Close</Button>
-      </div>
-    </div>
   );
 }
 

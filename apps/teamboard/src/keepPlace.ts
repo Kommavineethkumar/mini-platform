@@ -24,6 +24,8 @@ export function useKeepPlace(root: RefObject<HTMLElement>): void {
     const on = (e: FocusEvent) => {
       const t = e.target, box = root.current;
       if (!(t instanceof Element) || !box?.contains(t)) return;
+      // The small add box (Q) gives the keyboard back itself: to nothing, when nothing had it, so Q opens it again.
+      if (t.closest(".qc-box")) return;
       // The bar of picked tasks and its menus look after the keyboard themselves.
       if (t.closest(".sel-bar")) { last.current = null; return; }
       const lost = last.current;
