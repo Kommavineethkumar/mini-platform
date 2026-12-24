@@ -92,6 +92,18 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
 
+### Discussions
+
+What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussions.ts`, `itemThread.ts`, `frame/ItemDiscussion.tsx`). No app takes part.
+
+- **Where they live.** One open channel per item, in the item's workspace or project, titled `comments:<app id>:<key>`. A title that would pass the Portal's 200 characters, or a key that itself starts with `~`, becomes `comments:<app id>:~<hash of the key>`. `sdk/types/itemDiscussion.ts` is the one place that writes and reads these titles, and gives the words people see instead of them ("Discussion in Canvas").
+- **Looking makes nothing.** The channel is made by the first message. Someone who may not write reads a discussion once a mention brings them in.
+- **The index.** Room `items` under app id `core`, one entry per discussed item: `{ v: 1, app, view?, key, title, conversation, count, lastSeq, lastAt, lastBy, lastByName, resolved?: { by, byName, at }, with?: { to, toName, by, byName, at } }`. Whoever sends a message updates it (`ifSeq`; a conflict puts the change on top of the newer entry). It gives the counts, the list and `shared.info` without reading any conversation.
+- **The index is a hint.** Any teammate's Mini can write it, so every field is checked, an entry counts only under its own item's id (a hash of app and key), and the channel is always found by its title, never by the `conversation` an entry names. Opening a discussion corrects an entry that disagrees with the Portal.
+- **Unread** is what came after the person's own mark: kept on this computer, sent to the Portal, and learned from it once per workspace.
+- **Handing over** is a message in the discussion (`subject: "handover"`) that mentions the person, so the Portal's own notification tells them, and `with` in the index, so everyone sees "With Priya, from Sara". Done clears it and posts nothing. A resolved item opens again when it is handed over.
+- **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
