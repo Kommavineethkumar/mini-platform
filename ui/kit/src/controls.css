@@ -103,6 +103,9 @@ textarea.inp::-webkit-resizer {
 .mini-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .mini-fieldset > legend { float: left; width: 100%; padding: 0; }
 .mini-fieldset > .mini-fieldset-in { clear: both; }
+/* The same double count for any other group with a legend in view, laid out as a column or a grid: a window opened that much too tall and shrank
+   at the first press. No taller than its own content is always right for a group, and it takes the extra out of the sum. */
+:where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))) { max-height: max-content; }
 
 /* ---------------------------------------------------------------- NumberField */
 .mini-num { position: relative; }
