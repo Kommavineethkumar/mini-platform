@@ -1067,6 +1067,8 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       // is also false when the person moved to another chat meanwhile.
       if ((await chatThere(c, conv)) === false) return { opened: false };
       await c.open(conv);
+      // The chat that is open behind Tasks, Shared chats or another page: the row asked for the chat, so the page goes.
+      if (c.state.conv?.id === conv) c.leavePage?.();
       return { opened: true };
     }),
     mini.sidebar.on("action", async (args) => {
