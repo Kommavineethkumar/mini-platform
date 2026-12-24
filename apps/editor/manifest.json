@@ -1100,6 +1100,10 @@
     {
       "id": "editor.front",
       "version": "1.0.0"
+    },
+    {
+      "id": "editor.camein",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

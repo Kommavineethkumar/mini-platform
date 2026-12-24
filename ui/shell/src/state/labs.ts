@@ -191,6 +191,7 @@ export type LabId =
   | "cmdlist"
   | "openerrors"
   | "afterfail"
+  | "afterpull"
   | "stickycmd"
   | "localsite"
   | "outputfilter"
@@ -4072,6 +4073,13 @@ export const LABS: readonly Lab[] = [
     sentence: "One line at the foot of the terminal has the buttons. Run the command again and it says how many errors are left, or that it passes now. Nothing runs or is sent until you press it, and it is kept in memory only.",
     where: "Terminal, the foot of the pane after a command fails",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsAfterFail" },
+  },
+  {
+    id: "afterpull",
+    name: "What came in after a pull",
+    sentence: "After a git pull, a merge or a change of branch, one line at the foot of the terminal says how many files came in and shows them in the Editor. Its buttons put the next step at the prompt, such as installing packages. Nothing runs until you press Enter.",
+    where: "Terminal, the foot of the pane after git pull, git merge or git switch",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsAfterPull" },
   },
   {
     id: "stickycmd",

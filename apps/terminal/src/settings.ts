@@ -42,6 +42,8 @@ export interface TermSettings {
   labsOpenErrors: boolean;
   /** Labs: What to do after a command fails. A line at the foot of the pane: the errors it named, Ask the Agent, Run again. */
   labsAfterFail: boolean;
+  /** Labs: What came in after a pull. The same line after a pull, a merge or a change of branch: what came in, and what is left to do. */
+  labsAfterPull: boolean;
   /** Labs: Open what just started. A running command that prints a web address on this computer gets a button that opens it. */
   labsLocalSite: boolean;
   /** Labs: Only the lines that match. A command's output is read through a filter, without running it again. */
@@ -105,6 +107,7 @@ export const DEFAULTS: TermSettings = {
   labsStickyCommand: false,
   labsOpenErrors: false,
   labsAfterFail: false,
+  labsAfterPull: false,
   labsLocalSite: false,
   labsOutputFilter: false,
   labsCoverSecrets: false,
@@ -217,6 +220,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsCoverSecrets: typeof r.labsCoverSecrets === "boolean" ? r.labsCoverSecrets : DEFAULTS.labsCoverSecrets,
     labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
     labsAfterFail: typeof r.labsAfterFail === "boolean" ? r.labsAfterFail : DEFAULTS.labsAfterFail,
+    labsAfterPull: typeof r.labsAfterPull === "boolean" ? r.labsAfterPull : DEFAULTS.labsAfterPull,
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
     labsNoteSteps: typeof r.labsNoteSteps === "boolean" ? r.labsNoteSteps : DEFAULTS.labsNoteSteps,

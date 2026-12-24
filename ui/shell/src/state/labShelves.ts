@@ -89,7 +89,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   ],
   [TERMINAL_APP]: [
     ["Typing commands", ["copilot", "termsay", "termdrop", "scripts", "runtime"]],
-    ["When a command ends", ["afterfail", "openerrors", "repeatrun", "termcard"]],
+    ["When a command ends", ["afterfail", "afterpull", "openerrors", "repeatrun", "termcard"]],
     ["Finding your place", ["cmdlist", "stickycmd", "outputfilter", "coversecrets"]],
     ["Projects and notes", ["localsite", "termsetups", "sessionnote", "notesteps"]],
   ],
