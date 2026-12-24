@@ -8,7 +8,7 @@ import { mini, onViewParams, ready, viewInstance } from "./mini";
 import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
-import { boot, refreshTabs, tabs } from "./state";
+import { boot, refreshTabs, settings, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
 import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
@@ -110,7 +110,7 @@ async function start() {
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
       if (note) { quietToast(note); return; }
     }
-    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: linkNotice.say }).catch((e) => { quietToast((e as Error).message); throw e; });
+    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: linkNotice.say, sameTab: settings.peek().labsSameTab }).catch((e) => { quietToast((e as Error).message); throw e; });
     // Living seams: once the tab is shown, a hand-back that names a passage (seamPassage.ts) finds it in the page. Not waited
     // on, so the hand-off is answered as soon as the tab is up; not again for a hand-off a pop-out passes on.
     if (passageParams(params) && !h.redelivered && !h.resume) {
@@ -140,7 +140,7 @@ async function start() {
     ]);
     registerAgentActions();
     registerPageChecks();
-    render(<Main />, root);
+    render(<Main say={linkNotice.say} />, root);
     watchSeams();
     placeSeams();
     watchReaderSelection(mini, laterPageOf);

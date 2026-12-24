@@ -416,6 +416,11 @@ describe("a card without an answer", () => {
     await write("Back", "four"); await inDialog("Add card"); await heard(); expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Added for everyone in Studio."); expect(text()).not.toContain("the answer to a card"); expect(cards()).toHaveLength(5);
     await press("Undo"); await heard(); expect(cards()).toHaveLength(4); expect(text()).toContain("Asha asks for the answer to a card."); expect(team.entries(WAYS).map((e) => e.value)).toEqual([{ front: "cuatro", from: "asha", who: "Asha" }]);
   });
+  it("takes one answer when two people give theirs in the same moment", async () => {
+    await start(); await change(() => asks("open00", "cuatro")); await press("Answer it"); await write("Back", "four"); const before = cards();
+    team.state.first = () => team.drop(WAYS, "n:open00");
+    await inDialog("Add card"); await heard(); expect(dialog()).toContain("Somebody answered this one already."); expect(cards()).toEqual(before);
+  });
   it("is nobody's to answer who may only look, and a deck of one's own has none of it", async () => {
     team.state.scope = team.team({ role: "viewer" }); asks("open00", "cuatro"); await start(); expect(text()).toContain("Asha asks for the answer to a card."); expect(has("Answer it")).toBe(false);
     await wait(); expect(open_()).toBeUndefined(); await press("Add cards"); await write("Front", "x"); expect(has("Ask Studio for the answer")).toBe(false); await write("Front", ""); await press("Go back");
