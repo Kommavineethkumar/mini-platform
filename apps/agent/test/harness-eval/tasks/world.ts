@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
+import { receiptReview } from "../../../src/core/receipt-apps";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import cookbook from "../../../../cookbook/src/worker";
@@ -305,6 +306,15 @@ export class World extends FakePlatform {
         for (const e of entries) by.set(e.category, (by.get(e.category) ?? 0) + e.amount);
         return { month, total: entries.reduce((s, e) => s + e.amount, 0), count: entries.length, byCategory: [...by].map(([name, total]) => ({ name, total })), entries };
       }
+      case "spending.setup.v1":
+        return { currency: { code: "INR" }, categories: ["Groceries", "Transport", "Food", "Home"].map((name) => ({ name, hidden: false })) };
+      case "belongings.search.v1":
+        return { currency: "INR", things: [] };
+      case "bills.list.v1":
+        return { currency: { code: "INR" }, bills: this.bills.map((b) => ({ ...b, group: b.paid ? "later" : "soon" })) };
+      case "agent.receipt.review.v1":
+        // The action's own code, reading the apps above as the worker does: through the app, not as a call of the run's.
+        return receiptReview(input, { read: async <T,>(a: string, i: unknown) => (await this.app(a, i as Obj)) as T, kv: this.store, today: TODAY, newId: () => this.id("receipt") });
       // As Spending answers (apps/spending/src/overview.ts): the sum is worked out there, never by the model.
       case "spending.overview.v1": {
         const month = TODAY.slice(0, 7), limit = 60_000, inSpending = this.spending.filter((e) => e.date.startsWith(month)).reduce((s, e) => s + e.amount, 0);
