@@ -11,6 +11,7 @@ import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summari
 export type CanvasActions = {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
+  "canvas.meeting.ready.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
   "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
   "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
   "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
@@ -83,6 +84,8 @@ export default defineWorker<CanvasActions>({
     if (!board) throw Object.assign(new Error("session must be a chat's id"), { code: "invalid_input" });
     return { forgotten: await forgetChatBoard(ctx, board) };
   },
+  /** Whether a press on "Open its board" in Schedule would open one here (meetingFrames.ts): the Labs switch, and nothing about any board. */
+  async "canvas.meeting.ready.v1"(_input, ctx) { return { on: ctx.settings?.labsBoardTime === true }; },
   async "canvas.kit.save.v1"(input, ctx) { return saveKit(kitStore(ctx), input?.kit, input?.use === true); },
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
   async "canvas.kit.use.v1"(input, ctx) { return useKit(kitStore(ctx), input?.id); },

@@ -153,6 +153,7 @@ import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
+import { useMeetingBoard } from "./MeetingBoard";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
@@ -329,7 +330,10 @@ export function App() {
     linkOpen.current(args);
     inStepHint.current(args);
     void arrivalActs.current(args);
+    meetingAsked.current(args);
   }), []);
+  /** A board for a meeting (MeetingBoard.tsx): "Open its board" pressed in Schedule while Canvas is open. */
+  const meetingAsked = useRef<(params: unknown) => void>(() => {});
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
   const arrivalActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Keeping the board in step (boardInStep.ts): set each render below, once the board helpers exist. */
@@ -511,6 +515,8 @@ export function App() {
   const studyPinsRef = useRef<HTMLDivElement>(null);
   /** Tasks made from the board (MakeTask.tsx): the layer of marks that say where they stand. */
   const taskPinsRef = useRef<HTMLDivElement>(null);
+  /** Meetings that have their frame here (MeetingBoard.tsx): the layer of the marks above them. */
+  const meetingPinsRef = useRef<HTMLDivElement>(null);
   /** Where a shape came from (useShapeSources.tsx): the layer of the button under the one selected shape. */
   const sourcePinsRef = useRef<HTMLDivElement>(null);
   /** What an edit may write on this board, and the sources kept beside it (set each render below). */
@@ -674,7 +680,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, sourcePinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, sourcePinsRef, meetingPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -2698,6 +2704,24 @@ export function App() {
     collab, room: team && !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, doc: store.current.doc, selection, readOnly: readOnly || past.open,
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
+  // A meeting from Schedule has a frame here, made on the first "Open its board" (MeetingBoard.tsx): on the place's own board only.
+  const meetings = useMeetingBoard({
+    collab, kv, room: !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, asked: meetingAsked, elsewhere: !!copyBoard, home: () => { past.close(); setCopyBoard(null); },
+    layout: () => store.current, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open, layer: meetingPinsRef, stage: stageRef, vp, place: () => placePins(moved()), say: sayDone, announce: say,
+    blocked: () => {
+      if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+      return past.isOpen() ? "Canvas is showing an earlier version of this board. Close Board history" : nav.presenting ? "Canvas is presenting this board. Stop presenting"
+        : mode.current.kind !== "idle" ? "Finish what you are doing on the board" : null;
+    },
+    fits, middle: viewMiddle, nextId,
+    commit: async (ops) => { travelled.current = null; const saving = edits.current?.commitConfirmed(ops); arriveLanding.current = !!saving; return (await saving) ?? "not-started"; },
+    show: (frame) => {
+      const b = store.current.bounds(frame), s = stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+      setTool("select"); setSelection([frame]);
+      if (b && w && h) easeTo(fitViewport(b, { width: w, height: h, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    },
+    landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
+  });
   return (<>
     <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
@@ -2773,6 +2797,7 @@ export function App() {
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} open={openInReader} />
         {tasks.marks}
+        {meetings}
         {sources.current.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }

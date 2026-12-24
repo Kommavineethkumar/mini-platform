@@ -34,13 +34,13 @@ export function around(vp: Viewport, size: { w: number; h: number }): Rect {
   const w = size.w / vp.zoom, h = size.h / vp.zoom;
   return { x: vp.x - w, y: vp.y - h, w: w * 3, h: h * 3 };
 }
-const meets = (a: Rect, b: Rect): boolean => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+export const meets = (a: Rect, b: Rect): boolean => a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
 
 /** Below this zoom the words would cover their neighbours: the mark is its icon, and its name still says the rest. */
 export const WORDS_ZOOM = 0.45;
 
 /** The stage's size, measured when it changes and never while the board is drawn. Null until it has one: every mark is shown then. */
-function useSize(ref: RefObject<HTMLElement>): { w: number; h: number } | null {
+export function useSize(ref: RefObject<HTMLElement>): { w: number; h: number } | null {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => {
     const el = ref.current;
