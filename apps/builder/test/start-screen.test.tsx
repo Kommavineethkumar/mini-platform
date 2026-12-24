@@ -200,6 +200,19 @@ describe("StartScreen", () => {
     expect(onChooseModel).toHaveBeenCalledOnce();
   });
 
+  it("without a model the box has one button, and it says what it does; it leads once there are words", async () => {
+    await act(async () => { start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
+    const connect = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === "Connect a model");
+    expect(connect()).toHaveLength(1);
+    expect(connect()[0]?.closest(".bd-start-foot")).toBeTruthy();
+    expect(button("Make it")).toBeUndefined();
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("");
+    expect(connect()[0]?.classList.contains("primary")).toBe(false);
+    await type("A habit tracker");
+    expect(connect()[0]?.classList.contains("primary")).toBe(true);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Connect a model first. Your words stay here.");
+  });
+
   it("when the model is refused: says so with the host's words and opens permissions", async () => {
     const onOpenPermissions = vi.fn();
     await act(async () => { start({ model: { access: "denied", message: "Your organisation allows only its own models." }, onOpenPermissions }); });
