@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Diagnostic, Place } from "../src/code/types";
 import { elsewhere, rowsOf } from "../src/names/across";
 import { askRenamed, askUses, MAX_ROWS } from "../src/names/askPlaces";
+import type { Exact } from "../src/code/engine";
+import { PAGE, usesBy, within } from "../src/names/exact";
 import { outsideWords } from "../src/names/outside";
 import { notAName } from "../src/names/rename";
 import { movedTo, newOnes } from "../src/names/trial";
@@ -72,4 +74,22 @@ it("hands the Agent the exact list, cut when it is very long", () => {
   const r = askRenamed("a", "b", [{ path: "x.ts", matches: rowsOf("x.ts", "a + a", [{ from: 0, to: 1, insert: "b" }, { from: 4, to: 5, insert: "b" }])?.matches ?? [] }], []);
   expect(r.prompt).toContain("in 2 places in 1 file");
   expect(r.intent.data.attachments.map((x) => x.text)).toEqual(["```\nx.ts:1: b + b\n```"]);
+});
+
+it("lists a page of the uses, nearest files first and tests last, and the rest when asked", async () => {
+  const at = (path: string | null, line: number): Place => ({ path, abs: path ?? "/lib/x.ts", range: { from: { line, col: 0 }, to: { line, col: 3 } } });
+  const all = [...Array.from({ length: 150 }, (_, i) => at("far/b.ts", i)), ...Array.from({ length: 150 }, (_, i) => at("a.test.ts", i)), at("a.ts", 1), ...Array.from({ length: 120 }, (_, i) => at("c.ts", i)), at(null, 3)];
+  const client = { references: async () => all, definition: async () => [at("a.ts", 1)], writes: async () => [at("c.ts", 0), at("c.ts", 1)] }, texts: Record<string, string> = { "c.ts": `use = 1;\n${"use;\n".repeat(200)}` };
+  const u = await usesBy({ client, path: "a.ts", program: "p" } as unknown as Exact, { line: 1, col: 0 }, "use", async (p) => texts[p] ?? "use;\n".repeat(200));
+  const one = await u?.first();
+  expect([u?.total, one?.files.map((f) => f.path), one?.left, one?.note]).toEqual([421, ["a.ts", "c.ts", "far/b.ts"], 150, "Also used in 1 file outside this folder."]);
+  expect(one?.files[1]?.lines.filter((l) => l.set).map((l) => l.line)).toEqual([1]); // `use;` alone is no assignment, whatever is said of it
+  const two = await u?.more();
+  expect([two?.files.length, two?.left, PAGE]).toEqual([4, undefined, 200]);
+});
+it("an answer that takes too long is handed over when it comes", async () => {
+  let late = 0;
+  expect(await within(new Promise<number>((ok) => { setTimeout(() => ok(3), 40); }), 5, (v) => { late = v; })).toBeNull();
+  await expect.poll(() => late).toBe(3);
+  expect(await within(Promise.reject(new Error("x")), 5)).toBeNull();
 });
