@@ -146,7 +146,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
               onMouseDown={(e) => e.preventDefault()} onClick={(e) => press(h, e)}>
               <HandlerIcon h={h} />
               <span class="ic-text"><span class="ic-app">{h.appName}</span><span class="ic-does">{h.title}</span></span>
-              {h.id === ask.last && ask.handlers.length > 1 && <span class="ic-last">Used last</span>}
+              {h.first ? <span class="ic-last">{h.first}</span> : h.id === ask.last && ask.handlers.length > 1 && <span class="ic-last">Used last</span>}
               {picked ? <span class={`ic-pick${picked.includes(h.id) ? " on" : ""}`} aria-hidden="true">{picked.includes(h.id) && <Icon name="check" size={12} />}</span>
                 : i < 9 && <span class="ic-key"><Kbd>{`${mod}${i + 1}`}</Kbd></span>}
             </button>,

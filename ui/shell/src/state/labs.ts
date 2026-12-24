@@ -174,6 +174,10 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "practice"
+  | "pagechecks"
+  | "testrows"
+  | "testcompare"
+  | "testwatch"
   | "pagemarkup"
   | "islandcc"
   | "runcard"
@@ -229,6 +233,7 @@ export type LabId =
   | "fanout"
   | "fanoutcreative"
   | "togetherbuilder"
+  | "appsends"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -294,6 +299,7 @@ export type LabId =
   | "relatednotes"
   | "followup"
   | "notetables"
+  | "tableask"
   | "notepictures"
   | "comparefiles"
   | "foldernote"
@@ -340,7 +346,6 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "newsshort"
-  | "pagechecks"
   | "pageguide"
   | "jsonview"
   | "logview"
@@ -350,7 +355,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "weekwent"
+  | "appdates" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -366,7 +371,7 @@ export type LabId =
   | "repeatrun"
   | "printnote"
   | "teamnote"
-  | "foldercheckpoint";
+  | "foldercheckpoint" | "comparesourcesprintnote";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -417,6 +422,7 @@ export const VOICE_APP = "dev.mini.voice";
 export const READER_APP = "dev.mini.reader";
 export const RECIPES_APP = "dev.mini.recipes";
 export const ARTICLES_APP = "dev.mini.articles";
+export const TESTING_APP = "dev.mini.testing";
 export const EDITOR_APP = "dev.mini.editor";
 export const FILES_APP = "dev.mini.files";
 export const NOTES_APP = "dev.mini.notes";
@@ -435,7 +441,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins", [DASHBOARD_APP]: "Dashboard", [RECIPES_APP]: "Recipes", [ARTICLES_APP]: "Articles" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins", [DASHBOARD_APP]: "Dashboard", [RECIPES_APP]: "Recipes", [ARTICLES_APP]: "Articles", [TESTING_APP]: "Tests" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /** A group on the Labs page: a part of Mini itself, or an app. */
@@ -1880,6 +1886,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRepeatWeek" },
   },
   {
+    id: "appdates",
+    name: "Dates from your apps",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
+  },
+  {
     id: "weekwent",
     name: "Where the week went",
     sentence: "Where the week went says how many hours of the week shown were in events you host or are on, how that compares with the week before, the longest open stretch, and what took the most time.",
@@ -1955,6 +1968,13 @@ export const LABS: readonly Lab[] = [
     sentence: "With the caret in a table, a small bar adds a row or a column, lines the columns up, or deletes one. Tab moves from cell to cell and makes a new row at the end. Each step has one Undo.",
     where: "Open note: a small bar when the caret is in a table",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteTables" },
+  },
+  {
+    id: "tableask",
+    name: "Ask a table in a note",
+    sentence: "In Preview, press a table's heading to sort it, read what its number columns add up to, and ask it something in plain words. The answer opens under the table, and one press keeps it in the note. Looking never changes the note, and no model is called.",
+    where: "Open note: Preview, under a table",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTableAsk" },
   },
   {
     id: "asknotes",
@@ -2402,12 +2422,12 @@ export const LABS: readonly Lab[] = [
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
   // wilting after six, each with a sentence saying why (state/grow.ts, growStore.ts, pages/library/Garden.tsx). A wilted app offers
-  // "Remove it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
+  // "Uninstall it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
   // stays on this device (the hub's org-wide admin view is not built).
   {
     id: "grow",
     name: "Apps sized by use",
-    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Remove it?\", but only you can remove it. What Mini notes about your use stays on this device and is never sent.",
+    sentence: "Tiles grow with how often and how long you use an app, and fade when you stop. After six weeks one may ask \"Uninstall it?\", but only you can uninstall it. What Mini notes about your use stays on this device and is never sent.",
     where: "Library › Installed (Garden), and the sidebar's app buttons",
     switch: { kind: "core", key: "labs.grow" },
     place: "library",
@@ -2776,6 +2796,33 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Record a page check\" and \"Page checks\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
   },
+  // Run once for each row: Tests' own setting (apps/testing src/core/rows.ts, table.ts, src/ui/Rows.tsx). Off, no way to give a table is
+  // shown, a table given before is not used, and a check compares with what is typed in it.
+  {
+    id: "testrows",
+    name: "Run once for each row",
+    sentence: "Give a collection in Tests a table of values, pasted from a spreadsheet or a .csv file. Run all goes through it once for each row, up to 200, and shows what passed. When failed rows share a value, it says so. Passwords and keys in the table are not saved.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Once for each row\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsRows" },
+  },
+  // Compare two servers: Tests' own setting (apps/testing src/core/compare.ts, src/ui/Compare.tsx). Off, the view cannot be opened and
+  // nothing is sent twice.
+  {
+    id: "testcompare",
+    name: "Compare two servers",
+    sentence: "Send the same collection in Tests to two servers, such as the test one and the live one, and see which answers differ, each in a sentence. What changes on every call is left out. Only requests that read are sent, unless you say yes to the others.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Compare two servers\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsCompare" },
+  },
+  // Tests that run by themselves: Tests' own setting (apps/testing src/core/watch.ts, src/watch.ts, src/ui/Watch.tsx). Off, no time is set, and
+  // one that is left does nothing and is taken away the next time it comes.
+  {
+    id: "testwatch",
+    name: "Tests that run by themselves",
+    sentence: "A collection in Tests runs from every 15 minutes to once a day while Mini is open. You are told when it starts failing and when it works again. A request that changes data, or that Mini would ask you about, is never sent by itself. No agent and no model is used.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
+  },
   // Compare pages (docs/design/compare-pages.md): the Browser's own setting (apps/browser compareOpen.ts, comparePages.ts, core/compare*.ts,
   // ui/ComparePages.tsx). Off, no menu row is offered, no page is read and nothing is kept.
   {
@@ -3131,6 +3178,16 @@ export const LABS: readonly Lab[] = [
     where: "Builder: beside Send in the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
     comesWith: "nocode",
+  },
+  // Apps that add to your other apps (docs/design/builder-app-sends.md): Builder's model is told about `mini.send`, with which an app
+  // hands a task, a note or an event to another app through this shell's own chooser. Off: a new app cannot have it, and one that
+  // has it already keeps it (apps/builder/src/core/app/sends.ts).
+  {
+    id: "appsends",
+    name: "Apps that add to your other apps",
+    sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
+    where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
