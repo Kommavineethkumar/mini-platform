@@ -27213,14 +27213,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "sha256": "01182b4342f7c9564de358b256b862a53243bb86799f323dd1a8108b3b2a60cc",
     "size": 168973,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
