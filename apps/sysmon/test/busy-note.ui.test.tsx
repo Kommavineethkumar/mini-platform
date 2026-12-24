@@ -31,7 +31,7 @@ it("says nothing while Mini is calm", async () => {
 
 it("names the part and what helps, opens the page for it, and then says what it came down to", async () => {
   const { openPage, look } = await mount([at(1000, "host", 2 * GB), at(3000, "host", 0.2 * GB)]);
-  expect(note()?.textContent).toContain("Mini is using a lot of memory.");
+  expect(note()?.textContent).toContain("Mini itself is using a lot of memory.");
   expect(note()?.textContent).toContain("2 GB of memory now. Close panes you are done with.");
   await act(() => { button("Open Background tasks").click(); });
   expect(openPage).toHaveBeenCalledWith({ view: "settings", params: { section: "running" } });
@@ -62,9 +62,9 @@ it("leaves its place to an error, and to the pond's own sentence", async () => {
   expect(note()).toBeNull();
 });
 
-it("does not say Running smoothly beside a note that says a part is busy", async () => {
+it("does not say that all is well beside a note that says a part is busy", async () => {
   const { look } = await mount([at(1000, "webview", 2 * GB), at(3000, "webview", 0.2 * GB)]);
-  expect(root.textContent).not.toContain("Running smoothly");
+  expect(root.textContent).not.toContain("running smoothly");
   await look();
-  expect(root.textContent).toContain("Running smoothly");
+  expect(root.textContent).toContain("running smoothly");
 });

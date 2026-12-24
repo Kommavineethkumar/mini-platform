@@ -25,7 +25,7 @@ body:not(.compact-view) { background: var(--ground); }
 html[data-in-shell="true"] .page-h { align-items: center; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
 /* In a narrow pane the header's controls get their own line: how Mini is doing at one end, the buttons at the other. */
-@media (max-width: 639px) { .page-h > .row-gap { width: 100%; } .page-h > .row-gap > .sm-status { margin-inline-end: auto; } }
+@media (max-width: 639px) { .page-h > .row-gap { width: 100%; } }
 /* A number stays with its unit and its words; the line breaks between such parts. */
 .sm .whole { white-space: nowrap; }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
@@ -205,4 +205,7 @@ body.compact-view { background: var(--side); }
 .sm .card-h:has(> .sm-filter) { flex-wrap: wrap; }
 .sm .card-h:has(> .sm-filter) > :first-child { flex: 1 1 200px; min-width: 0; }
 .sm .sm-filter .inp { border-radius: var(--r-pill); }
-.sm .sm-status { display: inline-flex; align-items: center; }
+.sm .sm-answer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0 0 var(--sp-05); max-width: none; font-size: var(--fs-lg); color: var(--ink); }
+.sm .sm-answer > span:last-child { font-size: var(--fs-sm); color: var(--ink2); }
+.sm .sm-dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.sm .sm-answer[data-busy] .sm-dot { background: var(--warn); }
