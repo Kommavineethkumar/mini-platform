@@ -1,0 +1,107 @@
+// @vitest-environment happy-dom
+// Cards selected in one session, copied to another one and taken back again.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copiesOf, COPY_TO_MAX, copyTargets } from "../src/copyCards";
+import { boardOf, voteId, type Card, type Entry, type Item, type SessionInfo } from "../src/model";
+import { COPY_TO } from "../src/PickedBar";
+import { sharedRoom } from "./support/sharedRoom";
+
+type Shared = ReturnType<typeof sharedRoom>;
+const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), opened: [] as [string, unknown][], me: { id: "u_ana", name: "Ana" }, viewOnly: new Set<string>() }));
+vi.mock("@mini/sdk", async (original) => ({
+  ...(await original<object>()),
+  mini: {
+    collab: {
+      scope: () => ({ kind: "workspace", key: "k", label: { workspace: "Team" } }), onScope: () => () => {},
+      room: async (name: string, o: { presenceMs?: number }) => {
+        fx.opened.push([name, o.presenceMs]);
+        const r = fx.rooms.get(name) as Shared | undefined;
+        if (!r) throw new Error("This room cannot be opened.");
+        return r.as(fx.me, fx.viewOnly.has(name));
+      },
+    },
+    settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
+  },
+}));
+const { Session } = await import("../src/Session");
+
+const ANA = { id: "u_ana", name: "Ana" }, BEN = { id: "u_ben", name: "Ben" }, NOW = Date.now(), DAY = 86_400_000;
+const row = (id: string, o: Partial<SessionInfo> = {}) => ({ id, value: { title: `Session ${id}`, kind: "meeting" as const, by: ANA, at: NOW - DAY, ...o } });
+const card = (id: string, o: Partial<Card> = {}): Entry<Item> => ({ id, value: { t: "card", text: `Card ${id}`, lane: "actions", by: BEN, at: NOW + Number(id.charCodeAt(0)), ...o } });
+const cardsIn = (r: Shared) => r.ids().map((i) => r.value(i) as Card);
+
+let root: HTMLDivElement;
+beforeEach(() => { localStorage.clear(); fx.rooms.clear(); fx.opened = []; fx.viewOnly.clear(); root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); });
+const until = (check: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); check(); });
+const press = (name: string) => act(async () => { const b = [...document.querySelectorAll<HTMLElement>("button")].find((e) => (e.getAttribute("aria-label") ?? e.querySelector(".t")?.firstChild?.textContent ?? e.textContent ?? "").trim() === name || (e.textContent ?? "").trim() === name); if (!b) throw new Error(`No ${name}`); b.click(); });
+const pick = (id: string) => act(async () => { const c = root.querySelector<HTMLElement>(`[data-card="${id}"]`); c?.focus(); c?.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true })); });
+const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.querySelector(".t")?.firstChild?.textContent ?? "");
+
+async function open(sessions = [row("here"), row("there"), row("ideas", { kind: "brainstorm", at: NOW - 2 * DAY })]) {
+  const here = sharedRoom([card("a", { label: "risk" }), card("b", { lane: "notes" }), card("c"), { id: voteId("a", "u_ben"), value: { t: "vote", card: "a", by: BEN, at: NOW } }]);
+  const there = sharedRoom(), ideas = sharedRoom();
+  fx.rooms.set("s.here", here).set("s.there", there).set("s.ideas", ideas);
+  await act(async () => { render(<Session opening={{ session: "here", title: "Session here", kind: "meeting" }} onBack={() => {}} sessions={sessions} />, root); });
+  await until(() => expect(root.querySelector('[data-card="a"]')).toBeTruthy());
+  return { here, there, ideas };
+}
+
+describe("copying cards to another session", () => {
+  it("writes them there with their labels and writers and without votes, and Undo takes them off", async () => {
+    const { here, there } = await open();
+    await pick("a");
+    await pick("b");
+    await press("Move to");
+    await press(COPY_TO);
+    expect(items().slice(1)).toEqual(["Session there", "Session ideas"]);
+    expect(document.activeElement?.textContent).toBe("Back");
+    await press("Session there");
+    await until(() => expect(root.querySelector(".creative-undo")?.textContent).toContain("2 cards copied to Session there"));
+    expect(cardsIn(there).map((c) => [c.t, c.text, c.lane, c.by?.name, c.label])).toEqual([["card", "Card b", "notes", "Ben", undefined], ["card", "Card a", "actions", "Ben", "risk"]]);
+    expect(here.ids()).toHaveLength(4);
+    // Nobody is shown as being in the other session.
+    expect(fx.opened.filter(([n]) => n === "s.there")).toEqual([["s.there", 0]]);
+    await press("Undo");
+    await until(() => expect(there.ids()).toEqual([]));
+  });
+
+  it("goes back to the lanes with the keyboard on the row it left", async () => {
+    await open();
+    await pick("a");
+    await press("Move to");
+    await press(COPY_TO);
+    await press("Back");
+    expect(items()).toEqual(["Agenda", "Notes", "Actions", COPY_TO]);
+    expect(document.activeElement?.textContent).toBe(COPY_TO);
+  });
+
+  it("says so when the other session can only be viewed, and is not offered where there is no other session", async () => {
+    await open();
+    fx.viewOnly.add("s.there");
+    await pick("a");
+    await press("Move to");
+    await press(COPY_TO);
+    await press("Session there");
+    await until(() => expect(root.querySelector(".creative-notice")?.textContent).toContain("1 card could not be copied to Session there: You can only view that session."));
+    await act(() => render(null, root));
+    await open([row("here")]);
+    await pick("a");
+    await press("Move to");
+    expect(items()).toEqual(["Agenda", "Notes", "Actions"]);
+  });
+});
+
+it("lists the sessions nearest to now, and puts a card in the first lane where its own is not there", () => {
+  const rows = [row("here", { at: NOW }), row("old", { at: NOW - 9 * DAY }), row("soon", { at: NOW - 5 * DAY, starts: NOW + 1000, ends: NOW + 2000 }), ...Array.from({ length: 9 }, (_, i) => row(`n${i}`, { at: NOW - (i + 1) * 1e6 }))];
+  const to = copyTargets(rows, "here", NOW).map((t) => t.session);
+  expect(to).toHaveLength(COPY_TO_MAX);
+  expect(to.slice(0, 3)).toEqual(["soon", "n0", "n1"]);
+  const [first, second] = boardOf([card("a"), card("b", { lane: "notes" })], "meeting", "x").lanes.flatMap((l) => l.cards);
+  if (!first || !second) throw new Error("No cards");
+  let n = 0;
+  expect(copiesOf([first, second], "brainstorm", ANA, 5, () => `i${++n}`)).toEqual([
+    { id: "i1", card: { t: "card", text: "Card b", lane: "ideas", by: BEN, at: 5 } }, { id: "i2", card: { t: "card", text: "Card a", lane: "ideas", by: BEN, at: 6 } }]);
+});

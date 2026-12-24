@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; }, get collab() { return shell.collab; },
+      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
       shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
@@ -139,6 +139,31 @@ describe("a teammate", () => {
     expect((await spending.rows())[0]).toContain("Rent 300");
     expect(JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]))).not.toMatch(/spen[dt]/i);
   });
+  it("reads that a group is not shared any more, also when their shares were on their way into Spending just then", async () => {
+    await ashaShares();
+    shell.apps = [{ id: "dev.mini.spending" }];
+    await open(team.person("u2", "Ben"), createTestHost({ manifest, actions: spendingBeside().actions }));
+    await says("Shared by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-group] button")?.click(); });
+    await says("Which one are you?");
+    const call = shell.call;
+    let go: () => void = () => {}, answered = false;
+    const gate = new Promise<void>((done) => { go = done; });
+    shell.call = async (action, input) => {
+      if (action !== "sharedcosts.spending.write.v1") return call?.(action, input);
+      await gate;
+      try { return await call?.(action, input); } finally { answered = true; }
+    };
+    await press("Ben");
+    await act(async () => { await later(900); });
+    await act(async () => { await asha.groups.stop(flat); });
+    await says("“Flat” is no longer shared with Mini HQ.");
+    go();
+    await until("the late answer", () => answered);
+    await settle();
+    expect(text()).toContain("“Flat” is no longer shared with Mini HQ.");
+    expect(text()).not.toContain("There is no group yet.");
+  });
   it("says who they are, sees what they owe, and adds a cost that the others get", async () => {
     await run(asha.host, "group.add", { name: "Secret gift", people: ["Dan"] });
     await ashaShares();
@@ -196,6 +221,44 @@ describe("a teammate", () => {
     await says("That group is not shared with you here, or not any more.");
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
+  });
+  it("asked for a trip's costs, gets the group a teammate shared and not a second one", async () => {
+    await run(asha.host, "group.update", { group: flat, trip: "trip1" });
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben"), createTestHost({ manifest }), { forTrip: { id: "trip1", name: "Lisbon", people: ["Asha"], cost: { what: "Hotel" } } });
+    await says("Add a cost");
+    await until("the cost filled in", () => [...document.querySelectorAll("input")].some((i) => i.value === "Hotel"));
+    expect(text()).not.toContain("Split what this trip costs");
+    expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
+  });
+
+  it("is asked whether a payment to them came, says yes with one press, and can take it back", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await press("Ben");
+    expect(text()).not.toContain("Did this payment reach you?");
+    for (const amount of [40, 50]) await act(async () => { await (worker["sharedcosts.payment.add.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, from: "Me", to: "Ben", amount }, asha.groups.ctx()); });
+    await says("Did these payments reach you?");
+    expect(names(".who button")).toEqual(["Open: Asha paid you ₹50", "Confirm: Asha paid you ₹50", "Open: Asha paid you ₹40", "Confirm: Asha paid you ₹40"]);
+    await press("Confirm: Asha paid you ₹50");
+    await says("Confirmed: Asha paid you, ₹50.");
+    await says("Payment, confirmed by you");
+    await says("Did this payment reach you?");
+    await press("Undo");
+    await says("Did these payments reach you?");
+    await press("Confirm: Asha paid you ₹40");
+    await until("one left", () => names(".who button").length === 2);
+    button("Confirm: Asha paid you ₹50")?.focus();
+    await press("Confirm: Asha paid you ₹50");
+    await until("no question", () => !document.querySelector(".who"));
+    // The keyboard is not lost with the button that went.
+    expect(document.activeElement?.tagName).toBe("H1");
+    // It can be said the other way later, from the payment's own menu.
+    await act(async () => { button("More for Asha paid you")?.click(); });
+    await press("Take confirmation back");
+    await says("Not confirmed any more: Asha paid you");
+    await says("Did this payment reach you?");
   });
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
