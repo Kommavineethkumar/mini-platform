@@ -49,8 +49,8 @@ export function KeptLines({ c, conv, locked }: { c: Controller; conv: Conversati
         {shown.map((line, i) => (
           <li key={`${i}:${line}`} data-line={i}>
             {edit?.line === i ? (
-              <form style={{ display: "flex", gap: "var(--sp-15)", flex: 1 }} onSubmit={(e) => { e.preventDefault(); void save(String(new FormData(e.currentTarget).get("line") ?? "")); }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.requestSubmit(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); next.current = `[data-line="${i}"] button`; setEdit(undefined); } }}>
-                <textarea class="inp" name="line" aria-label="Change this note" maxLength={500} rows={Math.min(5, Math.ceil(bare(line).length / 32) || 1)} defaultValue={bare(line)} disabled={locked} style={{ flex: 1, minWidth: 0, resize: "none" }} />
+              <form style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-15)", flex: 1 }} onSubmit={(e) => { e.preventDefault(); void save(String(new FormData(e.currentTarget).get("line") ?? "")); }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.requestSubmit(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); next.current = `[data-line="${i}"] button`; setEdit(undefined); } }}>
+                <textarea class="inp" name="line" aria-label="Change this note" maxLength={500} rows={Math.min(5, Math.ceil(bare(line).length / 36) || 1)} defaultValue={bare(line)} disabled={locked} style={{ flex: 1, minWidth: 0, resize: "none" }} />
                 <Button size="sm" type="submit" disabled={locked || busy}>Save</Button>
               </form>
             ) : (

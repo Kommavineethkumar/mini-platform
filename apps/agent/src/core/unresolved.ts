@@ -1,7 +1,7 @@
 // What a run tried to change and did not: named when the run ends, so a reply that reads as success cannot hide it.
 import { stableStringify } from "./stall";
 import type { Step, TodoItem } from "./types";
-import { ACTIVATE_TOOLS, READ_ONLY_VIRTUAL, SELF_NOTE_TOOLS } from "./virtual-names";
+import { ACTIVATE_TOOLS, FIND_TOOLS, READ_ONLY_VIRTUAL, SELF_NOTE_TOOLS } from "./virtual-names";
 import { virtualActionId } from "./gate";
 import { plainFailure } from "./failureWords";
 
@@ -25,7 +25,7 @@ export function outcomeUnknown(output: unknown): boolean {
 }
 
 /** The loop's own upkeep (its checklist, goal, notes and tool list) by action id: a refused one changed nothing the person asked for. */
-const OWN_UPKEEP: ReadonlySet<string> = new Set([...SELF_NOTE_TOOLS, ...READ_ONLY_VIRTUAL, ACTIVATE_TOOLS].map(virtualActionId));
+const OWN_UPKEEP: ReadonlySet<string> = new Set([...SELF_NOTE_TOOLS, ...READ_ONLY_VIRTUAL, ACTIVATE_TOOLS, FIND_TOOLS].map(virtualActionId));
 
 /**
  * Unconfirmed changes, except for an exact recorded call that succeeded on a later try.

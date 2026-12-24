@@ -4,6 +4,7 @@
 // A compaction never splits a tool call from its result: the history is cut at the start of the last user message
 // that is not tool output, everything before it is replaced by a summary that is merged into that message, and the
 // roles keep alternating. Thinking blocks go with the part that is summarised.
+import { CostLimit } from "./pricing";
 import { addUsage } from "./stream";
 import { PRUNED_IMAGE } from "./vision";
 import { keptRooms, tagMessage, walledHistory } from "./customs-results";
@@ -310,9 +311,13 @@ export interface CompactOptions {
   signal?: AbortSignal;
   now: number;
   newId: (prefix: string) => string;
+  /** A cheaper model to write the summary. When it fails, says nothing or cannot read as much, `model` writes it. */
+  writer?: { provider?: string; model: string; contextWindow?: number };
 }
 
 export interface CompactResult {
+  /** The model that wrote the summary, when it was `writer`. */
+  writer?: string;
   summarized: boolean;
   replaced: number;
   shrunk: number;
@@ -348,9 +353,12 @@ export function preservationHint(conv: Pick<Conversation, "todo" | "activePlan">
   return `Keep this state in the summary, exactly and completely:\n${lines.join("\n").replace(/<\/?(?:preserve|transcript)>/gi, "")}`;
 }
 
+/** How much of the transcript a model with this window is shown for the summary. */
+const summaryChars = (window: number | undefined) => Math.min(Math.floor((window ?? 128_000) * 0.6 * CHARS_PER_TOKEN), 400_000);
+
 /** Ask the model for a summary of `messages`. Throws when the call fails or is cut off; returns "" when it says nothing. */
 async function summarize(p: AgentPlatform, messages: ModelMessage[], o: CompactOptions, preserve = ""): Promise<{ text: string; usage: Usage }> {
-  const budgetChars = Math.min(Math.floor((o.window ?? 128_000) * 0.6 * CHARS_PER_TOKEN), 400_000);
+  const budgetChars = summaryChars(o.window);
   const focus = o.focus ? `\n\nThe person asked you to concentrate on: ${o.focus.replace(/\s+/g, " ").slice(0, 300)}` : "";
   const keep = preserve ? `\n\n<preserve>\n${preserve}\n</preserve>` : "";
   const req = {
@@ -563,12 +571,30 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
   let summary = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let replaced = 0;
+  let writer: string | undefined;
   let failure: unknown;
   const room = cut !== undefined ? summaryRoom(conv.history, cut) : undefined;
   if (cut !== undefined) {
     try {
       // Customs (labs): a summary of a history kept in one Room is kept in it; one of several Rooms is written without any.
-      const r = await summarize(p, summarySource(conv.history, cut, room), o, preservationHint(conv, o.files));
+      const source = summarySource(conv.history, cut, room), hint = preservationHint(conv, o.files);
+      let r: { text: string; usage: Usage } | undefined;
+      const w = o.writer;
+      if (w && summaryChars(w.contextWindow) >= summaryChars(o.window)) {
+        try {
+          r = await summarize(p, source, { ...o, provider: w.provider, model: w.model, window: w.contextWindow }, hint);
+          if (r.text) writer = w.model;
+        } catch (e) {
+          // No money is left for either model. Any other failure is the cheaper model's own: the chat's writes it.
+          if (e instanceof CostLimit) throw e;
+        }
+      }
+      if (o.signal?.aborted) return undefined;
+      if (!r?.text) {
+        const tried = r?.usage;
+        r = await summarize(p, source, o, hint);
+        if (tried) r.usage = addUsage(tried, r.usage);
+      }
       summary = o.own?.length && r.text ? withOwn(r.text, o.own) : r.text;
       usage = r.usage;
     } catch (e) {
@@ -604,5 +630,5 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
   }
   const tokens = estimateTokens(conv.history) + (o.overhead ?? 0);
   conv.context = contextUse(tokens, { window: o.window, estimated: true, at: o.now, parts: { ...o.parts, history: conv.history } });
-  return { summarized: replaced > 0, replaced, shrunk, usage, tokens };
+  return { summarized: replaced > 0, replaced, shrunk, usage, tokens, ...(writer ? { writer } : {}) };
 }
