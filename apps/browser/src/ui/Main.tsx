@@ -1777,7 +1777,7 @@ export function Main() {
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
-          <div class="sec-title">{badge?.title}</div>
+          {badge?.title && <div class="sec-title">{badge.title}</div>}
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
@@ -1978,7 +1978,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           <div class="site-state" style={{ color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}><Icon name={sec === "secure" ? "lock" : sec === "insecure" ? "warn" : sec === "local" ? "laptop" : "info"} size={12} />{status}</div></div>
       </div>
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Third-party cookies {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Cookies from other sites are {settings.value.blockThirdPartyCookies ? "blocked" : "allowed"}. Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} storageTab={tab} />}
       <AgentStorageSection tab={tab} onOpen={() => setStorageOpen(true)} />

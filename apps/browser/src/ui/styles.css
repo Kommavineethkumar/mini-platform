@@ -968,13 +968,15 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .region-layer { position: fixed; z-index: var(--z-sheet-scrim); cursor: crosshair; overflow: hidden; outline: none; user-select: none; touch-action: none; }
 .region-layer[data-phase="picked"] { cursor: default; }
 .region-page { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.region-tip { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); pointer-events: none; }
-.region-rect { position: absolute; border: 2px dashed var(--accent); background: var(--wash); border-radius: var(--r-xs); pointer-events: none; }
-.region-rect.picked { border-style: solid; background: transparent; }
+/* A solid pill in the opposite tone, so the one instruction is not lost against the page. */
+.region-tip { position: absolute; z-index: 1; /* style-ok: above the dimmed page */ top: var(--sp-3); left: 50%; transform: translateX(-50%); pointer-events: none; height: auto; padding: var(--sp-15) var(--sp-3); background: var(--ink-fill); color: var(--on-ink); box-shadow: var(--pop-shadow); white-space: nowrap; }
+/* The part being chosen stays clear and everything around it dims (the layer clips the spread at the page's edge). */
+.region-rect { position: absolute; border: 2px dashed var(--accent); background: transparent; box-shadow: 0 0 0 100vmax var(--scrim-dark); border-radius: var(--r-xs); pointer-events: none; }
+.region-rect.picked { border-style: solid; }
 .region-card { position: absolute; width: 292px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 1px solid var(--hair); cursor: default; }
 .region-title { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
-.region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }
+.region-hint { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); line-height: var(--lh); }
 .region-notice { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); color: var(--ink); }
 
 /* Ctrl+Tab's list of recent tabs (useRecentTabs.ts): centred over the page area, the row that would open highlighted. */
