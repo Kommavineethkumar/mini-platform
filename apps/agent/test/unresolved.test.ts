@@ -223,15 +223,17 @@ describe("a run that ends after a change did not happen", () => {
 });
 
 describe("a tool the model named before loading it", () => {
-  it("is told how to load it, not only that it is unknown", async () => {
+  it("has it loaded by naming it, and is told to call it again", async () => {
     const actions = Array.from({ length: 52 }, (_, i) => action(`app${i}.read.v1`));
     const p = new FakePlatform({ actions, script: [[tool("t1", "app7__read__v1", {}), done("tool_use")], [text("I will load it first."), done()]] });
     await runTurn(p, { text: "Read app 7", options: opts() });
     expect(p.invocations).toHaveLength(0);
     const result = toolResults(p.requests[1].messages.at(-1))[0];
     expect(result.isError).toBe(true);
-    expect(String(result.content)).toContain("activate_tools");
-    expect(String(result.content)).toContain("app7");
+    expect(String(result.content)).toMatch(/app7__read__v1.*nothing was done.*call it again/);
+    const names = p.requests[1].tools?.map((t) => t.name) ?? [];
+    expect(names).toContain("app7__read__v1");
+    expect(names).not.toContain("app8__read__v1");
   });
 
   it("is told only that it is unknown when no such tool exists", async () => {
@@ -239,7 +241,7 @@ describe("a tool the model named before loading it", () => {
     await runTurn(p, { text: "x", options: opts() });
     const content = String(toolResults(p.requests[1].messages.at(-1))[0].content);
     expect(content).toContain("Unknown tool");
-    expect(content).not.toContain("activate_tools");
+    expect(content).not.toMatch(/activate_tools|find_tools/);
   });
 });
 
