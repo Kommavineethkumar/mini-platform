@@ -781,8 +781,16 @@ describe("send on request", () => {
     const { c, requests, done } = await make({ models: false });
     c.applyLaunch(parseLaunch({ prompt: "Summarise", send: true, page: { url: "https://a.example/", title: "T", text: "x" } }));
     expect(requests).toHaveLength(0);
-    expect(c.state.prefill?.text).toBe("Summarise");
+    expect(c.state.prefill).toMatchObject({ text: "Summarise", send: true });
     expect(c.state.attachments).toHaveLength(1);
+    await done();
+  });
+
+  it("before it knows the models, it still says the words are to be sent", async () => {
+    const { c, done } = await make({ models: false });
+    c.state = { ...c.state, modelsLoaded: false };
+    c.applyLaunch(parseLaunch({ prompt: "Summarise", send: true }));
+    expect(c.state.prefill).toMatchObject({ text: "Summarise", send: true });
     await done();
   });
 

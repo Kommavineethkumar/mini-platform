@@ -129,6 +129,9 @@ describe("usage suggestions", () => {
     const c = usageCandidates([{ app: "dev.mini.notes", opens: 9, actions: [] }], apps, none);
     expect(c).toEqual([{ id: "usage:add:dev.mini.notes/recent", source: "usage", kind: "add", app: "dev.mini.notes", widget: "recent", reason: "You open Notes often" }]);
   });
+  it("does not offer the Dashboard its own widget, however often it is opened", () => {
+    expect(usageCandidates([{ app: "dev.mini.dashboard", opens: 40, actions: [] }], new Map([["dev.mini.dashboard", app("dev.mini.dashboard")]]), none)).toEqual([]);
+  });
   it("offers the next widget when the first is already placed, and 'build' for an app without any", () => {
     expect(usageCandidates([{ app: "dev.mini.notes", opens: 9, actions: [] }], apps, new Set(["dev.mini.notes/recent"]))[0]!.widget).toBe("pinned");
     expect(usageCandidates([{ app: "dev.mini.terminal", opens: 12, actions: [] }], apps, none)[0]).toMatchObject({ kind: "build", app: "dev.mini.terminal", id: "usage:build:dev.mini.terminal" });
