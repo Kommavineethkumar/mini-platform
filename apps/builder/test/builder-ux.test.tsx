@@ -143,6 +143,32 @@ describe("Start › Your apps", () => {
     expect((await store.project("p1")).name).toBe("Tally");
   });
 
+  it("in the App: the open app can be renamed and deleted from its card, and a delete is not undone by a late save", async () => {
+    const store = new Store(memoryKv());
+    const kept = { ...(await appDraft()), projectId: "p1", name: "Tally" };
+    await store.save(kept);
+    await act(async () => { render(h(App, { initial: kept, host: host({ store, settings: () => ({ labsNoCode: true }) }) }), root); });
+    await until(() => root.querySelector(".bd-app-now") !== null, "the open app's card");
+    await press("More for Tally");
+    await press("Rename");
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+    await act(async () => {
+      if (!field) return;
+      field.value = "Head count";
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the new name");
+    await press("More for Head count");
+    await press("Delete…");
+    await press("Delete app");
+    await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
+    expect(root.querySelector(".bd-start-continue")).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
+    await press("Undo");
+    await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the app to come back");
+  });
+
   it("Start from a template opens the template picker (moved from the More menu)", async () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
     await press("Start from a template");

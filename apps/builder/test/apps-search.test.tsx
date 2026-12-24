@@ -217,9 +217,8 @@ describe("Describe hint", () => {
     expect(startHint("")).toMatch(/^Enter to make it/);
     expect(startHint("timer")).toMatch(/^A few more words help/);
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
-    const { wordCount } = await import("../src/ui/StartScreen");
-    expect(wordCount("a timer")).toBe("");
-    expect(wordCount(" a timer for my tea ")).toBe("5 words");
+    const { WORK_STARTERS } = await import("../src/core/examples");
+    expect(WORK_STARTERS.map((x) => startHint(x.text))).toContain("Change any of it first, or make it as it is");
   });
 });
 

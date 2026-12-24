@@ -53,56 +53,78 @@
 .bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
 .bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
 /* Start (plan §2): one centred column, one question, one box with its send row at the bottom, the starters, then the person's
-   own apps. The column is wider than the box so the apps grid has room for two or three cards. */
-.bd-start { flex: 1; min-width: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: var(--sp-12) var(--sp-4) var(--sp-8); box-sizing: border-box; }
-.bd-start-col { width: 100%; max-width: 640px; margin: auto 0; display: flex; flex-direction: column; gap: var(--sp-4); }
-.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-1); text-align: center; }
-.bd-start-h { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.bd-start-sub { font-size: var(--fs-body); }
+   own apps. Everything keeps to the box's width but the apps, which take more so their names can be read. */
+.bd-start { flex: 1; min-width: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: calc(var(--sp-12) * 2) var(--sp-4) var(--sp-8); box-sizing: border-box; }
+@media (max-width: 720px) { .bd-start { padding-top: var(--sp-8); } }
+/* It keeps to the top, not the middle: a starter's words make the box taller, and the page must not jump under the pointer. */
+.bd-start-col { width: 100%; max-width: 880px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); }
+.bd-start-col > * { width: 100%; max-width: 640px; box-sizing: border-box; }
+.bd-start-col > .bd-apps { max-width: none; }
+.bd-start-intro { display: flex; flex-direction: column; gap: var(--sp-15); margin-bottom: var(--sp-1); text-align: center; }
+.bd-start-h { margin: 0; font-size: calc(var(--fs-head) * 1.3); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
+.bd-start-sub { font-size: var(--fs-body); text-wrap: balance; }
 /* The box and its send row read as one field: the row sits inside the field's frame, under the text. */
-.bd-start-box { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-start-box { display: flex; flex-direction: column; border: 1px solid var(--hair2); border-radius: var(--r-panel); background: var(--field); }
 .bd-start-box:focus-within { border-color: var(--focus-ring); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
 /* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
 .bd-start-box textarea.inp, .bd-start-box textarea.inp:hover, .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
 .bd-start-hint { flex: 1; min-width: 0; }
-.bd-start-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Where the words in the box came from (Make an app from this in Canvas or Creative): one quiet line by the box, the source
    app's icon and name with the word "From", never colour alone; the way back and Dismiss beside it. It does not move (this sheet keeps to no keyframes). */
 .bd-start-origin { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
 .bd-start-origin-text { flex: 1; min-width: 0; color: var(--ink); }
-.bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.bd-start-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
-.bd-start-alt:empty { display: none; }
-.bd-start-continue { align-self: center; }
+/* Starters: small cards that say what you get. They fill the box; nothing is sent. */
+.bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
+.bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
+.bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
+.bd-start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.bd-start-cards > li { display: flex; min-width: 0; }
+.bd-start-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.bd-start-card:hover { background-color: var(--hover); }
+.bd-start-card:active { background-color: var(--press); }
+.bd-start-card-name { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); }
+.bd-start-card-name > svg { flex: none; color: var(--muted); }
+.bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
+/* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
+.bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
+.bd-start-end-btn { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.bd-start-end-btn:hover { color: var(--ink); background: var(--wash); }
 /* Your apps: a grid of cards, each one button that opens the app and a More button for Rename and Delete. */
-.bd-start-keys { margin: 0; text-align: center; }
-.bd-start-keys-btn { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
-.bd-start-keys-btn:hover { color: var(--ink); background: var(--wash); }
 .bd-apps { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
+.bd-apps-none { display: flex; flex-direction: column; gap: var(--sp-2); text-align: center; }
+.bd-apps-none:empty { display: none; }
+.bd-apps-none > p { margin: 0; }
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
-.bd-apps-head .bd-apps-h { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
+.bd-apps-head .bd-apps-h { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-2); }
 .bd-apps-count { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); line-height: 1.2; }
 .bd-apps-search { display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
+@media (max-width: 720px) { .bd-apps-search { width: 100%; max-width: none; } }
 .bd-apps-search:hover { border-color: var(--muted); }
 .bd-apps-search:focus-within { border-color: var(--focus-ring); color: var(--ink); }
 .bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
 .bd-apps-empty { font-size: var(--fs-body); }
-.bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-2); }
-.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
+.bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
+.bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
 .bd-app:hover { background-color: var(--hover); }
 .bd-app-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 .bd-app-mark { width: var(--sp-8); height: var(--sp-8); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-in); background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
-.bd-app-text { min-width: 0; display: flex; flex-direction: column; }
-.bd-app-name { font-weight: var(--fw-semibold); }
+.bd-app-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+/* A long name wraps to a second line before it is cut: the name is how the person finds the app. */
+.bd-app-name { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 .bd-app-hit { background: var(--agent-wash); color: inherit; border-radius: var(--r-xs); }
 .bd-app-pin { flex: none; display: inline-flex; color: var(--muted); }
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
-.bd-app-new { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: 0.02em; }
+/* The second line: what is worth knowing first (it is open, or it is new), then when it was changed. */
+.bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
+.bd-app-new { color: var(--ink); }
+.bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
 .bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
 .bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
