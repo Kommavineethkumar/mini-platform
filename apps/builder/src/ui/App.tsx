@@ -28,6 +28,7 @@ import { pinNext, pointOn, pointedPaths, splitPointed, withPointed, type Pointed
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasFor, ideasOn } from "../core/ideas";
+import { noCodeOn, withNoCode } from "../core/noCode";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
@@ -44,6 +45,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
+import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { useBoardInStep } from "./BoardInStep";
@@ -63,7 +65,7 @@ import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
 import {
-  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_NAME, addSeen, handoffId, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
@@ -215,6 +217,10 @@ export interface Host {
   model?: HostModel | null;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
+  /** Your apps in Mini's sidebar (ui/useSideRows.ts). Absent outside Mini. */
+  side?: SideHost;
+  /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
+  another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
   install?: (name: string, base64: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
@@ -256,7 +262,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [draft, setDraft] = useState<Draft>(initial);
   // A deep link opens its pane; the Workshop only when this copy has one.
   const [pane, setPane] = useState<Pane>(() => (forceOpen && (forceOpen !== "workshop" || host.loadWorkshop) ? forceOpen : "compose"));
-  const [noCode, setNoCode] = useState(() => { try { return host.settings?.()?.labsNoCode === true; } catch { return false; } });
+  // Every Labs switch is read through this: the no-code view brings the ways to change an app by hand with it (core/noCode.ts).
+  const labs = () => withNoCode(host.settings?.());
+  const [noCode, setNoCode] = useState(() => { try { return noCodeOn(labs()); } catch { return false; } });
   // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
   const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
@@ -309,7 +317,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.actionsPromise.then((list) => { if (live) setLoadedActions(list); }, () => {});
     return () => { live = false; };
   }, [host.actions, host.actionsPromise]);
-  const [firstLook, setFirstLook] = useState(() => { try { return host.settings?.()?.labsFirstLook === true; } catch { return false; } });
+  const [firstLook, setFirstLook] = useState(() => { try { return labs()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
     error: host.store.persistenceError,
@@ -326,64 +334,64 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // How long the preview took to rebuild for a save, once it has: the Saved pill then reads "Saved · Reloaded in N ms".
   const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   // Labs: Set up by talking. Off unless the Builder setting `labsSetupTalk` is on.
-  const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
+  const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(labs()); } catch { return false; } });
   const [talking, setTalking] = useState(false);
   const [talked, setTalked] = useState(false);
   // Labs: From sentence to app. Off unless the Builder setting `labsSentenceApp` is on.
-  const [sentenceLab, setSentenceLab] = useState(() => { try { return sentenceAppOn(host.settings?.()); } catch { return false; } });
+  const [sentenceLab, setSentenceLab] = useState(() => { try { return sentenceAppOn(labs()); } catch { return false; } });
   const [sentencing, setSentencing] = useState(false);
   const [published, setPublished] = useState("");
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
-  const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(host.settings?.()); } catch { return false; } });
+  const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
   const [picked, setPicked] = useState("");
   // Labs: Fan out. Off unless the Builder setting `labsFanOut` is on. Lines another app sends wait here until it is.
-  const [fanOutLab, setFanOutLab] = useState(() => { try { return fanOutOn(host.settings?.()); } catch { return false; } });
+  const [fanOutLab, setFanOutLab] = useState(() => { try { return fanOutOn(labs()); } catch { return false; } });
   const [fanStart, setFanStart] = useState<{ n: number; start: FanOutStart } | null>(() => (host.fanOut ? { n: 1, start: host.fanOut } : null));
   const [fanning, setFanning] = useState(() => fanOutLab && Boolean(host.fanOut));
   const [fanSaid, setFanSaid] = useState("");
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
   const [starting, setStarting] = useState(false);
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
-  const [pointLab, setPointLab] = useState(() => { try { return pointOn(host.settings?.()); } catch { return false; } });
+  const [pointLab, setPointLab] = useState(() => { try { return pointOn(labs()); } catch { return false; } });
   const [pointing, setPointing] = useState(false);
   // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
-  const [compareLab, setCompareLab] = useState(() => { try { return compareOn(host.settings?.()); } catch { return false; } });
+  const [compareLab, setCompareLab] = useState(() => { try { return compareOn(labs()); } catch { return false; } });
   // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
-  const [ideasLab, setIdeasLab] = useState(() => { try { return ideasOn(host.settings?.()); } catch { return false; } });
-  const [wordsLab, setWordsLab] = useState(() => { try { return wordsOn(host.settings?.()); } catch { return false; } });
+  const [ideasLab, setIdeasLab] = useState(() => { try { return ideasOn(labs()); } catch { return false; } });
+  const [wordsLab, setWordsLab] = useState(() => { try { return wordsOn(labs()); } catch { return false; } });
   const [editingWords, setEditingWords] = useState(false);
   // Labs: Quick style. Off unless the Builder setting `labsLook` is on.
-  const [lookLab, setLookLab] = useState(() => { try { return lookOn(host.settings?.()); } catch { return false; } });
+  const [lookLab, setLookLab] = useState(() => { try { return lookOn(labs()); } catch { return false; } });
   // Labs: Try another way. Off unless the Builder setting `labsAnother` is on. `anotherAt` is the turn the copy would start from.
-  const [anotherLab, setAnotherLab] = useState(() => { try { return anotherOn(host.settings?.()); } catch { return false; } });
+  const [anotherLab, setAnotherLab] = useState(() => { try { return anotherOn(labs()); } catch { return false; } });
   const [anotherAt, setAnotherAt] = useState<number | null>(null);
   // Labs: App pictures. Off unless the Builder setting `labsAppPictures` is on.
-  const [picturesLab, setPicturesLab] = useState(() => { try { return picturesOn(host.settings?.()); } catch { return false; } });
+  const [picturesLab, setPicturesLab] = useState(() => { try { return picturesOn(labs()); } catch { return false; } });
   // Labs: App notes. Off unless the Builder setting `labsAppNotes` is on. `notesSkipped` is the turn whose offer was turned down.
-  const [notesLab, setNotesLab] = useState(() => { try { return notesOn(host.settings?.()); } catch { return false; } });
+  const [notesLab, setNotesLab] = useState(() => { try { return notesOn(labs()); } catch { return false; } });
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
   // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
   // is open; nothing in the app changes.
-  const [askLab, setAskLab] = useState(() => { try { return askOn(host.settings?.()); } catch { return false; } });
+  const [askLab, setAskLab] = useState(() => { try { return askOn(labs()); } catch { return false; } });
   // Labs: Every size at once. Off unless the Builder setting `labsAllSizes` is on: the Device size switch gains All.
-  const [sizesLab, setSizesLab] = useState(() => { try { return sizesOn(host.settings?.()); } catch { return false; } });
+  const [sizesLab, setSizesLab] = useState(() => { try { return sizesOn(labs()); } catch { return false; } });
   // Labs: Line up changes. Off unless the Builder setting `labsLineUp` is on. The line lives only while this app is open.
-  const [lineLab, setLineLab] = useState(() => { try { return lineUpOn(host.settings?.()); } catch { return false; } });
+  const [lineLab, setLineLab] = useState(() => { try { return lineUpOn(labs()); } catch { return false; } });
   const [lined, setLined] = useState<readonly LinedUp[]>([]);
   const [lineHold, setLineHold] = useState<LineHold | undefined>(undefined);
   const [lifted, setLifted] = useState(false);
   const lineSeq = useRef(0);
   // Labs: Show where it changed. Off unless the Builder setting `labsWhereChanged` is on. After a kept change, Builder's pointer
   // walks the new version through what changed; `tour` asks the stage for a walk (a new key asks again), `toured` is what it found.
-  const [whereLab, setWhereLab] = useState(() => { try { return whereOn(host.settings?.()); } catch { return false; } });
+  const [whereLab, setWhereLab] = useState(() => { try { return whereOn(labs()); } catch { return false; } });
   const [tour, setTour] = useState<{ key: number; before: string; sha: string } | undefined>(undefined);
   const [toured, setToured] = useState<{ sha: string; t: Toured } | undefined>(undefined);
   // Labs: Watch it work. Off unless the Builder setting `labsWatchWork` is on. While a change is written, the live app shows
   // where each edit lands; Leave it on a place drops that edit. `watched` is what the stage draws, `watchRef` the same for
   // the engine, which reads what was left out when it puts the change together.
-  const [watchLab, setWatchLab] = useState(() => { try { return watchOn(host.settings?.()); } catch { return false; } });
+  const [watchLab, setWatchLab] = useState(() => { try { return watchOn(labs()); } catch { return false; } });
   const [watched, setWatched] = useState<{ claims: readonly Tracked[]; phase: WatchPhase }>({ claims: [], phase: "running" });
   const watchRef = useRef<readonly Tracked[]>([]);
   const watchDone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -394,11 +402,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => () => clearTimeout(watchDone.current), []);
   // Labs: Steps made for each build. Off unless the Builder setting `labsPlanSteps` is on: the model plans each build's or
   // change's own steps and the stage prints them out as they are really written (core/planSteps.ts, ui/Press.tsx).
-  const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(host.settings?.()); } catch { return false; } });
+  const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(labs()); } catch { return false; } });
   // Labs: Build together from Creative. Off unless the Builder setting `labsTogether` is on: Builder serves
   // `work.together.builder`, so a Creative session on this device can ask it to build what the group chose, and tells the
   // session how that turn goes (core/together.ts). `tg` is the session's latest turn.
-  const [togetherLab, setTogetherLab] = useState(() => { try { return togetherOn(host.settings?.()); } catch { return false; } });
+  const [togetherLab, setTogetherLab] = useState(() => { try { return togetherOn(labs()); } catch { return false; } });
   const togetherLabNow = useRef(togetherLab);
   togetherLabNow.current = togetherLab;
   const tg = useRef<(TogetherRun & { ctl: AbortController; project?: string }) | null>(null);
@@ -421,18 +429,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
   const askCtl = useRef<AbortController | null>(null);
   // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
-  const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
+  const [waysLab, setWaysLab] = useState(() => { try { return waysOn(labs()); } catch { return false; } });
   // Labs: Versions in pictures. Off unless the Builder setting `labsVersions` is on.
-  const [versionsLab, setVersionsLab] = useState(() => { try { return versionsOn(host.settings?.()); } catch { return false; } });
+  const [versionsLab, setVersionsLab] = useState(() => { try { return versionsOn(labs()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  // With two or more ways to change the app by hand, Edit is a mode the person leaves (PreviewPane.tsx), so a change does not end it.
+  const editMode = [pointLab, wordsLab, lookLab].filter(Boolean).length >= 2;
   const [glow, setGlow] = useState<{ key: number; paths: string[] } | undefined>(undefined);
   // Labs: Pour in from the top. Off unless the Builder setting `labsPour` is on.
-  const [pourOn, setPourOn] = useState(() => { try { return pourLab(host.settings?.()); } catch { return false; } });
+  const [pourOn, setPourOn] = useState(() => { try { return pourLab(labs()); } catch { return false; } });
   // Labs: Trail. Off unless the Builder setting `labsTrail` is on. On, an app made from a hand-off keeps the path the work came
   // by (on this device), shows it, and Send to… carries it on; a prompt's trail waits for Make it before it is kept.
-  const [trailLab, setTrailLab] = useState(() => { try { return trailOn(host.settings?.()); } catch { return false; } });
+  const [trailLab, setTrailLab] = useState(() => { try { return trailOn(labs()); } catch { return false; } });
   const trailLabNow = useRef(trailLab);
   trailLabNow.current = trailLab;
   useEffect(() => { if (trailLab) armTrailSendOff(); }, [trailLab]);
@@ -448,9 +458,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return () => { live = false; };
   }, [trailLab, host.trails]);
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
-  useEffect(() => { host.onSettings?.((s) => {
+  useEffect(() => { host.onSettings?.((now) => {
+    const s = withNoCode(now);
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
-    setNoCode(s?.labsNoCode === true);
+    setNoCode(noCodeOn(s));
     setPourOn(pourLab(s));
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
@@ -482,6 +493,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setFanStart((prev) => (prev && JSON.stringify(prev.start) === JSON.stringify(start) ? prev : { n: (prev?.n ?? 0) + 1, start }));
     setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true);
   }); }, []);
+  // What was pointed at belongs to one app; opening another, or going to Start, starts from trying it.
+  useEffect(() => { setPins([]); }, [draft.projectId]);
+  useEffect(() => { setPointing(false); setEditingWords(false); }, [draft.projectId, atStart]);
   // Esc stops pointing or editing text from anywhere in Builder (inside the app the frame says so itself).
   useEffect(() => {
     if (!pointing && !editingWords) return;
@@ -500,6 +514,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     fsSeq.current += 1;
     setFsState((s) => (s === "standalone" ? s : "taken"));
   }, []);
+  /** This view is on screen again (ui/useSideRows.ts). */
+  const seen = useRef<() => void>(() => {});
   const recheckFolder = useCallback((onlyIfReady: boolean) => {
     const seq = ++fsSeq.current;
     const probe = host.probeFs?.() ?? Promise.resolve<FsState>(host.fs ? "ready" : "denied");
@@ -523,7 +539,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (cameBack(prev, c, FOLDER_CAP)) recheckFolder(false);
     });
     // Allowed again some way that sends no word (the lab off): looked at again only when Builder is shown and it is taken.
-    const offShown = host.onShown?.(() => { if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
+    const offShown = host.onShown?.(() => { seen.current(); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
     return () => { offAccess?.(); offShown?.(); };
   }, [host, takeFolder, recheckFolder]);
   const openLibrary = useMemo(() => (host.openView ? () => host.openView?.(libraryTarget()) : undefined), [host]);
@@ -867,7 +883,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           // With Show where it changed on, Builder's own walk lights the places, so they are not lit twice.
           if (!whereLab) setGlow((g) => ({ key: (g?.key ?? 0) + 1, paths: lit }));
           setPins((now) => now.filter((p) => !lit.includes(p.path)));
-          setPointing(false);
+          if (!editMode) setPointing(false);
         }
         const next = result.draft;
         const kept = next.app?.turns[next.app.head];
@@ -983,7 +999,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const pins = pointLab ? pinsRef.current : [];
     setLined((l) => lineUp(l, said, pins, `line-${++lineSeq.current}`));
     // What was pointed at goes with the change in line; the box is free for the next thing.
-    if (pins.length > 0) { setPins([]); setPointing(false); }
+    if (pins.length > 0) { setPins([]); if (!editMode) setPointing(false); }
   };
   // Change the words: typed-over text is changed in the page itself and saved as its own step, with no model run. When the words
   // are not written once in the page (the script makes them, or they repeat), the model gets the change with the place clicked.
@@ -1124,6 +1140,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "send") return;
+    // A build goes on where it is: a new app starts in another view of Builder.
+    if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
     setWorking(false);
     if (to === "start") setAtStart(true);
     else setPane(to);
@@ -1186,16 +1204,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
   };
+  // Two first builds at once would both be "New app": until one has its name, its row says what was asked for.
+  const named = Boolean(draft.name.trim() || draft.app?.header.name || running?.steps?.plan?.name);
+  const toStart = () => { setWorking(false); setAtStart(true); };
+  seen.current = useSideRows(host.side, host.store, {
+    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: named ? activeTitle : (running?.ask.trim().split("\n")[0] || activeTitle), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
+    apps, open: (id) => { void openApp(id); }, start: () => { if (host.model) toStart(); },
+  });
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
   // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
   const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
   const handedIn = useRef(new Set<string>());
   onParams.current = async (params: unknown) => {
+    // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
+    if (startParam(params)) { if (host.model && !runCtl.current) toStart(); return; }
     const project = projectParam(params);
     if (project) {
       const back = backArrived(params, trailLabNow.current);
       if (currentDraft.current?.projectId === project && !atStart) { setBackArrival(back); return; }
+      if (runCtl.current && host.another) { host.another({ project }); return; }
       await openApp(project);
       // Not opened (deleted since, or not on this device): Start says so under Your apps.
       if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); return; }

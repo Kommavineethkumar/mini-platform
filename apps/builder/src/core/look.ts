@@ -73,13 +73,38 @@ const SOFT = /(--accent-soft\s*:\s*)([^;}]+)/g;
 const ON = /(--on-accent\s*:\s*)([^;}]+)/g;
 const FONT = /((?<![\w-])font-family\s*:\s*)([^;}]+)/g;
 
+/**
+ * A typeface the person chose, for an app the theme bridge holds to Mini's own (`body{font-family:var(--font)!important}`): one
+ * rule in the app's own style that outranks the bridge's and the one for headings. The sanitizer keeps it, and System takes it
+ * away again.
+ */
+const EVERY = "html body, html body h1, html body h2, html body h3";
+const CHOSEN = /\n?html body, html body h1, html body h2, html body h3\s*\{\s*font-family\s*:\s*([^;}!]+?)\s*!important\s*;?\s*\}/;
+const chosen = (font: string) => `\n${EVERY} { font-family: ${font} !important; }`;
+
+const bridged = (html: string) => styleElements(html).some((el) => attrsOf(el.attrs).has(BRIDGE_ATTR));
+
+/** Writes the chosen typeface into the app's own last style, or into one of its own when it has none. */
+function chooseFont(html: string, font: string): string {
+  const own = styles(html, true);
+  const was = own.find(([a, b]) => CHOSEN.test(html.slice(a, b)));
+  let page = html;
+  if (was) page = html.slice(0, was[0]) + html.slice(was[0], was[1]).replace(CHOSEN, "") + html.slice(was[1]);
+  if (squash(font) === squash(TYPES[0].value)) return page;
+  const at = styles(page, true).pop()?.[1];
+  if (at !== undefined) return page.slice(0, at) + chosen(font) + page.slice(at);
+  const bridge = styleElements(page).find((el) => attrsOf(el.attrs).has(BRIDGE_ATTR))?.start ?? 0;
+  return `${page.slice(0, bridge)}<style>${chosen(font)}\n</style>\n${page.slice(bridge)}`;
+}
+
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** The app's accent and typeface as its style says now, named when they are one of the choices here. */
 export function readLook(html: string): { accent: string | null; font: string | null; type: string | null } {
   const css = styles(html).map(([a, b]) => html.slice(a, b)).join("\n");
   const accent = new RegExp(ACCENT.source).exec(css)?.[2].trim() ?? null;
-  const font = new RegExp(FONT.source).exec(css)?.[2].trim() ?? null;
+  // A bridged app shows Mini's own typeface whatever its body asks for, unless the person chose one here.
+  const font = bridged(html) ? CHOSEN.exec(css)?.[1].trim() ?? null : new RegExp(FONT.source).exec(css)?.[2].trim() ?? null;
   const type = font ? TYPES.find((t) => squash(t.value) === squash(font))?.name ?? (/system-ui/i.test(font) ? "System" : null) : null;
   return { accent: accent && isHex(accent) ? accent.toLowerCase() : accent, font, type };
 }
@@ -104,7 +129,9 @@ export function applyLook(html: string, look: Look): LookResult {
   const base = new RegExp(FONT.source).exec(css)?.[2].trim();
   const wantFont = look.font !== undefined && TYPES.some((t) => t.value === look.font);
   if (wantAccent && !style && !new RegExp(ACCENT.source).test(css)) miss.push("accent");
-  if (wantFont && !base) miss.push("font");
+  // The theme bridge sets the typeface of the page, so changing the app's own words for it would show nothing.
+  const overBridge = wantFont && bridged(html);
+  if (wantFont && !base && !overBridge) miss.push("font");
   if (miss.length) return { miss };
   let out = "";
   let at = 0;
@@ -116,14 +143,15 @@ export function applyLook(html: string, look: Look): LookResult {
         .replace(SOFT, (_m, k: string) => `${k}${accentSoft(hex)}`)
         .replace(ON, (_m, k: string) => `${k}${onAccent(hex)}`);
     }
-    if (wantFont && look.font && base) {
+    if (wantFont && look.font && base && !overBridge) {
       const font = look.font;
       part = part.replace(FONT, (m, k: string, v: string) => (squash(v) === squash(base) ? `${k}${font}` : m));
     }
     out += html.slice(at, a) + part;
     at = b;
   }
-  const page = out + html.slice(at);
+  const written = out + html.slice(at);
+  const page = overBridge && look.font ? chooseFont(written, look.font) : written;
   return { html: style && wantAccent && isHex(look.accent) ? applyStyle(page, { ...style, accent: look.accent.toLowerCase() as Hex }) : page };
 }
 
@@ -151,29 +179,32 @@ export const LOOK_SAY = "Changed the style in place.";
 
 /**
  * Serialised into an html app's preview (`buildAppDoc` with `look`): listens for `look` with `vars` (CSS variables to set on the
- * page's root) and `font` (a typeface for the body), or with neither to put the app's own style back. It posts nothing. It must
+ * page's root) and `font` (a typeface for the page's text), or with neither to put the app's own style back. It posts nothing. It must
  * not close over anything: it runs from its source text inside the frame.
  */
 export function bootLook(win: Window, cfg: { channel: string }) {
   const doc = win.document;
   let set: string[] = [];
-  let font = false;
+  let font: HTMLStyleElement | null = null;
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "look") return;
     const root = doc.documentElement;
     for (const k of set) root.style.removeProperty(k);
     set = [];
-    if (font && doc.body) { doc.body.style.removeProperty("font-family"); font = false; }
+    font?.remove();
+    font = null;
     const vars = d.vars && typeof d.vars === "object" ? (d.vars as Record<string, unknown>) : {};
     for (const [k, v] of Object.entries(vars)) {
       if (!/^--[\w-]+$/.test(k) || typeof v !== "string" || v.length > 80 || /[;{}<>]/.test(v)) continue;
       root.style.setProperty(k, v);
       set.push(k);
     }
-    if (typeof d.font === "string" && d.font.length <= 120 && !/[;{}<>]/.test(d.font) && doc.body) {
-      doc.body.style.setProperty("font-family", d.font);
-      font = true;
+    if (typeof d.font === "string" && d.font.length <= 120 && !/[;{}<>]/.test(d.font) && doc.head) {
+      // The same rule Keep writes: it outranks the theme bridge's own for the body, and headings follow it.
+      font = doc.createElement("style");
+      font.textContent = `html body, html body h1, html body h2, html body h3 { font-family: ${d.font} !important; }`;
+      doc.head.append(font);
     }
   });
 }
