@@ -68,7 +68,7 @@ const page = (o: Record<string, unknown> = {}) => ({ toast: vi.fn(), navigate: v
 describe("Engine per site (ENG-07)", () => {
   it("does not request settings or rules for a missing Browser, and loads them on install", async () => {
     apps.value = [];
-    mockApi([system()]);
+    mockApi([system(), chromium()]);
     const io = store({ "meet.example": "system" });
     await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
     await settle();

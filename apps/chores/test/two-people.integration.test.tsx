@@ -50,6 +50,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await ben.says("Your turn, passed on by Asha");
     await vic.says("Ben's turn");
 
+    // What is to come follows from the same list for everyone, the one who may only look too.
+    await vic.press("More");
+    (await until("the way to the weeks to come", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "Who does what"))).click();
+    const ahead = await until("the weeks to come", () => document.querySelector<HTMLElement>('[role="dialog"] .ch-ahead')?.textContent);
+    expect(ahead).toContain("Take out the binsBen today");
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .btn')].find((b) => b.textContent === "Close")?.click();
+
     // Ben does it: the turn is Asha's again, and Asha says thank you.
     await ben.press("Mark Take out the bins done");
     await vic.says("last done today by Ben");

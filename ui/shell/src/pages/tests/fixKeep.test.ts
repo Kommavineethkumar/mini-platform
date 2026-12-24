@@ -10,8 +10,8 @@ import { connectError, onThisComputer, planFix, reviveUndo, UNDO_HORIZON_MS, typ
 const NOW = 1_800_000_000_000;
 const rec = (over: Partial<KeptFix> = {}): KeptFix => ({
   v: 1, id: "models.routing:chat=gpt-4o", source: "models.routing", scope: "|org-1|ws", message: "A task is routed to “gpt-4o”.",
-  summary: "Send Chat back to the provider default.", done: "Chat now uses the provider default.",
-  diff: ["− Chat: gpt-4o", "+ Chat: Provider default"], until: NOW + UNDO_HORIZON_MS, undoFor: UNDO_HORIZON_MS,
+  summary: "Send Chat back to the default model.", done: "Chat now uses the default model.",
+  diff: ["− Chat: gpt-4o", "+ Chat: Default model"], until: NOW + UNDO_HORIZON_MS, undoFor: UNDO_HORIZON_MS,
   data: { before: { chat: "gpt-4o" } }, ...over,
 });
 
@@ -97,7 +97,7 @@ describe("rebuilding Undo from what was kept", () => {
     const update = vi.fn(async () => {});
     const k = keepFix("models.routing", "|org-1|ws", { update })!;
     const fix = k.revive(rec())!;
-    expect(fix.done).toBe("Chat now uses the provider default.");
+    expect(fix.done).toBe("Chat now uses the default model.");
     await expect(fix.apply()).rejects.toThrow("already ran");
     await fix.undo();
     expect(update).toHaveBeenCalledTimes(1);
@@ -137,7 +137,7 @@ describe("models.connect: no model connected (STA-16)", () => {
     const t = ctx();
     const fix = planFix(connectError(t.c)!, t.c)!;
     expect(fix.summary).toBe("Connect Ollama on this computer, with its 4 models, so the agent can think. Nothing leaves this computer, and no key is stored.");
-    expect(fix.diff).toEqual(["− Providers: none", "+ Providers: Ollama at 127.0.0.1:11434 (llama3.3, qwen3, phi4 and 1 more)"]);
+    expect(fix.diff).toEqual(["− AI services: none", "+ AI services: Ollama at 127.0.0.1:11434 (llama3.3, qwen3, phi4 and 1 more)"]);
     expect(t.c.connect).not.toHaveBeenCalled();
     expect(fix.keep?.()).toBeUndefined();
     await fix.apply();

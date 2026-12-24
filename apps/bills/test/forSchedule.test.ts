@@ -1,4 +1,4 @@
-import { parseDatesList } from "@mini/sdk/dates";
+import { ownActs, parseDatesList } from "@mini/sdk/dates";
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -40,4 +40,19 @@ it("gives the last day to cancel, until the person keeps it", async () => {
   expect(await last()).toEqual([expect.objectContaining({ title: "Last day to cancel Film club", day: "2027-01-05", detail: "Before the payment of 10 Jan" })]);
   await run("bills.keep.v1", { id: bill.id });
   expect(await last()).toEqual([]);
+});
+it("is marked paid by Schedule when it is due or near and its amount is known, and taken back", async () => {
+  await run("bills.currency.set.v1", { currency: "INR" });
+  await run("bills.add.v1", { name: "Water", amount: 731, howOften: "1 month", next: "2026-12-20", payMyself: true });
+  await run("bills.add.v1", { name: "Power", amount: 900, howOften: "1 month", next: "2026-12-26", payMyself: true, changesEachTime: true });
+  await run("bills.add.v1", { name: "Rent", amount: 1, howOften: "1 month", next: "2026-12-26" });
+  const all = () => dates("2026-12-01", "2027-01-31"), before = await all(), ready = before.filter((d) => d.done);
+  // Not the one weeks away, not one whose amount has to be typed, not one that is paid by itself.
+  expect(ready.map((d) => [d.title, d.day])).toEqual([["Water", "2026-12-24"]]);
+  const { action, input } = ready[0]?.done ?? { action: "" };
+  expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(action)).toBe(true);
+  const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
+  expect((await all()).filter((d) => d.title === "Water").map((d) => d.day)).toEqual(["2027-01-20"]);
+  await host.run(worker, undo.action, undo.input, SCHEDULE);
+  expect(await all()).toEqual(before);
 });
