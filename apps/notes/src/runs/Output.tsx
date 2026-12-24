@@ -40,6 +40,10 @@ export function StepOutput({ view, label }: { view: StepOutputView; label: strin
   const [more, setMore] = useState(false);
   const hasRaw = view.kind !== "text" || view.raw !== undefined;
   const moreText = more ? "Show fewer" : `Show ${view.kind === "records" ? view.items.length - SHOW_RECORDS : 0} more`;
+  // Beside the count and "Show more" for a list (one row of controls), on its own under anything else.
+  const rawButton = hasRaw && view.kind !== "raw" && (
+    <Button size="sm" kind="ghost" expanded={raw} label={`${raw ? "Hide raw output of" : "Show raw output of"} ${label}`} onClick={() => setRaw(!raw)}>{raw ? "Hide raw" : "Show raw"}</Button>
+  );
   return (
     <div class="run-output">
       {view.kind === "text" && <Clip text={view.text} label={label} />}
@@ -55,7 +59,7 @@ export function StepOutput({ view, label }: { view: StepOutputView; label: strin
             {(more ? view.items : view.items.slice(0, SHOW_RECORDS)).map((r, i) => (
               <li key={i}>
                 <span class="run-rec-title">{r.title}</span>
-                {r.fields.length > 0 && <span class="run-rec-fields">{r.fields.map((f) => `${f.name}: ${fieldValue(f.name, f.value)}`).join(" · ")}</span>}
+                {r.fields.length > 0 && <span class="run-rec-fields">{r.fields.map((f) => `${f.name}: ${fieldValue(f.name, f.value)}`).join("\u00a0· ")}</span>}
               </li>
             ))}
           </ul>
@@ -64,12 +68,13 @@ export function StepOutput({ view, label }: { view: StepOutputView; label: strin
             {view.items.length > SHOW_RECORDS && (
               <Button size="sm" kind="ghost" expanded={more} label={`${moreText} of ${label}`} onClick={() => setMore(!more)}>{moreText}</Button>
             )}
+            {rawButton}
           </div>
         </>
       )}
       {hasRaw && view.kind !== "raw" && (
         <>
-          <Button size="sm" kind="ghost" expanded={raw} label={`${raw ? "Hide raw output of" : "Show raw output of"} ${label}`} onClick={() => setRaw(!raw)}>{raw ? "Hide raw" : "Show raw"}</Button>
+          {view.kind !== "records" && rawButton}
           {raw && <Clip text={view.raw ?? ""} mono label={`the raw output of ${label}`} />}
         </>
       )}

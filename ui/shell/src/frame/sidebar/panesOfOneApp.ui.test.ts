@@ -3,18 +3,24 @@
 // opens it in the pane the person is using, a row a pane shows already goes to that pane, and a tab whose page another view holds
 // without showing it is moved to the pane in use.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, boot, contexts, focusedId, focusView, layout, toasts } from "../../state/store";
+import { apps, boot, contexts, focusedId, focusView, layout, peerWindows, toasts } from "../../state/store";
 import { setFrameReuseCheck } from "../../state/frameLru";
 import { parked, startFrameLifecycle } from "../../state/frames";
 import { entries, sidebarEntries } from "../../state/sidebar";
 import { toolbarStates } from "../../state/toolbar";
 import { viewForgot, viewSaid, watchUsedViews } from "../../state/viewRows";
+import { windowOfTab } from "../../state/tabWindow";
 import { paneMap } from "../../state/threadModel";
 import type { SbEntry } from "../../state/sidebarModel";
 import type { ViewItem } from "../../state/layout";
 import { sidebarCommand } from "./commands";
+import { EntryRow } from "./rows";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import type * as Bridge from "../bridge";
 
+const focusedWindows: string[] = [];
+vi.mock("../../state/runtimeBus", async (orig) => ({ ...(await orig<object>()), runtimeBus: () => ({ focus: (id: string) => { focusedWindows.push(id); } }) }));
 const asked: { to: string; name: string }[] = [];
 const sent: { to: string; params: unknown }[] = [];
 const items = () => [...layout.peek().items, ...parked.peek().map((p) => p.item)];
@@ -119,5 +125,56 @@ describe("two Browser panes side by side", () => {
     await press("t2");
     expect(asked).toEqual([{ to: "l", name: "sidebar.activate" }]);
     expect(sent).toEqual([]);
+  });
+});
+
+it("a view that waits hidden comes back in its app's pane, not over the app in front", async () => {
+  layout.value = { mode: 2, items: [pane("n1", "notes"), pane("n2", "notes")] };
+  layout.value = { mode: 2, items: [pane("n1", "notes"), pane("b", BROWSER)] };
+  expect(parked.value.map((p) => p.item.id)).toEqual(["n2"]);
+  sidebarEntries.value = [{ appId: "notes", id: "a", kind: "item", title: "a", ownerInstance: "n2" }];
+  focusView("b");
+  await press("a");
+  expect(layout.value.items.map((i) => i.id)).toEqual(["n2", "b"]);
+  expect(asked).toEqual([{ to: "n2", name: "sidebar.activate" }]);
+});
+
+describe("a tab in a window of its own", () => {
+  const peer = (windowId: string, extra = {}) => ({ windowId, title: windowId, views: [{ appId: BROWSER, viewId: "main" }], focusedAt: 0, ...extra });
+  beforeEach(() => {
+    focusedWindows.length = 0;
+    layout.value = { mode: 1, items: [pane("l", BROWSER)] };
+    sidebarEntries.value = [tab("t1", "l"), tab("t2", "pop_win_2"), tab("t3", "pop_win_2.v_abc1"), tab("t4", "pop_win_9")];
+    showsTab({ l: "t1" });
+    focusView("l");
+    peerWindows.value = [peer("main", { main: true }), peer("win_2")];
+  });
+  afterEach(() => { peerWindows.value = []; });
+
+  it("knows the window by the view that holds the page, only while it is open", () => {
+    expect(entries.value.map(windowOfTab)).toEqual([null, "win_2", "win_2", null]);
+    peerWindows.value = [];
+    expect(entries.value.map(windowOfTab)).toEqual([null, null, null, null]);
+  });
+  it("a press brings that window forward and leaves this one as it is", async () => {
+    expect(await press("t3")).toEqual({ ok: true });
+    expect(focusedWindows).toEqual(["win_2"]);
+    expect([asked, sent]).toEqual([[], []]);
+    expect(layout.value.items.map((i) => i.id)).toEqual(["l"]);
+  });
+  it("opens here again once that window is closed", async () => {
+    await press("t4");
+    expect(focusedWindows).toEqual([]);
+    expect(asked).toEqual([{ to: "l", name: "sidebar.activate" }]);
+  });
+  it("says so on the row", async () => {
+    const at = document.createElement("div");
+    const draw = (id: string) => act(() => { render(h(EntryRow, { node: { entry: entries.value.find((e) => e.id === id) as SbEntry, children: [] }, onMenu: () => {} }), at); });
+    await draw("t2");
+    expect(at.querySelector(".th-pane")?.getAttribute("aria-label")).toBe("In another window");
+    expect(at.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("in another window");
+    await act(() => { peerWindows.value = []; });
+    expect(at.querySelector(".th-pane")).toBeNull();
+    render(null, at);
   });
 });

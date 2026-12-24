@@ -19,6 +19,12 @@ function selectedElement(list: HTMLElement, key: string): HTMLElement | null {
   return item?.querySelector<HTMLElement>(".sb-r") ?? list.querySelector<HTMLElement>(".app-btn.sel");
 }
 
+/** What scrolls the tab: the box of its app's rows when that has more than fits (OpenApps.tsx), else the list. */
+function scrollerOf(el: HTMLElement, list: HTMLElement): HTMLElement {
+  const box = el.closest<HTMLElement>(".sb-appitems");
+  return box && box.scrollHeight > box.clientHeight + 1 ? box : list;
+}
+
 /** Which edge of the list the selected tab is out of, or null while it is (mostly) in view or not drawn. */
 function useCurrentTabEdge(list: RefObject<HTMLElement>, key: string | undefined, rail: boolean, rows: unknown, places: unknown): Edge | null {
   const [edge, setEdge] = useState<Edge | null>(null);
@@ -30,7 +36,7 @@ function useCurrentTabEdge(list: RefObject<HTMLElement>, key: string | undefined
       const last = seen[seen.length - 1];
       if (!last?.target.isConnected || !last.rootBounds) return;
       setEdge(edgeOfRow(last.boundingClientRect, last.rootBounds));
-    }, { root: nav, threshold: THRESHOLDS });
+    }, { root: scrollerOf(el, nav), threshold: THRESHOLDS });
     io.observe(el);
     return () => io.disconnect();
   }, [list, key, rail, rows, places]);

@@ -270,6 +270,7 @@ Each frame becomes one slide. With `Whole board`, the slides are the ones `Prese
 - What is in a frame arrives as shapes, text and lines you can still move and edit, in the colours of the theme you are using. It is not a picture.
 - The frame's name is the slide's title for the outline and for screen readers. It is not drawn, because it is not drawn when presenting either.
 - Speaker notes go with their slide.
+- In a team workspace, the organisation's logo sits small in the bottom right corner of every slide and its colour is the deck's first accent colour (both are set in the Portal app, under Organisation). The logo is on the slide master, so one change there moves or removes it.
 - Frames of one shape keep it. When frames differ in shape, each is fitted whole on a wide (16:9) slide.
 - An arrow goes out as a line: it does not follow its shapes when you move them in PowerPoint.
 - A shape that a clipping frame hides altogether is left out. One that is partly hidden goes out whole, because PowerPoint cannot cut a shape at a frame's edge.
@@ -612,6 +613,36 @@ Board out to Mermaid:
 | Fills that are not one of the six colours, including `none` | Lost without a message. |
 | Line style | Written. A dashed connector is written `-.->` and a thick one `==>`. |
 | Contents of a mind map | Written as plain boxes and connectors. The mind map direction, the sides, branch colours that equal the shape default, and the folded state are not written. Folded branches are copied like any other branch. |
+
+## Session boards
+
+With **Live board** on in Settings › Labs (off by default), the Agent draws what it is working on in Canvas while it works. Each chat has a board of its own.
+
+### Whose board it is
+
+A chat's own board is kept on this device and nobody else sees it, also in a team workspace. The pane's title says so. Before a task starts, the Agent's composer lets you pick a workspace's or project's shared board instead, and then everyone there sees the drawing. The Agent draws on a chat's board also while Canvas shows another one. It also draws with no Canvas pane open, as long as Mini's window is open: Mini runs Canvas out of sight for it.
+
+### What is on it
+
+The drawing is made of cards: the goal, the parts of the work (stores, limits, services, people and so on), the checks that must hold, the steps, and what the Agent is thinking. Cables between the cards say what leads to what. The Agent describes the cards and Canvas places them, so a card keeps its place when others come and go. The look is the board kit's (`ui/boardkit`). A copy of Canvas from before cards shows the same words in plain boxes.
+
+### Changing a card
+
+Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays. A card with more than five fields shows the first five, and **More fields** shows the rest.
+
+Words you type on a cable, new or drawn by the Agent, reach it as a change like any other.
+
+The Agent hears of each change once the board has been still for about a second, and answers it on the card. When it follows, the card is drawn with your value and says what follows from it. When it does not, the card goes back and the reason stands beside it with your value. While it has not answered, your value stays on the card. A step that cannot be undone waits until every change is answered.
+
+You can move, add and remove cards as any shape. A card you moved stays where you put it. A card you changed is not taken away before your change is answered.
+
+### Agents from outside Mini
+
+With **Boards for outside agents** on in Settings › Labs, an agent you connected to Mini (Claude Code, Codex, Cursor) can draw too, on a board of its own that only you see, or on the team's shared board when that is open. Its frame carries its name. It hears of your changes the next time it draws or reads the board. See [Drawing on a board](../EXTERNAL_AGENTS.md#drawing-on-a-board).
+
+### Limits
+
+A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it, and a change you make there is kept again.
 
 ## Mind maps
 

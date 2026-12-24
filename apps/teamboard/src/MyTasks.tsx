@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell } from "@mini/kit";
+import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { bare, dayString, dueInfo, explain, isBotTask } from "./core";
 import type { Ctx, MyTask } from "./core";
@@ -104,6 +104,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return g.filter((x) => x.items.length);
   }, [tasks, today]);
 
+  const listRef = useRef<HTMLDivElement>(null);
+  // A task added here settles in under its heading, and the ones below make room.
+  useListMotion(listRef, groups.flatMap((g) => [`sec:${g.key}`, ...g.items.map((t) => t.id)]));
+
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
   const add = async (draft: string) => {
@@ -199,7 +203,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             }} />
         </div>
       )}
-      <div class="panel-scroll">
+      <div ref={listRef} class="panel-scroll">
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
@@ -208,7 +212,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
           sub={tasks.length ? "Your completed tasks aren't shown here." : "Open tasks assigned to you on any board in this organisation show up here."} />}
         {groups.map((g) => (
           <div key={g.key}>
-            <div class="sec">{g.label}<Badge>{g.items.length}</Badge></div>
+            <div class="sec" data-flip-key={`sec:${g.key}`}>{g.label}<Badge>{g.items.length}</Badge></div>
             {g.items.map((t) => {
               const d = dueInfo(t.due, today);
               const parent = t.scope.workspace;
@@ -216,7 +220,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
               const parentName = t.scope.project && typeof parent?.id === "string" && parent.id !== "" && parent.id === t.workspaceId &&
                 typeof parent.name === "string" ? parent.name.trim() : "";
               return (
-                <div key={t.id}><button type="button" class="mine" onClick={() => openShownTask(t)}>
+                <div key={t.id} data-flip-key={t.id}><button type="button" class="mine" onClick={() => openShownTask(t)}>
                   <AssigneeMark task={t} size={18} />
                   <span class="mine-main">
                     <span class="mine-title" title={t.title}>{t.title}</span>

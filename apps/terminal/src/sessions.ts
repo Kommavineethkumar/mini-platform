@@ -155,6 +155,12 @@ export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy
   return "idle";
 }
 
+/** The Sessions list in the order of the tabs and their panes (`shown`), so a split tab's sessions stand together; the rest follow. */
+export function inTabOrder(sessions: readonly SessionView[], shown: readonly string[]): SessionView[] {
+  const at = new Map(shown.map((id, i) => [id, i]));
+  return [...sessions].sort((a, b) => (at.get(a.id) ?? shown.length) - (at.get(b.id) ?? shown.length));
+}
+
 /** The side row's dot: an agent's own state while one runs (it would otherwise pulse as one long command), else the shell's. */
 export function rowState(v: SessionView): ReturnType<typeof dotState> | "waiting" {
   if (!v.agent || v.ended || v.agent.status === "unknown") return dotState(v);

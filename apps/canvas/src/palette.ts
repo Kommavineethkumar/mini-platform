@@ -13,6 +13,7 @@ export function readPalette(el: Element): Palette {
     ground: v("--ground"), ink: v("--ink"), muted: v("--muted"), accent: v("--accent"), sel: v("--sel"),
     font: css.getPropertyValue("--font").trim() || "system-ui, sans-serif",
     fills, peers: Array.from({ length: 8 }, (_, i) => v(`--peer-${i}`)),
+    ...(css.colorScheme === "dark" ? { dark: true } : {}),
     // No hair colour in this theme: the grid falls back to the muted ink.
     ...(hair ? { hair } : {}),
     // No soft shade in this theme: stickies and shapes in hand are drawn flat.

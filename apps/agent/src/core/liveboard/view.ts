@@ -6,17 +6,29 @@ import type { ApplyResult, BoardTarget, LiveBoardOptions, LiveBoardState } from 
 
 /**
  * `RunOptions.liveBoard` for a new run, from the settings: undefined with the Labs switch off (the run is then exactly as
- * it was before the feature). `draw`: the person pressed "Draw this on a board". `continueFrom`: "Continue from this board".
+ * it was before the feature). `draw`: the person switched the chat to Canvas. `canvas`: the side a new chat starts on. `continueFrom`: "Continue from this board".
  */
-export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" | "liveBoard">, o: { draw?: boolean; board?: BoardTarget; continueFrom?: string; owner?: string } = {}): LiveBoardOptions | undefined {
+export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" | "liveBoard">, o: { draw?: boolean; canvas?: boolean; board?: BoardTarget; continueFrom?: string; owner?: string } = {}): LiveBoardOptions | undefined {
   if (!settings.labsLiveBoard) return undefined;
   return {
     mode: settings.liveBoard,
     ...(o.draw ? { draw: true } : {}),
+    ...(o.canvas !== undefined ? { canvas: o.canvas } : {}),
     ...(o.board ? { board: o.board } : {}),
     ...(o.continueFrom ? { continueFrom: o.continueFrom } : {}),
     ...(o.owner ? { owner: o.owner } : {}),
   };
+}
+
+/**
+ * The options on the side the person left the chat on. On Chat nothing is drawn, whatever the setting says. On Canvas a message
+ * is drawn when there is something to draw, so that a short "thanks" does not leave an empty frame.
+ */
+export function onSide(o: LiveBoardOptions, side: boolean | undefined): LiveBoardOptions {
+  if (side === undefined) return o;
+  if (side) return { ...o, mode: o.mode === "always" ? "always" : "auto" };
+  const { draw: _draw, ...rest } = o;
+  return { ...rest, mode: "ask" };
 }
 
 export interface BoardStatus {

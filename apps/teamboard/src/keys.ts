@@ -1,6 +1,6 @@
 // Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
 
-export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters";
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "select" | "select-to";
 
 export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
 export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
@@ -15,7 +15,7 @@ export function isTyping(t: TargetLike | null | undefined): boolean {
   return ce !== null && ce !== undefined && ce !== "false";
 }
 
-export interface KeyState { canWrite: boolean; canUndo: boolean }
+export interface KeyState { canWrite: boolean; canUndo: boolean; /** Change several tasks (Labs) is on. */ canSelect?: boolean }
 
 /** What a key press means on the board, or null to leave it alone. */
 export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: KeyState): KeyIntent | null {
@@ -30,6 +30,8 @@ export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: 
     case "k": return "prev";
     case "e": return "edit";
     case "z": return s.canUndo ? "undo" : null;
+    case "x": return s.canSelect ? "select" : null;
+    case "X": return s.canSelect ? "select-to" : null;
     case "?": return "help";
     default: return null;
   }
@@ -57,4 +59,11 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["Alt", "←", "→"], label: "Move the focused task's due date by a day, on the timeline", write: true },
   { keys: ["Esc"], label: "Clear the search, or close what is open" },
   { keys: ["?"], label: "Show this list" },
+];
+
+/** Change several tasks (Labs): listed with the others while it is on. */
+export const SELECT_SHORTCUTS: typeof SHORTCUTS = [
+  { keys: ["X"], label: "Select the task, or take it out", write: true },
+  { keys: ["Shift", "X"], label: "Select everything up to the task", write: true },
+  { keys: ["Esc"], label: "Clear the selection", write: true },
 ];

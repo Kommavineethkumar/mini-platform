@@ -7,6 +7,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
 import { summaryShown } from "./summaryShown";
 import { chatForGlance, parseAskText, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade } from "./glanceChat";
+import { parseGlanceFiles, type GlanceFile } from "./glanceFiles";
 
 export const GLANCE_VERSION = 1 as const;
 export const GLANCE_REQUESTS_MAX = 3;
@@ -15,6 +16,8 @@ export const GLANCE_ACTIVITY_ACTIONS_MAX = 3;
 export const GLANCE_STATUS_MAX = 4;
 export const GLANCE_ACTIONS_MAX = 6;
 export const GLANCE_WIDGETS_MAX = 4;
+/** The person's pinned apps in the control panel: two rows of five, the last place being All apps. */
+export const GLANCE_APPS_MAX = 9;
 export const GLANCE_TEXT_MAX = 120;
 /** Runs and sessions at work, and the chats to go back to, that the menu bar lists. */
 export const GLANCE_WORK_MAX = 4;
@@ -85,6 +88,7 @@ export interface GlanceWidget {
    */
   areas?: string[];
 }
+export interface GlanceApp { appId: string; name: string }
 export interface GlanceAction { appId: string; id: string; label: string; icon?: string }
 /** A run at work (an Agent run, from the row its app publishes to the sidebar). `line` is the step it is on. */
 export interface GlanceWork { key: string; appId: string; appName: string; title: string; line: string; waiting?: true; canStop?: true }
@@ -119,6 +123,8 @@ export interface GlanceModel {
   ask?: GlanceAskTo[];
   /** The bots that can be talked to from the box. */
   bots?: GlanceBot[];
+  /** The apps pinned to the sidebar, in the person's order, to open from the control panel. Absent while locked. */
+  apps?: GlanceApp[];
   /** Voice can be started. */
   voice?: true;
   /** The conversation held in the menu bar, and what the box last made (a note, an app draft). Never while presenting or locked. */
@@ -152,6 +158,7 @@ export interface GlanceInput {
   recent?: readonly GlanceRecent[];
   ask?: readonly GlanceAskTo[];
   voice?: boolean;
+  apps?: readonly GlanceApp[];
   bots?: readonly GlanceBot[];
   chat?: GlanceChat | null;
   made?: GlanceMade | null;
@@ -167,17 +174,19 @@ export interface GlanceInput {
  * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
-export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string } | { library: string; areas?: string[] }
+export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | { appId: string } | { request: string } | { library: string; areas?: string[] }
   | "chat" | "made" | { work: string } | { recent: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
   | { kind: "action"; appId: string; id: string }
   | { kind: "open"; target: GlanceTarget }
-  /** Words typed in the menu bar's box: ask the Agent, start an app draft, or save a note. */
-  | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string }
+  /** Words typed in the menu bar's box: ask the Agent (with what the person copied, if they added it), start an app draft, or save a note. */
+  | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string; /** Chat only. */ files?: GlanceFile[] }
   /** The conversation in the menu bar: stop its run, or put it away (it stays in the Agent's own list). */
   | { kind: "chat"; op: "stop" | "clear" }
+  /** Words for the run that is going: it takes them at its next step, without waiting for its answer. */
+  | { kind: "steer"; text: string }
   /** Bring a recent chat into the menu bar window and go on in it. */
   | { kind: "resume"; key: string }
   | { kind: "made"; op: "clear" }
@@ -337,6 +346,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     ...(recent.length ? { recent } : {}),
     ...(open && input.ask?.length ? { ask: [...input.ask] } : {}),
     ...(open && input.ask?.includes("agent") && input.bots?.length ? { bots: [...input.bots] } : {}),
+    ...(input.apps?.length ? { apps: input.apps.slice(0, GLANCE_APPS_MAX).map((a) => ({ appId: a.appId, name: cut(a.name, 40) })) } : {}),
     ...(input.voice ? { voice: true as const } : {}),
     ...(chat ? { chat } : {}),
     ...(input.switches ? { switches: dropUndefined({ dnd: input.switches.dnd, presenting: input.switches.presenting, dndEnds: opt(input.switches.dndEnds, 40) }) } : {}),
@@ -390,6 +400,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
     // One question at a time: a new one waits for the answer on screen (or its Stop).
     case "ask": return !!model.ask?.includes(act.to) && (act.bot === undefined || (act.to === "agent" && (model.chat?.with?.id === act.bot || !!model.bots?.some((b) => b.id === act.bot)))) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
+    case "steer": return model.chat?.busy === true;
     case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
     case "made": return !!model.made && !model.made.busy;
     case "switch": return !!model.switches && (act.until === undefined || (act.until > Date.now() && act.until <= Date.now() + DND_MAX_MS));
@@ -413,7 +424,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "action": return id(raw.appId) && id(raw.id) ? { kind: "action", appId: raw.appId, id: raw.id } : null;
     case "open": {
       const t = raw.target;
-      if (t === "mini" || t === "requests" || t === "customize" || t === "chat" || t === "made") return { kind: "open", target: t };
+      if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "chat" || t === "made") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
       if (isRec(t) && id(t.work)) return { kind: "open", target: { work: t.work } };
       if (isRec(t) && id(t.recent)) return { kind: "open", target: { recent: t.recent } };
@@ -428,9 +439,15 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     }
     case "ask": {
       const text = parseAskText(raw.text);
-      return text && (raw.to === "agent" || raw.to === "builder" || raw.to === "notes") && (raw.bot === undefined || (raw.to === "agent" && id(raw.bot)))
-        ? { kind: "ask", to: raw.to, text, ...(raw.bot === undefined ? {} : { bot: raw.bot as string }) } : null;
+      if (!text || (raw.to !== "agent" && raw.to !== "builder" && raw.to !== "notes")) return null;
+      if (raw.bot !== undefined && !(raw.to === "agent" && id(raw.bot))) return null;
+      const bot = raw.bot === undefined ? {} : { bot: raw.bot as string };
+      if (raw.files === undefined) return { kind: "ask", to: raw.to, text, ...bot };
+      // Only the Agent takes files. One that cannot be read refuses the whole press: the words alone would mean something else.
+      const files = raw.to === "agent" ? parseGlanceFiles(raw.files) : null;
+      return files && { kind: "ask", to: raw.to, text, ...bot, files };
     }
+    case "steer": { const text = parseAskText(raw.text); return text ? { kind: "steer", text } : null; }
     case "chat": return raw.op === "stop" || raw.op === "clear" ? { kind: "chat", op: raw.op } : null;
     case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
     case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" && (raw.until === undefined || (raw.name === "dnd" && raw.on && typeof raw.until === "number" && Number.isFinite(raw.until)))

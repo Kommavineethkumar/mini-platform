@@ -265,7 +265,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .rd-hidden { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--muted); font-size: calc(12.5px * var(--text-scale)); min-height: 48px; }
 .rd-glance { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-head); font-weight: var(--fw-semibold); color: var(--ink); font-variant-numeric: tabular-nums; padding: var(--sp-15) 0; }
 .rd-glance[data-tint="ok"] { color: var(--ok-ink); } .rd-glance[data-tint="warn"] { color: var(--warn-ink); } .rd-glance[data-tint="danger"] { color: var(--danger-ink); }
-.rd-glance[data-tint="accent"] { color: var(--accent); } .rd-glance[data-tint="agent"] { color: var(--agent); }
+.rd-glance[data-tint="accent"] { color: var(--accent-text); } .rd-glance[data-tint="agent"] { color: var(--agent-ink); }
 
 /* ---- pinned action tile (AK8) */
 .act-tile { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-15); }
@@ -376,7 +376,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* the copy of the card that follows the pointer */
 .cat-ghost { position: fixed !important; left: 0; top: 0; z-index: 80; margin: 0; pointer-events: none; opacity: .94; box-shadow: var(--pop-shadow); border-radius: var(--c-card-r, 18px); transition: none; }
 .cat-ghost .cat-meta, .cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
-.cat-ghost[data-ok="no"]::after { content: "Not available here"; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--danger); color: #fff; font-size: calc(11.5px * var(--text-scale)); font-weight: 650; white-space: nowrap; }
+.cat-ghost[data-ok="no"]::after { content: "Not available here"; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--badge-red); color: #fff; font-size: calc(11.5px * var(--text-scale)); font-weight: 650; white-space: nowrap; }
 .cat-ghost[data-ok="no"] { opacity: .7; filter: grayscale(.5); }
 
 /* ---- Edit widget */
@@ -462,3 +462,56 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
   :where(:root[data-look]:not([data-contrast="more"])) .acts button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
   :where(:root[data-look]:not([data-contrast="more"])) .pp button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
 }
+
+/* Wrap up the day (Labs, ui/WrapUpCard.tsx): one card above the grid in the late afternoon, and the line kept for the next day. */
+.wu { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); max-width: 1400px; margin: 0 auto var(--sp-3); }
+.wu:empty { display: none; }
+.wu-card { box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
+.wu-head { display: flex; align-items: center; gap: var(--sp-2); }
+.wu-title { margin: 0; flex: 1; min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.wu-busy { display: inline-flex; color: var(--muted); }
+.wu-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }
+.wu-part { min-width: 0; }
+.wu-h { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.wu-lines, .wu-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.wu-line { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15); margin: 0 calc(-1 * var(--sp-15)); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font-size: var(--fs-body); text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.wu-line:hover { background: var(--c-row-hov-c, var(--hover)); }
+.wu-line-t { min-width: 0; overflow-wrap: anywhere; }
+.wu-when { flex: none; font-size: var(--fs-sm); color: var(--muted); }
+.wu-none { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.wu-tomorrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.wu-tomorrow > :first-child { flex: 1 1 260px; min-width: 0; }
+.wu-again { display: inline-flex; }
+.wu-folded { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.wu-note-t { overflow-wrap: anywhere; margin-inline-end: var(--sp-2); }
+.wu-notes [data-off] .wu-note-t { text-decoration: line-through; color: var(--muted); }
+@media (forced-colors: active) { .wu-card { border: 1px solid CanvasText; } }
+
+/* Look closer (Labs, ui/LookDialog.tsx): a tile, large. Text that a tile cuts short wraps here, and the dialog does the scrolling. */
+.lc { flex: 1; min-width: 0; box-sizing: border-box; padding: var(--sp-3) var(--sp-4) var(--sp-4); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
+.lc .wv { --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
+.lc .wv-main, .lc .td, .lc .dash-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.lc .wv-title, .lc .wv-sub, .lc .wv-when, .lc .wv-cap, .lc .wv-badge, .lc .li-tx > span, .lc .td-item-t, .lc .wv-table :is(th, td) { white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: none; }
+.lc .wv-when { display: inline; }
+.lc .wv-table-wrap { overflow: auto visible; }
+.lc .wv-table:not(.wv) { font-size: var(--fs-body); }
+.lc .wv-table td { vertical-align: top; }
+.lc .chart { height: min(340px, 45vh); min-height: 200px; flex: none; }
+/* The header keeps room for one more button than usual. */
+.w[data-look] > .wg:not([data-split]) .wg-hd { padding-right: calc(2 * var(--sp-10)); }
+/* The keys of Needs you work on the Dashboard, not in a dialog, so the line that names them stays away. */
+.lc .org-note:not(.ny-note) { display: none; }
+.lc-values { width: 100%; margin-top: var(--sp-4); border-collapse: collapse; font-size: var(--fs-sm); }
+.lc-values caption { text-align: left; padding-bottom: var(--sp-1); font-weight: var(--fw-semibold); color: var(--muted); }
+.lc-col, .lc-x, .lc-n { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-bottom: 1px solid var(--hair); text-align: right; font-weight: var(--fw-medium); }
+.lc-col { color: var(--muted); }
+.lc-x { text-align: left; }
+
+/* Only what changed (Labs, ui/CalmToggle.tsx): a tile that says the same as the last look turns softer, and comes back in full
+   when pointed at or used. With more contrast asked for nothing is softened: the word Changed says it alone. */
+@media not ((prefers-contrast: more) or (forced-colors: active)) {
+  .w[data-calm] > .wg { transition: opacity var(--dur-slow) var(--ease); }
+  :root:not([data-contrast="more"]) .w[data-calm="same"]:not(:hover, :focus-within) > .wg { opacity: var(--op-dim); }
+}
+.calm-word { flex: none; margin-inline-start: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--wg-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bar .calm-line { height: auto; min-height: var(--sp-6); }

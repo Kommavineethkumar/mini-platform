@@ -6,7 +6,7 @@
 // place in its lane. Pins closer than a fingertip gather into one round bubble that fans them out when pressed.
 import type { JSX, RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
+import { Icon, IconButton, motionLevel, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
   clusterPoints, fanOut, insertMention, mentionAt, mentionsIn, newNoteId, newPinId, openText, PIN_LIMITS, pinHue, pinsLab, pinsRoomOf,
@@ -419,7 +419,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
           return (
             <button key={`${e.edge}${e.x}`} type="button" class={`pin-edge ${e.edge}`} style={{ left: `${e.x}px`, top: `${e.y}px` } as JSX.CSSProperties}
               aria-label={`${n === 1 ? "1 comment" : `${n} comments`} ${e.edge === "up" ? "above" : "below"}. Scroll to ${n === 1 ? "it" : "them"}`}
-              onClick={(ev) => { ev.stopPropagation(); e.to?.scrollIntoView({ block: "center", behavior: "smooth" }); }}>
+              onClick={(ev) => { ev.stopPropagation(); e.to?.scrollIntoView({ block: "center", behavior: motionLevel() === "full" ? "smooth" : "auto" }); }}>
               <Icon name={e.edge === "up" ? "up" : "down"} size={12} />{n}
             </button>
           );
@@ -488,7 +488,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false }: S
               const t = byId.get(id);
               const on = t?.on;
               const el = !on ? null : "card" in on ? layer?.querySelector<HTMLElement>(`[data-card="${CSS.escape(on.card)}"]`) : layer?.querySelector<HTMLElement>(`section.lane[data-lane="${CSS.escape(on.area)}"]`);
-              el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              el?.scrollIntoView({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
               setTimeout(() => setOpenId(id), 60);
             }} />
         </Popover>
