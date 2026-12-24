@@ -121,7 +121,7 @@ export function BookmarkDialog(props: {
           onCompositionEnd={(next) => { updateAddress(next); composing.current = false; }} onEnter={save} disabled={busy} />
       </div>}
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
-        options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
+        options={[{ value: NO_FOLDER, label: "Unfiled" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
       {suggested && <div class="bm-suggest">
         <span class="muted">Suggested</span>
         <button type="button" class="bm-suggest-chip" disabled={busy} aria-label={`Put it in ${suggested.name}`}

@@ -170,7 +170,7 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
           </li>
         )}
       </ul>
-      {rows.length > 0 && <div class="hint">A browser's own folders, like Bookmarks bar, come in unfiled; a folder inside a folder joins its outer one.</div>}
+      {rows.length > 0 && <div class="hint">Bookmarks kept outside your own folders, as on the bookmarks bar, go to Unfiled. A folder inside another folder is merged into it.</div>}
     </Dialog>
   );
 }
