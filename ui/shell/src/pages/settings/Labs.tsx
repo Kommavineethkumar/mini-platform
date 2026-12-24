@@ -1,6 +1,6 @@
 // Settings › Labs: one switch per idea, grouped by the mini app or the part of Mini it belongs to (docs/design/labs-page.md).
-// The page opens as a short list of groups; press one to see its switches, or type in the find field, or keep only the ones that
-// are on. The list and the switches live in state/labs.ts, the grouping and the matching in labsGroups.ts; this page shows them.
+// The page opens on the find field, a few good ones to try and what is turned on (docs/dev/SIMPLE_FIRST.md); every group waits under
+// All experiments. Press a group to see its switches, or type in the find field, or keep only the ones that are on. The list and the switches live in state/labs.ts, the grouping and the matching in labsGroups.ts; this page shows them.
 import { Fragment } from "preact";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -28,6 +28,7 @@ import { TRY_FIRST, findLabs, labGroupId, labGroups, labRowId, type LabGroup } f
 import { newLabs } from "./labsNew";
 import { labWords } from "./labWords";
 import { AppMissing, appIsOff } from "./AppMissing";
+import { LongList } from "./LongList";
 import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export { labRowId } from "./labsGroups";
@@ -244,7 +245,7 @@ export function Labs(props: PageProps) {
     if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);
   };
 
-  /** One lab's row. `again` is a second showing of it (Good ones to try first): it takes no row id, so links go to its own group.
+  /** One lab's row. `again` is a second showing of it (Good ones to try first, Turned on): it takes no row id, so links go to its own group.
    *  `told`: the group above already says that this app is not here, so its rows do not each say it again. */
   const row = (lab: Lab, again = false, told?: string) => {
     const value = now?.[lab.id];
@@ -289,11 +290,13 @@ export function Labs(props: PageProps) {
       <Fragment key={lab.id}>
         <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labWords(labShort(lab))} sub={sub} help={labWords(lab.sentence)}
           control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
-        {lab.id === "stain" && on && <StainHealth />}
-        {lab.id === "stain" && on && <StainKeptOpener />}
-        {lab.id === "seams" && on && <SeamsThisSession />}
-        {lab.id === "cables" && on && <CablesNow />}
-        {lab.id === "fledge" && on && <FledgeApps toast={props.toast} />}
+        {!again && <>
+          {lab.id === "stain" && on && <StainHealth />}
+          {lab.id === "stain" && on && <StainKeptOpener />}
+          {lab.id === "seams" && on && <SeamsThisSession />}
+          {lab.id === "cables" && on && <CablesNow />}
+          {lab.id === "fledge" && on && <FledgeApps toast={props.toast} />}
+        </>}
       </Fragment>
     );
   };
@@ -322,6 +325,13 @@ export function Labs(props: PageProps) {
   const [starter, setStarter] = useState<readonly Lab[] | null>(null);
   if (starter === null && load.data) setStarter(moved.length === 0 ? TRY_FIRST.map(labById).filter((l): l is Lab => !!l && !isOn(l)) : []);
   const tryFirst = (starter ?? []).filter((l) => !labNeeds(l, installed)).slice(0, 3);
+
+  // What is turned on, in sight as the page opens: the ones the person turned on first, then those Mini came with. One turned off
+  // here stays for the visit, so a slip can be put right.
+  const wasOn = useRef<Set<LabId>>(new Set());
+  for (const l of LABS) if (isOn(l)) wasOn.current.add(l.id);
+  const trying = new Set(tryFirst.map((l) => l.id));
+  const turnedOn = LABS.filter((l) => wasOn.current.has(l.id) && !trying.has(l.id)).sort((a, b) => Number(labCameOn(a)) - Number(labCameOn(b)));
 
   const lead = (g: LabGroup) => <span class="lab-lead" aria-hidden="true">{g.app ? <AppIcon appId={g.app} name={g.name} size={20} /> : <Icon name={g.icon ?? "box"} size={16} />}</span>;
   const missing = (g: LabGroup) => !!g.app && !!installed && !installed.has(g.app);
@@ -358,7 +368,7 @@ export function Labs(props: PageProps) {
   const here = appGroups.filter((g) => !missing(g)), away = appGroups.filter(missing);
   return (
     <>
-      <SectionHead title="Labs" sub="New ideas you can try, grouped by where you will see them. Turn any of them on or off at any time." />
+      <SectionHead title="Labs" sub="New ideas you can try. Turn any of them on or off at any time." />
       <div class="lab-find" data-setting="labs" ref={bar}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
         <div class="lab-find-f" onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
@@ -380,11 +390,19 @@ export function Labs(props: PageProps) {
         <>
           {tryFirst.length > 0 && <SettingGroup title="Good ones to try first" sub="Easy to see at work, and easy to turn off again.">{tryFirst.map((l) => row(l, true))}</SettingGroup>}
           {setsHere(LAB_SETS)}
-          <SettingGroup id="labs-experiments" title="Parts of Mini">{parts.map(fold)}</SettingGroup>
-          <SettingGroup id="labs-apps" title="Mini apps">
-            {here.map(fold)}
-            {away.length > 0 && <MoreOptions name="labs-away" summary={awayWords(away.length, away.some((g) => !!g.app && appIsOff(g.app)))}>{away.map(fold)}</MoreOptions>}
-          </SettingGroup>
+          {turnedOn.length > 0 && (
+            <SettingGroup id="labs-on" title="Turned on">
+              <LongList rows={turnedOn} idOf={(l) => l.id} words={(l) => l.name} noun={["switch", "switches"]} find={false}>{(l) => row(l, true)}</LongList>
+            </SettingGroup>
+          )}
+          {/* Open by itself while a group inside is open: the person was looking at it, or a link just asked for it. */}
+          <MoreOptions name="labs-all" groups summary="All experiments" open={openLabGroups.value.size > 0}>
+            <SettingGroup id="labs-experiments" title="Parts of Mini">{parts.map(fold)}</SettingGroup>
+            <SettingGroup id="labs-apps" title="Mini apps">
+              {here.map(fold)}
+              {away.length > 0 && <MoreOptions name="labs-away" summary={awayWords(away.length, away.some((g) => !!g.app && appIsOff(g.app)))}>{away.map(fold)}</MoreOptions>}
+            </SettingGroup>
+          </MoreOptions>
         </>
       )}
     </>

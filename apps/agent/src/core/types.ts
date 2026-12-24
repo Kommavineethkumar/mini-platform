@@ -324,7 +324,7 @@ export interface Run {
   /** Token budget for this run (input + output over all model calls); 0 or absent: none. Raised when the person continues. */
   budget?: number;
   /** Set while the run waits for the person: the budget was reached. */
-  pause?: { kind: "budget"; used: number; limit: number };
+  pause?: { kind: "budget"; used: number; limit: number; money?: true };
   /** The run holds at its checkpoint because the person paused it (H3). Set only once it really stopped; until then it is "pausing". */
   paused?: boolean;
   /** The person took the run over (H8): it is paused and the tab it works in is theirs until they hand it back. */
@@ -466,7 +466,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; /** Of a teammate's shared chat: which one it is. */ refId?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -1237,7 +1237,11 @@ export type AgentEvent =
   /** The messages waiting behind the chat's current run changed. */
   | { type: "queue"; conversationId: string; items: QueuedMessage[] };
 
-export type BudgetQuestion = { runId: string; used: number; limit: number };
+/**
+ * A run reached what it may use. `used` and `limit` are tokens, or USD with `money`: then `raised` is the limit it goes on
+ * with, `about` says that `used` rests on an estimated price, and `used` can be under `limit` when the next step may not fit.
+ */
+export type BudgetQuestion = { runId: string; used: number; limit: number; money?: { raised: number; about?: true } };
 
 /** A question to the person inside a task (CONTRACT § 4, "Questions inside a task"). */
 export interface AskQuestion {
@@ -1277,7 +1281,7 @@ export interface AgentPlatform {
   updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
-  /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
+  /** Ask the person whether a run that reached its token or cost budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   /** Display labels for an exact match with the foreground scope. Never persisted on the run. */
   promptLabels?(scope: RunContext): { workspace: string; project?: string; person?: string } | undefined;
