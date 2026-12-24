@@ -231,7 +231,7 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* One's own message as a box to write in (ChangeMessage.tsx), and what stands for one taken back. */
 .msg-edit { display: flex; flex-direction: column; gap: var(--sp-15); width: min(560px, 100%); }
 .msg-item[data-mine] .msg-edit { margin-left: auto; }
-.msg-edit textarea { width: 100%; padding-block: var(--sp-2); resize: vertical; max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
+.msg-edit textarea { width: 100%; height: auto; min-height: calc(var(--field-h) * 1.6); padding-block: var(--sp-2); resize: vertical; max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
 .msg-edit-actions { display: flex; align-items: center; gap: var(--sp-15); }
 .msg-edit-gap { flex: 1; }
 .msg-item[data-gone] .msg-who { color: var(--ink2); }

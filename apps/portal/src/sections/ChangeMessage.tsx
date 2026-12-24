@@ -28,6 +28,7 @@ export function MessageEditor({ m, names, people, onSave, onTakeBack, onClose }:
     const el = box.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
+    el?.closest("form")?.scrollIntoView({ block: "nearest" });
   }, []);
   const empty = !draft.trim() && !was.items.length;
   const run = async (what: () => Promise<boolean>) => {

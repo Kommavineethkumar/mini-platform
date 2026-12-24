@@ -1209,9 +1209,9 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
           : <MessageTime at={m.at} />}
         {!m.pending && m.edited !== undefined && <span class="muted" title={Number.isFinite(new Date(m.edited).getTime()) ? preciseMessageTime.format(m.edited) : undefined}>Edited</span>}
         {change && !change.editor && <ChangeButton correct={change.correct} stop={addStop} onPress={change.onPress} />}
-        {!m.pending && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} />}
-        {!m.pending && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
-        {!m.pending && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
+        {!m.pending && !change?.editor && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} />}
+        {!m.pending && !change?.editor && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
+        {!m.pending && !change?.editor && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
       </div>
       {answers}
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
