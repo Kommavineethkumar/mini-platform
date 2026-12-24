@@ -50,6 +50,34 @@ The notice goes through Mini's own delivery (CONTRACT § 3.11, "Native notificat
 something new, unless the person turned on Show details. While Mini is locked or Presenting is on it does not even name the Browser. Pages
 in private tabs, and mail, bank, health and sign-in sites, are never watched.
 
+## In the sidebar and on the Dashboard
+
+The same news waits in sight until the person looks, whether or not a notice was sent. Nothing new, nothing shown; a count is only of what is
+still new, so it goes down as the person looks.
+
+| Place | What it shows |
+| --- | --- |
+| Sidebar, a tab that shows the page | The unread mark and the word "Changed". No words of the page: a tab's row is not a private one |
+| Sidebar, a page with no tab | A private row with the page's name and what is new, over the tabs. At most three; past that two, and "4 more updates", which opens Page updates |
+| New tab page | A row each under "New for you", three and then "Show all". Clearing a row is having looked |
+| Dashboard | The "Page updates" widget, private too. It has no sidebar placement, since the rows are there already |
+
+**Looked at**, besides a row or a check mark on Page updates:
+
+* the page was shown in front of the person from a load that began after the change was found (`updatesView.ts`), however they got there;
+* "Mark as seen" on a sidebar row or the widget (`browser.watch.seen.v1`). They send `upTo`, the newest change that was in front of the
+  person, so one found since stays new.
+
+**The way to a change** is the view parameter `{update: <watch id>}`: the tab that shows the page, else a new one, at the words that are
+new. The address is not in it, nor anywhere in the widget's data, since it can hold a token. A tab that still shows the page from before
+the change is not reloaded, because what was typed in it would be lost: Mini says what changed and offers "Reload to see it", once.
+
+A page on a site the person has since put under "Never keep this site" is not spoken of anywhere, the summary included. Private tabs are
+never watched, and none ever stands for a watched page.
+
+While the sidebar shows only the tabs of the Browser in front, the rows stay over them. With no Browser view open the worker brings the sidebar in step (`updatesSidebar.ts`, after every change to the watches); an open view
+publishes the same rows from the same storage.
+
 ## The schedule
 
 One entry of the host's schedule, `watch.updates`, set to the minute something may be due and set again at every run. It names a minute and
