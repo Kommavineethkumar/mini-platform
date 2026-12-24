@@ -304,3 +304,41 @@ it("keeps an undo made during a slow save and checkpoints against the new disk v
   expect(root.textContent).not.toContain("Compare versions");
   expect(disk["a.txt"]).toBe("saving this");
 });
+
+const goTo = async (path: string, line: number) => { await act(async () => { listeners.get("command")?.({ name: "view.params", args: { params: { path, line } } }); }); await flush(); await vi.waitFor(() => expect(cursorLine()).toBe(line)); };
+const long = (n: number) => `${Array.from({ length: n }, (_, i) => `row number ${i + 1}`).join("\n")}\n`;
+
+it("brings every open file back at its own line, not only the one in front", async () => {
+  disk["a.txt"] = long(40); disk["b.txt"] = long(60);
+  await goTo("a.txt", 12); await goTo("b.txt", 33);
+  unmount(); await mount();
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["b.txt"]));
+  expect(cursorLine()).toBe(33);
+  await click('.tab[data-tab="a.txt"] .name');
+  expect(cursorLine()).toBe(12);
+});
+
+it("opens a file that was closed at the line it was left at, and another program's line still wins", async () => {
+  disk["a.txt"] = long(40);
+  await click('.trow[title="b.txt"]'); await goTo("a.txt", 21);
+  await click('.tab[data-tab="a.txt"] .x');
+  await click('.trow[title="a.txt"]');
+  expect(cursorLine()).toBe(21);
+  await click('.tab[data-tab="a.txt"] .x');
+  unmount(); await mount();
+  expect(tabNames().join(" ")).not.toContain("a.txt");
+  await click('.trow[title="a.txt"]');
+  expect(cursorLine()).toBe(21);
+  await click('.tab[data-tab="a.txt"] .x');
+  await goTo("a.txt", 5);
+});
+
+it("finds the line again when the file changed while it was closed", async () => {
+  disk["a.txt"] = long(40);
+  await click('.trow[title="b.txt"]'); await goTo("a.txt", 21);
+  unmount();
+  disk["a.txt"] = `added\nadded too\n${disk["a.txt"]}`;
+  await mount();
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["a.txt"]));
+  expect(cursorLine()).toBe(23);
+});
