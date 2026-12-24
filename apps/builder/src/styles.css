@@ -398,6 +398,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; /* style-ok: room for the button placed over this corner */ }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
 /* The panel is outside .bd, where --r-in has no value. */
+.bd-pub .ed-issues { border-radius: var(--r-sm); }
+.bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn { justify-content: center; }
