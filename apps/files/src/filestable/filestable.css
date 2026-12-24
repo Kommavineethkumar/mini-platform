@@ -1,0 +1,132 @@
+/* Make a table from these files (Labs, labsFilesTable). The table is the subject; the file stands beside it like a paper beside a ledger. */
+.mini-sheet:has(.ft) > .db { padding: 0; }
+.ft { container-type: inline-size; display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.ft-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ft[data-open] { grid-template-columns: minmax(0, 1fr) minmax(340px, 42%); }
+
+.ft-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--field-h); padding: var(--sp-3) var(--sp-4); }
+.ft-status { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ft-allgood { display: flex; align-items: center; gap: var(--sp-1); padding-inline-end: var(--sp-2); color: var(--ok-ink); font-size: var(--fs-body); }
+.ft-reading { display: grid; flex: 1; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.ft-reading > .mini-pline { grid-column: 1 / -1; }
+
+.ft-notice { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.ft-notice > svg { flex: none; color: var(--muted); }
+.ft-notice.warn > svg { color: var(--warn-ink); }
+.ft-notice > p { flex: 1 1 16rem; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.ft-notice > div { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+
+.ft-scroll { flex: 1; min-height: 0; overflow: auto; scroll-padding: 34px 12px 84px 16rem; /* what stands still over the rows */ border-top: 1px solid var(--hair-0); }
+.ft-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ft-table th, .ft-table td { padding: 0; border-bottom: 1px solid var(--hair-0); text-align: left; white-space: nowrap; }
+.ft-table .right { text-align: right; }
+.ft-table thead tr > :first-child { width: 1%; }
+.ft-table thead th { position: sticky; top: 0; z-index: 2; /* style-ok: over the rows of this table only */ background: var(--sheet); }
+.ft-table thead button { display: inline-flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-3); border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: var(--fw-medium); cursor: default; }
+.ft-table thead .right button { justify-content: flex-end; }
+.ft-table thead button:hover, .ft-table thead [aria-sort] button { color: var(--ink); }
+/* The names stay while the rest goes by. */
+.ft-table :is(thead, tbody) tr > :first-child { position: sticky; left: 0; z-index: 1; /* style-ok: over the cells of this table only */ background: var(--sheet); box-shadow: inset -1px 0 0 var(--hair-0); /* style-ok: hairline */ }
+.ft-table thead tr > :first-child { z-index: 3; /* style-ok: the corner over both */ }
+.ft-table thead tr > :first-child button { padding-inline-start: 48px; }
+.ft-table tbody th > div { display: flex; align-items: center; gap: var(--sp-1); width: 15rem; padding-inline-start: var(--sp-4); }
+.ft-file { flex: 1; min-width: 0; }
+.ft-table tbody button { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: 34px; padding: var(--sp-1) var(--sp-3); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: inherit; cursor: default; }
+.ft-table tbody .right button { justify-content: flex-end; }
+.ft-table tbody td button > span:not(.sr-only) { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
+.ft-table tbody button > svg { flex: none; }
+.ft-table tbody .ft-file { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-inline: var(--sp-1) var(--sp-2); font-weight: var(--fw-medium); }
+.ft-file > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ft-file > small { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.ft-table tbody tr:hover > * { background: linear-gradient(var(--hover), var(--hover)), var(--sheet); }
+.ft-table tbody tr.here > * { background: linear-gradient(var(--sel), var(--sel)), var(--sheet); }
+.ft-table tbody td.at { box-shadow: inset 0 0 0 2px var(--sys-accent); /* style-ok: the cell that is open */ }
+.ft-table tbody button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Not certain: a dotted line under it, and in words for who can't see it. */
+.ft-table [data-state="ask"] button > span:not(.sr-only) { text-decoration: underline dotted var(--warn); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.ft-table [data-state="agent"] button { color: var(--agent-ink); }
+.ft-table td button > svg:first-child { color: var(--warn-ink); }
+.ft-table [data-state="agent"] button > svg { color: var(--agent-ink); }
+.ft-table tr.out { color: var(--muted); }
+.ft-table tr.out td button { color: var(--muted); text-decoration: line-through; }
+.ft-table tfoot tr > :is(th, td) { position: sticky; bottom: 0; z-index: 2; /* style-ok: over the rows of this table only */ padding: var(--sp-2) var(--sp-3); border: 0; background: linear-gradient(var(--fill), var(--fill)), var(--sheet); box-shadow: inset 0 1px 0 var(--hair2); /* style-ok: hairline */ font-weight: var(--fw-semibold); vertical-align: top; }
+.ft-table tfoot tr > th { left: 0; z-index: 3; /* style-ok: the corner over both */ padding-inline-start: 48px; }
+.ft-table tfoot :is(th, td) > * { display: block; }
+.ft-table tfoot small { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.ft-table .mini-skel { display: block; width: 4.5rem; height: .6rem; }
+.ft-blank { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); margin: 0; padding: var(--sp-8) var(--sp-4); color: var(--muted); text-align: center; }
+
+.ft-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-start: 1px solid var(--hair-0); background: var(--fill); }
+.ft-panelhead { display: flex; flex: none; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); }
+.ft-panelhead > div { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.ft-panelhead strong { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ft-panelhead .num { color: var(--muted); font-size: var(--fs-sm); }
+.ft-panelhead > :first-child { display: none; }
+.ft-source { flex: 1; min-height: 0; margin: 0 var(--sp-3); overflow: auto; border-radius: var(--r-md); }
+.ft-source:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ft-page { position: relative; width: 100%; border-radius: var(--r-xs); box-shadow: var(--card-shadow); }
+.ft-page > img { display: block; width: 100%; border-radius: var(--r-xs); animation: mini-fade var(--dur-enter) var(--ease); }
+.ft-photo { display: block; width: 100%; border-radius: var(--r-xs); }
+.ft-word { position: absolute; border-radius: var(--r-2xs); cursor: pointer; }
+.ft-word:hover { background: color-mix(in srgb, var(--sys-accent) 16%, transparent); }
+/* A marker pen on paper: the page is white in dark too. */
+.ft-mark { position: absolute; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn) 34%, transparent); box-shadow: 0 0 0 1.5px var(--warn); /* style-ok: the edge of the mark */ mix-blend-mode: multiply; pointer-events: none; animation: mini-fade var(--dur-enter) var(--ease); }
+.ft-source.text { background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair-0); /* style-ok: hairline ring */ }
+.ft-lines { padding: var(--sp-3); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; }
+.ft-lines > p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ft-lines > p.press { border-radius: var(--r-2xs); cursor: pointer; }
+.ft-lines > p.press:hover { background: var(--hover); }
+.ft-lines mark { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn) 32%, transparent); color: inherit; }
+.ft-lines > .ft-note { margin-bottom: var(--sp-2); font-family: var(--font); }
+.ft-note { margin: 0; padding: 0 var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.ft-lines > .ft-note { padding: 0; }
+.ft-pages { display: flex; flex: none; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+
+.ft-card { display: grid; flex: none; gap: var(--sp-2); margin: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.ft-alts, .ft-offers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ft-alts > .chip, .ft-offers > .chip { max-width: 100%; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
+.ft-cardfoot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.ft-cardfoot:empty { display: none; }
+
+.ft-foot { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
+.ft-left { flex: 1 1 14rem; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.ft-left p { display: flex; align-items: center; gap: var(--sp-15); margin: 0; overflow-wrap: anywhere; }
+.ft-left p[role="status"] { color: var(--ink); }
+.ft-left p[role="status"] > svg { flex: none; color: var(--ok-ink); }
+.ft-left summary { cursor: default; }
+.ft-left ul { max-height: 7rem; margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-5); overflow: auto; }
+.ft-problem { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+
+.ft-cols { display: grid; gap: var(--sp-3); padding: var(--sp-3); }
+.ft-cols > form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-2); }
+.ft-cols > form > .btn { min-height: var(--field-h); margin-top: calc(var(--fs-sm) * 1.4 + var(--sp-15)); }
+.ft-collist { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); }
+
+.ft-ask { display: grid; gap: var(--sp-3); }
+.ft-ask p { margin: 0; }
+.ft-asklist { max-height: 40vh; overflow: auto; border-radius: var(--r-md); background: var(--fill); }
+.ft-asklist > details + details { border-top: 1px solid var(--hair-0); }
+.ft-asklist summary { padding: var(--sp-2) var(--sp-3); cursor: default; }
+.ft-asklist summary > small { padding-inline-start: var(--sp-2); color: var(--muted); }
+.ft-asklist pre { margin: 0; padding: 0 var(--sp-3) var(--sp-3) var(--sp-6); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Narrow: the file covers the table, and an arrow leads back. */
+@container (max-width: 760px) {
+  .ft-table tbody th > div { width: 11rem; padding-inline-start: var(--sp-3); }
+  .ft-table thead tr > :first-child button, .ft-table tfoot tr > th { padding-inline-start: 44px; }
+  .ft-scroll { scroll-padding-left: 12rem; }
+  .ft-bar { padding-inline: var(--sp-3); }
+  .ft-notice { margin-inline: var(--sp-3); }
+}
+@media (max-width: 800px) {
+  .ft[data-open] { grid-template-columns: minmax(0, 1fr); }
+  .ft[data-open] > .ft-side { display: none; }
+  .ft-panel { border: 0; }
+  .ft-panelhead { padding-inline-start: var(--sp-2); }
+  .ft-panelhead > :first-child { display: inline-flex; }
+  .ft-panelhead > :last-child { display: none; }
+}
+@media (forced-colors: active) {
+  .ft-mark { outline: 2px solid Highlight; }
+  .ft-table tbody td.at { outline: 2px solid Highlight; outline-offset: -2px; }
+}

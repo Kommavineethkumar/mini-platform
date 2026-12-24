@@ -572,12 +572,18 @@ importers:
 
   apps/files:
     dependencies:
+      '@mini/filetext':
+        specifier: workspace:*
+        version: link:../../ui/filetext
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
+      '@mini/tables':
+        specifier: workspace:*
+        version: link:../../ui/tables
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
