@@ -92,7 +92,9 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
           {(c.texts ?? []).map((id) => texts[id] && (
             <details>
               <summary>{texts[id].license} text</summary>
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "var(--sp-15) 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
+              {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+              <pre role="group" tabIndex={0} aria-label={`${texts[id].license} text`} style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "var(--sp-15) 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
             </details>
           ))}
         </div>
@@ -288,7 +290,9 @@ export function About() {
             control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
           <Setting id="notice" title="Notice" sub="Credits and attributions that ship with Mini."
             control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
-          {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+          {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {d && show && <pre role="group" tabIndex={0} aria-label={show === "license" ? "Mini licence" : "Notice"} style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
         </SettingGroup>
         {notices.loading && !d ? <Loading rows={4} /> : null}
         <ErrorNote error={notices.error} />

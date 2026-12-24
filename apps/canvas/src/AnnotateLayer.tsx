@@ -117,6 +117,8 @@ function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => vo
   return true;
 }
 
+const RETRY_QUEUE = "Retry loading annotations", RETRY_SENT = "Retry loading saved Agent answers";
+
 /** Inside a card: the card fades off the board where it stood when it goes. */
 function Fades({ of }: { of: RefObject<HTMLElement | null> }) { useExit(of); return null; }
 
@@ -169,6 +171,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
       sentLoaded.current = true;
       // A new hand-off can finish before the read. Merge its in-memory pin with the saved answers before persisting.
       replies.load(readSent(raw, Date.now()));
+      bump((n) => n + 1);
       if (hasNew) saveSent(replies.list);
     }, () => {
       if (!live) return;
@@ -262,6 +265,24 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     const pill = was.trayOpen ? dock.current?.querySelector<HTMLElement>(".annot-pill[aria-haspopup]") : null;
     (mark ?? pill ?? pinsRef.current?.parentElement?.querySelector<HTMLElement>("canvas"))?.focus({ preventScroll: true });
   }, [composeFor, trayOpen, answerFor]);
+  // A retry button goes as it is pressed. Once its read has settled the keyboard goes to what came back (the button again
+  // when it failed again), or else to the board, never to nothing.
+  const retried = useRef<"queue" | "sent" | null>(null);
+  useLayoutEffect(() => {
+    const what = retried.current, doc = document;
+    if (!what) return;
+    const failed = what === "queue" ? queueReadFailed : sentReadFailed;
+    if (!failed && !(what === "queue" ? loaded : sentLoaded).current) return;
+    retried.current = null;
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const found = failed ? dock.current?.querySelector<HTMLElement>(`button[aria-label="${what === "queue" ? RETRY_QUEUE : RETRY_SENT}"]`)
+      : what === "queue" ? dock.current?.querySelector<HTMLElement>(".annot-pill[aria-haspopup]") : pinsRef.current?.querySelector<HTMLElement>(".annot-sent");
+    (found ?? pinsRef.current?.parentElement?.querySelector<HTMLElement>("canvas"))?.focus({ preventScroll: true });
+  });
+  const retry = (what: "queue" | "sent", e: MouseEvent) => {
+    retried.current = document.activeElement === e.currentTarget ? what : null;
+    if (what === "queue") { setQueueReadFailed(false); retryQueueRead(n => n + 1); } else { setSentReadFailed(false); retrySentRead(n => n + 1); }
+  };
   const openAnswers = (shape: ShapeId) => {
     if (composeFor !== null) {
       // Do not repaint an active IME editor just to announce a blocked action.
@@ -441,14 +462,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
               failedAppend.current = undefined; setAppendMessage(undefined); bump(n => n + 1);
             }}>Dismiss draft copy</Button>
           </details>}
-          {queueReadFailed && <Button size="sm" class="annot-pill" label="Retry loading annotations" onClick={() => {
-            setQueueReadFailed(false);
-            retryQueueRead(n => n + 1);
-          }}>Retry loading annotations</Button>}
-          {sentReadFailed && <Button size="sm" label="Retry loading saved Agent answers" onClick={() => {
-            setSentReadFailed(false);
-            retrySentRead(n => n + 1);
-          }}>Retry loading saved Agent answers</Button>}
+          {queueReadFailed && <Button size="sm" class="annot-pill" label={RETRY_QUEUE} onClick={(e) => retry("queue", e)}>{RETRY_QUEUE}</Button>}
+          {sentReadFailed && <Button size="sm" label={RETRY_SENT} onClick={(e) => retry("sent", e)}>{RETRY_SENT}</Button>}
           {queue.length > 0 && <>
             <Button size="sm" icon="agent" class="annot-pill" expanded={trayOpen} haspopup="dialog" label={`${count(queue.length)} for the Agent`} onClick={() => setTrayOpen(!trayOpen)}>
               {count(queue.length)}

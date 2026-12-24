@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./uiHarness")).mini, isMiniError: (e: unknown) => !!e && typeof e === "object" && "code" in e }));
 import { App } from "../src/ui/App";
-import { TODAY, button, flush, key, mount, named, person, press, reset, root, store } from "./uiHarness";
+import { TODAY, button, flush, key, mount, named, person, press, reset, root, store, tell, type } from "./uiHarness";
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: TODAY }); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); });
 afterEach(async () => { await reset(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -22,6 +22,37 @@ it("the days that come up are one stop for Tab, with the arrows, Home and End be
   expect(rows().filter((b) => b.tabIndex === 0)).toEqual([rows()[2]]);
   await key("Home");
   expect(document.activeElement).toBe(rows()[0]);
+});
+
+it("the search and a tag say how many are left, in a line that was there before it had words", async () => {
+  await mount(App, [person("Asha Rao", { tags: ["family"] }), person("Dev Rao"), person("Zoe Park")]);
+  const said = root.querySelector('.pp-side > [role="status"]');
+  expect(said?.textContent).toBe("");
+  await type("Search people", "rao"); await flush(40);
+  expect(said?.textContent).toBe("2 people");
+  await type("Search people", ""); await flush(40);
+  await press("family");
+  expect(said?.textContent).toBe("1 person");
+});
+
+it("a line over the list that goes with its button hands the keyboard to the list", async () => {
+  await mount(App, [person("Asha Rao"), person("Dev Rao")]);
+  store.fail.set("people.list.v1", { message: "The disk did not answer." });
+  await tell("visibility", false); await tell("visibility", true); await flush(40);
+  store.fail.clear();
+  await press("Try again"); await flush(40);
+  expect(root.querySelector(".pp-note")).toBeNull();
+  expect(document.activeElement?.classList).toContain("pp-row");
+});
+
+it("a save refused from “Save what you changed?” leaves the keyboard on Save", async () => {
+  const a = person("Asha Rao");
+  await mount(App, [a], { left: { person: a.id, top: 0 } });
+  await press("Edit"); await type("Name", "Asha R"); await press("Cancel");
+  store.fail.set("people.save.v1", { message: "The disk is full." });
+  await press("Save"); await flush(40);
+  expect(root.querySelector('.pp-edit [role="alert"]')?.textContent).toContain("The disk is full.");
+  expect(at()).toBe("Save");
 });
 
 it("Recent changes is one stop for Tab, and an Undo hands the keyboard to the one that took its place, then to Close", async () => {

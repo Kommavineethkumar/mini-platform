@@ -94,6 +94,15 @@ it("the menu key opens the row's menu, and Mark as seen puts the row away and ke
   expect(localStorage.getItem(MARKS_KEY)).toContain(String(START + 10 * MIN));
 });
 
+it("Shift+F10 opens the row's menu, where the system sends no contextmenu for it", () => {
+  project("Trip", note("a"));
+  show();
+  later(10, note("a", START + 5 * MIN));
+  act(() => { rows()[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+  press(button("Mark as seen"));
+  expect(said()).toEqual([]);
+});
+
 it("what the person did in a thing in front of them is not news, also when its app says so after they left it", () => {
   project("Trip", note("a"));
   show();

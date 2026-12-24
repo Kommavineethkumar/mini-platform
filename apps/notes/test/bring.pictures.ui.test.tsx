@@ -100,7 +100,9 @@ describe("pictures come along", () => {
   it("a stop before any note is whole is no error: the window stays, and the next try keeps no picture twice", async () => {
     let go = () => {}; gate = new Promise((ok) => { go = ok; });
     await open(); await choose(zip("Trip.zip", [["Day.md", "# Day\n\n![[harbour.png]] ![[tower.png]]"], ["harbour.png", png(1)], ["tower.png", png(2)]]));
+    const line = dialog()?.querySelector('.bring > p[role="status"]');
     await press("Add 1 note and 2 pictures"); await press("Stop"); go(); await tick(20);
+    expect(line?.textContent).toContain("Stopped. No notes were added.");
     expect(said()).toContain("Stopped. No notes were added. 1 picture is in your Pictures folder already, and is not kept twice when you try again.");
     expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
     expect(texts()).toEqual([]);

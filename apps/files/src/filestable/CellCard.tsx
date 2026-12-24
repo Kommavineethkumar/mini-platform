@@ -3,14 +3,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field } from "@mini/kit";
 import type { Column, Kind } from "./columns";
+import type { RefObject } from "preact";
+import { standsAt, type Paper } from "./paper";
 import type { Picked } from "./SourcePanel";
 import type { Fix } from "./keep";
 import type { Value } from "./table";
 import { editable, shown, typed, whyWords } from "./words";
 
-export function CellCard({ value, column, kind, picked, monthFirst, checking, silent, focus, onFix, onSkip }: {
+export function CellCard({ value, column, kind, picked, monthFirst, checking, silent, focus, paper, onFix, onSkip }: {
   value: Value | undefined; column: Column; kind: Kind; picked?: Picked; monthFirst: boolean;
-  /** Going through the cells to check. */ checking: boolean; /** The file is a picture. */ silent: boolean; /** Goes up when the field should have the keyboard. */ focus: number;
+  /** Going through the cells to check. */ checking: boolean; /** The file is a picture. */ silent: boolean; /** Goes up when the field should have the keyboard. */ focus: number; /** The words of the file. */ paper?: RefObject<Paper>;
   onFix: (fix: Fix) => void; onSkip: () => void;
 }) {
   const start = editable(value?.v ?? "", column, kind, monthFirst), [text, setText] = useState(start), [wrong, setWrong] = useState(""), box = useRef<HTMLDivElement>(null), from = useRef<Picked>();
@@ -22,7 +24,9 @@ export function CellCard({ value, column, kind, picked, monthFirst, checking, si
   const save = (given = text) => {
     const got = typed(given, column, kind, monthFirst);
     if ("wrong" in got) { setWrong(got.wrong); return; }
-    const place = from.current && given === text ? { at: from.current.at, line: from.current.line } : {};
+    // Typed words keep their place in the file as pressed ones do, where they stand there once.
+    const spot = (given === text && from.current) || (got.v && paper?.current ? standsAt(paper.current, given.trim().split(/\s+/).length, (words) => { const w = (kind === "text" || /\d/.test(words)) && typed(words, column, kind, monthFirst); return !!w && "v" in w && w.v === got.v; }) : undefined);
+    const place = spot ? { at: spot.at, line: spot.line } : {};
     // The same as was read: it is right. The Agent's answer becomes the person's own once they say so.
     if (got.v === (value?.v ?? "")) onFix(value?.by === "agent" || value?.by === "typed" ? { v: got.v, by: "typed", ...(value.at ? { at: value.at } : {}), ...(value.line ? { line: value.line } : {}) } : { v: got.v, by: "checked" });
     else onFix({ v: got.v, by: "typed", ...place });

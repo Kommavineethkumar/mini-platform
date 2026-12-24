@@ -55,8 +55,11 @@ it("previews the inputs and audience before scheduling with the previewed scope"
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   expect(button("Schedule")).toBeUndefined();
+  const said = host.querySelector('.composer [role="status"]');
+  expect(said?.textContent).toBe("");
   await act(async () => { button("Preview").click(); });
   await flush();
+  expect(said?.textContent).toBe("The preview is below.");
   expect(host.textContent).toContain("Who reads it: Olive, Dev");
   expect(host.textContent).toContain("Inside Mini only.");
   await act(async () => { button("Schedule").click(); });

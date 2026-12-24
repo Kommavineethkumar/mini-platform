@@ -75,6 +75,19 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(document.activeElement).toBe(row("n1"));
 });
 
+it("long words that are answered take the keyboard while they scroll, and only then", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  const was = portal;
+  portal = (method, path, body) => { if (path.includes("/messages")) throw new Error("offline"); return was(method, path, body); };
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  const words = () => must(row("n1").querySelector<HTMLElement>(".inbox-said"));
+  expect(words().hasAttribute("tabindex")).toBe(false);
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  expect([words().getAttribute("tabindex"), words().getAttribute("aria-label")]).toEqual(["0", "What was said"]);
+});
+
 it("offers a guest of the organisation no answer, whose words the Portal would refuse", async () => {
   await show(said("n1", "@{user:u} is 3 PM fine?", 10), given("n2", 5));
   expect(button(row("n1"), "Reply")).toBeDefined();

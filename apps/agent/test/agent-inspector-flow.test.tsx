@@ -117,6 +117,18 @@ describe("AGT-08 · the run page", () => {
     for (const has of [".run-count", ".trace", ".rh-record"]) expect(tech.querySelector(has)).not.toBeNull();
   });
 
+  it("the button for the earlier lines goes with its press, and the keyboard goes on to the first it brought", async () => {
+    const { c } = await setup();
+    await open(c, run({ endedAt: 60_001, segments: [], steps: Array.from({ length: 50 }, (_, i) => i % 2
+      ? step({ id: `s${i}`, action: "notes.write.v1", title: `Write ${i}`, risk: "write_local", startedAt: i, endedAt: i + 1 })
+      : step({ id: `s${i}`, action: "notes.read.v1", title: `Read ${i}`, risk: "read", startedAt: i, endedAt: i + 1 })) }));
+    const told = byLabel("What it did"), more = must([...told.querySelectorAll("button")].find((b) => /^Show \d+ earlier$/.test(b.textContent ?? "")));
+    more.focus(); await act(() => more.click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(told.querySelector("button.rh-row"));
+  });
+
   it("deletes the details only after a yes, and says they are gone", async () => {
     const { c } = await setup();
     await open(c, run({ steps: VISION_STEPS() }));

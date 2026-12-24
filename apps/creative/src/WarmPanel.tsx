@@ -181,6 +181,12 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     chip.style.setProperty("--fly-x", `${Math.round(to.left + to.width / 2 - (from.left + from.width / 2))}px`);
     chip.style.setProperty("--fly-y", `${Math.round(to.top + to.height / 2 - (from.top + from.height / 2))}px`);
   }, [flying, warm.key]);
+  // Time is up and the answers are off: the browser would drop the keyboard with the one that had it. The panel takes it.
+  const panel = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (!can && at?.matches(":disabled") && panel.current?.contains(at)) panel.current.focus({ preventScroll: true });
+  }, [can]);
   const landedAt = () => { setFlying(false); setFolded(true); };
   // Without motion the copy never flies: fold once it would have landed.
   useEffect(() => {
@@ -189,7 +195,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     return () => clearTimeout(t);
   }, [flying]);
   return (
-    <section class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
+    <section ref={panel} tabIndex={-1} class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[warm.game]} size={13} />{GAME_NAME[warm.game]}</span>
         <span class="muted warm-count">{live ? countText(warm, answers, pen) : `Over · ${countText(warm, answers, pen)}`}</span>
@@ -301,10 +307,19 @@ function WordBody({ answers, mine, can, onAnswer }: { answers: readonly WarmAnsw
   // Changing your word puts the keyboard back in the box, without the page-load focus an autofocus attribute would ask for.
   const sayBox = useRef<HTMLInputElement | null>(null);
   useEffect(() => { if (changing) sayBox.current?.focus(); }, [changing]);
+  // "Say it" takes the box and itself away once the word is in: the keyboard goes to "Change my word", which takes their place.
+  const said = useRef(false);
+  useLayoutEffect(() => {
+    if (!said.current || !mine || changing) return;
+    said.current = false;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.matches(":disabled")) document.querySelector<HTMLElement>(".creative-app .warm-change")?.focus({ preventScroll: true });
+  });
   const say = (e: Event) => {
     e.preventDefault();
     const w = word.trim();
     if (!w) return;
+    said.current = true;
     onAnswer({ word: w });
     setWord("");
     setChanging(false);

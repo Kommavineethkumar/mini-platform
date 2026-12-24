@@ -213,6 +213,7 @@ it("asks a team's Board for the person's own tasks, a personal one for all, and 
   expect(root.querySelector(".pd-from")?.textContent).toContain("Your Board tasks could not be read.");
   host.board = { "teamboard.tasks.list.v1": board };
   await press("Try again");
+  expect(document.activeElement?.id).toBe("plan-day-h");
   expect(root.querySelector(".pd-source legend")?.textContent).toBe("On the Board, due this week");
   expect(host.asked.filter(a => a.name.startsWith("teamboard.")).at(-1)?.input).toEqual({ assignee: "me", limit: 500 });
   // Another workspace: the panel closes with what was ticked in the first.
@@ -222,6 +223,18 @@ it("asks a team's Board for the person's own tasks, a personal one for all, and 
   expect(root.querySelector(".plan-day")).toBeNull();
   await press("Plan the day");
   expect(host.asked.filter(a => a.name.startsWith("teamboard.")).at(-1)?.input).toEqual({ limit: 500 });
+});
+
+it("puts the keyboard on the first task that Show more brings", async () => {
+  host.actions = ["teamboard.tasks.list.v1"];
+  host.board = { "teamboard.tasks.list.v1": { board: { columns: [{ id: "a" }, { id: "z" }] }, tasks: Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, due: "2026-12-26", columnId: "a" })) } };
+  await open({ labsPlanDayHours: true });
+  await press("Plan the day");
+  const boxes = () => [...root.querySelectorAll<HTMLInputElement>(".pd-source input")];
+  expect(boxes()).toHaveLength(5);
+  await press("Show 2 more");
+  expect(boxes()).toHaveLength(7);
+  expect(document.activeElement).toBe(boxes()[5]);
 });
 
 it("says so when the working day has no hour left, or there is nothing to pick from", async () => {

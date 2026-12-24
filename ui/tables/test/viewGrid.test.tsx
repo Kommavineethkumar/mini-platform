@@ -263,6 +263,26 @@ it("begins with the widths the person gave, and says the new ones", () => {
   expect(onWidths.mock.lastCall?.[0][1]).toBe(238);
 });
 
+it("tells the keys that change a column's width, and says the new width", () => {
+  show({ widths: [undefined, 222] });
+  expect(document.getElementById(grid().getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/(Alt|Option) with the left or right arrow changes the width of a column\./);
+  start(); key("ArrowRight"); key("ArrowRight", { altKey: true });
+  const said = () => root.querySelector('.sr-only[role="status"]')?.textContent;
+  expect(said()).toBe("Category, 238 pixels wide");
+  key("ArrowDown");
+  expect(said()).toBe("");
+});
+
+it("reaches Add a column with the arrows, from the last heading and back", () => {
+  show({ onEdit: vi.fn(), onAddColumn: vi.fn() });
+  start(); key("ArrowUp"); key("End");
+  const plus = () => root.querySelector('[aria-label="Add a column"]') as HTMLElement;
+  key("ArrowRight");
+  expect(document.activeElement).toBe(plus());
+  key("ArrowLeft", {}, plus());
+  expect([document.activeElement === grid(), grid().getAttribute("aria-activedescendant")?.endsWith(`--1-${spending().columns.length - 1}`)]).toEqual([true, true]);
+});
+
 it("says that a formula has no result in the file, rather than showing an empty cell", () => {
   const sheet = spending(), blank = { ...sheet, formula: (r: number, c: number) => (r === 4 && c === 4 ? "D6/10" : null), formulas: true };
   show({ sheet: blank });

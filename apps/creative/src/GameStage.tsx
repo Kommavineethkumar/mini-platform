@@ -354,7 +354,8 @@ function BracketTree({ game, textOf, current }: { game: Game; textOf: (id: strin
     return <span class={`slot-row ${cls}`}>{name(x)}</span>;
   };
   return (
-    <ol class="game-bracket" aria-label="The bracket">
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+    <ol class="game-bracket" aria-label="The bracket" tabIndex={0}>
       {view.rounds.map((round, r) => (
         <li class="bracket-round" key={r} aria-label={roundName(rounds - 1 - r, rounds)}>
           <span class="bracket-name muted">{roundName(rounds - 1 - r, rounds)}</span>

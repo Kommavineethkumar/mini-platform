@@ -9,6 +9,7 @@ import { Button, Chip, ChipGroup, EmptyPanel, Field, Icon, ListRow, Skeleton } f
 import type { NoteView } from "../core";
 import "../gather/gather.css";
 import { kindsOf, usedIn, whereOf, type Gathered, type GatherKind } from "../gather/model";
+import { onToNew } from "../keepFocus";
 import type { Support } from "./model";
 import { useSupport } from "./useSupport";
 import "./support.css";
@@ -105,7 +106,7 @@ export function SupportList({ notes, openId, sentence, text, shared, onAdd, onOp
                   );
                 })}
               </ul>
-              {of.length > shown.length && <Button size="sm" kind="ghost" onClick={() => setMost(most + PAGE)}>Show more</Button>}
+              {of.length > shown.length && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".gather-rows", ".support-row .mini-lr"); setMost(most + PAGE); }}>Show more</Button>}
             </>}
         {trouble && !waiting && <p class="gather-note">{trouble.words}. {trouble.retry && <Button size="sm" kind="ghost" onClick={retry}>Try again</Button>}</p>}
         {looked && <p class="gather-note support-looked">{looked} {!(loading && pdfs) && <Button size="sm" kind="ghost" onClick={() => mini.ui.openView({ app: "dev.mini.reader", view: "main" })}>Open Reader</Button>}</p>}

@@ -113,6 +113,17 @@ describe("the page", () => {
     await press(way());
     expect(host.querySelector(".tags-page")).not.toBeNull();
   });
+  it("the button for more notes goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+    mocks.db = [...mocks.db, ...Array.from({ length: 130 }, (_, i) => note(`n_old${i}`, `Old ${i} #archive`, 1))];
+    await start(); await press(way()); await press(host.querySelector('[data-tag="archive"]'));
+    const notes = () => [...host.querySelectorAll<HTMLElement>(".tag-note")];
+    for (let more = button(/^Show \d+ more$/, host); more; more = button(/^Show \d+ more$/, host)) {
+      const had = notes().length;
+      more.focus(); await press(more);
+      expect(document.activeElement).toBe(more.isConnected ? more : notes()[had]);
+    }
+    expect(notes()).toHaveLength(130);
+  });
   it("follows a note that changes elsewhere, and one that goes", async () => {
     await start(); await press(way());
     mocks.db = [...mocks.db.filter((n) => n.id !== "n_2"), note("n_9", "Trip #lisbon", 90)];

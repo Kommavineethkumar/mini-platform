@@ -75,8 +75,10 @@ it("starts at the next open hour, says what is in the way of a taken one, and pl
 it("moves to the open hour with one press, and reads another day when the date changes", async () => {
   await open();
   await type(field(".plan-form input[type=time]"), "10:00");
-  await act(() => button("Use 11:00 AM").click());
+  await act(() => { button("Use 11:00 AM").focus(); button("Use 11:00 AM").click(); });
   expect(time()).toBe("11:00");
+  // The button went with its press: the keyboard is on the time it set.
+  expect(document.activeElement).toBe(field(".plan-form input[type=time]"));
   m.answers[SCHEDULE] = { events: [{ title: "A private event", busy: true, start: `${later}T09:00`, end: `${later}T10:00` }] };
   await type(field("input[type=date]"), later);
   await settle();

@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { addSelection } from "../state/addTo";
-import { closeLasso, lassoSelection, openLassoWith, type LassoSelection } from "../state/lasso";
+import { closeLasso, lassoRun, lassoSelection, openLassoWith, type LassoSelection } from "../state/lasso";
 import { WHERE_FROM_LABEL } from "../state/whereFrom";
 import { Lasso } from "./Lasso";
 
@@ -25,6 +25,13 @@ it("stands first, before the shortcuts and the app's own answer, and says that o
   // A selection the shell cannot send back to a pane has no row.
   act(() => openLassoWith({ ...sel, item: undefined, addTo: { name: "Harbour notes" } }));
   expect(rows()).toEqual(plain);
+});
+
+it("a long answer can be scrolled with the keys: its box takes the focus", () => {
+  open(sel);
+  act(() => { lassoRun.value = { status: "done", answer: "Long. ".repeat(400) } as typeof lassoRun.value; });
+  const answer = document.querySelector<HTMLElement>(".ls-answer");
+  expect([answer?.tabIndex, answer?.getAttribute("aria-label")]).toEqual([0, "Answer"]);
 });
 
 it("asks that pane, closes, and speaks only when the pane gave no answer", async () => {

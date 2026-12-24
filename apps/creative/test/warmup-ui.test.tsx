@@ -212,6 +212,43 @@ describe("warm-ups", () => {
     expect(root.querySelector(".warm-line-wait")?.textContent).toContain("Ben is writing");
   });
 
+  it("hands the keyboard from Say it to Change my word, which takes its place", async () => {
+    const list = [cardRow("c1", "Hack week", 10), warmRow({ game: "word", ask: "Today in a word?" })];
+    const room = await open({ labsWarmups: true }, list);
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Your word"]');
+    await act(() => { if (box) { box.value = "Sunny"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    const sayIt = root.querySelector<HTMLButtonElement>(".warm-say button");
+    sayIt?.focus();
+    expect(document.activeElement).toBe(sayIt);
+    await act(() => { sayIt?.click(); });
+    list.push({ id: answerId(KEY, by.id), value: { t: "warm", key: KEY, word: "Sunny", by, at: Date.now() } });
+    await act(() => { room.change(); });
+    await settle();
+    expect(box?.isConnected).toBe(false);
+    expect(document.activeElement?.textContent).toBe("Change my word");
+  });
+
+  it("keeps the keyboard on the warm-up when time is up, never on a card where letters are shortcuts", async () => {
+    const now = Date.now();
+    await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10), warmRow({ game: "word", ask: "Today in a word?", starts: now - 10_000, ends: now + 300 })]);
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Your word"]');
+    box?.focus();
+    expect(document.activeElement).toBe(box);
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(box?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(root.querySelector("section.warm"));
+  });
+
+  it("keeps the keyboard on the warm-up when its answers are turned off under it", async () => {
+    const now = Date.now();
+    await open({ labsWarmups: true }, [warmRow({ starts: now - 10_000, ends: now + 300 })]);
+    const tea = root.querySelector<HTMLButtonElement>(".warm-side");
+    tea?.focus();
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(tea?.disabled).toBe(true);
+    expect(document.activeElement).toBe(root.querySelector("section.warm"));
+  });
+
   it("offers Pass the pen only when someone else is here", async () => {
     await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10)]);
     await menu("Warm up");

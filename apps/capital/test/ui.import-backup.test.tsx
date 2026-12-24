@@ -33,7 +33,10 @@ function choose(name: string) {
 
 it("shows what would be added and adds it on one press, with one note", async () => {
   const { add, onClose } = open([{ id: "a" }]);
+  const said = document.querySelector('.cap-imp > [role="status"]');
+  expect(said?.textContent).toBe("");
   await choose("old.json")(backup("a", "b", "c"));
+  expect(said?.textContent).toBe("2 hours to add.");
   expect(text()).toContain("2 hours to add.");
   expect(text()).toContain("1 is here already and stays as it is.");
   expect(add).not.toHaveBeenCalled();

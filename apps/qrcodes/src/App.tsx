@@ -65,18 +65,25 @@ export function App() {
 
   const count = rows?.length ?? 0, shown = search(rows ?? [], query);
   useEffect(() => { mini.ui.setTitle(TITLE, count ? countText(count) : ""); }, [count]);
+  // The last code takes the whole list with it: the keyboard goes back to what is being made.
+  const had = useRef(0);
+  useEffect(() => {
+    if (had.current && !count && document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) focusForm();
+    had.current = count;
+  }, [count]);
   const { qr } = make(draft);
 
   return (
     <main ref={page} class="mini-root qrcodes" data-page-scroll>
       <div class="qr-main">
         <h1 class="qr-title">Make a QR code</h1>
-        <Maker draft={draft} onChange={setDraft} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr }); }} onSay={say} onFail={fail} />
+        <Maker draft={draft} onChange={setDraft} onLinked={focusForm} onSave={() => setSaving(true)} onLarge={() => { if (qr) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", qr }); }} onSay={say} onFail={fail} />
         <ErrorNote error={error} />
         <section ref={list} aria-labelledby="qr-saved" hidden={!count}>
           <h2 id="qr-saved" class="qr-group">Saved</h2>
           {(count >= SEARCH_FROM || query) && <div class="qr-search"><Field ariaLabel="Search your codes" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
-          {shown.length === 0 && <p class="qr-note" role="status">Nothing fits. <Button size="sm" kind="ghost" onClick={() => setQuery("")}>Show all codes</Button></p>}
+          <p class="sr-only" role="status">{!query ? "" : shown.length ? countText(shown.length) : "Nothing fits."}</p>
+          {shown.length === 0 && <p class="qr-note">Nothing fits. <Button size="sm" kind="ghost" onClick={() => setQuery("")}>Show all codes</Button></p>}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="qr-card">{shown.map((r) => (
             <li key={r.id} data-id={r.id}>

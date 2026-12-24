@@ -7,7 +7,7 @@ import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
-import { EmptyState, Note, toast } from "../kitx";
+import { EmptyState, Note, SaysFound, toast } from "../kitx";
 import { AGENT_APP } from "../bots";
 import { viewOfSnapshot } from "../collab";
 import {
@@ -244,6 +244,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
         </div>
       )}
       {searchingRevision !== undefined && <p role="status">Searching this project…</p>}
+      {/* "Searching…" was the last thing heard: what came of it stood on the page without a word. */}
+      <SaysFound text={searchingRevision !== undefined ? "" : error ? `Search not available. ${error}` : !data ? "" : results.length ? `${results.length} ${results.length === 1 ? "result" : "results"} found` : dropped.length ? "No results could be verified" : "Nothing found"} />
       {error ? <EmptyState icon="lock" title="Search not available" sub={error} />
         : !data ? null
         : results.length === 0 && dropped.length ? <EmptyState icon="search" title="No results could be verified" />

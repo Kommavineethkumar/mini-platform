@@ -29,6 +29,30 @@ describe("composer focus", () => {
     expect(document.activeElement).toBe(root.querySelector("textarea"));
   });
 
+  it.each(["Stop", "Continue"])("puts the keyboard in the message box once a pressed %s is gone", async (name) => {
+    const { c, s } = props();
+    const controls = { ...c as object, stop: vi.fn(), answerBudget: vi.fn(), budgetStep: () => 100 };
+    const show = (over: object) => act(async () => { render(<Composer c={controls as never} s={{ ...s as object, ...over } as never} />, root); });
+    await show({ runs: {}, session: { running: true, runId: "r", queue: [] }, ...(name === "Continue" ? { budgetAsk: { runId: "r", used: 120, limit: 100 } } : {}) });
+    const pressed = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+    assert(pressed, `Missing ${name}`);
+    await act(async () => { pressed.focus(); pressed.click(); });
+    await show({ runs: {}, session: { running: name === "Continue", runId: "r", queue: [] } });
+    await act(async () => { await Promise.resolve(); });
+    expect(pressed.isConnected).toBe(false);
+    expect(document.activeElement).toBe(textarea());
+  });
+
+  it("says a note and what is attached from lines that were there before", async () => {
+    const { c, s } = props();
+    await act(async () => { render(<Composer c={c} s={s} />, root); });
+    const [note, attached] = root.querySelectorAll('.composer-inner > .visually-hidden[role="status"]');
+    expect([note?.textContent, attached?.textContent]).toEqual(["", ""]);
+    await act(async () => { render(<Composer c={c} s={{ ...s as object, info: "Goal paused.", attachments: [{ kind: "file", label: "a.csv", text: "a,b" }] } as never} />, root); });
+    expect(note?.textContent).toBe("Goal paused.");
+    expect(attached?.textContent).toMatch(/^1 attached/);
+  });
+
   it.each(["Mode", "Add to this message"])("returns Escape focus to the exact %s opener only when its menu owns focus", async label => {
     const { c, s } = props();
     const draft = "A private agenda draft";
@@ -517,6 +541,7 @@ describe("hero starters go through the composer's own submission", () => {
       await type("This draft stays here");
       const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check");
       assert(check, "Missing model retry button");
+      check.focus();
       await act(() => { check.click(); check.click(); });
       expect(retry).toHaveBeenCalledTimes(1);
       expect(fixture.sent).toEqual([]);
@@ -526,6 +551,7 @@ describe("hero starters go through the composer's own submission", () => {
       Object.assign(fixture.s,{ models:[{id:"m1",name:"M1"}], modelsError:undefined });
       await show(fixture);
       expect(box.value).toBe("This draft stays here");
+      expect(document.activeElement).toBe(box);
       expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(false);
       expect(fixture.sent).toEqual([]);
     } finally { finish(); }

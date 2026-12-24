@@ -41,12 +41,15 @@ it("reports the first project search and limits an empty result to the records i
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     const button = must([...root.querySelectorAll("button")].find(b => b.textContent === "Search"), "Search");
-    expect(root.querySelector('[role="status"]')).toBeNull();
+    const said = must(root.querySelector('[role="status"]'), "line for what is found");
+    expect(said.textContent).toBe("");
     await act(() => { button.click(); button.click(); });
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Searching this project…");
     expect(root.textContent).not.toContain("Nothing found");
     await act(async () => { finish(view); await held; });
     expect(root.textContent).toContain("No shared task titles, published notes or research packets were returned");
+    await vi.waitFor(() => expect(said.textContent).toBe("Nothing found"));
+    expect(said.isConnected).toBe(true);
     expect(root.textContent).not.toContain("Nothing is shared in this project");
     expect(root.textContent).not.toContain("Searching this project…");
     expect(root.textContent).not.toContain("Review envelope");

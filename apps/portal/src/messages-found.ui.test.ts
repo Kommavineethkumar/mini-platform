@@ -61,6 +61,7 @@ it("finds what was written once the typing rests, and says who wrote it and wher
   expect(rows().map((r) => r.querySelector(".msg-row-title")?.textContent)).toEqual(["Bea Lund", "Bea Lund in # launch"]);
   expect([...rows()[1].querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["hall"]);
   expect(rows()[1].getAttribute("aria-label")).toMatch(/^Message: Bea Lund in # launch, .*The hall is free on Monday$/);
+  await vi.waitFor(() => expect(root.querySelector('.msg-list > [role="status"]')?.textContent).toBe("2 messages found"));
   // Nothing in the names of the conversations matches, and that is not said when messages do.
   expect(root.textContent).not.toContain("Nothing matches");
 });

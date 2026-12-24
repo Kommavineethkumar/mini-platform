@@ -107,6 +107,7 @@ describe("game modes", () => {
     const g = newGame("bracket", ["c1", "c2", "c3", "c4"], by, now);
     const room = await open({ labsGames: true }, [...four(), { id: GAME_ID, value: g }]);
     expect(root.querySelector(".game-stage")?.getAttribute("aria-label")).toBe("Bracket");
+    expect(root.querySelector<HTMLElement>('.game-bracket[aria-label="The bracket"]')?.tabIndex).toBe(0);
     expect(faces().map((f) => f.querySelector(".face-text")?.textContent)).toEqual(["Bike to work week", "Quiet Fridays"]);
     await act(() => { faces()[1]?.click(); });
     expect(room.update).toHaveBeenCalledWith(pickId(now, 0, "me"), expect.objectContaining({ t: "pick", card: "c4", step: 0 }));

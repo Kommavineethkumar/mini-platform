@@ -55,6 +55,9 @@ describe("About", () => {
     expect(text()).not.toContain("Apache License Version 2.0");
     await act(() => { button(/Show licence/).click(); });
     expect(text()).toContain("Apache License Version 2.0");
+    // It scrolls in a box of its own, which the keyboard has to reach to read on.
+    const box = root.querySelector<HTMLElement>('pre[data-name="license"]');
+    expect([box?.tabIndex, box?.getAttribute("aria-label")]).toEqual([0, "Mini licence"]);
     await act(() => { button(/Show notice/).click(); });
     expect(text()).toContain("Copyright");
   });

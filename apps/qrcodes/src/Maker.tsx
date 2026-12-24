@@ -15,7 +15,7 @@ export function make({ kind, fields }: Draft): Made {
 
 const SECURITY: { value: Security; label: string }[] = [{ value: "wpa", label: "WPA (nearly all)" }, { value: "wep", label: "WEP (old)" }, { value: "none", label: "No password" }];
 
-export function Maker({ draft, onChange, onSave, onLarge, onSay, onFail }: { draft: Draft; onChange: (d: Draft) => void; onSave: () => void; onLarge: () => void; onSay: (w: string) => void; onFail: (w: string) => void }) {
+export function Maker({ draft, onChange, onLinked, onSave, onLarge, onSay, onFail }: { draft: Draft; onChange: (d: Draft) => void; /** "Make it a link" is about to go: the keyboard goes on in the field. */ onLinked: () => void; onSave: () => void; onLarge: () => void; onSay: (w: string) => void; onFail: (w: string) => void }) {
   const { kind, fields } = draft, { qr, problem } = useMemo(() => make(draft), [draft]);
   const set = (part: Fields) => onChange({ kind, fields: { ...fields, ...part } });
   const field = (key: Exclude<keyof Fields, "security">, label: string, more: { placeholder?: string; type?: string; hint?: string } = {}) =>
@@ -26,7 +26,7 @@ export function Maker({ draft, onChange, onSave, onLarge, onSay, onFail }: { dra
       <div class="qr-form">
         <Select label="What it is for" value={kind} options={KINDS.map((k) => ({ value: k, label: KIND_WORDS[k] }))} onChange={(k) => onChange({ kind: k, fields })} />
         {kind === "text" && <TextArea label="Link or text" rows={4} value={fields.text ?? ""} placeholder="https://" onInput={(text) => set({ text })} />}
-        {link && <p class="qr-note">Phones show this as plain text. <Button size="sm" kind="ghost" onClick={() => set({ text: link })}>Make it a link</Button></p>}
+        {link && <p class="qr-note">Phones show this as plain text. <Button size="sm" kind="ghost" onClick={() => { onLinked(); set({ text: link }); }}>Make it a link</Button></p>}
         {kind === "wifi" && <>
           {field("network", "Network name", { hint: "Exactly as phones show it, capital letters too." })}
           <Select label="Security" value={fields.security ?? "wpa"} options={SECURITY} onChange={(security) => set({ security })} />

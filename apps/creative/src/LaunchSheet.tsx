@@ -130,7 +130,8 @@ export function LaunchSheet({ session, title, kind, entries, me, host, hidden = 
           <section class="launch-credit-list" aria-label="Credits">
             <h4>Credits</h4>
             {draft.credits.length === 0 ? <p class="muted">Nobody has added a card yet.</p> : (
-              <ul>
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+              <ul aria-label="Credits" tabIndex={0}>
                 {draft.credits.map((c) => <li key={c.id}><span class="launch-credit-name">{c.name}</span><span class="muted">{c.role}</span></li>)}
                 {draft.more > 0 && <li class="muted">{`And ${draft.more} more`}</li>}
               </ul>

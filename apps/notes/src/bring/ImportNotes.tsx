@@ -143,7 +143,7 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
               onChange={(e) => { const el = e.currentTarget, files = Array.from(el.files ?? [], (file) => ({ file, path: file.webkitRelativePath || file.name })); el.value = ""; void choose(files); }} />
           </>} />
         <ErrorNote error={error} />
-        {halted && <p role="status">{halted}</p>}
+        <p role="status" class={halted ? undefined : "sr-only"}>{halted}</p>
         {waiting && <div class="bring-wait"><ProgressLine label="Import" value={part} color="var(--sys-accent)" /><p class="muted">{progress ?? "Looking for notes that are already here…"}</p></div>}
         <div role="status" class="bring-found">
           {plan && ready && reading && <>

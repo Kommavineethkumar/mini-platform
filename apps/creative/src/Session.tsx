@@ -5394,6 +5394,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const recap = screen.current?.querySelector<HTMLElement>(".recap-toggle");
       if (recap) { recap.focus({ preventScroll: true }); return; }
     }
+    // A warm-up's box goes when its time is up or the pen moves on, often mid-word: on a card the next letters would vote,
+    // move or label it, so the keyboard waits on the warm-up itself.
+    const warmUp = lost.closest(".warm-say, .warm-change") && screen.current?.querySelector<HTMLElement>(".warm.on, .warm.over");
+    if (warmUp) { warmUp.focus({ preventScroll: true }); return; }
     const moved = (lost.closest(".card[data-card]") as HTMLElement | null)?.dataset.card;
     const home = moved ? lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(moved)}"]`) : null;
     const stays = moved !== undefined && letGone.current.delete(moved);

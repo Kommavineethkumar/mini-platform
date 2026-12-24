@@ -240,8 +240,10 @@ it("matches each saved pin to just its own direct listing and retires a held pri
   };
   try {
     await show();
+    const said = must(evidence()?.querySelector('[role="status"]'), "line for the answer");
     await click("Check workspace listing versions");
     await vi.waitFor(() => expect(textByApp()).toHaveLength(3));
+    expect(said.textContent).toContain("Pinned version 1.0.0");
     expect(textByApp()[0]).toContain("Pinned version 1.0.0 not found in these direct listings");
     expect(textByApp()[0]).toContain("1.1.0");
     expect(textByApp()[1]).toContain("Pinned version 1.0.0 found in these direct listings");

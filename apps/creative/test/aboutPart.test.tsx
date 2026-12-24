@@ -198,6 +198,7 @@ describe("a card about a part, in a review session", () => {
     expect(root.querySelector(".screen-peek-card")).not.toBeNull();
     expect(root.querySelector(".screen-peek-press")).toBeNull();
     expect(root.querySelectorAll(".screen-peek-card button")).toHaveLength(0);
+    expect(root.querySelector<HTMLElement>(".screen-peek-card")?.tabIndex).toBe(0);
     // The count still says what is there.
     expect(root.querySelector(".screen-peek-count [aria-hidden]")?.textContent).toBe("1");
     await act(() => render(null, root));

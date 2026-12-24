@@ -206,3 +206,15 @@ export function useDrawerKeys(open: boolean, close: () => void): void {
     return () => document.removeEventListener("keydown", key);
   }, [open]);
 }
+
+/**
+ * "Show more" goes with its own press once there is no more. Where that dropped the keyboard on the page, it goes on to the
+ * first row that came: `rows` inside what the button is in (`within`). `at`: where that row will be; else after those there were.
+ */
+export function onToNew(e: Event, within: string, rows: string, at?: number): void {
+  const box = (e.currentTarget as Element | null)?.closest(within), had = at ?? box?.querySelectorAll(rows).length ?? 0;
+  setTimeout(() => {
+    const now = document.activeElement;
+    if (box && document.hasFocus() && (!now || now === document.body)) box.querySelectorAll<HTMLElement>(rows)[had]?.focus();
+  }, 0);
+}

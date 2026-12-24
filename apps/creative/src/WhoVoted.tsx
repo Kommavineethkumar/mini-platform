@@ -15,7 +15,8 @@ export function WhoVoted({ x, y, voters, votes, hues, onClose }: { x: number; y:
       <div class="who-voted">
         <strong class="who-voted-n">{title}</strong>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
-        <ul role="list">
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <ul role="list" aria-label="Who voted" tabIndex={0}>
           {facesOf(voters, hues, voters.length).map((f, i) => (
             <li key={`${i}-${f.name}`}><span class="who-voted-face" data-peer-hue={f.hue} aria-hidden="true">{f.initials}</span><span class="who-voted-name">{f.name}</span></li>
           ))}

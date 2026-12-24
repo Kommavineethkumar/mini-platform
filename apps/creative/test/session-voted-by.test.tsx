@@ -82,6 +82,8 @@ it("shows who voted at the top of the card's menu, and opens their names with th
   await act(() => { row?.click(); });
   expect(items()).toHaveLength(0);
   expect(names()).toEqual(["Asha", "Ben", "Cy"]);
+  // A long list scrolls, and has nothing else in it for the keyboard to scroll it with.
+  expect(document.body.querySelector<HTMLElement>('[role="list"][aria-label="Who voted"]')?.tabIndex).toBe(0);
   const list = document.body.querySelector('[role="dialog"][aria-label="Who voted"]');
   expect(list?.querySelector(".who-voted-n")?.textContent).toBe("3 votes");
   expect([...(list?.querySelectorAll(".who-voted-face") ?? [])].map((f) => [f.textContent, f.getAttribute("aria-hidden")])).toEqual([["A", "true"], ["B", "true"], ["C", "true"]]);

@@ -82,6 +82,14 @@ describe("selected words", () => {
     expect(the(".ag-where").textContent).toContain("Mini could only look in the part of the text that was saved.");
     expect(the(".wf-places li").textContent).toBe("Tidespart of it saved");
   });
+  it("the button for more places goes with its press, and the keyboard goes on to the first it brought", async () => {
+    await ask("The mayor agreed to pay for half of it.", Array.from({ length: 9 }, (_, i) => step({ id: `s${i}`, input: { path: `papers/${i}.pdf` }, output: { ...PDF, path: `papers/${i}.pdf`, title: `Paper ${i}` } })));
+    const had = all(".wf-places li").length, more = button(`Show ${9 - had} more`);
+    more?.focus(); await press(more);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(all(".wf-places li")).toHaveLength(9);
+    expect(document.activeElement).toBe(all(".wf-places li")[had]?.querySelector("button"));
+  });
   it("opens and saves nothing from a private tab", async () => {
     await ask("Storm surge added 1.4 metres on 12 March.", [step({ output: { ...PDF, private: true } })]);
     expect(all(".wf-hit")).toHaveLength(1);

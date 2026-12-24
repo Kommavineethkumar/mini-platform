@@ -1,7 +1,7 @@
 // Giving a line to a bot, and what comes back: one press gives it to the usual bot, the form says more, and a note beside the
 // line follows the work on Board until its report can be used as an answer. Nothing a bot writes is sent by itself.
-import { useId, useState } from "preact/hooks";
-import { BotAvatar, Button, Checkbox, Icon, IconButton, Popover, Select, type BotAvatarState } from "@mini/kit";
+import { useId, useRef, useState } from "preact/hooks";
+import { BotAvatar, Button, Checkbox, Icon, IconButton, Popover, Select, useKeepFocus, type BotAvatarState } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { addressParts, botIconFor, type Address, type Message } from "@mini/types";
 import type { Names } from "@mini/sdk/conversations";
@@ -60,7 +60,9 @@ export function BotForm({ at, words, job, m, who, names, bots, onDone, first }: 
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); send(); } }} />
       </div>
       {more && <Checkbox checked={ask.whole} onChange={(whole) => change({ whole })} label="Send the whole message, not only this line" />}
-      <details class="brief-bot-gets"><summary>What {bot.name} gets</summary><div><b>{task.title}</b>{"\n\n"}{task.notes}</div></details>
+      {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      <details class="brief-bot-gets"><summary>What {bot.name} gets</summary><div role="group" tabIndex={0} aria-label={`What ${bot.name} gets`}><b>{task.title}</b>{"\n\n"}{task.notes}</div></details>
       <p class="brief-keep-who">{bots.shared ? "It becomes a task on the board of the workspace you have open. Everyone there can read it and the report." : "It becomes a task on your own board, on this device."} {bot.mine ? `${bot.name} starts by itself and asks you before a step that changes something.` : `${bot.owner ?? "Its owner"} decides when it starts.`}</p>
       <div class="brief-box-acts">
         <Button size="sm" onClick={onDone}>Cancel</Button>
@@ -79,8 +81,10 @@ export function GiveChip({ at, words, job, could, m, who, names, bots, quiet }: 
   const { usual } = bots;
   const press = (e: MouseEvent) => {
     const ask = usual && !bots.typed.has(at) ? askFor(at, words, job, bots) : null;
-    if (ask) { bots.give(at, ask, { title: titleFor(ask), notes: notesFor(ask, m, at, who, names) }); return; }
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const el = e.currentTarget as HTMLElement;
+    // The button goes once it is pressed: the keyboard stays on the message it was in.
+    if (ask) { const row = el.closest<HTMLElement>("[data-id]"), here = document.activeElement === el; bots.give(at, ask, { title: titleFor(ask), notes: notesFor(ask, m, at, who, names) }); if (here) row?.focus({ preventScroll: true }); return; }
+    const r = el.getBoundingClientRect();
     setForm(form ? null : { x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 });
   };
   const label = could ? `Let ${usual?.name ?? "a bot"} ${COULD[could]}` : usual ? `Give to ${usual.name}` : "Give to a bot";
@@ -111,7 +115,7 @@ export function GivenMark({ at, g, bots }: { at: string; g: Given; bots: BotLine
   if (s === "gone") return null;
   const mine = bots.bots?.find((b) => b.address === g.bot)?.mine ?? true;
   const words = s === "done" ? `${g.name} is done` : s === "needs" ? (mine ? `${g.name} needs you` : `${g.name} waits`) : s === "failed" ? `${g.name} stopped` : `${g.name} is on it`;
-  return <button type="button" class="brief-ask brief-given" data-standing={s} aria-expanded={shown} onClick={() => bots.see(at, shown)}><BotFace bot={g.bot} name={g.name} state={FACE[s]} size={16} />{words}</button>;
+  return <button type="button" class="brief-ask brief-given" data-given={at} data-standing={s} aria-expanded={shown} onClick={() => bots.see(at, shown)}><BotFace bot={g.bot} name={g.name} state={FACE[s]} size={16} />{words}</button>;
 }
 
 /** What a bot does with one line, and what it says about it. */
@@ -132,12 +136,20 @@ export function BotNote({ at, g, bots, canUse, onUse }: { at: string; g: Given; 
     setBusy(false);
     if (why) setError(why); else setMore(null);
   };
+  const note = useRef<HTMLElement>(null);
+  useKeepFocus(note);
+  // The note goes with its button: the keyboard goes to the mark that opens it again, or to the message.
+  const close = () => {
+    const row = note.current?.closest<HTMLElement>("[data-id]"), here = note.current?.contains(document.activeElement);
+    bots.see(at, true);
+    if (here) (row?.querySelector<HTMLElement>(`[data-given="${CSS.escape(at)}"]`) ?? row)?.focus({ preventScroll: true });
+  };
   return (
-    <aside class="brief-note brief-bot" data-for={at} data-standing={s} aria-label={`${g.name}, on: ${g.words.slice(0, 80)}`}>
+    <aside ref={note} class="brief-note brief-bot" data-for={at} data-standing={s} aria-label={`${g.name}, on: ${g.words.slice(0, 80)}`}>
       <div class="brief-bot-head">
         <BotFace bot={g.bot} name={g.name} state={FACE[s]} size={24} />
         <div><span class="brief-note-who">{g.name}</span><span class="brief-bot-state" role="status">{s === "done" ? (g.job === "reply" ? "Drafted a reply for you" : "Done") : workWords(look, mine)}</span></div>
-        <IconButton icon="x" label="Close this note" size={12} onClick={() => bots.see(at, true)} />
+        <IconButton icon="x" label="Close this note" size={12} onClick={close} />
       </div>
       {s === "done" && (words ? <div class="brief-bot-report" data-long={long && !all ? "" : undefined}>{words}</div> : <p class="muted">It left no report. The task on Board may say more.</p>)}
       {s === "done" && long && <button type="button" class="brief-more" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all"}</button>}

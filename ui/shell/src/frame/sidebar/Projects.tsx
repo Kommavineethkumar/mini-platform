@@ -407,7 +407,8 @@ function Offered({ p, rows, onMenu }: { p: Project; rows: readonly SbEntry[]; on
       <div class="pj-offer-h"><span class="t">Not in {p.name} yet</span>{rows.length > 1 && <button type="button" class="pj-link" onClick={() => addToProject(p.id, rows)}>Add all {rows.length}</button>}</div>
       {shown.map((e) => (
         <div key={keyOf(e)} class={`sb-item${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-rest-scope="">
-          <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }} aria-current={e.selected ? "true" : undefined} title={e.title} onClick={() => void sidebarCommand(e, "activate")}><EntryIcon e={e} /><span class="t">{e.title}</span></button>
+          <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }}
+            onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }} aria-current={e.selected ? "true" : undefined} title={e.title} onClick={() => void sidebarCommand(e, "activate")}><EntryIcon e={e} /><span class="t">{e.title}</span></button>
           <span class="pj-acts">
             <button type="button" class="sb-x" aria-label={`Not now: ${e.title}`} title="Not now" data-rest="hover" onClick={() => passOver(e)}><Icon name="x" size={12} /></button>
             <button type="button" class="pj-put" aria-label={`Add ${e.title} to ${p.name}`} onClick={() => addToProject(p.id, [e])}>Add</button>

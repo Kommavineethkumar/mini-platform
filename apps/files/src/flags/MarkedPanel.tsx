@@ -178,7 +178,7 @@ export function MarkedPanel({ host }: { host: PageHost }) {
         {gone.length > 1 && <div class="flags-gone"><span>{plural(gone.length, "marked file is", "marked files are")} not where they were.</span>{seeking.length ? <span class="flag-busy"><Spinner size={12} label="" /> Looking…</span> : <Button size="sm" onClick={() => void find(gone)}>{gone.every((m) => trails.has(m.path)) ? "Look again" : "Find them"}</Button>}</div>}
         {groups.map((g) => { const items = g.items.slice(0, Math.max(0, room)); room -= g.items.length; return items.length > 0 && <section key={g.id} aria-label={g.title}>
           <h3>{g.mark && <MarkShape mark={g.mark} />}{g.title}<span class="num">{g.items.length.toLocaleString("en-US")}</span></h3><ul>{items.map(row)}</ul></section>; })}
-        {total > more && <p class="flags-more"><LinkButton onClick={() => setMore((n) => n + ROWS)}>{`Show ${Math.min(ROWS, total - more).toLocaleString("en-US")} more`}</LinkButton></p>}
+        {total > more && <p class="flags-more"><LinkButton onClick={() => { if (total <= more + ROWS) focusNear(more); /* The button goes with the last of them. */ setMore((n) => n + ROWS); }}>{`Show ${Math.min(ROWS, total - more).toLocaleString("en-US")} more`}</LinkButton></p>}
         {trashed > 0 && <p class="flags-more">{plural(trashed, "marked item is", "marked items are")} in Trash. <LinkButton size="inline" onClick={host.openTrash}>Open Trash</LinkButton></p>}
       </div>}
     {(last || (chosen && !narrow)) && <footer class="flags-foot">{last ? <><span>{last.words}</span><Button size="sm" onClick={() => void undo()}>Undo</Button><IconButton icon="x" size={13} label="Dismiss" onClick={() => { setLast(undefined); focusNear(0); }} /></>

@@ -1063,6 +1063,8 @@ export function App() {
       {feed && feed.length > 3 && (
         // biome-ignore lint/a11y/noStaticElementInteractions: watches Escape from the box and button inside, which stay the keyboard path
         <div class="feed-search" ref={searchBox} onKeyDown={e => { if (e.key !== "Escape" || !search || e.isComposing) return; e.preventDefault(); e.stopPropagation(); setSearch(""); }}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={clearSearch} /> : <Kbd>/</Kbd>} /></div>)}
+      {/* Always here: the list below changes while the keyboard stays in the box or on a chip, and nothing said so. */}
+      {feed && feed.length > 3 && <span class="sr-only" role="status">{!found || !(search.trim() || health1) ? "" : found.length ? `${found.length} ${found.length === 1 ? "check-in" : "check-ins"} found` : "No check-ins match"}</span>}
       {feed && feed.length > 3 && healthChips.length > 0 && <ChipGroup label="Show check-ins by health">
         <Chip pressed={!health1} onClick={() => setOnlyHealth(null)}>All</Chip>
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
