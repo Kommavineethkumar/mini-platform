@@ -73,7 +73,7 @@ const did = (words?: string) => act(() => sharedDid("p", words));
 const open = async () => { await act(async () => { openActivity(); }); await pass(); };
 const close = async () => { await act(async () => { closeActivity(); }); await pass(); };
 const sheet = () => must(document.querySelector<HTMLElement>(".activity"));
-const rows = (at: ParentNode = document) => [...at.querySelectorAll<HTMLElement>(".activity-list li button")].map((b) => [b.querySelector(".mini-lr-title")?.textContent, b.querySelector(".mini-lr-sub")?.textContent]);
+const rows = (at: ParentNode = document) => [...at.querySelectorAll<HTMLElement>(".team-list li button")].map((b) => [b.querySelector(".mini-lr-title")?.textContent, b.querySelector(".mini-lr-sub")?.textContent]);
 const parts = () => [...document.querySelectorAll(".activity-part")].map((p) => p.textContent);
 const click = async (el: HTMLElement | undefined | null) => { await act(async () => { must(el).click(); }); await pass(20); };
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
@@ -231,10 +231,10 @@ describe("reading it", () => {
 
   it("one press opens the item with its key alone; one that cannot open says why and stays", async () => {
     await away(); await open();
-    await click(document.querySelector<HTMLElement>(".activity-list button"));
+    await click(document.querySelector<HTMLElement>(".activity .team-list button"));
     expect(toasts.value.map((t) => t.text)).toEqual(["Spec cannot be opened. Notes is turned off here."]);
     expect(activitySheet.value).not.toBeNull();
-    await click([...document.querySelectorAll<HTMLElement>(".activity-list button")][1]);
+    await click([...document.querySelectorAll<HTMLElement>(".activity .team-list button")][1]);
     expect(layout.value.items.at(-1)).toMatchObject({ appId: CANVAS, viewId: "main", params: { sharedItem: "launch" } });
     expect(activitySheet.value).toBeNull();
   });

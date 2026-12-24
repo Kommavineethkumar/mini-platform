@@ -240,7 +240,7 @@ it("one quiet line says what else changed, last, and opens the list", async () =
   await index(talk("plan", "Launch plan"));
   show();
   // Launch plan has a row of its own, so the line leaves it out.
-  expect(said()).toEqual([["Launch plan", "2 new messages, the last from Priya · 5 min ago"], [undefined, "Sam and Leo changed 2 other things since you were here"]]);
+  expect(said()).toEqual([["Launch plan", "2 new comments, the last from Priya · 5 min ago"], [undefined, "Sam and Leo changed 2 other things since you were here"]]);
   press(must(rows()[1]));
   expect(activitySheet.value?.key).toBe(activeTeamScope.value?.key);
   act(() => lookedAt(must(activeTeamScope.peek()), 4, true));

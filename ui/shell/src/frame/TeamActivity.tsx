@@ -11,6 +11,7 @@ import { activityOf, activitySheet, changesIn, closeActivity, loadActivity, look
 import { WHO_SHOWN, moreWho, type ChangedItem } from "../state/teamActivityLogic";
 import { placeName, reachable } from "../state/teamShelf";
 import { focusFrontView } from "./focusReturn";
+import "./teamSheet.css";
 import "./teamActivity.css";
 
 /** Things in the list before "Show more". What is new is always there. */
@@ -58,7 +59,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
       </div>
       <div class="db activity-body" ref={body}>
         {items.length > 0 && (room?.status === "failed" || !reachable(scope)) && (
-          <div class="activity-old" role="status"><span>There may be newer changes. Mini cannot reach your team right now.</span><Button size="sm" onClick={again}>Try again</Button></div>
+          <div class="sheet-old" role="status"><span>There may be newer changes. Mini cannot reach your team right now.</span><Button size="sm" onClick={again}>Try again</Button></div>
         )}
         {items.length > 0 ? (
           <>
@@ -87,7 +88,7 @@ function Part({ title, items, line }: { title: string; items: readonly ChangedIt
 }
 
 function List({ items, label, labelledBy }: { items: readonly ChangedItem[]; label?: string; labelledBy?: string }) {
-  return <ul class="activity-list" aria-label={label} aria-labelledby={labelledBy}>{items.map((i) => <li key={i.id}><Row item={i} /></li>)}</ul>;
+  return <ul class="team-list" aria-label={label} aria-labelledby={labelledBy}>{items.map((i) => <li key={i.id}><Row item={i} /></li>)}</ul>;
 }
 
 function Row({ item }: { item: ChangedItem }) {
