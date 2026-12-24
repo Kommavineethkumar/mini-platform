@@ -11,6 +11,8 @@ Open Excel (.xlsx) and CSV files from your workspace as tables and ask them some
 | [New table](#new-table) | Shows the person an empty table to type into. | Reads |
 | [Find in the table](#find-in-the-table) |  | Reads |
 | [Ask about the table](#ask-about-the-table) | Puts the person in the field where they can ask something of the table that is open. | Reads |
+| [See what a table holds](#see-what-a-table-holds) | For Mini's Agent only, when the person asks it about a CSV or Excel file: the sheets, the columns with their kinds, how far numbers and dates run and values that come up often, how many rows there are, and questions worth asking. | Reads |
+| [Answer from a table](#answer-from-a-table) | For Mini's Agent only, when the person asks it about a CSV or Excel file: counts, adds up, averages, compares or picks rows, and answers the figures, the sentence the question was understood as (say) and up to 10 of the rows behind them. | Reads |
 | [Tables a log can go into](#tables-a-log-can-go-into) | The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. | Reads |
 | [Remove a table from the recent list](#remove-a-table-from-the-recent-list) | Takes a file off the list of tables opened lately. | Changes |
 | [Add rows to a log](#add-rows-to-a-log) | Adds rows at the end of a CSV table of the workspace, for a log the person set up. | Changes |
@@ -35,6 +37,8 @@ const out = await ctx.invoke("tables.open.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `path` | string | Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from. |
+| `sheet` | string | The sheet to show. |
+| `ask` | object | An answer to show, as open.ask of tables.answer.v1 gave it. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -90,7 +94,7 @@ It takes nothing.
 
 `tables.ask.v1`
 
-Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered.
+Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered: that is tables.answer.v1.
 
 **Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -99,6 +103,81 @@ const out = await ctx.invoke("tables.ask.v1", {});
 ```
 
 It takes nothing.
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## See what a table holds
+
+`tables.look.v1`
+
+For Mini's Agent only, when the person asks it about a CSV or Excel file: the sheets, the columns with their kinds, how far numbers and dates run and values that come up often, how many rows there are, and questions worth asking. Never whole rows. Ask with tables.answer.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("tables.look.v1", { path: "todo.md" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` (needed) | string | Workspace-relative path of a .csv, .tsv or .xlsx file. |
+| `sheet` | string | The sheet's name. Left out: the first sheet. |
+| `asked` | boolean | Mini fills this in. Leave it out. |
+| `dayFirst` | boolean | Mini fills this in. Leave it out. |
+| `tzOffsetMinutes` | number | Mini fills this in. Leave it out. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Answer from a table
+
+`tables.answer.v1`
+
+For Mini's Agent only, when the person asks it about a CSV or Excel file: counts, adds up, averages, compares or picks rows, and answers the figures, the sentence the question was understood as (say) and up to 10 of the rows behind them. Tables does the counting: give its figures as they are, never your own from the rows, and tell the person what notes say. When the question is not clear (clear: false) nothing was counted: ask again with ask, or ask the person.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("tables.answer.v1", { path: "todo.md" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` (needed) | string | Workspace-relative path of a .csv, .tsv or .xlsx file. |
+| `sheet` | string | The sheet's name. Left out: the first sheet. |
+| `question` | string | One question in plain English words, such as: total amount for each category in March. |
+| `ask` | object | The question put together from names exactly as tables.look.v1 gives them. Use it when the words were not clear. |
+| `ask.measure` | object | The figure. rows counts rows, middle is the median, different counts different values. All but rows need a column; sum only one with adds: true. |
+| `ask.measure.of` | "rows", "sum", "average", "middle", "lowest", "highest", "different" |  |
+| `ask.measure.column` | string |  |
+| `ask.by` | object | One figure for each value of a column. every is for dates. |
+| `ask.by.column` | string |  |
+| `ask.by.every` | "day", "week", "month", "quarter", "year", "weekday" |  |
+| `ask.only` | list of objects | Conditions on the rows, all of which must hold. |
+| `ask.only[].column` | string |  |
+| `ask.only[].is` | "any", "none", "has", "between", "outside", "weekday", "empty", "filled" |  |
+| `ask.only[].values` | list of strings | For any and none: values as the cells write them. |
+| `ask.only[].text` | string | For has. |
+| `ask.only[].from` | any | For between and outside: a number, or a date as YYYY-MM-DD. |
+| `ask.only[].to` | any | The other end, included. |
+| `ask.only[].days` | list of strings | For weekday: Monday, Tuesday and so on. |
+| `ask.order` | "most", "least", "own", "latest" | Of the groups; needs by. |
+| `ask.top` | integer | Only the first so many groups; needs by. |
+| `ask.share` | boolean | Each group as a part of the whole; needs by, with rows or sum. |
+| `ask.mean` | boolean | The average of the groups' figures, such as spending per month; needs by. |
+| `ask.pick` | object | Single rows, such as the 5 biggest orders: measure rows with this. |
+| `ask.pick.column` | string |  |
+| `ask.pick.down` | boolean | true for the highest. |
+| `ask.pick.top` | integer |  |
+| `ask.compare` | object | Two stretches of a date column side by side, without by. |
+| `ask.compare.column` | string |  |
+| `ask.compare.of` | list of objects | At most 2. |
+| `asked` | boolean | Mini fills this in. Leave it out. |
+| `dayFirst` | boolean | Mini fills this in. Leave it out. |
+| `tzOffsetMinutes` | number | Mini fills this in. Leave it out. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 

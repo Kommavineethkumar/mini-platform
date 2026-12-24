@@ -35,6 +35,8 @@ export function pathIn(raw: unknown): string {
   const path = typeof o.path === "string" ? o.path : o.data && typeof o.data === "object" ? o.data.path : "";
   return typeof path === "string" ? path : "";
 }
+/** An answer the Agent gave, to be shown in the table: its sheet and its question (desk.ts, openAt). */
+const answerIn = (raw: unknown): { sheet?: unknown; ask?: unknown } => { const { sheet, ask } = (raw && typeof raw === "object" ? raw : {}) as { sheet?: unknown; ask?: unknown }; return { sheet, ask }; };
 /** A whole table another app hands over: the `open.table` intent (docs/CONTRACT.md § 3.8). */
 const givenIn = (raw: unknown): unknown => { const o = (raw && typeof raw === "object" ? raw : {}) as { intent?: unknown; data?: unknown }; return o.intent === "open.table" ? o.data ?? null : undefined; };
 
@@ -102,10 +104,10 @@ export function App() {
 
   // ---- what the person asks for ----------------------------------------------------------------------------
   const problem = (e: unknown) => mini.ui.toastError(e instanceof Error ? e.message : String(e));
-  const open = async (path: string) => {
+  const open = async (path: string, at: { sheet?: unknown; ask?: unknown } = {}) => {
     if (gate.closed) { void gate.lookAgain(() => place.disk.stat("")); if (!desk.find(path)) { mini.ui.toastError("Tables can't reach this workspace's folder right now, so the file was not opened."); return; } }
     setFinding(false);
-    try { await desk.open(path); } catch (e) { problem(e); }
+    try { await desk.openAt(path, at.sheet, at.ask); } catch (e) { problem(e); }
   };
   const openFiles = async (files: Iterable<File>) => { setFinding(false); for (const f of [...files].slice(0, MAX_DROP)) await desk.openComputer(f.name, reading(f)); };
   const home = () => { setFinding(false); setJoined(null); desk.show(null); comeBack(0); };
@@ -186,7 +188,7 @@ export function App() {
   useEffect(() => {
     const offs = [
       listenToasts(),
-      mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path); }),
+      mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path, answerIn(params)); }),
       // A teammate's link to a table, from Mini. Whether there is such a table is seen when the list is there.
       mini.shared?.onOpen((key) => now.current.join(key)),
       mini.on("context", () => { for (const p of everyPlace()) p.desk.flush(); setWorkspace(workspaceNow()); }),
@@ -204,7 +206,7 @@ export function App() {
       mini.handle("tables.open.v1", async (input: { path?: unknown } | undefined) => {
         const path = pathIn(input);
         if (!path) { now.current.home(); return { opened: false }; }
-        const f = await now.current.desk.open(path);
+        const { sheet, ask } = answerIn(input), f = await now.current.desk.openAt(path, sheet, ask);
         if (f.status === "failed") throw new Error(f.problem);
         return { opened: true, name: f.name };
       }),
