@@ -31,7 +31,10 @@ describe("one request", () => {
   });
   it("tells kinds of trouble apart", () => {
     const k = (m: string, code?: string) => troubleOf(Object.assign(new Error(m), code ? { code } : {})).kind;
-    expect([k("could not reach `localhost`: io: Connection refused (os error 111)"), k("`x` did not answer within 30 seconds", "timeout"), k("could not reach `x`: invalid peer certificate: UnknownIssuer"), k("could not reach `x`: failed to lookup address information"), k("no", "request_denied"), k("hm")]).toEqual(["refused", "timeout", "certificate", "unknownSite", "notAllowed", "other"]);
+    expect([k("could not reach `localhost`: io: Connection refused (os error 111)"), k("`x` did not answer within 30 seconds", "timeout"), k("could not reach `x`: invalid peer certificate: UnknownIssuer"), k("could not reach `x`: failed to lookup address information"), k("no", "request_denied"), k("hm")]).toEqual(["refused", "timeout", "certificate", "unknownSite", "saidNo", "other"]);
+    const why = (code: string, reason?: string, m = "no") => troubleOf(Object.assign(new Error(m), { code, detail: reason ? { reason } : undefined })).kind;
+    expect([why("upstream_error", "certificate"), why("forbidden", "vault_locked"), why("forbidden", "insecure_send"), why("upstream_error", "packed_answer"), why("forbidden", "own_certificate_public"), why("forbidden", "secret_in_redirect"), why("forbidden", "blocked_address"), why("request_expired"), why("denied_by_rule"), why("not_found", undefined, "That saved item is not in your vault any more."), why("forbidden")])
+      .toEqual(["certificate", "locked", "insecure", "packed", "notOwn", "keyPassedOn", "never", "noReply", "rule", "keyGone", "notAllowed"]);
   });
 });
 
@@ -69,7 +72,7 @@ describe("a collection", () => {
   it("writes a report that holds nothing secret", async () => {
     const c = newCollection("Login", [newReq({ name: "Sign in", url: "https://a.test/login?token=abc", checks: [status(200), { id: "t", on: "body", op: "is", path: ["token"], kind: "text", value: "hunter2" }] })]);
     const r = await runAll(c, undefined, deps(() => ok({ token: "s3cr3t" }, 401)));
-    const text = report(c, r, { set: "Live server", when: "24 Dec 2026, 10:42", name: (x) => x.name });
+    const text = report(c, r, { set: "Live server", when: "24 Dec 2026, 10:42" });
     expect(text).toContain("Login: 0 of 1 passed. Sign in failed: expected 200, got 401.");
     expect(text).toContain("Failed  Sign in  (GET, 401 Not signed in, 5 ms)");
     expect(text).toContain("24 Dec 2026, 10:42, Live server");

@@ -556,6 +556,7 @@ async fn ask_for_capability(
                 asked
             }
         }
+        ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),

@@ -75,8 +75,8 @@ export function rawAt(text: string, path: Path): string | undefined {
 }
 
 const WORD = /^[A-Za-z_$][\w$-]*$/;
-/** `$.items[0].id`: the place, as the JSON view names it. */
-export const placeOf = (path: Path): string => `$${path.map((k) => (typeof k === "number" ? `[${k}]` : /^[A-Za-z_$][\w$]*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`)).join("")}`;
+/** `$.items[0].id`: the place, letter for letter as the kit's `formatJsonPath` writes it, which its JsonView keys marks by. */
+export const placeOf = (path: Path): string => `$${path.map((k) => (typeof k === "number" ? `[${k}]` : /^[A-Za-z_]\w*$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`)).join("")}`;
 /** `items[0].id`: the place, for a person. The whole answer is "the answer". */
 export function sayPlace(path: Path): string {
   if (!path.length) return "the answer";

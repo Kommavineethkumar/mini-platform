@@ -29,11 +29,11 @@ export function inString(text: string, at: number): boolean {
 }
 
 /** Every text of a request that may name a value. */
-export const textsOf = (r: Req): string[] => [
+export const textsOf = (r: Req): string[] => (r.page ? r.page.blanks.map((b) => b.value || `{{${b.name}}}`) : [
   r.url, ...r.headers.filter((h) => !h.off).flatMap((h) => [h.name, h.value]),
   ...(r.body.kind === "form" ? r.body.fields.filter((f) => !f.off).flatMap((f) => [f.name, f.value]) : r.body.kind === "none" ? [] : [r.body.text]),
   ...(r.signIn.as === "none" || r.signIn.item ? [] : [r.signIn.user, r.signIn.secret]),
-];
+]);
 export const namesOf = (r: Req): string[] => [...new Set(textsOf(r).flatMap(namesIn))];
 export const namesOfAll = (c: Collection): string[] => [...new Set(c.requests.flatMap(namesOf))];
 

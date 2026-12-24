@@ -1,8 +1,9 @@
 // The values sheet, and the two dialogs for a collection as a file.
 import { Banner, Button, Checkbox, Dialog, ErrorNote, Field, FilePicker, Icon, IconButton, LinkButton, Select, Sheet } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { nameFor } from "../core/address";
+import { labelOf } from "../core/address";
 import { MAX_FILE, type Opened, fileName, holdsSecrets, readFile, writeFile } from "../core/file";
+import { sayPage } from "../core/pages";
 import { secretValue } from "../core/secrets";
 import { type NamedValue, newId } from "../core/types";
 import { explain } from "../host";
@@ -50,6 +51,17 @@ export function ValuesSheet({ m, onClose }: { m: Tests; onClose: () => void }) {
   );
 }
 
+/** The page checks recorded in the Browser, to add one to a collection. */
+export function PagePicker({ m, to, onDone, onClose }: { m: Tests; to?: string; onDone: () => void; onClose: () => void }) {
+  const pages = m.state.pages ?? [];
+  return (
+    <Dialog title="Add a page check" sub="Recorded in the Browser. It runs there, in its turn, when you run this collection." width={460} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
+      {pages.length ? <ul class="ts-keys">{pages.map((p) => <li key={p.id}><button type="button" onClick={() => { m.addPage(p, to); onDone(); }}><Icon name="globe" size={15} /><span><strong>{p.name}</strong><span>{sayPage({ check: p.id, host: p.host, steps: p.steps, blanks: [] })}{p.last ? `, ${p.last.ok ? "passed" : "failed"} last time` : ""}</span></span></button></li>)}</ul>
+        : <p class="ts-hint">The Browser has no page checks to add any more.</p>}
+    </Dialog>
+  );
+}
+
 export function SaveDialog({ m, id, onClose }: { m: Tests; id: string; onClose: () => void }) {
   const c = m.setOf(id);
   if (!c) return null;
@@ -57,7 +69,7 @@ export function SaveDialog({ m, id, onClose }: { m: Tests; id: string; onClose: 
   return (
     <Dialog title={`Save “${c.name}” as a file`} sub="Someone else can open it in Tests. It holds the requests, the checks and the values they use, and no past results." width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="download" onClick={() => { if (m.exportSet(id)) { onClose(); m.say(`Saved as “${fileName(c.name)}”`); } }}>Save file</Button></>}>
-      {f.left.length ? <div class="ts-left"><h3>Left out, because a file can go anywhere</h3><ul>{f.left.map((s) => <li key={s}><Icon name="lock" size={12} />{s}</li>)}</ul></div> : <p class="ts-hint">There are no passwords or keys in this collection.</p>}
+      {f.left.length ? <div class="ts-left"><h3>Left out, because a file can go anywhere</h3><ul>{f.left.map((s) => <li key={s}><Icon name="lock" size={12} />{s}</li>)}</ul></div> : <p class="ts-hint">Everything in this collection goes into the file. It holds no passwords or keys.</p>}
     </Dialog>
   );
 }
@@ -81,7 +93,7 @@ export function OpenDialog({ m, onClose }: { m: Tests; onClose: () => void }) {
           <p class="ts-open-sum"><strong>{o.collection.name}</strong><span class="muted">{reqs.length} {reqs.length === 1 ? "request" : "requests"}, {checks} {checks === 1 ? "check" : "checks"}{o.from === "postman" ? ", from Postman" : ""}</span></p>
           {holdsSecrets(o) && <Banner tone="warn" title="This file holds a password or key." role="note">It works until Tests closes and is not saved. Ask whoever sent it to change it if the file went to others.</Banner>}
           {o.notes.length > 0 && <ul class="ts-notes">{o.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-          <ol class="ts-look" aria-label="Requests in the file">{reqs.map((r) => <li key={r.id}><span class="ts-verb">{r.method}</span><span><strong class="ell">{r.name || nameFor(r.url)}</strong><span class="ell mono" title={r.url}>{r.url}</span></span></li>)}</ol>
+          <ol class="ts-look" aria-label="Requests in the file">{reqs.map((r) => <li key={r.id}><span class="ts-verb">{r.method}</span><span><strong class="ell">{labelOf(r)}</strong><span class="ell mono" title={r.url}>{r.url}</span></span></li>)}</ol>
           {o.values.length > 0 && <Checkbox checked={withValues} onChange={setWith} label={`Add its ${o.values.length === 1 ? "value" : `${o.values.length} values`} too`} sub={`${o.values.slice(0, 6).map((v) => v.name).join(", ")}${o.values.length > 6 ? " and more" : ""}. A value you already have stays as it is.`} />}
         </>}
       </div>

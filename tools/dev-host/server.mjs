@@ -165,6 +165,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   ];
   /** `net.fetch/request` as crates/mini-caps/src/net.rs answers it: listed hosts only, each redirect checked again, 10 MB. */
   async function netFetch(decl, a) {
+    if (a.timeoutMs !== undefined && !(Number.isInteger(a.timeoutMs) && a.timeoutMs >= 1000 && a.timeoutMs <= 120_000)) throw new CapError(400, "invalid_input", "`timeoutMs` must be between 1000 and 120000");
     const hosts = decl.hosts ?? [], started = Date.now(), redirects = [];
     let url = String(a.url ?? ""), method = String(a.method ?? "GET").toUpperCase(), body = a.bodyBase64 ? Buffer.from(a.bodyBase64, "base64") : a.body;
     const headers = { ...(a.headers ?? {}) };
@@ -189,7 +190,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       }
       const next = [301, 302, 303, 307, 308].includes(r.status) && a.followRedirects !== false ? r.headers.get("location") : null;
       if (next && redirects.length < 5) {
-        redirects.push({ status: r.status, url });
+        redirects.push({ status: r.status, url: new URL(next, u).href });
         if (r.status === 303 || ((r.status === 301 || r.status === 302) && method === "POST")) { method = "GET"; body = undefined; }
         url = new URL(next, u).href;
         continue;
@@ -342,7 +343,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: {}, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
       return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
     } catch (e) {
-      const c = e instanceof CapError ? e : new CapError(500, "worker_error", e?.message ?? String(e));
+      const c = e instanceof CapError ? e : typeof e?.code === "string" ? new CapError(e.code === "forbidden" ? 403 : 409, e.code, e.message) : new CapError(500, "worker_error", e?.message ?? String(e));
       return [c.status, { error: { code: c.code, message: c.message } }];
     }
   }

@@ -64,7 +64,7 @@ export function RequestBar({ m, req, set, outcome, panel, setPanel }: { m: Tests
             <div class="ts-options">
               <Checkbox checked={req.options.follow} label="Follow redirects" sub="Off shows the redirect itself." onChange={(follow) => change({ options: { ...req.options, follow } })} />
               <Checkbox checked={req.options.ownCertificate} label="Accept a certificate the server made itself" sub="For a test server of your own. Leave it off for any other site." onChange={(ownCertificate) => change({ options: { ...req.options, ownCertificate } })} />
-              <NumberField label="Give up after (seconds)" value={Math.round(req.options.timeoutMs / 1000)} min={1} max={600} width={160} onInput={(n) => { if (n) change({ options: { ...req.options, timeoutMs: Math.max(1, Math.min(600, n)) * 1000 } }); }} />
+              <NumberField label="Give up after (seconds)" value={Math.round(req.options.timeoutMs / 1000)} min={1} max={120} width={160} onInput={(n) => { if (n) change({ options: { ...req.options, timeoutMs: Math.max(1, Math.min(120, n)) * 1000 } }); }} />
             </div>
           )}
         </div>

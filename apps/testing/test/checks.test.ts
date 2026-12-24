@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, gotLine, limitFor, offersFor, sentence, statusCheck, subjectFor, timeCheck, withOp, withValue } from "../src/core/checks";
 import { getAt, parseJson, placeOf, plainOf, rawAt, sayPlace } from "../src/core/json";
+import { formatJsonPath } from "@mini/kit";
 import type { Answer, Check, Path } from "../src/core/types";
 
 const TEXT = '{"user": {"name": "Ada", "id": 12345678901234567891, "ok": true, "none": null}, "items": [{"id": 1}, {"id": 2}], "a b": {"c": "x"}, "empty": [], "token": "s3", "price": 1.50}';
@@ -17,6 +18,9 @@ describe("places in an answer", () => {
     }
     for (const path of [["nope"], ["user", "name", "x"], ["items", 9], ["items", "id"], ["user", "constructor"]] as Path[]) { expect(getAt(v, path)).toBeUndefined(); expect(rawAt(TEXT, path)).toBeUndefined(); }
     expect(rawAt('{"a":1,"a":{"b":[1,"]}"]}}', ["a", "b", 1])).toBe('"]}"');
+  });
+  it("names a place letter for letter as the kit's JSON view does", () => {
+    for (const path of [[], ["items", 0, "id"], ["a b"], ["$id"], ["é"], ["_x9"], ["9x"], ["a\"b", "c.d"], ["x\n"]] as Path[]) expect(placeOf(path)).toBe(formatJsonPath(path));
   });
   it("says a place for people and for the view", () => {
     expect(sayPlace(["items", 0, "id"])).toBe("items[0].id");

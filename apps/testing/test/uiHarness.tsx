@@ -19,6 +19,8 @@ export async function draw(answer?: Parameters<typeof fakeHost>[0], o: { width?:
   const named = (el: Element): string => (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
   const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
   const button = (name: string | RegExp, from: ParentNode = document) => must([...from.querySelectorAll<HTMLElement>("button")].find((b) => (typeof name === "string" ? named(b) === name : name.test(named(b)))), String(name));
+  /** The one-press action on a row of the answer. */
+  const value = (name: string) => must(all(`[role="treeitem"][aria-label^="${name}: "] .jv-pick`)[0], `the row ${name}`);
   const field = (label: string) => must(all("input,textarea,select").find((f) => f.getAttribute("aria-label") === label || document.querySelector(`label[for="${f.id}"]`)?.textContent === label), label) as HTMLInputElement;
   const press = async (b: HTMLElement) => { await act(async () => { b.focus(); b.click(); }); await settle(); };
   const type = async (f: HTMLInputElement, v: string) => { await act(async () => { f.focus(); f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
@@ -26,6 +28,6 @@ export async function draw(answer?: Parameters<typeof fakeHost>[0], o: { width?:
   const pick = async (label: string, v: string) => { const f = field(label) as unknown as HTMLSelectElement; await act(async () => { f.value = v; f.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
   const send = async () => { await act(async () => { must(box.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
   const end = () => { render(null, box); box.remove(); };
-  return { ...h, m, box, button, field, press, type, key, pick, send, end, all, named, text: () => document.body.textContent ?? "" };
+  return { ...h, m, box, button, value, field, press, type, key, pick, send, end, all, named, text: () => document.body.textContent ?? "" };
 }
 export type Drawn = Awaited<ReturnType<typeof draw>>;

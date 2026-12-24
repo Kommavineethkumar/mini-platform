@@ -30,19 +30,20 @@ describe("first open", () => {
     v = await draw();
     await v.press(v.button(/^Try it on a tea shop/));
     await v.press(v.button("Run all in Tea shop"));
-    expect(must(v.box.querySelector(".ts-run h2")).textContent).toBe("3 of 4 passed. Look up the order failed: status should be “ready”, got “brewing”.");
+    expect(must(v.box.querySelector(".ts-run h2")).textContent).toBe("3 of 4 passed.");
+    expect(v.text()).toContain("Look up the order failed: status should be “ready”, got “brewing”.");
     expect(v.box.querySelector(".ts-run [role=status]")?.textContent).toMatch(/^3 of 4 passed/);
   });
 });
 
 describe("an answer", () => {
-  const open = (answer = () => json(ORDER)) => draw(answer, { before: async (m) => { const r = m.fromText("https://a.test/orders"); if ("req" in r) m.add({ ...r.req, name: "Orders" }); await m.send(m.state.request ?? ""); } });
+  const open = (answer: Parameters<typeof draw>[0] = () => json(ORDER), url = "https://a.test/orders") => draw(answer, { before: async (m) => { const r = m.fromText(url); if ("req" in r) m.add({ ...r.req, name: "Orders" }); await m.send(m.state.request ?? ""); } });
   it("turns into checks by pressing it: the status, the time, a value", async () => {
     v = await open();
     await v.press(v.button(/^200 OK/));
     await v.press(v.button(/^42 ms/));
     await v.press(v.button("Done"));
-    await v.press(v.button(/^Check or keep: name/));
+    await v.press(v.value("name"));
     expect(v.all('[role="menuitem"]').map(v.named)).toEqual(["is exactly this", "contains…", "is any text", "is there", "Keep this value…", "Copy the value"]);
     await v.press(must(v.all('[role="menuitem"]')[0]));
     expect(v.all(".ts-check-say").map((x) => x.textContent)).toEqual(["Status is 200", "Answers within 100 ms", "customer.name is “Ada”"]);
@@ -64,12 +65,12 @@ describe("an answer", () => {
   });
   it("offers no exact check for a secret, and shows none", async () => {
     v = await open();
-    await v.press(v.button(/^Check or keep: token/));
+    await v.press(v.value("token"));
     expect(v.all('[role="menuitem"]').map(v.named).slice(0, 2)).toEqual(["is any text", "is there"]);
   });
   it("keeps a value for the next request, whole", async () => {
     v = await open();
-    await v.press(v.button(/^Check or keep: id/));
+    await v.press(v.value("id"));
     await v.press(must(v.all('[role="menuitem"]').find((x) => v.named(x) === "Keep this value…")));
     await v.type(v.field("Name"), "order");
     await v.press(v.button("Keep value"));
@@ -100,9 +101,9 @@ describe("an answer", () => {
     expect(v.box.querySelector("pre")?.textContent).toHaveLength(300_000);
   });
   it("says in words why no answer came, and how to go on", async () => {
-    v = await open(() => { throw Object.assign(new Error("could not reach `a.test`: invalid peer certificate: UnknownIssuer"), { code: "upstream_error" }); });
-    expect(v.text()).toContain("The certificate of a.test could not be checked");
-    await v.press(v.button("Accept it and send again"));
+    v = await open(() => { throw Object.assign(new Error("could not reach `localhost`: invalid peer certificate: UnknownIssuer"), { code: "upstream_error", detail: { reason: "certificate" } }); }, "https://localhost:8443/orders");
+    expect(v.text()).toContain("localhost:8443 made its own certificate");
+    await v.press(v.button("Accept this server's own certificate"));
     expect(v.sent[1]).toMatchObject({ ownCertificate: true });
   });
 });

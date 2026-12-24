@@ -46,11 +46,11 @@ export function More({ label, icon = "more", width = 232, children }: { label: s
 }
 
 /** Seconds since `from`, once it has taken longer than one. */
-export function Waiting({ from }: { from: number }) {
+export function Waiting({ from, what = "Waiting for an answer" }: { from: number; what?: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => { if (document.visibilityState !== "hidden") setNow(Date.now()); }, 500); return () => clearInterval(t); }, []);
   const s = Math.floor((now - from) / 1000);
-  return <span class="num">{s >= 2 ? `Waiting for an answer, ${s} s` : "Waiting for an answer"}</span>;
+  return <span class="num">{s >= 2 ? `${what}, ${s} s` : what}</span>;
 }
 
 export const sayBytes = (n: number): string => (n < 1000 ? `${n} B` : n < 1_000_000 ? `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} KB` : `${(n / 1_000_000).toFixed(1)} MB`);

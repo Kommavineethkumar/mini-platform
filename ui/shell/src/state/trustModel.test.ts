@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, isNetAsk, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, inPlace, isNetAsk, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -694,6 +694,11 @@ describe("one own-network address, or one saved key to one server (net.fetch)", 
     // The same card on any other vault call is narrowed as ever, and a stained one is only ever once.
     expect(cardFor({ ...r, capability: "vault", action: "cap:vault.fill" }).offers.map((o) => o.id)).toEqual(["deny", "once"]);
     expect(isNetAsk({ capability: "vault.send", action: "cap:vault.fill" })).toBe(false);
+  });
+
+  it("shows the full card where the lasting yes leads, and not Allow once in place", () => {
+    const card = (always: boolean) => ({ ...cardFor(ask("net.fetch.local", "capability", offers)), risk: "medium" as const, offers: offers.map((o) => ({ id: o.id, decision: o.decision, label: o.label, ...(o.id === (always ? "always" : "once") ? { primary: true } : {}) })) }) as ReturnType<typeof cardFor>;
+    expect([inPlace(card(true)), inPlace(card(false))]).toEqual([false, true]);
   });
 
   it("says what a lasting yes covers, in words", () => {

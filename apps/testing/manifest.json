@@ -32,12 +32,12 @@
     },
     {
       "id": "testing.run.v1",
-      "title": "Test a collection",
-      "description": "Sends every request of a saved collection, top to bottom, and says which passed. For the person only for now; agents and other apps are refused.",
+      "title": "Run all in a collection",
+      "description": "Sends every request of a saved collection and runs its page checks, top to bottom, and says which passed. For the person only for now; agents and other apps are refused.",
       "input": { "type": "object", "properties": { "collection": { "type": "string", "maxLength": 80, "description": "The collection's name" } }, "required": ["collection"] },
       "output": { "type": "object", "properties": { "message": { "type": "string" }, "ok": { "type": "boolean" }, "passed": { "type": "integer" }, "total": { "type": "integer" }, "requests": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" } }, "required": ["name", "passed"] } } }, "required": ["message", "ok", "passed", "total"] },
       "sideEffect": "external",
-      "preview": { "kind": "text", "template": "Sends every request of this collection to its server, and keeps which ones passed" },
+      "preview": { "kind": "text", "template": "Sends every request of this collection to its server, runs its page checks in the Browser, and keeps which ones passed" },
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -93,8 +93,10 @@
   "capabilities": [
     { "id": "net.fetch", "hosts": ["*", "localhost", "127.0.0.1", "::1"], "askLocal": true, "reason": "Send the requests you write to the addresses you type. Mini asks you once for each address on your own network" },
     { "id": "vault", "reason": "Sign a request in with a key from your Vault. Tests never sees the key, and Mini asks you for each key and site" },
+    { "id": "actions.invoke", "actions": ["browser.checks.list.v1", "browser.checks.run.v1"], "reason": "List the page checks you recorded in the Browser, and run the ones you add to a collection when you press Run" },
+    { "id": "shell.views", "reason": "Open the Browser to show what a page check did, and Vault when it is locked" },
     { "id": "storage.kv", "reason": "Keep your requests, checks and the last results on this device. Passwords and keys you type are not kept" }
   ],
   "roles": ["desktop", "server"],
-  "minHost": "0.1.0"
+  "minHost": "0.1.1-beta.2"
 }

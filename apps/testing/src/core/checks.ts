@@ -95,7 +95,13 @@ export const statusWords = (s: number): string => STATUS[s] ?? (s >= 500 ? "Serv
 // ---------------------------------------------------------------- holding an answer to it
 
 export interface Subject { answer: Answer; json?: { value: Json } | null }
-export const subjectFor = (answer: Answer): Subject => ({ answer, json: answer.text === undefined ? null : parseJson(answer.text) });
+/** An answer is read once, however often its checks are changed: one of 10 MB takes a moment. */
+const read = new WeakMap<Answer, Subject>();
+export function subjectFor(answer: Answer): Subject {
+  let s = read.get(answer);
+  if (!s) { s = { answer, json: answer.text === undefined ? null : parseJson(answer.text) }; read.set(answer, s); }
+  return s;
+}
 export const headerOf = (a: Answer, name: string): string | undefined => { const k = Object.keys(a.headers).find((h) => h.toLowerCase() === name.trim().toLowerCase()); return k === undefined ? undefined : a.headers[k]; };
 
 const NOTHING = "nothing there";

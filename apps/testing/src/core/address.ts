@@ -1,5 +1,5 @@
 // Addresses, read and written without `URL` (a worker has none, and `URL` would encode the `{{names}}`).
-import type { Method, Pair } from "./types";
+import type { Method, Pair, Req } from "./types";
 
 export interface Parts { scheme: string; authority: string; path: string; query: string; hash: string }
 export function splitUrl(url: string): Parts {
@@ -16,6 +16,8 @@ export function withScheme(url: string): string {
   return `${LOCAL.test(splitUrl(bare).authority.replace(/^.*@/, "")) ? "http" : "https"}://${bare}`;
 }
 export const hostOf = (url: string): string => splitUrl(withScheme(url)).authority.replace(/^.*@/, "");
+/** Is this address, by its name, on the person's own computer or network? */
+export const ownNetwork = (url: string): boolean => { const h = hostOf(url); return LOCAL.test(h) || /^(?:100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}|\[f[cd][0-9a-f]{2}:[^\]]*\]|[\w.-]+\.(?:local|internal|localhost))(?::\d+)?$/i.test(h); };
 
 const decode = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch { return s; } };
 /** Percent-encoded, with the `{{names}}` left alone. */
@@ -46,6 +48,9 @@ export function nameFor(url: string): string {
   const p = path.replace(/\/+$/, "");
   return (p || authority.replace(/^.*@/, "") || "New request").slice(0, 80);
 }
+
+/** What a row is called wherever it is named. */
+export const labelOf = (r: Pick<Req, "name" | "url" | "page">): string => r.name || (r.page ? "Page check" : nameFor(r.url));
 
 /** Characters an address may hold; anything else is percent-encoded before it is sent. */
 export const tidyUrl = (url: string): string => url.replace(/#[\s\S]*$/, "").replace(/[^\w\-.~:/?@!$&'()*+,;=%[\]]/gu, (c) => encodeURIComponent(c));

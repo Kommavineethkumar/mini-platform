@@ -1,6 +1,6 @@
 // A collection as a file someone else can read and open, and a file read back. A file never holds a secret, a Vault key's name
 // or a past result. Reading trusts nothing: every field is checked, sizes are held, and nothing is kept until the person says so.
-import { nameFor, readQuery, writeQuery } from "./address";
+import { labelOf, nameFor, readQuery, writeQuery } from "./address";
 import { type Json, parseJson, placeOf, sayPlace } from "./json";
 import { sentence } from "./checks";
 import { NO_BODY, NO_SIGN_IN, OPTIONS, newCollection, newReq } from "./request";
@@ -21,8 +21,9 @@ const pairOut = (p: Pair) => ({ name: p.name, value: p.value, ...(p.off ? { off:
 
 /** The file's text, and what was left out of it, each in words. */
 export function writeFile(live: Collection, set?: ValueSet): { name: string; text: string; left: string[] } {
-  const c = scrubCollection(live), left: string[] = [], used = namesOfAll(c), kept = new Set(c.requests.flatMap((r) => r.keeps.map((k) => k.name)));
+  const all = scrubCollection(live), c = { ...all, requests: all.requests.filter((r) => !r.page) }, left: string[] = [], used = namesOfAll(c), kept = new Set(c.requests.flatMap((r) => r.keeps.map((k) => k.name)));
   const say = (s: string) => { if (!left.includes(s)) left.push(s); };
+  for (const r of all.requests) if (r.page) say(`The page check ${labelOf(r)}, which stays in your Browser`);
   const requests = c.requests.map((r) => {
     const title = r.name || nameFor(r.url), was = live.requests.find((x) => x.id === r.id);
     for (const h of r.headers) if (h.lost) say(`The value of ${h.name} in ${title}`);
@@ -92,7 +93,7 @@ function ours(f: Obj): Opened {
       name: line(o.name, MAX.name) || nameFor(url), method: method(o.method), url, headers: arr(o.headers, MAX.pairs).map(pairIn), body, signIn,
       checks: arr(o.checks, MAX.checks).flatMap((k) => checkIn(k) ?? []),
       keeps: arr(o.keep, 50).flatMap((k) => { const q = obj(k), name = line(q.name, 60), path = pathIn(q.path); return name && path.length ? [{ id: newId("v"), name, path, at: placeOf(path) }] : []; }),
-      options: { follow: o.followRedirects !== false, ownCertificate: o.ownCertificate === true, timeoutMs: timeout >= 1000 && timeout <= 600_000 ? timeout : OPTIONS.timeoutMs },
+      options: { follow: o.followRedirects !== false, ownCertificate: o.ownCertificate === true, timeoutMs: timeout >= 1000 && timeout <= 120_000 ? timeout : OPTIONS.timeoutMs },
     });
   });
   const c = newCollection(line(f.name, MAX.name) || "Opened collection", requests);

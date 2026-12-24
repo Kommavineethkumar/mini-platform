@@ -127,7 +127,7 @@ export function readCurl(text: string): CurlRead {
       case "referer": header(`Referer: ${value.replace(/;auto$/, "")}`); break;
       case "cookie": if (value.includes("=")) header(`Cookie: ${value}`); else note("The cookies are in a file, which cannot be read from here."); break;
       case "range": header(`Range: bytes=${value}`); break;
-      case "max-time": { const n = Number(value); if (n > 0) timeoutMs = Math.min(600_000, Math.max(1000, Math.round(n * 1000))); break; }
+      case "max-time": { const n = Number(value); if (n > 0) timeoutMs = Math.min(120_000, Math.max(1000, Math.round(n * 1000))); break; }
       case "digest": case "ntlm": case "negotiate": case "aws-sigv4": note(`This command signs in with ${name === "aws-sigv4" ? "an AWS signature" : name}, which Tests cannot do yet.`); break;
       case "cert": case "key": note("This command uses a certificate of yours, which Tests cannot send yet."); break;
       default: if (!QUIET.has(name)) note(`Left out: --${name}`);

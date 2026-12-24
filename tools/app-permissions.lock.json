@@ -390,6 +390,12 @@
   "dev.mini.testing": {
     "version": "1.0.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "browser.checks.list.v1",
+          "browser.checks.run.v1"
+        ]
+      },
       "net.fetch": {
         "askLocal": true,
         "hosts": [
@@ -399,6 +405,7 @@
           "::1"
         ]
       },
+      "shell.views": {},
       "storage.kv": {},
       "vault": {}
     }

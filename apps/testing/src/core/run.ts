@@ -1,15 +1,23 @@
 // Sending one request and running a collection from top to bottom. The host call, the clock and the screen are handed in, so
 // the view and the worker run the very same thing.
 import { type CheckResult, evaluate, gotLine, sentence, statusWords, subjectFor } from "./checks";
+import { labelOf } from "./address";
 import { getAt, plainOf, rawAt } from "./json";
+import { type PageAnswer, type PageStep, fillBlanks, whyNotRun } from "./pages";
 import { build } from "./request";
 import { scrubText } from "./secrets";
-import type { Answer, Collection, Req, ValueSet, Wire, WireAnswer } from "./types";
+import type { Answer, Collection, PageRef, Req, ValueSet, Wire, WireAnswer } from "./types";
 import { type Lookup, lookIn } from "./values";
 
-export interface Deps { send: (w: Wire) => Promise<WireAnswer>; now: () => number }
-/** passed, failed (a check did not hold), error (no answer came), blocked (not sent: something is missing). */
-export type State = "passed" | "failed" | "error" | "blocked";
+export interface Deps {
+  send: (w: Wire) => Promise<WireAnswer>;
+  /** Runs a page check in the Browser. Absent where there is none to ask. */
+  page?: (check: string, values: Record<string, string>, stopped?: () => boolean) => Promise<PageAnswer>;
+  now: () => number;
+}
+/** passed, failed (a check did not hold), error (no answer came), blocked (not sent: something is missing), notrun (a page check
+ *  the Browser could not run: neither a pass nor a failure). */
+export type State = "passed" | "failed" | "error" | "blocked" | "notrun";
 export interface Outcome {
   id: string; state: State; at: number; ms?: number; status?: number; checks: CheckResult[];
   /** Why it did not pass, as the end of a sentence: "expected 201, got 500". */
@@ -17,8 +25,12 @@ export interface Outcome {
   /** The host's own words when no answer came, and the kind of trouble. */
   error?: { text: string; code?: string; kind: Trouble };
   missing?: string[]; lost?: string[]; answer?: Answer; kept: { name: string; value: string }[]; unkept: string[];
+  /** What a page check did, step by step. */
+  page?: { said: string; steps: PageStep[]; picture: boolean };
 }
-export type Trouble = "refused" | "timeout" | "certificate" | "unknownSite" | "notAllowed" | "other";
+/** The kinds of trouble with words of their own (`WORDS` in ui/NoAnswer.tsx). */
+export type Trouble = "refused" | "timeout" | "certificate" | "unknownSite" | "tooLarge"
+  | "saidNo" | "noReply" | "locked" | "keyGone" | "keyKind" | "insecure" | "notOwn" | "packed" | "keyPassedOn" | "never" | "rule" | "older" | "notAllowed" | "other";
 
 /** How many bytes a base64 text stands for. */
 const b64Size = (s: string): number => Math.max(0, Math.floor((s.length * 3) / 4) - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0));
@@ -32,22 +44,38 @@ export function answerOf(a: WireAnswer, tookMs: number): Answer {
   };
 }
 
+const REASONS: Record<string, Trouble> = {
+  certificate: "certificate", vault_locked: "locked", insecure_send: "insecure", own_certificate_public: "notOwn", not_own_network: "notOwn", packed_answer: "packed",
+  secret_in_redirect: "keyPassedOn", blocked_address: "never", older_mini: "older",
+};
+/** What went wrong, from the host's `detail.reason` where it gives one, else from its code, else from its words. */
 export function troubleOf(e: unknown): { text: string; code?: string; kind: Trouble } {
-  const x = e as { message?: unknown; code?: unknown } | null, text = typeof x?.message === "string" ? x.message : "No answer came.", code = typeof x?.code === "string" ? x.code : undefined;
-  const kind: Trouble = code === "timeout" || code === "request_expired" || /timed? ?out|did not answer within/i.test(text) ? "timeout"
+  const x = e as { message?: unknown; code?: unknown; detail?: { reason?: unknown } | null } | null, text = typeof x?.message === "string" ? x.message : "No answer came.", code = typeof x?.code === "string" ? x.code : undefined, reason = x?.detail?.reason;
+  const kind: Trouble = typeof reason === "string" && Object.hasOwn(REASONS, reason) ? REASONS[reason] ?? "other"
+    : code === "request_denied" ? "saidNo" : code === "request_expired" ? "noReply" : code === "denied_by_rule" ? "rule"
+    : code === "not_found" && /vault/i.test(text) ? "keyGone" : code === "invalid_input" && /saved (?:login|keys)/i.test(text) ? "keyKind"
+    : code === "forbidden" || code === "capability_not_granted" || code === "capability_not_declared" ? "notAllowed"
+    : code === "timeout" || /timed? ?out|did not answer within/i.test(text) ? "timeout"
+    : /larger than 10 MB/.test(text) ? "tooLarge"
     : /certificate|UnknownIssuer|self.?signed|tls|ssl/i.test(text) ? "certificate"
     : /refused|ECONNREFUSED/i.test(text) ? "refused"
-    : /resolve|lookup|dns|name or service|nodename|ENOTFOUND|HostNotFound|host not found/i.test(text) ? "unknownSite"
-    : code === "forbidden" || code === "request_denied" || code === "denied_by_rule" || code === "capability_not_granted" ? "notAllowed" : "other";
+    : /resolve|lookup|dns|name or service|nodename|ENOTFOUND|HostNotFound|host not found/i.test(text) ? "unknownSite" : "other";
   return { text, ...(code ? { code } : {}), kind };
 }
+/** Kinds where the request never went out, and nothing is wrong with the server. */
+const HELD: ReadonlySet<Trouble> = new Set(["saidNo", "noReply", "locked", "keyGone", "keyKind", "insecure", "notOwn", "rule", "older", "notAllowed", "never"]);
+export const heldBack = (o: Pick<Outcome, "state" | "error">): boolean => o.state === "blocked" || (o.state === "error" && !!o.error && HELD.has(o.error.kind));
 export const TROUBLE_WHY: Record<Trouble, string> = {
-  refused: "nothing answered at that address", timeout: "no answer came in time", certificate: "the site's certificate could not be checked",
-  unknownSite: "no site has that name", notAllowed: "it was not allowed to be sent", other: "no answer came",
+  refused: "nothing answered at that address", timeout: "no answer came in time", certificate: "the site's certificate could not be checked", unknownSite: "no site has that name",
+  tooLarge: "the answer was too large", saidNo: "it was not sent, because you did not allow it", noReply: "it was not sent, because Mini's question had no answer", locked: "it was not sent, because Vault is locked",
+  keyGone: "it was not sent, because its key is no longer in Vault", keyKind: "it was not sent, because its key does not fit this sign-in", insecure: "it was not sent, because a saved key needs https", notOwn: "it was not sent, because that server is not on your own network",
+  packed: "the answer could not be checked for your key", keyPassedOn: "the site tried to pass your key on", never: "Mini does not connect to that address", rule: "one of your rules blocks it", older: "it was not sent, because this Mini is too old to add a saved key",
+  notAllowed: "it was not allowed to be sent", other: "no answer came",
 };
 
-export async function runOne(r: Req, look: Lookup, deps: Deps): Promise<Outcome> {
+export async function runOne(r: Req, look: Lookup, deps: Deps, stopped?: () => boolean): Promise<Outcome> {
   const at = deps.now(), none = { id: r.id, at, checks: [], kept: [], unkept: [] };
+  if (r.page) return runPage(r.id, r.page, look, deps, stopped);
   const built = build(r, look);
   if (!built.ok) {
     const { missing, lost, problem } = built;
@@ -62,6 +90,17 @@ export async function runOne(r: Req, look: Lookup, deps: Deps): Promise<Outcome>
     return { ...none, state: "error", error, why: TROUBLE_WHY[error.kind], ms: Math.round(deps.now() - from) };
   }
   return { ...judge(r, answer), at };
+}
+
+async function runPage(id: string, p: PageRef, look: Lookup, deps: Deps, stopped?: () => boolean): Promise<Outcome> {
+  const at = deps.now(), none = { id, at, checks: [], kept: [], unkept: [] }, { values, missing, secret } = fillBlanks(p, look);
+  if (secret.length) return { ...none, state: "blocked", why: `it was not run: ${list(secret)} would type a password or key into a page`, error: { text: `${list(secret)} would type a password or key into a page. Leave that to the page check: the Browser stops there and waits for you to type it.`.replace(/^./, (c) => c.toUpperCase()), kind: "other" } };
+  if (missing.length) return { ...none, state: "blocked", why: `it was not run: ${list(missing)} ${missing.length === 1 ? "has" : "have"} no value`, missing, lost: [] };
+  if (!deps.page) return { ...none, state: "notrun", why: whyNotRun({ code: "not_found" }) };
+  let a: PageAnswer;
+  try { a = await deps.page(p.check, values, stopped); } catch (e) { return { ...none, state: "notrun", why: whyNotRun(e) }; }
+  const said = a.said.replace(/\.$/, "");
+  return { ...none, state: a.ok ? "passed" : "failed", ms: a.ms, page: { said: a.said, steps: a.steps, picture: a.picture }, kept: Object.entries(a.kept).map(([name, value]) => ({ name, value })), ...(a.ok ? {} : { why: said ? said.replace(/^Failed at (step \d+)/, "$1").replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()) : "a step did not work" }) };
 }
 
 /** An answer held to a request's checks. Used again, without sending, each time a check is changed. */
@@ -89,48 +128,50 @@ export const list = (names: readonly string[]): string => (names.length < 2 ? na
 export interface Hooks { start?: (id: string) => void; done?: (o: Outcome) => void; stopped?: () => boolean }
 export interface RunResult { outcomes: Outcome[]; ms: number; at: number; stopped: boolean; kept: Record<string, string> }
 
-/** Every request in turn. A failure stops nothing unless the collection says so. What is kept starts empty: nothing left from before is used. */
+/** Every request and page check in turn. A failure stops nothing unless the collection says so. What is kept starts empty: nothing left from before is used. */
 export async function runAll(c: Collection, set: ValueSet | undefined, deps: Deps, hooks: Hooks = {}): Promise<RunResult> {
   const at = deps.now(), outcomes: Outcome[] = [], kept: Record<string, string> = {};
   let stopped = false;
   for (const r of c.requests) {
     if (hooks.stopped?.()) { stopped = true; break; }
     hooks.start?.(r.id);
-    const o = await runOne(r, lookIn(set, kept), deps);
+    const o = await runOne(r, lookIn(set, kept), deps, hooks.stopped);
     if (hooks.stopped?.()) { stopped = true; break; }
     for (const k of o.kept) kept[k.name] = k.value;
     outcomes.push(o);
     hooks.done?.(o);
-    if (c.stopOnFail && o.state !== "passed") break;
+    if (c.stopOnFail && o.state !== "passed" && o.state !== "notrun") break;
   }
   return { outcomes, ms: Math.round(deps.now() - at), at, stopped, kept };
 }
 
-export const nameOf = (r: Pick<Req, "name" | "url">, or: string): string => r.name.trim() || or;
 type Named = { id: string; name: string };
-/** "7 of 8 passed. Create order failed: expected 201, got 500." */
+/** "7 of 8 passed. Create order failed: expected 201, got 500. Sign up was not run: page checks are switched off in the Browser." */
 export function summary(names: readonly Named[], outcomes: readonly Outcome[]): string {
-  const passed = outcomes.filter((o) => o.state === "passed").length, bad = outcomes.filter((o) => o.state !== "passed"), n = outcomes.length;
+  const passed = outcomes.filter((o) => o.state === "passed").length, bad = outcomes.filter((o) => o.state !== "passed" && o.state !== "notrun"), un = outcomes.filter((o) => o.state === "notrun"), n = outcomes.length;
   if (!n) return "Nothing was run.";
-  const head = bad.length ? `${passed} of ${n} passed.` : n === 1 ? "The one request passed." : n === 2 ? "Both passed." : `All ${n} passed.`;
-  const left = names.length - n, first = bad[0];
-  const skipped = left > 0 ? ` ${left} not run.` : "";
-  if (!first) return head + skipped;
-  return `${head} ${names.find((x) => x.id === first.id)?.name ?? "A request"} failed: ${first.why}.${bad.length > 1 ? ` ${bad.length - 1} more failed.` : ""}${skipped}`;
+  const name = (o: Outcome) => names.find((x) => x.id === o.id)?.name ?? "A request";
+  const head = passed < n ? `${passed} of ${n} passed.` : n === 1 ? "The one test passed." : n === 2 ? "Both passed." : `All ${n} passed.`;
+  const left = names.length - n, first = bad[0], none = un[0], parts = [head];
+  if (first) parts.push(`${name(first)} failed: ${first.why}.`, ...(bad.length > 1 ? [`${bad.length - 1} more failed.`] : []));
+  if (none) parts.push(un.length === 1 ? `${name(none)} was not run: ${none.why}.` : `${un.length} page checks were not run: ${none.why}.`);
+  if (left > 0) parts.push(`${left} not run.`);
+  return parts.join(" ");
 }
 
 /** The run as text for a bug report. Nothing secret is in it: values at secret places are never repeated, and the rest is swept once more. */
-export function report(c: Collection, res: Pick<RunResult, "outcomes" | "ms" | "at">, o: { set?: string; when: string; name: (r: Req) => string }): string {
-  const names = c.requests.map((r) => ({ id: r.id, name: o.name(r) }));
+export function report(c: Collection, res: Pick<RunResult, "outcomes" | "ms" | "at">, o: { set?: string; when: string }): string {
+  const names = c.requests.map((r) => ({ id: r.id, name: labelOf(r) }));
   const lines = [`${c.name}: ${summary(names, res.outcomes)}`, `${o.when}${o.set ? `, ${o.set}` : ""}, took ${res.ms >= 1000 ? `${(res.ms / 1000).toFixed(1)} s` : `${res.ms} ms`}`, ""];
   for (const x of res.outcomes) {
     const r = c.requests.find((q) => q.id === x.id);
     if (!r) continue;
-    const word = x.state === "passed" ? "Passed" : x.state === "blocked" ? "Not sent" : "Failed";
-    lines.push(`${word}  ${o.name(r)}  (${r.method}${x.status ? `, ${x.status} ${statusWords(x.status)}` : ""}${x.ms !== undefined ? `, ${x.ms} ms` : ""})`);
+    const word = x.state === "passed" ? "Passed" : x.state === "notrun" || (x.state === "blocked" && r.page) ? "Not run" : heldBack(x) ? "Not sent" : "Failed";
+    lines.push(`${word}  ${labelOf(r)}  (${r.page ? "page check" : r.method}${x.status ? `, ${x.status} ${statusWords(x.status)}` : ""}${x.ms !== undefined ? `, ${x.ms} ms` : ""})`);
     if (x.state === "passed") continue;
     const bad = x.checks.filter((k) => !k.ok);
     for (const k of bad) { const chk = r.checks.find((q) => q.id === k.id); lines.push(`    ${chk ? sentence(chk) : "Check"}: ${gotLine(k)}`); }
+    for (const [i, p] of (x.page?.steps ?? []).entries()) if (p.state === "failed") lines.push(`    Step ${i + 1}, ${p.say}${p.note ? `: ${p.note}` : ""}`);
     if (!bad.length && x.why) lines.push(`    ${x.why.replace(/^[a-z]/, (l) => l.toUpperCase())}`);
   }
   return scrubText(`${lines.join("\n").trim()}\n`);

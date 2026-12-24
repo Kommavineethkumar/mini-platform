@@ -186,6 +186,8 @@ async fn ask(state: &S, actor: &Actor, app: &InstalledApp, action: &str, q: &Que
         risk,
         None,
     );
+    // The card says until when the request waits, which is as long as the call does.
+    req.expires_at = req.expires_at.min(req.created_at + WAIT_MS as i64);
     card::attach(&mut req, &CardInputs::default());
     if let Some(mut c) = card::of(&req) {
         shape(&mut c, q);
@@ -257,9 +259,9 @@ pub(crate) async fn local_reach(state: &S, ask: LocalReach) -> MiniResult<()> {
         same: &["at"],
         host: ask.host,
         summary: format!("{name} wants to reach {place} on your own network"),
-        what: format!("Reach {place}"),
+        what: "Send requests and read the answers".into(),
         where_sub: "On your own network".into(),
-        undo_sub: "It can send requests there and read the answers",
+        undo_sub: "What was sent stays sent",
         title: format!("Reach {place} on your own network"),
         place,
     };

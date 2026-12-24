@@ -34,6 +34,7 @@ it("says how each request went, and a run's result aloud once it is over", async
   await v.press(v.button("Run all in Tea shop"));
   expect(v.all(".ts-step > button").map(v.named)).toEqual(["See the teas: Passed. Open", "Order some tea: Passed. Open", "Look up the order: Failed. Open", "Cancel the order: Passed. Open"]);
   expect(v.all(".ts-req-sub").map((x) => x.textContent)).toEqual(["GETPassed", "POSTPassed", "GET1 failed", "DELETEPassed"]);
+  await v.press(v.button("Run again"));
   expect(v.box.querySelector(".ts-past li .sr-only")?.textContent).toMatch(/: 3 of 4 passed, /);
   for (const mark of v.all(".ts-mark, .ts-tape")) expect(mark.getAttribute("aria-hidden")).toBe("true");
 });

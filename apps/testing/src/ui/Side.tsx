@@ -1,10 +1,11 @@
 // The list: collections, their requests and how each last went.
 import { Button, Icon, IconButton, MenuItem, MenuSep, useKeepFocus } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
-import { nameFor } from "../core/address";
+import { labelOf } from "../core/address";
 import { type Book, EMPTY_BOOK, truth } from "../core/history";
+import { sayPage } from "../core/pages";
 import { newCollection } from "../core/request";
-import type { Outcome } from "../core/run";
+import { heldBack, type Outcome } from "../core/run";
 import type { Collection, Req } from "../core/types";
 import { DRAFT, type Tests } from "../model";
 import { Mark, More, type Tone } from "./parts";
@@ -13,15 +14,16 @@ import { Mark, More, type Tone } from "./parts";
 export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boolean): { tone: Tone; text: string } {
   if (busy) return { tone: "busy", text: "Sending" };
   const last = book.last[id], bad = o ? o.checks.filter((c) => !c.ok).length : last?.failed ?? 0;
-  if (o?.state === "blocked" || (!o && last?.not)) return { tone: "skip", text: "Not sent" };
+  if (o ? o.state === "notrun" : last?.skip) return { tone: "skip", text: "Not run" };
+  if ((o && heldBack(o)) || (!o && last?.not)) return { tone: "skip", text: "Not sent" };
   if (o ? o.state === "passed" : last?.ok) return { tone: "ok", text: "Passed" };
   if (!o && !last) return { tone: "none", text: "Not run" };
   if (o?.state === "error") return { tone: "bad", text: "No answer" };
   return { tone: "bad", text: bad ? `${bad} failed` : "Failed" };
 }
 
-export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dialogs: { open: () => void; save: (id: string) => void; values: () => void } }) {
-  const { sets, books, run, set: at, view } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
+export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dialogs: { open: () => void; save: (id: string) => void; values: () => void; pages: (to?: string) => void } }) {
+  const { sets, books, run, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
   const drag = useRef<string | null>(null), list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
   const newRequest = (to?: string) => { m.blank(to); onOpen(); };
@@ -31,7 +33,10 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
     <nav class="ts-side" aria-label="Your tests">
       <header>
         <h1>Tests</h1>
-        <IconButton icon="plus" label="New request" onClick={() => newRequest()} />
+        {pages?.length ? <More label="Add" icon="plus">{(close) => <>
+          <MenuItem icon="send" onClick={() => { close(); newRequest(); }}>New request</MenuItem>
+          <MenuItem icon="globe" onClick={() => { close(); dialogs.pages(); }}>Page check from Browser…</MenuItem>
+        </>}</More> : <IconButton icon="plus" label="New request" onClick={() => newRequest()} />}
         <More label="More">{(close) => <>
           <MenuItem icon="folder" onClick={() => { close(); newSet(); }}>New collection</MenuItem>
           <MenuItem icon="tag" onClick={() => { close(); dialogs.values(); }}>Values…</MenuItem>
@@ -54,6 +59,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                 {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={!!run && !run.result} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}
                 {!draft && <More label={`More for ${c.name}`}>{(close) => <>
                   <MenuItem icon="plus" onClick={() => { close(); newRequest(c.id); }}>New request here</MenuItem>
+                  {!!pages?.length && <MenuItem icon="globe" onClick={() => { close(); dialogs.pages(c.id); }}>Page check from Browser…</MenuItem>}
                   {book.runs.length > 0 && <MenuItem icon="history" onClick={() => { close(); m.showRun(c.id); onOpen(); }}>Past runs</MenuItem>}
                   <MenuItem icon="edit" onClick={() => { close(); setNaming(c.id); }}>Rename</MenuItem>
                   <MenuItem icon="copy" onClick={() => { close(); m.duplicateSet(c.id); }}>Duplicate</MenuItem>
@@ -65,11 +71,11 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                   <MenuItem icon="trash" danger onClick={() => { close(); m.removeSet(c.id); }}>Delete collection</MenuItem>
                 </>}</More>}
               </div>
-              {!draft && said && open && <button type="button" class="ts-set-said" data-tone={said.ok ? "ok" : "bad"} title={said.detail} aria-current={view === "run" && at === c.id ? "page" : undefined} onClick={() => { m.showRun(c.id); onOpen(); }}>{running ? "Running now" : said.text}</button>}
+              {!draft && said && open && <button type="button" class="ts-set-said" data-tone={said.ok ? "ok" : said.part ? "skip" : "bad"} title={said.detail} aria-current={view === "run" && at === c.id ? "page" : undefined} onClick={() => { m.showRun(c.id); onOpen(); }}>{running ? "Running now" : said.text}</button>}
               {open && (c.requests.length ? (
                 <ul>{c.requests.map((r, i) => (
                   <li key={r.id} class="ts-req" data-over={over === r.id ? "" : undefined} draggable={!draft}
-                    onDragStart={(e) => { drag.current = r.id; e.dataTransfer?.setData("text/plain", r.name || nameFor(r.url)); }} onDragEnd={() => { drag.current = null; setOver(null); }}
+                    onDragStart={(e) => { drag.current = r.id; e.dataTransfer?.setData("text/plain", labelOf(r)); }} onDragEnd={() => { drag.current = null; setOver(null); }}
                     onDragOver={(e) => { if (drag.current && !draft) { e.preventDefault(); setOver(r.id); } }} onDrop={(e) => { e.preventDefault(); drop(c.id, i); }}>
                     <Row m={m} c={c} r={r} i={i} book={book} busy={m.state.sending[r.id] !== undefined || (running && run?.doing === r.id)} naming={naming === r.id} setNaming={setNaming} onOpen={onOpen} />
                   </li>
@@ -84,15 +90,15 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
 }
 
 function Row({ m, c, r, i, book, busy, naming, setNaming, onOpen }: { m: Tests; c: Collection; r: Req; i: number; book: Book; busy: boolean; naming: boolean; setNaming: (id: string | null) => void; onOpen: () => void }) {
-  const { tone, text } = wordOf(m.state.outcomes[r.id], book, r.id, busy), name = r.name || nameFor(r.url), here = m.state.view === "request" && m.state.request === r.id, draft = c.id === DRAFT;
-  if (naming) return <NameBox value={name} label="Request name" onDone={(n) => { setNaming(null); if (n) m.change(r.id, (q) => ({ ...q, name: n })); }} />;
+  const { tone, text } = wordOf(m.state.outcomes[r.id], book, r.id, busy), name = labelOf(r), here = m.state.view === "request" && m.state.request === r.id, draft = c.id === DRAFT;
+  if (naming) return <NameBox value={name} label="Name" onDone={(n) => { setNaming(null); if (n) m.change(r.id, (q) => ({ ...q, name: n })); }} />;
   const nudge = (by: number) => { const to = i + by; if (to >= 0 && to < c.requests.length) m.move(r.id, c.id, to); };
   return (
     <>
       <button type="button" class="ts-req-open" aria-current={here ? "page" : undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => { m.show(r.id); onOpen(); }}
         onKeyDown={(e) => { if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return; e.preventDefault(); const el = e.currentTarget; nudge(e.key === "ArrowUp" ? -1 : 1); requestAnimationFrame(() => el.focus()); }}>
         <Mark tone={tone} />
-        <span class="ts-req-words"><span class="ell" title={name}>{name}</span><span class="ts-req-sub"><span class="ts-verb">{r.method}</span><span data-tone={tone}>{text}</span></span></span>
+        <span class="ts-req-words"><span class="ell" title={name}>{name}</span><span class="ts-req-sub">{r.page ? <Icon name="globe" size={11} /> : <span class="ts-verb">{r.method}</span>}<span data-tone={tone}>{text}</span>{r.page && <span class="ell" title={sayPage(r.page)}>{sayPage(r.page)}</span>}</span></span>
       </button>
       {!draft && <More label={`More for ${name}`}>{(close) => <>
         <MenuItem icon="edit" onClick={() => { close(); setNaming(r.id); }}>Rename</MenuItem>

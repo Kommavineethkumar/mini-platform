@@ -1,36 +1,43 @@
 // The "Tests" widget and the two lists other callers may read: names and whether it passed, nothing else.
-import { type Book, dayWord, truth } from "./history";
+import { type Book, dayWord, runPart, truth } from "./history";
+import { labelOf } from "./address";
 import type { Collection } from "./types";
 
 export interface Row { c: Collection; book: Book }
+/** "3 requests", "1 page check", "2 requests and 1 page check". */
+export function sayTests(c: Collection): string {
+  const pages = c.requests.filter((r) => r.page).length, reqs = c.requests.length - pages, n = (k: number, one: string) => (k ? [`${k} ${one}${k === 1 ? "" : "s"}`] : []);
+  return [...n(reqs, "request"), ...n(pages, "page check")].join(" and ") || "No requests";
+}
 const nameOr = (c: Collection): string => c.name.trim() || "Collection";
 
 export interface WidgetItem { id: string; title: string; subtitle: string; icon: string; badge?: string; tint?: "ok" | "danger"; private: true; open: { app: string; view: string; params: { collection: string } } }
 export function testsWidget(rows: readonly Row[], now: number, app: string, limit = 6) {
   const ran = rows.filter((r) => r.c.requests.length);
   if (!ran.length) return { kind: "empty" as const, title: "Tests", updatedAt: now, empty: { text: "No tests yet. Open Tests and send a first request." }, glance: { text: "No tests yet", icon: "check" } };
-  const items = ran.map(({ c, book }): WidgetItem & { rank: number } => {
-    const last = book.runs[book.runs.length - 1], said = truth(book.runs, now), bad = last ? last.total - last.passed : 0;
+  const items = ran.map(({ c, book }): WidgetItem & { rank: number; part: boolean } => {
+    const last = book.runs[book.runs.length - 1], said = truth(book.runs, now), part = !!last && runPart(last), bad = last && !part ? last.total - last.passed : 0;
     return {
       id: c.id, title: nameOr(c), private: true, open: { app, view: "main", params: { collection: c.id } },
-      subtitle: last && said ? `${last.passed} of ${last.total} passed · ${said.text}` : `${c.requests.length} ${c.requests.length === 1 ? "request" : "requests"}, not run yet`,
-      icon: !last ? "play" : bad ? "warn" : "check", ...(last ? { badge: bad ? `${bad} failed` : "Passed", tint: bad ? "danger" as const : "ok" as const } : {}),
-      rank: bad ? 0 : last ? 1 : 2,
+      subtitle: last && said ? `${last.passed} of ${last.total} passed · ${said.text}` : `${sayTests(c)}, not run yet`,
+      icon: !last ? "play" : bad ? "warn" : part ? "info" : "check", ...(last ? { badge: bad ? `${bad} failed` : part ? `${last.skipped} not run` : "Passed", ...(part ? {} : { tint: bad ? "danger" as const : "ok" as const }) } : {}),
+      rank: bad ? 0 : last ? 1 : 2, part,
     };
   }).sort((a, b) => a.rank - b.rank);
-  const failing = items.filter((i) => i.rank === 0).length, never = items.every((i) => i.rank === 2);
+  const failing = items.filter((i) => i.rank === 0).length, never = items.every((i) => i.rank === 2), partly = items.some((i) => i.part);
   return {
-    kind: "list" as const, title: "Tests", updatedAt: now, items: items.slice(0, limit).map(({ rank: _rank, ...i }) => i),
+    kind: "list" as const, title: "Tests", updatedAt: now, items: items.slice(0, limit).map(({ rank: _rank, part: _part, ...i }) => i),
     ...(items.length > limit ? { footer: { text: `${items.length - limit} more`, open: { app, view: "main" } } } : {}),
-    glance: { text: failing ? `${failing} failing` : never ? "Not run yet" : "All passing", icon: failing ? "warn" : "check", ...(never ? {} : { tint: failing ? "danger" as const : "ok" as const }) },
+    glance: { text: failing ? `${failing} failing` : never ? "Not run yet" : partly ? "Not all run" : "All passing", icon: failing ? "warn" : partly ? "info" : "check", ...(never || (partly && !failing) ? {} : { tint: failing ? "danger" as const : "ok" as const }) },
   };
 }
 
-export const collectionsList = (list: readonly Collection[]) => ({ collections: list.map((c) => ({ id: c.id, name: nameOr(c), requests: c.requests.map((r) => ({ id: r.id, name: r.name || "Request", checks: r.checks.length })) })) });
+const nameIn = (c: Collection, id: string): string => { const r = c.requests.find((x) => x.id === id); return r ? labelOf(r) : "Request"; };
+export const collectionsList = (list: readonly Collection[]) => ({ collections: list.map((c) => ({ id: c.id, name: nameOr(c), requests: c.requests.map((r) => ({ id: r.id, name: labelOf(r), checks: r.checks.length })) })) });
 export const resultsList = (rows: readonly Row[], now: number) => ({
   collections: rows.map(({ c, book }) => {
     const last = book.runs[book.runs.length - 1], said = truth(book.runs, now);
-    return { id: c.id, name: nameOr(c), ...(last ? { ranAt: last.at, tookMs: last.ms, passed: last.passed, total: last.total, history: said?.text ?? "", requests: last.facts.map((f) => ({ name: c.requests.find((r) => r.id === f.r)?.name || "Request", passed: f.ok })) } : {}) };
+    return { id: c.id, name: nameOr(c), ...(last ? { ranAt: last.at, tookMs: last.ms, passed: last.passed, total: last.total, history: said?.text ?? "", requests: last.facts.map((f) => ({ name: nameIn(c, f.r), passed: f.ok })) } : {}) };
   }),
 });
 
@@ -39,10 +46,10 @@ export function setsScreen(rows: readonly Row[], now: number) {
   return {
     screen: "list" as const, placeholder: "Find a collection",
     items: rows.filter((r) => r.c.requests.length).slice(0, 100).map(({ c, book }) => {
-      const last = book.runs[book.runs.length - 1], n = c.requests.length;
+      const last = book.runs[book.runs.length - 1];
       return {
-        id: c.id, title: nameOr(c).slice(0, 200), subtitle: `${n} ${n === 1 ? "request" : "requests"}${last ? `, last run ${dayWord(last.at, now)}` : ""}`, icon: "play",
-        tags: last ? [last.passed === last.total ? { text: "Passed", tone: "ok" as const } : { text: `${last.total - last.passed} failed`, tone: "danger" as const }] : [],
+        id: c.id, title: nameOr(c).slice(0, 200), subtitle: `${sayTests(c)}${last ? `, last run ${dayWord(last.at, now)}` : ""}`, icon: "play",
+        tags: last ? [last.passed === last.total ? { text: "Passed", tone: "ok" as const } : runPart(last) ? { text: `${last.skipped} not run` } : { text: `${last.total - last.passed} failed`, tone: "danger" as const }] : [],
         actions: [
           { do: "run" as const, title: "Run all", icon: "play", action: "testing.run.v1", input: { collection: c.id }, after: "refresh" as const },
           { do: "open" as const, title: "Open in Tests", icon: "popout", view: "main", params: { collection: c.id } },

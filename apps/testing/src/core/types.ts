@@ -25,11 +25,19 @@ export interface Check { id: string; on: CheckOn; op: CheckOp; path?: Path; at?:
 /** After an answer, keep what is at `path` as the value `name` for the requests that follow. */
 export interface Keep { id: string; name: string; path: Path; at?: string }
 
+/** Something a page check asks for each time. `value` is empty while it is filled by itself: with this collection's value of the
+ *  same name, else with what was recorded (`has` says there is such a thing; what it was stays with the Browser). */
+export interface Blank { name: string; value: string; has?: boolean }
+/** A page check recorded in the Browser, as a collection holds it. Its steps stay with the Browser. */
+export interface PageRef { check: string; host: string; steps: number; blanks: Blank[] }
+
 export interface Options { follow: boolean; ownCertificate: boolean; timeoutMs: number }
 
 export interface Req {
   id: string; name: string; method: Method; url: string;
   headers: Pair[]; body: Body; signIn: SignIn; checks: Check[]; keeps: Keep[]; options: Options;
+  /** Set: this row runs a page check in the Browser, and nothing above but the name is used. */
+  page?: PageRef;
 }
 export interface Collection { id: string; name: string; requests: Req[]; stopOnFail?: boolean }
 
@@ -43,7 +51,7 @@ export interface Wire {
   followRedirects?: boolean; timeoutMs?: number; ownCertificate?: boolean;
   attach?: { itemId: string; as: "bearer" | "basic" | "header" | "query"; name?: string };
 }
-/** What `net.fetch/request` answers. The last three are absent on an older Mini. */
+/** What `net.fetch/request` answers. The last three are absent on an older Mini. In `redirects`, `url` is where that one led. */
 export interface WireAnswer {
   status: number; url: string; headers: Record<string, string>; body?: string; bodyBase64?: string;
   elapsedMs?: number; size?: number; redirects?: { status: number; url: string }[];

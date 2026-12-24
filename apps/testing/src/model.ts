@@ -1,11 +1,12 @@
 // The state of the view and everything that changes it. The model holds what a person typed as they typed it, secrets too,
 // in memory; `store.ts` is the only way out of it to disk, and takes every secret away.
-import { nameFor, splitUrl, takeSignIn, withScheme } from "./core/address";
+import { labelOf, splitUrl, takeSignIn, withScheme } from "./core/address";
 import { type Opened, fileName, writeFile } from "./core/file";
 import { type Book, EMPTY_BOOK, noteOne, noteRun } from "./core/history";
+import { type PageCheck, freshRef, pageReq } from "./core/pages";
 import { practiceSet } from "./core/practice";
 import { copyReq, newCollection, newReq } from "./core/request";
-import { type Outcome, type RunResult, judge, runAll, runOne } from "./core/run";
+import { type Deps, type Outcome, type RunResult, judge, runAll, runOne } from "./core/run";
 import { scrubReq, secretValue } from "./core/secrets";
 import { type Place, changeBook, dropCollection, loadBooks, loadCollections, loadPlace, loadValues, saveCollection, saveOrder, savePlace, saveValues } from "./core/store";
 import { type Collection, type NamedValue, type Req, type ValueSet, type Values, newId } from "./core/types";
@@ -24,6 +25,8 @@ export interface State {
   set?: string; request?: string; view: "request" | "run";
   outcomes: Record<string, Outcome>; sending: Record<string, number>; run?: Live;
   kept: Record<string, Kept>;
+  /** The Browser's page checks, while its Labs switch is on. */
+  pages?: PageCheck[];
   /** What a pasted command could not bring along, by request. */
   notes: Record<string, string[]>;
   toast?: { id: number; text: string; undo?: () => void; bad?: boolean };
@@ -59,6 +62,17 @@ export class Tests {
   async refreshBooks(): Promise<void> {
     try { const books = await loadBooks(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id)); this.put({ books: { ...this.state.books, ...books } }); } catch { /* the ones here stay */ }
   }
+
+  /** Asks the Browser for its page checks. They are its own: a row only names one, and shows it as it is there now. */
+  async loadPages(): Promise<void> {
+    const pages = await this.host.pages();
+    this.put({ pages: pages ?? undefined });
+    if (pages?.length) for (const s of this.state.sets) {
+      const requests = s.requests.map((r) => { if (!r.page) return r; const page = freshRef(r.page, pages.find((p) => p.id === r.page?.check)); return JSON.stringify(page) === JSON.stringify(r.page) ? r : { ...r, page }; });
+      if (requests.some((r, i) => r !== s.requests[i])) this.changeSet(s.id, (x) => ({ ...x, requests }));
+    }
+  }
+  addPage(c: PageCheck, to?: string): void { this.add(pageReq(c), to); }
 
   setOf(id = this.state.set): Collection | undefined { return this.state.sets.find((s) => s.id === id); }
   find(id = this.state.request): { set: Collection; req: Req } | undefined {
@@ -140,7 +154,7 @@ export class Tests {
   }
   /** An empty request to fill in: the one that is already there, if nothing was typed in it yet. */
   blank(to?: string): void {
-    const set = this.setOf(to ?? this.state.set), old = set && set.id !== DRAFT ? set.requests.find((r) => !r.url && !r.name && !r.headers.length && !r.checks.length && r.body.kind === "none") : undefined;
+    const set = this.setOf(to ?? this.state.set), old = set && set.id !== DRAFT ? set.requests.find((r) => !r.page && !r.url && !r.name && !r.headers.length && !r.checks.length && r.body.kind === "none") : undefined;
     if (old) this.show(old.id); else this.add(newReq(), to);
   }
   /** A request from what someone pasted: an address, or a whole curl command. */
@@ -180,7 +194,7 @@ export class Tests {
     const at = this.find(id);
     if (!at) return;
     this.put({ request: id });
-    this.add({ ...copyReq(at.req), name: `${at.req.name || nameFor(at.req.url)} copy` }, at.set.id);
+    this.add({ ...copyReq(at.req), name: `${labelOf(at.req)} copy` }, at.set.id);
   }
   remove(id: string): void {
     const at = this.find(id);
@@ -188,7 +202,7 @@ export class Tests {
     const i = at.set.requests.findIndex((r) => r.id === id), rest = at.set.requests.filter((r) => r.id !== id), next = rest[Math.min(i, rest.length - 1)];
     this.put({ sets: swap(this.state.sets, at.set.id, (s) => ({ ...s, requests: rest })), ...(this.state.request === id ? { request: next?.id } : {}) });
     this.save(at.set.id);
-    this.say(`Deleted “${at.req.name || nameFor(at.req.url)}”`, () => {
+    this.say(`Deleted “${labelOf(at.req)}”`, () => {
       this.put({ sets: swap(this.state.sets, at.set.id, (s) => ({ ...s, requests: [...s.requests.slice(0, i), at.req, ...s.requests.slice(i)] })) });
       this.save(at.set.id);
       this.show(id);
@@ -270,7 +284,7 @@ export class Tests {
 
   // ---------------------------------------------------------------- sending
 
-  private deps = { send: (w: Parameters<Services["send"]>[0]) => this.host.send(w), now: () => Date.now() };
+  private deps: Deps = { send: (w) => this.host.send(w), page: (check, values, stopped) => this.host.runPage(check, values, stopped), now: () => Date.now() };
 
   async send(id: string): Promise<void> {
     this.tidy(id);
@@ -278,7 +292,7 @@ export class Tests {
     if (!at || this.state.sending[id]) return;
     const ticket = Date.now() + Math.random();
     this.put({ sending: { ...this.state.sending, [id]: ticket }, notes: without(this.state.notes, id) });
-    const o = await runOne(at.req, this.look, this.deps);
+    const o = await runOne(at.req, this.look, this.deps, () => this.state.sending[id] !== ticket);
     if (this.state.sending[id] !== ticket) return; // Cancelled, or the request is gone.
     this.settle(o);
     if (at.set.id === DRAFT || o.state === "blocked") return;
@@ -291,7 +305,7 @@ export class Tests {
     this.keepValues(now);
   }
   /** Stops waiting. What was sent is sent: the server may still act on it. */
-  cancel(id: string): void { this.put({ sending: without(this.state.sending, id) }); this.say("Stopped waiting. The server may still have received it."); }
+  cancel(id: string): void { this.put({ sending: without(this.state.sending, id) }); this.say(this.find(id)?.req.page ? "Stopped waiting. The page check may still go on in the Browser." : "Stopped waiting. The server may still have received it."); }
 
   async runAll(id: string): Promise<void> {
     const c = this.setOf(id);

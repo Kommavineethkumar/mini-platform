@@ -39,6 +39,8 @@ const button = (f, name, exact = true) => f.getByRole("button", { name, exact })
 const type = async (f, label, text) => { await f.getByLabel(label).fill(text); };
 const send = async (f) => { await button(f, "Send").click(); };
 const paste = (f, text) => f.getByLabel("Address, or a curl command").evaluate((el, t) => { el.focus(); const d = new DataTransfer(); d.setData("text", t); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, text);
+/** The one-press action on a row of the answer: it stands on the row under the pointer. */
+const press = async (f, name) => { const row = f.getByRole("treeitem", { name: new RegExp(`^${name}: `) }); await row.hover(); await row.getByRole("button", { name: "Check or keep" }).click(); };
 const addRequest = (f) => button(f, "New request").click();
 /** Every write the app asked for, as it was sent to the host: nothing it stores goes another way. */
 const written = [];
@@ -70,16 +72,16 @@ await check("sent, the answer is in words, and a press makes a check", async () 
   await snap(page, "tests-answer-first");
   await frame.locator(".ts-status").click();
   await frame.getByRole("button", { name: /^Status is 201/ }).waitFor();
-  await button(frame, /^Check or keep: name/, false).click();
+  await press(frame, "name");
   await snap(page, "tests-press-a-value");
   await frame.getByRole("menuitem", { name: "is exactly this" }).click();
   await frame.getByRole("button", { name: /^customer\.name is “Ada Lovelace”\. Holds/ }).waitFor();
-  await button(frame, /^Check or keep: items/, false).click();
+  await press(frame, "items");
   await frame.getByRole("menuitem", { name: "has at least 2 entries" }).click();
 });
 
 await check("an id is kept whole for the next request", async () => {
-  await button(frame, /^Check or keep: id/, false).click();
+  await press(frame, "id");
   await frame.getByRole("menuitem", { name: "Keep this value…" }).click();
   await frame.getByRole("dialog").getByLabel("Name").fill("order_id");
   await button(frame, "Keep value").click();
@@ -126,7 +128,8 @@ await check("run all: progress, one sentence, a report, and a second run", async
   await button(frame, "Run all in My requests").click();
   await frame.getByText(/^4 of 5 done, 1 failed/).waitFor();
   await snap(page, "tests-running");
-  await frame.getByRole("heading", { name: "4 of 5 passed. Open the till failed: expected 200, got 500." }).waitFor();
+  await frame.getByRole("heading", { name: "4 of 5 passed." }).waitFor();
+  await frame.getByText("Open the till failed: expected 200, got 500.", { exact: true }).waitFor();
   await snap(page, "tests-run-light");
   await frame.evaluate(() => { window.__copied = ""; navigator.clipboard.writeText = async (x) => { window.__copied = x; }; });
   await button(frame, "Copy report").click();
@@ -171,7 +174,7 @@ await check("a redirect, a page as text, a picture, a large answer and no answer
   await frame.getByAltText("What the server sent").waitFor();
   const at = Date.now();
   await go("/big", "Big answer");
-  await frame.getByText("20000", { exact: false }).first().waitFor();
+  await frame.getByText("20,000 items", { exact: false }).first().waitFor();
   assert.ok(Date.now() - at < 6000, `a large answer took ${Date.now() - at} ms`);
   await go(`http://127.0.0.1:${closed}/nothing`, "Nobody home");
   await frame.getByRole("heading", { name: `Nothing answered at 127.0.0.1:${closed}` }).waitFor();
@@ -189,7 +192,7 @@ await check("the tea shop, dark and wide, without a server", async () => {
   await v.frame.getByText("Expected “ready”, got “brewing”").first().waitFor();
   await snap(v.page, "tests-failed-dark");
   await v.frame.getByRole("button", { name: "Run all in Tea shop" }).click();
-  await v.frame.getByRole("heading", { name: /^3 of 4 passed\. Look up the order failed/ }).waitFor();
+  await v.frame.getByRole("heading", { name: /^3 of 4 passed\./ }).waitFor();
   await snap(v.page, "tests-run-dark");
   await v.frame.getByRole("button", { name: "More", exact: true }).click();
   await v.frame.getByRole("menuitem", { name: "Values…" }).click();
@@ -218,4 +221,5 @@ await t.close();
 api.close();
 // A server that is not there is a failed call to the host, which the browser notes by itself.
 // A real host writes the app's `::1` into its content policy without brackets, which the browser notes and leaves out.
-done(t.errors.filter((e) => !/status of 502|invalid source: '(?:https|wss):\/\/::1'/.test(e)));
+// The Browser says no when it is asked for page checks with its Labs switch off.
+done(t.errors.filter((e) => !/status of (?:409|502)|invalid source: '(?:https|wss):\/\/::1'/.test(e)));

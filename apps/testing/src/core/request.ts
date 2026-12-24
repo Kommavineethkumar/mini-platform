@@ -13,6 +13,7 @@ export const newCollection = (name: string, requests: Req[] = []): Collection =>
 /** A copy with ids of its own. */
 export const copyReq = (r: Req): Req => ({
   ...r, id: newId("r"), headers: r.headers.map((h) => ({ ...h, id: newId("p") })), body: { ...r.body, fields: r.body.fields.map((f) => ({ ...f, id: newId("p") })) },
+  ...(r.page ? { page: { ...r.page, blanks: r.page.blanks.map((b) => ({ ...b })) } } : {}),
   signIn: { ...r.signIn }, checks: r.checks.map((c) => ({ ...c, id: newId("k") })), keeps: r.keeps.map((k) => ({ ...k, id: newId("v") })), options: { ...r.options },
 });
 

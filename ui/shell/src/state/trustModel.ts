@@ -969,12 +969,13 @@ export function guestBadge(c: Pick<ApprovalCard, "who" | "via">): string | undef
 
 /**
  * Whether a compact surface (a toast, the island, the menu bar) may allow once in place: a card whose cells are all known,
- * risk below high, a once offer, nothing blocked or flagged (spec 5.11).
+ * risk below high, a once offer, nothing blocked or flagged (spec 5.11). Where the lasting yes leads (an own-network address, asked
+ * about once), once in place would ask again at every call, so the full card is shown.
  */
 export function inPlace(c: ApprovalCard): boolean {
   if (c.risk === "high" || c.blocked || c.flags.length) return false;
   if ([c.what, c.where, c.cost, c.undo].some((x) => x.unknown)) return false;
-  return c.offers.some((o) => o.id === "once");
+  return c.offers.some((o) => o.id === "once") && !c.offers.some((o) => o.id === "always" && o.primary);
 }
 
 /** Cells as a screen reader hears them (spec 5.10). */

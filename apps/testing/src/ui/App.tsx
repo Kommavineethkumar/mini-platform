@@ -1,6 +1,6 @@
 import { Banner, Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Select, Skeleton, ToastStack } from "@mini/kit";
 import { useCallback, useEffect, useReducer, useRef, useState } from "preact/hooks";
-import { nameFor } from "../core/address";
+import { labelOf, nameFor } from "../core/address";
 import { looksLikeCurl, writeCurl } from "../core/curl";
 import { plainOptions } from "../core/request";
 import { type Outcome, list } from "../core/run";
@@ -8,15 +8,17 @@ import type { Answer, Req } from "../core/types";
 import { namesOfAll } from "../core/values";
 import { explain } from "../host";
 import { DRAFT, type Tests } from "../model";
-import { AnswerView, NoAnswer } from "./Answer";
+import { AnswerView } from "./Answer";
 import { Checks } from "./Checks";
-import { OpenDialog, SaveDialog, ValuesSheet } from "./Dialogs";
+import { OpenDialog, PagePicker, SaveDialog, ValuesSheet } from "./Dialogs";
+import { NoAnswer } from "./NoAnswer";
+import { PageView } from "./PageView";
 import { type Panel, RequestBar } from "./RequestBar";
 import { RunView } from "./RunView";
 import { Side } from "./Side";
 import { More, useWidth } from "./parts";
 
-type Open = { kind: "values" } | { kind: "file" } | { kind: "save"; id: string } | null;
+type Open = { kind: "values" } | { kind: "file" } | { kind: "save"; id: string } | { kind: "pages"; to?: string } | null;
 
 /** Follows the model: every change draws again. */
 export function useTests(m: Tests): void {
@@ -28,7 +30,7 @@ export function App({ m }: { m: Tests }) {
   useTests(m);
   const root = useRef<HTMLDivElement>(null), width = useWidth(root), narrow = width < 640, [inside, setInside] = useState(false), [dialog, setDialog] = useState<Open>(null);
   const { state } = m, at = state.view === "request" ? m.find() : undefined, set = m.setOf(), draft = state.set === DRAFT;
-  useEffect(() => { m.host.title("Tests", state.view === "run" ? set?.name : at ? at.req.name || nameFor(at.req.url) : undefined); }, [m, state.view, set?.name, at?.req.name, at?.req.url]);
+  useEffect(() => { m.host.title("Tests", state.view === "run" ? set?.name : at ? labelOf(at.req) : undefined); }, [m, state.view, set?.name, at?.req.name, at?.req.url]);
   useEffect(() => { if (draft) setInside(true); }, [draft]);
   // Send from anywhere in the view, whatever has the keyboard.
   useEffect(() => {
@@ -48,16 +50,17 @@ export function App({ m }: { m: Tests }) {
     <main class="ts-main">
       {narrow && <div class="ts-back"><Button kind="ghost" size="sm" icon="left" onClick={() => setInside(false)}>All tests</Button></div>}
       {state.saveError && <Banner tone="danger" action={<Button size="sm" onClick={() => void m.flush()}>Try again</Button>}>{state.saveError}</Banner>}
-      {state.view === "run" && set ? <RunView key={set.id} m={m} set={set} /> : at ? <RequestView key={at.req.id} m={m} side={width >= 1080} req={at.req} outcome={state.outcomes[at.req.id]} dialogs={{ values: () => setDialog({ kind: "values" }) }} />
+      {state.view === "run" && set ? <RunView key={set.id} m={m} set={set} side={width >= 1080} /> : at?.req.page ? <PageView key={at.req.id} m={m} req={at.req} page={at.req.page} outcome={state.outcomes[at.req.id]} narrow={narrow} /> : at ? <RequestView key={at.req.id} m={m} side={width >= 1080} req={at.req} outcome={state.outcomes[at.req.id]} dialogs={{ values: () => setDialog({ kind: "values" }) }} />
         : <EmptyPanel icon="send" title="Nothing open" action={{ label: "New request", onClick: () => m.blank() }}>Choose a request from the list, or start a new one.</EmptyPanel>}
     </main>
   );
   return (
     <div class="ts" ref={root} data-narrow={narrow ? "" : undefined}>
-      {!empty && (!narrow || !inside) && <Side m={m} onOpen={open} dialogs={{ open: () => setDialog({ kind: "file" }), save: (id) => setDialog({ kind: "save", id }), values: () => setDialog({ kind: "values" }) }} />}
+      {!empty && (!narrow || !inside) && <Side m={m} onOpen={open} dialogs={{ open: () => setDialog({ kind: "file" }), save: (id) => setDialog({ kind: "save", id }), values: () => setDialog({ kind: "values" }), pages: (to) => setDialog({ kind: "pages", to }) }} />}
       {(empty || !narrow || inside) && main}
       {dialog?.kind === "values" && <ValuesSheet m={m} onClose={() => setDialog(null)} />}
       {dialog?.kind === "file" && <OpenDialog m={m} onClose={() => { setDialog(null); if (m.state.sets.length) setInside(true); }} />}
+      {dialog?.kind === "pages" && <PagePicker m={m} to={dialog.to} onDone={() => { setDialog(null); setInside(true); }} onClose={() => setDialog(null)} />}
       {dialog?.kind === "save" && <SaveDialog m={m} id={dialog.id} onClose={() => setDialog(null)} />}
       <ToastStack label="Tests" center pauseOnHover items={state.toast ? [{ id: state.toast.id, text: state.toast.text, duration: state.toast.undo ? 8000 : 3500, ...(state.toast.bad ? { kind: "danger" as const, icon: "warn" } : { icon: "check" }), ...(state.toast.undo ? { actions: [{ label: "Undo", run: () => { const { undo } = state.toast ?? {}; m.hush(); undo?.(); } }] } : {}) }] : []} onDismiss={() => m.hush()} />
     </div>
@@ -74,8 +77,7 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
   const answered = outcome?.answer ? (outcome as Outcome & { answer: Answer }) : undefined, sending = m.state.sending[req.id] !== undefined;
   // Nothing was ever sent from this collection, and nothing is there to hold yet.
   const first = !outcome && !Object.keys(m.state.books[at.set.id]?.last ?? {}).length && at.set.requests.every((r) => !r.checks.length && !r.keeps.length && !m.state.outcomes[r.id]);
-  const came = answered ? <AnswerView key="came" m={m} req={req} outcome={answered} onMade={setFresh} /> : outcome?.state === "error" && !sending ? <NoAnswer key="came" m={m} req={req} outcome={outcome} /> : null;
-  const checks = <Checks key="checks" m={m} req={req} outcome={outcome} fresh={fresh} onFresh={setFresh} />;
+  const checks = <Checks m={m} req={req} outcome={outcome} fresh={fresh} onFresh={setFresh} />;
   return (
     <>
       <header class="ts-head">
@@ -92,9 +94,11 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
       </header>
       {draft && <Banner tone="info" icon="edit" title="Filled in for you." action={<><Button size="sm" onClick={() => m.dropDraft()}>Discard</Button><Button size="sm" onClick={() => m.keepDraft()}>Save it</Button></>}>Look it over before you send it. {sends.length ? `It would send your ${list(sends)}. ` : ""}Nothing was sent or saved.{notes.length > 0 && <ul class="ts-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Banner>}
       <RequestBar m={m} req={req} set={at.set} outcome={outcome} panel={panel} setPanel={setPanel} />
-      {/* Beside each other when there is room; else what has to hold comes first, so a long answer never pushes it away. */}
-      <div class="ts-below" data-side={side && came ? "" : undefined} data-sending={sending ? "" : undefined}>
-        {first && !sending ? <Waits /> : side && came ? <>{came}{checks}</> : <>{checks}{came}</>}
+      {/* One sheet under the request holds the answer and what has to hold of it, side by side when there is room. */}
+      <div class="ts-below" data-side={side ? "" : undefined} data-sending={sending ? "" : undefined}>
+        {answered ? <AnswerView m={m} req={req} outcome={answered} onMade={setFresh} side={checks} />
+          : outcome?.state === "error" && !sending ? <NoAnswer m={m} req={req} outcome={outcome} side={req.checks.length || req.keeps.length ? checks : null} open={setPanel} />
+          : first && !sending ? <Waits /> : <section class="ts-sheet ts-idle" aria-label="Answer">{checks}<p>{sending ? "On its way." : "Press Send to see the answer here."}</p></section>}
       </div>
     </>
   );
@@ -103,7 +107,7 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
 /** Before the first answer: what will happen here, drawn as the three steps it is. */
 function Waits() {
   return (
-    <ol class="ts-waits" aria-label="How it works">
+    <ol class="ts-sheet ts-idle ts-waits" aria-label="How it works">
       <li><Icon name="send" size={16} /><span><b>Send</b> the request and read the answer here.</span></li>
       <li><Icon name="check" size={16} /><span><b>Press a value</b> to check that it stays that way.</span></li>
       <li><Icon name="play" size={16} /><span><b>Run all</b> to hold the whole set to it again.</span></li>

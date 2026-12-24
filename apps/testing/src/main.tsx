@@ -28,13 +28,16 @@ mini.ready().then(async () => {
   render(<App m={m} />, root);
   await m.load();
   take(m, mini.view.params);
+  // With its Labs switch off the Browser has none to give, and is not asked again each time this view comes back.
+  let asked = Date.now();
+  void m.loadPages();
   mini.on("command", (c: { name?: string; args?: unknown }) => {
     if (c?.name !== "view.params") return;
     const a = c.args as { params?: unknown } | undefined;
     take(m, a?.params ?? a);
   });
   addEventListener("pagehide", () => void m.flush());
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void m.flush(); else void m.refreshBooks(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void m.flush(); else { void m.refreshBooks(); if (m.state.pages || Date.now() - asked > 60_000) { asked = Date.now(); void m.loadPages(); } } });
 }, (e: unknown) => {
   const p = document.createElement("p");
   p.className = "boot-error";

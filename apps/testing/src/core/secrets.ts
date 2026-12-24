@@ -124,11 +124,14 @@ const scrubCheck = (c: Check): Check => {
 };
 export const scrubReq = (r: Req): Req => ({
   ...r, name: noTelltales(r.name), url: scrubUrl(r.url), headers: r.headers.map(scrubPair), body: scrubBody(r.body), signIn: scrubSignIn(r.signIn), checks: r.checks.map(scrubCheck),
+  ...(r.page ? { page: { ...r.page, blanks: r.page.blanks.map((b) => (secretValue(b.name, b.value) ? { ...b, value: "" } : b)) } } : {}),
 });
 /** The collection as it may be written down: no secret in it, and a mark where one was. */
 export const scrubCollection = (c: Collection): Collection => ({ ...c, name: noTelltales(c.name), requests: c.requests.map(scrubReq) });
+/** An e-mail address: a name before an `@`, and no password with it. */
+const MAIL = /^[^\s@:/?#]+@[^\s@:/?#]+$/;
 /** A value holds a secret by its name, by its look, or as an address with a password in it. */
-export const secretValue = (name: string, value: string): boolean => carriesSecret(name, value) || (own(value) && (scrubUrl(value) !== value || scrubText(value) !== value));
+export const secretValue = (name: string, value: string): boolean => carriesSecret(name, value) || (own(value) && ((!MAIL.test(value.trim()) && scrubUrl(value) !== value) || scrubText(value) !== value));
 export const scrubSet = (s: ValueSet): ValueSet => ({ ...s, name: noTelltales(s.name), values: s.values.map((v) => (secretValue(v.name, v.value) ? { ...v, value: "", lost: true } : v)) });
 /** Is this place in an answer one whose value should not be repeated in words? */
 export const secretPlace = (c: Pick<Check, "on" | "path" | "name">): boolean => secretName(lastName(c as Check));

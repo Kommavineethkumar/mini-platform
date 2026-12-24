@@ -11,8 +11,9 @@ describe("manifest", () => {
     expect(checkManifest(manifest)).toEqual([]);
     expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.0.0", category: "developer" });
   });
-  it("asks for the network, a vault and storage, and nothing else", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["net.fetch", "vault", "storage.kv"]);
+  it("asks for the network, a vault, the Browser's page checks and storage, and nothing else", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["net.fetch", "vault", "actions.invoke", "shell.views", "storage.kv"]);
+    expect(manifest.capabilities[2]).toMatchObject({ actions: ["browser.checks.list.v1", "browser.checks.run.v1"] });
     expect(manifest.capabilities[0]).toMatchObject({ hosts: ["*", "localhost", "127.0.0.1", "::1"], askLocal: true });
   });
   it("answers every worker action, and says honestly what each does", () => {

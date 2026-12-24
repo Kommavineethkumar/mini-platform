@@ -1,6 +1,7 @@
 // A host for the view and the worker: storage that remembers every write, a small server, a vault with one key.
 import { vi } from "vitest";
 import { practiceShop } from "../src/core/practice";
+import type { PageAnswer, PageCheck } from "../src/core/pages";
 import type { Cap } from "../src/core/store";
 import type { Wire, WireAnswer } from "../src/core/types";
 import type { Services } from "../src/host";
@@ -34,6 +35,9 @@ export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> =
   const host: Services = {
     cap: store.cap,
     send: async (w) => { sent.push(structuredClone(w)); return answer(w); },
+    pages: vi.fn(async () => null as PageCheck[] | null),
+    runPage: vi.fn(async (): Promise<PageAnswer> => { throw Object.assign(new Error("No action"), { code: "not_found" }); }),
+    show: vi.fn(),
     copy: async (t) => { copied.push(t); },
     download: (name, text) => { files.push({ name, text }); return true; },
     vaultKeys: vi.fn(async () => ({ locked: false, keys: [{ id: "v1", label: "Live key", sub: "api.example.com", kind: "api_key" as const }, { id: "v2", label: "Ada", sub: "ada", kind: "login" as const }] })),
