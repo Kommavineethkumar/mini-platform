@@ -1,0 +1,171 @@
+// How a note's pictures look: in the text (one, or a row of neighbours equally tall), small under the text while writing, and
+// large on a press.
+import { mini } from "@mini/sdk";
+import { Button, Dialog, Icon, IconButton, Portal, Spinner } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { pictureName, rowsOf, shapeOf, type NotePicture } from "./model";
+import { useNear, usePicture } from "./shown";
+import "./pictures.css";
+
+export type OpenPicture = (picture: NotePicture) => void;
+const nameOf = (p: NotePicture): string => p.label || pictureName(p.path);
+
+/** One picture in the note's text. Its frame holds its place, with its name, until it is read. */
+function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [shown, again] = usePicture(picture.path, useNear(box));
+  const name = nameOf(picture);
+  const { ratio, widest } = shown.kind === "ready" ? shapeOf(shown.w, shown.h) : shapeOf(0, 0);
+  return (
+    <span ref={box} class={`md-pic ${shown.kind}`} style={{ "--ratio": String(ratio), "--widest": `${widest}px` }}>
+      {shown.kind === "ready" ? (
+        <button type="button" class="md-pic-open" title={name} aria-label={`Show ${name} large`} onClick={() => open(picture)}><img src={shown.url} alt={name} draggable={false} decoding="async" /></button>
+      ) : (
+        <span class="md-pic-frame">
+          <Icon name="image" size={16} />
+          <span class="md-pic-name">{name}</span>
+          {shown.kind === "gone" && <span class="md-pic-words">{shown.words}</span>}
+          {shown.kind === "gone" && shown.retry && <Button size="sm" onClick={again}>Try again</Button>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The pictures of neighbouring lines, as the text shows them. */
+export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]; line: number | undefined; open: OpenPicture }) {
+  return (
+    <div class="md-pics" data-block-line={line}>
+      {rowsOf(pictures).map((row, i) => <div key={i} class={`md-pics-row of-${row.length}`}>{row.map((p, k) => <Figure key={`${k}:${p.path}`} picture={p} open={open} />)}</div>)}
+    </div>
+  );
+}
+
+/** A picture among words (in a list, a table, a sentence): small, so the line stays a line. */
+export function PictureInLine({ picture, open }: { picture: NotePicture; open: OpenPicture }) {
+  return <SmallPicture picture={picture} open={open} class="md-pic-small" />;
+}
+
+function SmallPicture({ picture, open, class: extra, lit }: { picture: NotePicture; open: OpenPicture; class: string; lit?: boolean }) {
+  const box = useRef<HTMLButtonElement>(null);
+  const [shown, again] = usePicture(picture.path, useNear(box));
+  const name = nameOf(picture), gone = shown.kind === "gone";
+  // One that is not here has nothing larger to show: a press looks again, and its tip says what is wrong.
+  return (
+    <button ref={box} type="button" class={`${extra} ${shown.kind}${lit ? " lit" : ""}`} title={gone ? `${name}. ${shown.words}` : name} aria-label={gone ? `${name}. ${shown.words}` : `Show ${name} large`}
+      onClick={(e) => { e.preventDefault(); if (gone) again(); else open(picture); }}>
+      {shown.kind === "ready" ? <img src={shown.url} alt="" draggable={false} decoding="async" /> : <Icon name="image" size={14} />}
+    </button>
+  );
+}
+
+/** A picture that is being kept, or was not. */
+export interface PictureJob { id: number; words: string; failed: boolean; action?: { label: string; run: () => void }; close?: () => void }
+
+/** Under the text: the note's pictures while it is written (the text itself shows only their names), and what is being kept. */
+export function PictureStrip({ pictures, at, jobs, shared, open }: { pictures: readonly NotePicture[]; at: string | null; jobs: readonly PictureJob[]; shared: boolean; open: OpenPicture }) {
+  const row = useRef<HTMLDivElement>(null);
+  const count = useRef(pictures.length);
+  // A picture just added comes into view at its end of the row; the one the caret is on is kept in view.
+  useEffect(() => {
+    const more = pictures.length > count.current;
+    count.current = pictures.length;
+    const el = row.current;
+    if (!el) return;
+    const lit = el.querySelector<HTMLElement>(".lit");
+    if (lit) { if (lit.offsetLeft < el.scrollLeft) el.scrollLeft = lit.offsetLeft; else if (lit.offsetLeft + lit.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = lit.offsetLeft + lit.offsetWidth - el.clientWidth; }
+    else if (more) el.scrollLeft = el.scrollWidth;
+  }, [pictures.length, at]);
+  if (!pictures.length && !jobs.length) return null;
+  return (
+    <section class="note-pics" aria-label="Pictures in this note" data-mini-region="editor/pictures" data-mini-region-label="Pictures">
+      {pictures.length > 0 && (
+        <div class="note-pics-row" ref={row}>
+          {pictures.map((p) => <SmallPicture key={p.path} picture={p} open={open} class="note-pic" lit={p.path === at} />)}
+          {shared && <span class="note-pics-shared">Kept on this computer. Others see the name, not the picture.</span>}
+        </div>
+      )}
+      {jobs.map((j) => (
+        <div key={j.id} class={`note-pics-job${j.failed ? " failed" : ""}`} role={j.failed ? "alert" : undefined}>
+          {j.failed ? <Icon name="warn" size={13} /> : <Spinner color="currentColor" />}
+          <span class="note-pics-words">{j.words}</span>
+          {j.action && <Button size="sm" onClick={j.action.run}>{j.action.label}</Button>}
+          {j.close && <IconButton icon="x" size={13} label="Dismiss" onClick={j.close} />}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** On the "Save to Notes" sheet: the picture that goes above the text, small. `show` false (the switch is off) names it only. */
+export function CapturedPicture({ picture, show }: { picture: NotePicture; show: boolean }) {
+  const [shown] = usePicture(picture.path, show);
+  const name = nameOf(picture);
+  return (
+    <figure class={`capture-picture ${shown.kind}`}>
+      {show && shown.kind === "ready" ? <img src={shown.url} alt="" draggable={false} /> : <Icon name="image" size={16} />}
+      <figcaption><span>{name}</span>{show && shown.kind === "gone" ? <span class="muted">{shown.words}</span> : !show && <span class="muted">Goes into the note</span>}</figcaption>
+    </figure>
+  );
+}
+
+/** A picture on its own, as large as the window lets it be, or at its own size to read what is small in it. */
+export function LargePicture({ picture, among, onMove, onClose }: { picture: NotePicture; among: readonly NotePicture[]; onMove: OpenPicture; onClose: () => void }) {
+  const [shown, again] = usePicture(picture.path);
+  const [full, setFull] = useState(false);
+  const [larger, setLarger] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const name = nameOf(picture), n = among.findIndex((p) => p.path === picture.path);
+  const before = among[n - 1], after = n < 0 ? undefined : among[n + 1];
+  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); onMove(to); } };
+
+  const natural = shown.kind === "ready" ? shown.w : 0;
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el || !natural) { setLarger(false); return; }
+    const look = () => { const img = el.querySelector("img"); if (img && !full) setLarger(natural > img.clientWidth + 1); };
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(look);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [natural, full, picture.path]);
+  // At its own size the place that was pressed stays under the pointer's part of the window.
+  useLayoutEffect(() => {
+    const el = stage.current, at = press.current ?? { x: .5, y: 0 };
+    press.current = null;
+    if (el && full) { el.scrollLeft = at.x * el.scrollWidth - el.clientWidth / 2; el.scrollTop = at.y * el.scrollHeight - el.clientHeight / 2; }
+  }, [full]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (full || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    move(e.key === "ArrowLeft" ? before : after);
+  };
+  return (
+    <Portal><Dialog class="pic-large" width={1200} title={name} label={name} onClose={onClose}
+      sub={among.length > 1 && n >= 0 ? `${n + 1} of ${among.length}` : undefined}
+      footer={<>
+        <Button kind="ghost" icon="folder" onClick={() => { onClose(); mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: picture.path } }); }}>Show in Files</Button>
+        <span class="pic-large-space" />
+        {larger && <Button onClick={() => setFull(!full)}>{full ? "Fit" : "Actual size"}</Button>}
+        {among.length > 1 && <><IconButton icon="left" label="Previous picture" disabled={!before} onClick={() => move(before)} /><IconButton icon="right" label="Next picture" disabled={!after} onClick={() => move(after)} /></>}
+      </>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a shortcut for the two buttons under the picture */}
+      <div ref={stage} class={`pic-stage${full ? " full" : ""}${larger ? " larger" : ""}`} onKeyDown={onKeyDown} {...(full ? { tabIndex: 0, role: "group", "aria-label": `${name} at actual size` } : {})}>
+        {shown.kind === "ready" ? (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the button under it does the same from the keyboard
+          <img src={shown.url} alt={name} draggable={false} onClick={(e) => {
+            if (!larger) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            press.current = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+            setFull(!full);
+          }} />
+        ) : shown.kind === "waiting" ? <Spinner /> : (
+          <div class="pic-stage-gone"><Icon name="image" size={20} /><span>{shown.words}</span>{shown.retry && <Button size="sm" onClick={again}>Try again</Button>}</div>
+        )}
+      </div>
+    </Dialog></Portal>
+  );
+}

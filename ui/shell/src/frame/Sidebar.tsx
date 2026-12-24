@@ -49,7 +49,6 @@ import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
 import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
-import { tabDrag } from "../state/tabDrag";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
@@ -349,7 +348,6 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     return () => { sidebarTabsFor.value = null; };
   }, [tabScope, sheet, peek]);
   const pins = usePins();
-  const tabPins = tabScope ? pins.filter((e) => e.appId === tabScope && e.kind === "tab") : [];
   const root = useRef<HTMLElement>(null);
   // The palette's "Go to workspace…" opens the menu under the workspace button (or the rail's icon).
   useEffect(() => {
@@ -483,21 +481,6 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <IconButton icon="sidebar" label="Show sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} expanded={!!sidebarSheet.value} onClick={() => { sidebarSheet.value = true; }} />
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
-      ) : tabScope ? (
-        <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Tab actions">
-          <ThreadHeader compact>
-            {tabSearch && <button ref={searchButton} type="button" class="sb-ib th-tab-search" aria-label="Search tabs" title="Search tabs (/)"
-              aria-keyshortcuts="/" aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : tabSearch.show}
-              onKeyDown={(e) => {
-                if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
-              }}>
-              <Icon name="search" size={18} />
-            </button>}
-          </ThreadHeader>
-          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs" pinDrop>
-            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
-          </RovingStrip>}
-        </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
           <button type="button" class="search-pill" onClick={(e) => {
@@ -509,7 +492,19 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd" data-rest="hover">{formatShortcut("Mod+K")}</span>
           </button>
           {!placed && lay === "day" && <DayHeader />}
-          {!placed && lay === "thread" && <ThreadHeader />}
+          {/* The focused tab list has the tabs' own buttons in the row where the lens stands. The rest of this block is the same in
+              both, so the search and the app icons stay where they were when a browser comes to the front. */}
+          {!placed && lay === "thread" && (tabScope ? (
+            <ThreadHeader compact>
+              {tabSearch && <button ref={searchButton} type="button" class="sb-ib th-tab-search" aria-label="Search tabs" title="Search tabs (/)"
+                aria-keyshortcuts="/" aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : tabSearch.show}
+                onKeyDown={(e) => {
+                  if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
+                }}>
+                <Icon name="search" size={18} />
+              </button>}
+            </ThreadHeader>
+          ) : <ThreadHeader />)}
           {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
           {!placed && (lay === "day" || lay === "stacks") && pins.length > 0 && (
             <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
@@ -533,7 +528,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {project && <ProjectHead key={project.team ?? project.id} p={project} />}
       {loose && <LooseHead />}
       {!placed && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
-      {!placed && !rail && !tabScope && <PinnedLayouts />}
+      {!placed && !rail && <PinnedLayouts />}
       {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
       {!placed && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
@@ -544,21 +539,13 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         <CurrentTabChip list={listRef} rail={rail} />
       </div>
 
-      {tabScope && tabDrag.value ? (
-        <RovingStrip count={row.shown.length} class="sb-apps" label="Apps">
-          {(tab) => row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
-        </RovingStrip>
-      ) : canFocusTabs && (
+      {canFocusTabs && (
         <div class="th-workspace">
           {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar.
               No tip: the words say it, and on Linux a tip closing as the button changes could leave the button blank. */}
           <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
             <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Show everything" : "Show only tabs"}</span>
           </button>
-          {tabScope && <>
-            <IconButton icon="search" label={shortcutTitle("Search, open or ask", "Mod+K")} onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} />
-            <IconButton icon="grid" label="All apps" onClick={openLauncher} />
-          </>}
         </div>
       )}
       {!rail && !tabScope && <SidebarWidgets />}
