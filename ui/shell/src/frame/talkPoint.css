@@ -10,7 +10,7 @@
 .tp-ink path { fill: none; stroke: var(--danger); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
 .tp-ink path.live { opacity: 1; }
 .tp-marks { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; pointer-events: none; }
-.tp-mark { position: absolute; display: flex; align-items: center; gap: var(--sp-1); }
+.tp-mark { position: absolute; width: max-content; display: flex; align-items: center; gap: var(--sp-1); }
 .tp-mark.pin { transform: translate(-50%, -50%); }
 .tp-mark.region { transform: translate(-50%, -50%); }
 .tp-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 var(--sp-1); box-sizing: border-box;

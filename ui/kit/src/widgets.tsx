@@ -285,7 +285,7 @@ function RowAvatar({ it }: { it: WgItem }) {
 function Bullet({ it }: { it: WgItem }) {
   if (hasFace(it)) return <RowAvatar it={it} />;
   const ic = knownIcon(it.icon);
-  if (ic) return <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={ic} size={15} /></span>;
+  if (ic) return <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={ic} size={16} /></span>;
   // A point, never a ring: a ring is the box of a row that can be ticked off.
   return <span class="wv-bullet" data-tint={it.tint} aria-hidden="true" />;
 }
@@ -305,7 +305,7 @@ function Row({ it, act, now, timeline, isNow, under }: { it: WgItem; act?: WgAct
   const last = strip ? <span class="wv-with-days">{second}{strip}</span> : second;
   const body = (
     <>
-      {isTick(it.action) ? null : timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={tone}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span>) : <Bullet it={it} />}
+      {isTick(it.action) ? null : timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={tone}><Icon name={knownIcon(it.icon) ?? "cal"} size={16} /></span>) : <Bullet it={it} />}
       <span class="wv-t">
         <span class="wv-title">{it.title}</span>
         {under ? <span class="wv-under">{it.badge && <span class="wv-mark num" style={tone}>{it.badge}</span>}{last}{ago}</span> : last}

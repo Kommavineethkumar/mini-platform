@@ -37,6 +37,8 @@
 .zd-card.over { outline: 2px dashed var(--accent); outline-offset: 2px; box-shadow: var(--hover-shadow); transform: scale(1.015); }
 
 .zd-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+/* Its name is short and always the same; on a narrow card the badge goes under it rather than cutting it. */
+.zd-card[data-screen] .zd-head { flex-wrap: wrap; }
 .zd-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--zd-c, var(--accent)); }
 .zd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .zd-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--ink2); font-size: var(--fs-micro); line-height: 1.8; }
@@ -54,7 +56,8 @@
 .zd-pane.focus { outline: 1px solid color-mix(in srgb, var(--zd-c, var(--accent)) 60%, transparent); outline-offset: -1px; }
 .zd-pane:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .zd-pane.empty { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
-.zd-pane img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; pointer-events: none; }
+/* The picture itself, not the app icon in the stand-in: that one was pulled out of its line into the corner. */
+.zd-pane > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; pointer-events: none; }
 .zd-age {
   position: absolute; left: var(--sp-05); bottom: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--raised) 85%, transparent); color: var(--muted); font-size: var(--fs-meta);

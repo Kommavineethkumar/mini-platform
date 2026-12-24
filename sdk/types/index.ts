@@ -73,6 +73,7 @@ import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
+import type { PickedItem } from "./sharedPick";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -1146,6 +1147,10 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
+  // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
+  | { mini: 1; type: "shared.pick"; id: string; title?: string }
+  | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
   | { mini: 1; type: "pages.into"; into: PagesInto | null }

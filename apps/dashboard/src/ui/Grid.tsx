@@ -4,7 +4,7 @@ import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSk
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
-import { PART_IN, PART_WORD } from "../core/dayparts";
+import { PART_IN, PART_WORD, alwaysShown } from "../core/dayparts";
 import { labOn } from "../core/labs";
 import { canLook } from "../core/lookcloser";
 import type { Instance, WidgetData } from "../core/types";
@@ -15,6 +15,7 @@ import { BuiltinView, atRest, canRest, waitingCount } from "./builtins";
 import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { pinCount, pinHeading } from "./PinTiles";
+import { ProjectHead, onlyInWords } from "./ProjectTiles";
 import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
 import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
@@ -30,23 +31,27 @@ export function Grid() {
   const store = useStore();
   const doc = store.doc.value!;
   const editing = store.editing.value;
-  // A dashboard for each part of the day (Labs): the tiles kept for another part are not drawn, and the rest pack without a gap.
-  const aside = store.dayParts.aside.value;
-  const items = useMemo(() => (aside.size ? doc.items.filter((i) => !aside.has(i.id)) : doc.items), [doc.items, aside]);
+  // The tiles kept for another part of the day or a project are not drawn, and the rest pack without a gap. A project's own come first.
+  const aside = store.aside.value, own = store.projectTiles.own.value;
+  const items = useMemo(() => {
+    const shown = aside.size ? doc.items.filter((i) => !aside.has(i.id)) : doc.items;
+    return own.size ? [...shown.filter((i) => own.has(i.id)), ...shown.filter((i) => !own.has(i.id))] : shown;
+  }, [doc.items, aside, own]);
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
   // "All clear" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
   const resting = editing ? "" : items.filter((i) => canRest(i) && atRest(i, store.state(i.id).value)).map((i) => i.id).join(" ");
-  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.update(items, editing); }, [ctl, items, editing, resting]);
+  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.update(items, editing); }, [ctl, items, editing, resting, own]);
   // A tile that was just pinned, or that another app opened: once it is drawn and the Dashboard is on screen, bring it into sight.
   const show = store.pins.show.value, away = store.hiddenSince.value !== null;
   useEffect(() => { if (show && !away && store.pins.show.peek() === show && ctl.reveal(show.id)) store.pins.show.value = null; }, [show, away, items]);
   const ed = editSignal.value;
-  const edInst = ed ? doc.items.find((i) => i.id === ed.id) : undefined;
+  const edInst = ed ? items.find((i) => i.id === ed.id) : undefined;
   const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
   return (
     <>
+      <ProjectHead store={store} />
       <DashCallScope store={store}>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
         {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} />)}
@@ -98,13 +103,16 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
   const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
   const part = editing && store.dayParts.on ? store.dayParts.partOf(inst) : undefined; // A dashboard for each part of the day (Labs)
-  const partWord = part === undefined ? undefined : part ? PART_WORD[part] : "Always";
-  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
+  const kept = store.projectTiles.keptOf(inst); // Only in one project: marked while editing, where every project's tiles show
+  const keptWord = kept ? onlyInWords(kept.name) : undefined;
+  const partWord = part ? PART_WORD[part] : part === null && !(editing && kept) ? "Always" : undefined;
+  const mark = editing ? [partWord, partWord && keptWord ? keptWord.replace(/^O/, "o") : keptWord].filter(Boolean).join(", ") : "";
+  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${keptWord ? `, ${keptWord.replace(/^O/, "o")}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a), runMany: (list) => store.runMany(inst.id, list) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
-  // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here.
-  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst) || canChooseTile(store, inst));
+  // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here and in a project.
+  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
   const view = tileView(store, inst, st, act);
   const canEdit = !store.fixed.value;
   // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
@@ -147,7 +155,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           </span>
         ) : undefined}
       />
-      {partWord && <span class="dp-word" data-part={part ?? "always"} aria-hidden="true">{partWord}</span>}
+      {mark && <span class="dp-word" data-part={part ?? (kept ? "project" : "always")} aria-hidden="true">{mark}</span>}
       {editing && (
         <div class="wc" role="toolbar" aria-label={`Edit ${title}`}>
           <span class="sizes" role="group" aria-label="Size">

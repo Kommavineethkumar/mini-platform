@@ -86,6 +86,9 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
 * **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
 * **What a teammate left** for them (see "Someone joined" below) comes first.
+* **A guest or a viewer** is told on the same card what they can do here: open and read everything that is shared, but not change it,
+  and for a guest that they cannot write messages either. "Ask for access…" is next to it ("Who can see this" in
+  [collaboration-framework.md](collaboration-framework.md)). No task is offered to take, since the Portal would refuse it.
 * **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
   locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
 

@@ -20,8 +20,8 @@ import { chosenTitle } from "./tileChoice";
 const close = () => { modal.value = null; };
 
 export function LookDialog({ store, id }: { store: Store; id: string }) {
-  const inst = store.doc.value?.items.find((i) => i.id === id);
-  // The tile went away (another workspace, another layout): so does its large view.
+  const inst = store.aside.value.has(id) ? undefined : store.doc.value?.items.find((i) => i.id === id);
+  // The tile went away (another workspace, another layout, another project): so does its large view.
   useEffect(() => { if (!inst) close(); }, [inst]);
   return inst ? <Look store={store} inst={inst} /> : null;
 }
