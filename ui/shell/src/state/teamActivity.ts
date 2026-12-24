@@ -8,6 +8,7 @@ import { effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { HostError } from "../api/client";
+import { awayNews } from "./awayHanded";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn } from "./itemDiscussions";
 import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
@@ -109,8 +110,9 @@ export function lookedAt(scope: CollabScope, head: number, live: boolean): void 
   if (was !== head && (live || head > was)) setMark(scope, head);
 }
 
-/** The home page's line for the workspace or project on screen, when teammates changed something. `shown`: what the page has already. */
+/** The home page's one line for the workspace or project on screen: what came of what the person handed over before they were away, else what teammates changed. `shown`: what the page has already. */
 export function activityNews(shown: (appId: string, key: string) => boolean): string | null {
+  if (awayNews.value) return awayNews.value;
   const scope = activeTeamScope.value, room = scope && activityOf(scope);
   return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key)) : null;
 }
