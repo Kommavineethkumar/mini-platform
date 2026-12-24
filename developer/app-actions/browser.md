@@ -533,6 +533,7 @@ const out = await ctx.invoke("browser.watch.plan.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `part` | object | Give it when only one part of the page is watched. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
 
 **What comes back**
@@ -1228,6 +1229,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `part` | object | Only this part of the page counts: a description from Mini's own picker (Watch a part of this page). Leave it out for the whole page. |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
@@ -1268,6 +1270,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `part` | object or null | Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again. |
 | `id` (needed) | string | The watch's id, from the list of watched pages. |
 | `url` | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |

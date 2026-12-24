@@ -61,7 +61,7 @@ The rest of the page is as if it were not there. It is not a change, it is not s
 * **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
 * A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
 
-The person starts it with **Watch a part of this page…** in the Browser's More menu, or **Watch this part of the page…** in a page's
+The person starts it with **Watch a part of this page…** in the Browser's More menu (under More for this page), or **Watch this part of the page…** in a page's
 right-click menu (`src/watchPart.ts`, `ui/WatchPartBar.tsx`). Other screens can call `startWatchPart(tabId)`.
 
 ## Reading the page

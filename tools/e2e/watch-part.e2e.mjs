@@ -87,6 +87,7 @@ try {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
     const item = page.getByRole("menuitem", { name });
     if (!(await item.count())) { await page.getByRole("menuitem", { name: "More…", exact: true }).click(); await page.waitForTimeout(400); }
+    if (!(await item.count())) { await page.getByRole("menuitem", { name: "More for this page" }).click(); await page.waitForTimeout(300); }
     await item.first().click({ timeout: 5000 });
   };
   const step = async (name, fn) => { let ok = false; await check(name, async () => { try { await fn(); ok = true; } catch (e) { await shot("failed-here"); throw e; } }); if (!ok) throw new Error("the parts after it were not run"); };
