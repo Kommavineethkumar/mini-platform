@@ -6,17 +6,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .trips { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .trips :is(p, h1, h2, h3, ul, dl, dd), .mini-dialog :is(.tr-sources, .tr-preview, .tr-found p, dd) { margin: 0; padding: 0; }
 :is(.trips, .mini-dialog) :is(.tr-card, .tr-bookings, .tr-sources) { list-style: none; }
-.tr-column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-12); }
+.tr-column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 .tr-grow { flex: 1; min-width: 0; }
 .tr-small { font-size: var(--fs-sm); }
 
-.tr-head { display: flex; align-items: center; gap: var(--sp-2); }
-.tr-head h1 { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+/* The buttons stand on the title's first line, also when a long name takes more. */
+.tr-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.tr-head h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 /* It takes the focus so that a screen reader says which trip is open; it is no control. */
 .tr-head h1:is(:focus, :focus-visible) { outline: none; }
-.tr-trip-head { align-items: flex-start; }
 .tr-trip-head > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
-.tr-trip-head p { padding-top: var(--sp-05); overflow-wrap: anywhere; }
+.tr-trip-head > .ib { height: var(--hit); }
+.tr-trip-head p { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* A shared trip: with whom, and who is going. */
 .tr-team { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-1); }
@@ -24,7 +25,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-shared > svg { flex: none; align-self: center; }
 .tr-shared > span { min-width: 0; overflow-wrap: anywhere; }
 .trips .tr-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
-.trips .tr-going > p { padding: 0; }
+.trips .tr-going > p { flex: 0 1 auto; min-width: 0; padding: 0; }
+.trips .tr-going > .tr-faces + p { flex: 1 1 9em; max-width: fit-content; }
 .tr-faces { display: inline-flex; gap: var(--sp-1); }
 .tr-faces > span { display: inline-flex; }
 .tr-by { display: inline-flex; }
@@ -63,6 +65,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-first-says[data-wrong] { color: var(--danger-ink); }
 .tr-first-pack { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); text-align: start; }
 .tr-first-more { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding-top: var(--sp-4); font-size: var(--fs-sm); }
+/* The fold's own padding goes outside, so its cards are as wide as the others and its words stand over them. */
+:is(.tr-column, .tr-parts) > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+:is(.tr-column, .tr-parts) > .mini-disc > .mini-disc-head { color: var(--muted); }
 
 /* ---------------------------------------------------------------- lists */
 .tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
@@ -141,7 +146,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .tr-field > .lbl { margin-bottom: 0; }
 .tr-field > .mini-seg { align-self: flex-start; }
-:is(.tr-form, .tr-field) .hint { margin: 0; }
+:is(.tr-form, .tr-field, .tr-row) > .hint { margin: 0; }
 /* Two fields side by side, under each other where the text needs the width. */
 .tr-row { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .tr-row > * { flex: 3 1 10.5em; min-width: 0; }
@@ -160,6 +165,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-found > div { display: grid; gap: var(--sp-1); min-width: 0; }
 .tr-sources { display: grid; gap: var(--sp-1); }
 .tr-sources > li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
+.tr-gone { display: grid; overflow-wrap: anywhere; }
+.tr-gone > :first-child { font-weight: var(--fw-medium); }
 .tr-preview { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
 .tr-preview dt { font-weight: var(--fw-semibold); }
 .tr-preview dd { color: var(--ink2); }
@@ -170,8 +177,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 @media (max-width: 460px) {
   .tr-wants .tr-faces, .tr-way-faces { display: none; }
-  .tr-column { padding-inline: var(--sp-3); }
+  .tr-next { gap: var(--sp-25); }
   .tr-next > div { grid-template-columns: minmax(0, 1fr); }
+  .tr-next dt { font-size: var(--fs-sm); }
   .tr-code { font-size: var(--fs-head); }
   .tr-bookings-bar > p.tr-grow { flex-basis: 100%; }
 }

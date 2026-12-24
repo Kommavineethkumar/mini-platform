@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.57.0",
+  "version": "1.60.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,6 +32,16 @@
         "pane",
         "sidebar-panel",
         "dock"
+      ],
+      "default": "pane",
+      "unlisted": true
+    },
+    {
+      "id": "beside",
+      "title": "Notes beside a page or PDF",
+      "slots": [
+        "pane",
+        "sidebar-panel"
       ],
       "default": "pane",
       "unlisted": true
@@ -103,6 +113,10 @@
           "kinPage": {
             "type": "string",
             "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
+          },
+          "back": {
+            "type": "object",
+            "description": "For an app that made the note of something it can open again: its own view and params, as { view, params }. Kept beside the note on this device and shown as the way back, never in its text. Agents leave it out"
           }
         },
         "required": [
@@ -2462,7 +2476,7 @@
     },
     {
       "id": "notes.widget.pinned.v1",
-      "title": "Pinned notes widget",
+      "title": "Show pinned notes in a widget",
       "description": "Your pinned notes, as a Dashboard widget.",
       "input": {
         "type": "object",
@@ -2490,7 +2504,7 @@
     },
     {
       "id": "notes.widget.recent.v1",
-      "title": "Recent notes widget",
+      "title": "Show recent notes in a widget",
       "description": "Your most recently edited notes, as a widget.",
       "input": {
         "type": "object",
@@ -2518,7 +2532,7 @@
     },
     {
       "id": "notes.widget.todos.v1",
-      "title": "To-dos in notes widget",
+      "title": "Show to-dos from notes in a widget",
       "description": "The open checkboxes of the notes edited last, today's and overdue first, as a widget.",
       "input": {
         "type": "object",
@@ -2546,7 +2560,7 @@
     },
     {
       "id": "notes.widget.todoNotes.v1",
-      "title": "Notes a widget can show",
+      "title": "List the notes a widget can show",
       "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",
@@ -2687,7 +2701,7 @@
     },
     {
       "id": "notes.page.links.v1",
-      "title": "Pages your notes link to",
+      "title": "List the pages your notes link to",
       "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
       "input": {
         "type": "object",
@@ -2712,6 +2726,143 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.find.v1",
+      "title": "Find the note beside a page or PDF",
+      "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The page or PDF to answer the note of"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "object",
+            "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.add.v1",
+      "title": "Add words to the note beside a page or PDF",
+      "description": "For the Browser and the Reader only, when the person presses Add: puts the words they selected into the note they chose for this page or PDF, as a quote with its source. Quotes from one place share one source line, and the same words are added once. To write in a note, an agent uses notes.append.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "reading": {
+            "type": "object",
+            "description": "The page (url, title) or the PDF (path, page, title and, when it came from the web, web) the words are from"
+          },
+          "text": {
+            "type": "string",
+            "description": "The words"
+          }
+        },
+        "required": [
+          "reading",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "added",
+              "there",
+              "view",
+              "none",
+              "closed"
+            ],
+            "description": "added; there: the note has these words from this place; view: a team's note, which the Notes view writes; none: no note is chosen; closed: the note is marked so that other apps only read it"
+          },
+          "note": {
+            "type": "object",
+            "description": "The note: its id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          },
+          "undo": {
+            "type": "string",
+            "description": "For notes.beside.undo.v1"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.beside.undo.v1",
+      "title": "Take back the last words added beside a page or PDF",
+      "description": "Takes the last words added with notes.beside.add.v1 back out of the note, while they still read as they were added.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The undo the words were added with"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {
@@ -3129,7 +3280,7 @@
     },
     {
       "id": "notes.widget.one.v1",
-      "title": "One note widget",
+      "title": "Show one note in a widget",
       "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
       "input": {
         "type": "object",
@@ -3151,7 +3302,7 @@
     },
     {
       "id": "notes.widget.notes.v1",
-      "title": "Notes to keep in view",
+      "title": "List the notes a widget can keep in view",
       "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
       "input": {
         "type": "object",
@@ -4043,7 +4194,7 @@
       "key": "labsTemplates",
       "type": "boolean",
       "title": "Labs: Your own templates",
-      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

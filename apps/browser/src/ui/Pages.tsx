@@ -4,7 +4,7 @@ import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, inProjectLabel, isApplePlatform, keyClick, useDelayed, useListMotion, useProjectHere, useSettle } from "@mini/kit";
+import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, inProjectLabel, isApplePlatform, keyClick, useDelayed, useListMotion, useProjectHere, useSettle, useMakesRoom } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
 import { bookmarksFile, bookmarksFileName } from "../core/bookmarkExport";
@@ -43,7 +43,7 @@ import { StartLate, StartUpdates, useStartNews } from "./StartUpdates";
 import { StartLater, StartLaterAll, laterRows } from "./StartLater";
 import { StartClosed, StartClosedAll, closedRows } from "./StartClosed";
 import { StartProject, StartProjectAll, projectTabLabel } from "./StartProject";
-import { useOpens, useStepSettle } from "./rowMotion";
+import { useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { HistoryWhereRow, useHistoryWhere } from "./HistoryWhere";
@@ -336,7 +336,7 @@ function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
 function PrivateNote() {
   const [open, setOpen] = useState(false);
   const note = useRef<HTMLDivElement>(null);
-  const willOpen = useOpens(note, open, () => note.current?.querySelector<HTMLElement>(".start-shield"));
+  useMakesRoom(note, open ? "open" : "", ".start-shield");
   const rows: [string, string, string][] = [
     ["history", "No history", "Pages you open here aren't saved to history or suggestions."],
     ["trash", "Cookies cleared on close", "Sign-ins and site data from this tab are deleted when it closes."],
@@ -346,7 +346,7 @@ function PrivateNote() {
   return (
     <div class="start-private" ref={note}>
       <p class="start-note">Pages you open here aren't saved, and the agent can't see them.</p>
-      <button type="button" class="start-link" aria-expanded={open} aria-controls="start-shield" onClick={() => { willOpen(); setOpen(!open); }}>What this means</button>
+      <button type="button" class="start-link" aria-expanded={open} aria-controls="start-shield" onClick={() => setOpen(!open)}>What this means</button>
       {open && (
         <section id="start-shield" class="start-shield" aria-label="Private browsing">
           <ul>{rows.map(([icon, t, d]) => <li><Icon name={icon} size={14} /><span><b>{t}</b><span class="muted">{d}</span></span></li>)}</ul>
@@ -1173,9 +1173,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   // A removed page fades and the others close up; You, Agent or All is another list, and so is one with older pages added. The lines that come and go above push it.
   useListMotion(list, rows.map(historyRenderKey), { ready: status !== "loading", view: `${by}\u0001${q}\u0001${limit}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}\u0001${where.hereOnly}`, layout: [slowDelete, restoring, done?.text ?? "", deleteProblem].join() });
   const pageBox = useRef<HTMLDivElement>(null);
-  const pageHead = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => { pageHead.current = pageBox.current?.firstElementChild as HTMLElement | null; });
-  const willClearData = useOpens(pageHead, clearingData, () => pageBox.current?.querySelector<HTMLElement>(":scope > .clear-data"));
+  useMakesRoom(pageBox, clearingData ? "open" : "", ":scope > .clear-data");
   useStepSettle(confirm ? "confirm" : choosing ? "range" : "clear", () => clearActions.current?.children);
   // A removed row takes its own button with it: focus goes to the row now in its place, and to the search after the last one.
   const removedAt = useRef<number>();
@@ -1277,9 +1275,9 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
           <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
           {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}
           {!viewer?.private && !viewer?.agent && !confirm && !choosing &&
-            <Button size="sm" kind="ghost" expanded={clearingData} onClick={() => { willClearData(); setClearingData((open) => !open); }}>Clear browsing data</Button>}
+            <Button size="sm" kind="ghost" expanded={clearingData} onClick={() => setClearingData((open) => !open)}>Clear browsing data</Button>}
         </div>} />
-      {clearingData && <ClearDataPanel onClose={() => { willClearData(); setClearingData(false); }} />}
+      {clearingData && <ClearDataPanel onClose={() => setClearingData(false)} />}
       <LookAgainForget />
       {/* Said at once, drawn once it takes a moment: a line that came and went would push the list down and up again. */}
       {busy && !restoring && <p role="status" class={slowDelete ? undefined : "sr-only"}>Deleting history…</p>}

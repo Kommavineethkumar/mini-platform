@@ -3,9 +3,10 @@
 import { Button, ErrorNote, Field, Icon, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { birthdayText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Talk } from "./core";
+import { birthdayText, byText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
 import { dateText, fullDate } from "./days";
 import { Asked } from "./FormDialog";
+import { capital } from "./glances";
 import { useOpensRest, useReadIn } from "./motion";
 import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
@@ -16,7 +17,7 @@ import type { Changed, PersonOut } from "./worker";
 const TALKS_SHOWN = 8;
 
 /** One line to write in, that stays open for the next one. */
-function AddLine({ label, placeholder, button, onAdd }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown> }) {
+function AddLine({ label, placeholder, button, onAdd, onLeave }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown>; /** For a line that was asked for: puts it away again, on Escape while it is empty. */ onLeave?: () => void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -28,17 +29,19 @@ function AddLine({ label, placeholder, button, onAdd }: { label: string; placeho
   const written = !!text.trim();
   // Escape would put the person away, and the words with them: it steps out of the line first. The sheet a narrow pane shows them in
   // hears its keys on the document, before the line does, so this listens one step earlier.
+  const away = useRef(onLeave), closes = !!onLeave;
+  away.current = onLeave;
   useEffect(() => {
-    if (!written) return;
+    if (!written && !closes) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLInputElement) || !box.current?.contains(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
-      box.current.querySelector("button")?.focus();
+      if (written) box.current.querySelector("button")?.focus(); else away.current?.();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [written]);
+  }, [written, closes]);
   return (
     <div ref={box} class="kt-add">
       <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
@@ -59,7 +62,7 @@ interface PersonPageProps {
   onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
   /** Runs a change and says it, with the way back. A problem is thrown, for the field that asked. */
   onChange: (said: string, work: () => Promise<Changed>) => Promise<void>;
-  onEntry: (row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift }) => void;
+  onEntry: (row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift } | { promise: Promised | null }) => void;
   onSay: (text: string, ok: boolean) => void;
 }
 
@@ -67,7 +70,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
   const [person, setPerson] = useState<PersonOut | null>(null);
   const [error, setError] = useState("");
   const [all, setAll] = useState(false);
-  const [gifting, setGifting] = useState(false);
+  const [gifting, setGifting] = useState(false), ask = useRef<HTMLSpanElement>(null);
+  /** The empty line for a gift idea goes, and the keyboard is back on the button that asked for it. */
+  const endGift = () => { setGifting(false); requestAnimationFrame(() => ask.current?.querySelector("button")?.focus()); };
   // A new version means the records changed, so they are read again.
   useEffect(() => {
     let live = true;
@@ -78,12 +83,14 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
   useKeepFocus(page);
   useRowStops(page);
   const slow = useDelayed(!person && !error), talks = useRef<HTMLUListElement>(null);
-  useListMotion(page, person ? [...person.notes, ...person.gifts, ...person.talks].map((e) => e.id) : [], { layout: String(gifting), ready: !!person });
+  useListMotion(page, person ? [...person.promises, ...person.notes, ...person.gifts, ...person.talks].map((e) => e.id) : [], { layout: String(gifting), ready: !!person });
   useReadIn(page, !!person);
   useOpensRest(talks, all, TALKS_SHOWN);
 
   const facts = talkFacts(row), known = [row.circles?.join(", "), row.how].filter(Boolean).join(" · ");
   const contact = person?.contact, given = (g: Gift) => () => void onChange(`Given: ${g.idea}`, () => keep.call("keepintouch.gift.update.v1", { id: row.id, gift: g.id, given: "today" })).catch((e) => onSay(explain(e), false));
+  const gifts = !!person?.gifts.length || gifting;
+  const kept = (x: Promised) => () => void onChange(`Done: ${x.text}`, () => keep.call("keepintouch.promise.update.v1", { id: row.id, promise: x.id, done: "today" })).catch((e) => onSay(explain(e), false));
   return (
     <div ref={page} class="kt-page">
       {known && <p class="muted kt-known"><Dots text={known} /></p>}
@@ -95,6 +102,15 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>
       {error ? <ErrorNote error={error} /> : !person ? slow && <Skeleton height={120} /> : <>
+        {person.promises.length > 0 && <Part title="You promised">
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" class="kt-lines" onKeyDown={moveRows}>{[...person.promises].sort((a, b) => Number(!!a.done) - Number(!!b.done)).map((x) => {
+            const when = x.done ? `Done ${fullDate(x.done)}` : x.by ? capital(byText(x.by, today)) : "";
+            return <li key={x.id} data-flip-key={x.id}><ListRow wrap data-col="open" title={x.text} sub={when || undefined} meta={x.done ? "Change" : undefined} aria-label={`Change: ${x.text}${when ? `, ${when}` : ""}`} onClick={() => onEntry(row, { promise: x })}
+              actions={x.done ? undefined : <span data-col="act"><Button size="sm" label={`${x.text}, done`} onClick={kept(x)}>Done</Button></span>} /></li>;
+          })}</ul>
+          <span><Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button></span>
+        </Part>}
         <Part title="Worth remembering">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           {person.notes.length > 0 && <ul role="list" class="kt-lines" onKeyDown={moveRows}>{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap data-col="open" title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
@@ -106,14 +122,18 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
             {person.dates.map((d) => <div key={`${d.title}${d.date}`}><dt>{d.title}</dt><dd><Dots text={otherDateText(d, today)} /></dd></div>)}
           </dl>
         </Part>}
-        {(person.gifts.length > 0 || gifting) ? <Part title="Gift ideas" fresh={gifting}>
+        {gifts ? <Part title="Gift ideas" fresh={gifting}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           {person.gifts.length > 0 && <ul role="list" class="kt-lines" onKeyDown={moveRows}>{person.gifts.map((g) => (
             <li key={g.id} data-flip-key={g.id}><ListRow wrap data-col="open" title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
               actions={g.given ? undefined : <span data-col="act"><Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button></span>} /></li>
           ))}</ul>}
-          <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} /></Asked>
-        </Part> : <span><Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button></span>}
+          <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
+        </Part> : null}
+        {(!gifts || !person.promises.length) && <span ref={ask} class="kt-adds">
+          {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting(true)}>Add a gift idea</Button>}
+          {!person.promises.length && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button>}
+        </span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">
             {contact.phone && <CopyRow label="Phone" value={contact.phone} onCopied={onSay} />}

@@ -42,3 +42,23 @@ export function useFileShown(body: RefObject<HTMLElement | null>, text: RefObjec
     if (page) { if (view === "table") arrive(page); else settle(page, SETTLE_SM); }
   }, [file, view]);
 }
+
+/**
+ * A press replaced what a panel shows: a deleted file's text in place of the list, the change in place of the files. It settles, the
+ * small step. `parts` finds what was replaced when that is not the whole of `ref`. A change nobody pressed for moves nothing.
+ */
+export function useSwapped(ref: RefObject<HTMLElement | null>, key: string, parts?: string): void {
+  const last = useRef(key);
+  useLayoutEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    const box = ref.current;
+    if (!box || !personActed()) return;
+    for (const el of parts ? box.querySelectorAll<HTMLElement>(parts) : [box]) settle(el, SETTLE_SM);
+  }, [key]);
+}
+
+/** A view or a panel that a press opened settles as it comes. One that opens by itself (a run that failed) is simply there. */
+export function useOpened(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => { if (ref.current && personActed()) settle(ref.current, SETTLE_SM); }, []);
+}

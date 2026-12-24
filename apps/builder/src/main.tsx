@@ -4,7 +4,7 @@ import { mini, workFeedbackSource, workHereSource, type MiniLink, type MiniShare
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
-import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
+import { HANDOFF_SEEN_KEY, projectParam, readyParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
@@ -60,7 +60,7 @@ async function openInitialDraft(inside: boolean, store: Store) {
   let draft = draftOf(DEFAULT_BLUEPRINT);
   // A view opened for a new app (another view of Builder is building) starts with none: a copy of the last app here would be
   // older than the one being built there.
-  if (inside && startParam(mini.view.params)) return draft;
+  if (inside && (startParam(mini.view.params) || readyParam(mini.view.params))) return draft;
   try { draft = await store.open(); } catch { /* the studio opens on the first blueprint */ }
   if (inside) {
     const p = mini.view.params;
@@ -231,6 +231,7 @@ async function boot() {
       keepInProject,
       installed: installedApps,
       readApp: (action, input) => mini.call(action, input),
+      rows: { kv: mini.kv, call: (action: string, input: unknown) => mini.call(action, input) },
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       settle: (appId: string) => { parent.postMessage({ type: "mini.builder.settle", appId }, "*"); },
@@ -244,7 +245,7 @@ async function boot() {
           const m: unknown = e.source === parent ? e.data : null;
           if (!m || typeof m !== "object" || !("type" in m) || m.type !== "mini.builder.sent") return;
           const { appId, version, to } = m as { appId?: unknown; version?: unknown; to?: unknown };
-          if (typeof appId === "string" && typeof version === "string" && (to === "shared" || to === "file")) f(appId, version, to);
+          if (typeof appId === "string" && typeof version === "string" && (to === "shared" || to === "file" || to === "asked")) f(appId, version, to);
         };
         addEventListener("message", heard);
         return () => removeEventListener("message", heard);

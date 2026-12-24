@@ -215,6 +215,9 @@ describe("what a row opens", () => {
       { section: "projects", project: "p1" }, { section: "projects", project: "p1", board: old }, { section: "projects", project: "p1", board: "1e99" }, { section: "projects", project: "../p", board: at },
       { section: "projects", project: "p1", checkin: old }, { section: "projects", project: "p1", checkin: "yes" }, { section: "projects", project: "a/b", checkin: at }, { section: "projects", workspace: "w1", checkin: at }]) expect(launcherPlace(bad, now), JSON.stringify(bad)).toBeUndefined();
     // The project and the person themselves still open.
+    expect(launcherPlace({ section: "members", invite: at, workspace: "ws_1" }, now)).toEqual({ section: "members", params: { invite: "1", inviteTo: "ws_1" } });
+    expect(launcherPlace({ section: "members", invite: at, workspace: "a/b" }, now)?.params).toEqual({ invite: "1" });
+    for (const invite of [old, "1", 1, undefined]) expect(launcherPlace({ section: "members", workspace: "ws_1", invite }, now)).toBeUndefined();
     for (const give of [old, "yes", 1, undefined]) expect(launcherPlace({ section: "people", person: "u1", give }, now)?.params).toEqual({ person: "u1" });
     expect(placeOf({ section: "projects", project: "p1", board: old })?.params).toEqual({ project: "p1" });
   });

@@ -5,6 +5,7 @@ import { Button } from "@mini/kit";
 import { EXAMPLE_TITLE, EXAMPLE_VIEW } from "../core/samples";
 import type { Services } from "../services";
 import { useFocusAfter } from "./hooks";
+import { Room } from "./Room";
 
 interface Props { services: Services; running: boolean; /** The example is the thing to press, so nothing else on the page leads. */ onLead(leads: boolean): void; onExample(): void; onLoadSample(): void }
 
@@ -29,7 +30,8 @@ export function Coach({ services: { session, store }, running, onLead, onExample
   useEffect(() => onLead(leads), [leads]);
 
   const focusAfter = useFocusAfter();
-  if (dismissed !== false) return null;
+  // The script under it moves up into the room of a strip that is skipped.
+  if (dismissed !== false) return <Room shows="" />;
   const script = (e: MouseEvent) => (e.currentTarget as HTMLElement).closest(".mo-play")?.querySelector<HTMLElement>(".mo-editor-input");
   const dismiss = (e: MouseEvent) => {
     // The card goes with its button: the keyboard goes on to the script below it.
@@ -39,6 +41,7 @@ export function Coach({ services: { session, store }, running, onLead, onExample
   };
   const open = (e: MouseEvent) => { const next = script(e); focusAfter(() => next); onExample(); };
   return (
+    <Room shows="steps">
     <aside class="mo-coach" aria-label="Getting started">
       <div role="status">
         <h2 class="mo-coach-t">{step === "start" ? "Look at data with small scripts" : step === "change" ? "That chart is a view. Now make it yours" : "That view is yours"}</h2>
@@ -52,5 +55,6 @@ export function Coach({ services: { session, store }, running, onLead, onExample
         <Button size="sm" kind={step === "own" ? undefined : "ghost"} onClick={dismiss}>{step === "own" ? "Done" : "Skip"}</Button>
       </div>
     </aside>
+    </Room>
   );
 }

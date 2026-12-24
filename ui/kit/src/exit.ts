@@ -50,6 +50,14 @@ function scrolls(el: HTMLElement): [number, number, number][] {
   return out;
 }
 
+/** A copy of `el` as it looks now. The browser copies what was typed and ticked, but a select in the copy goes back to its first choice. Internal to the kit. */
+export function sameLook(el: HTMLElement): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement;
+  const picked = el.querySelectorAll("select");
+  if (picked.length) copy.querySelectorAll("select").forEach((s, i) => { s.selectedIndex = picked[i]?.selectedIndex ?? -1; });
+  return copy;
+}
+
 /**
  * Leave a fading copy of `el` where it is. Call while `el` is still in the document (a layout-effect cleanup is).
  * Returns the copy, or null when none was left: motion is off, the surface did not opt in, it is not out of flow, the
@@ -81,7 +89,7 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   const travel = moves ? ` translate(${prop("--exit-x", "0px")}, ${prop("--exit-y", "0px")}) scale(${prop("--exit-scale", "1")})` : "";
   const at0 = scrolls(el);
 
-  const ghost = el.cloneNode(true) as HTMLElement;
+  const ghost = sameLook(el);
   neuter(ghost);
   ghost.setAttribute("data-exit", "");
   ghost.setAttribute("aria-hidden", "true");
@@ -131,7 +139,7 @@ export interface RowPlace { x: number; y: number; w: number; h: number; cells?: 
 function rowAlone(row: HTMLElement, body: HTMLElement | null, at: RowPlace): HTMLElement {
   const table = (body?.closest("table")?.cloneNode(false) ?? document.createElement("table")) as HTMLElement;
   const group = table.appendChild((body && body.tagName !== "TABLE" ? body.cloneNode(false) : document.createElement("tbody")) as HTMLElement);
-  const copy = group.appendChild(row.cloneNode(true) as HTMLElement);
+  const copy = group.appendChild(sameLook(row));
   copy.style.height = `${at.h}px`;
   // The row's own fill, line and cells stay; what frames the whole table does not belong around one row.
   Object.assign(table.style, { tableLayout: "fixed", borderSpacing: "0", minWidth: "0", maxWidth: "none", border: "0", padding: "0", background: "none", boxShadow: "none" });
@@ -155,7 +163,7 @@ export function leaveRow(row: HTMLElement, parent: HTMLElement | null, at: RowPl
   const near = parent?.isConnected ? parent : root;
   const host = cell ? near?.closest("table")?.parentElement ?? near : near;
   if (!host) return null;
-  const copy = cell ? rowAlone(row, parent, at) : row.cloneNode(true) as HTMLElement;
+  const copy = cell ? rowAlone(row, parent, at) : sameLook(row);
   neuter(copy);
   for (const n of [copy, ...copy.querySelectorAll("[data-flip-key]")]) n.removeAttribute("data-flip-key");
   copy.setAttribute("data-exit", "");

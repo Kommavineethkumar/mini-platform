@@ -53,7 +53,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .btn.bi-did svg { animation: mini-tick var(--dur-layout) var(--ease-pop); }
 :root[data-motion="reduced"] .btn.bi-did svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .btn.bi-did svg { animation-name: mini-fade; } }
-.figure { white-space: nowrap; }
 .bi-decide { display: flex; flex-wrap: wrap; align-items: center; }
 .bi-decide > .mini-lr { flex: 1 1 260px; width: auto; }
 .bi-decide-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
@@ -117,6 +116,8 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---------------------------------------------------------------- the team's */
 .bi-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .bi-team { display: grid; gap: var(--sp-3); }
+/* With nothing in it yet the team's tab says so in the middle of the page, like the first tab does. */
+.bi-main > :has(> .mini-empty-panel) { display: flex; flex: 1; flex-direction: column; }
 .bi-which { margin-block-end: var(--sp-2); }
 .bi-team-note:empty { display: none; }
 .bi-users > li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-05) 0; overflow-wrap: anywhere; }
