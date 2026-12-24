@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -393,7 +393,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.21.0",
+    "version": "1.22.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
