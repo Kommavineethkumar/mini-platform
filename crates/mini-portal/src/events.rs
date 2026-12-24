@@ -2031,6 +2031,11 @@ impl EventHub {
         self.publish_about_message("message.changed", d);
     }
 
+    /// `conversation.renamed`: a channel has another name. It says which one, not what it is called now.
+    pub fn publish_conversation_renamed(&self, d: MessageDraft) {
+        self.publish_about_message("conversation.renamed", d);
+    }
+
     fn forget_words(&self, org_id: &str, conversation: &str, seq: i64) {
         let bus = self.org_log(org_id);
         let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());

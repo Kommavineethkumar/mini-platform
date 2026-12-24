@@ -292,6 +292,14 @@ picked. Nobody is added until the person presses the form's own button, so anybo
 the list is read. It is the list as it is now: somebody who joins the project later is not added by it, and somebody who sees the project
 only through the workspace or the organisation is not on it. A list that arrives after another place was picked is left out.
 
+### Renaming a channel
+
+The pencil beside a channel's name gives it another one, for everybody. It is there for whoever started the channel and for an
+organisation admin, who also change who is in it. Everyone who has it open sees the new name at once, in the list, over the
+conversation and on the project's Home (`conversation.renamed`); it tells nobody and leaves nothing unread. A channel that apps and
+people join by its name (`open`), an item's discussion among them, keeps it: another name would have the next one who asks start it
+again. On an older Portal the form says that it cannot rename channels yet.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
