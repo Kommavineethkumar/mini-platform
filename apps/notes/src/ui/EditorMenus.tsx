@@ -36,7 +36,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onAddToTask, onStickies, onGather, onArrange, onTemplate, onConnections }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onAddToTask, onStickies, onGather, onArrange, onTemplate, onConnections, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -62,6 +62,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onArrange?: () => void;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
+  /** The words selected in the note's text, "" for none: they are what "Send to…" sends then. */
+  selected: () => string;
+  sendTo: (selection: string) => void;
   /** Make a template of the note (labs): absent while the switch is off. */
   onTemplate?: () => void;
   /** The notes this one links with, both ways (labs). Absent: not offered. */
@@ -72,6 +75,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
+  // What was selected when the menu opened.
+  const [selection, setSelection] = useState("");
   const revealed = useRef<HTMLDivElement>(null);
   // The picker a row opened in place of this menu; focus comes back to More when it closes.
   const [follow, setFollow] = useState<"kind" | "also" | null>(null);
@@ -88,10 +93,10 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
 
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, true, slides, files.pick, files.print, onGather, onSources, onFollowUp, onTemplate, onRunRecipe, onStickies, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
+  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, true, true, slides, files.pick, files.print, onGather, onSources, onFollowUp, onTemplate, onRunRecipe, onStickies, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
   // The note as a file, and as stickies, go first; the other places for it follow only when that is not enough ("More…" is a row too).
-  const longer = rows - [true, true, slides, files.pick, files.print, onStickies].filter(Boolean).length + 1 > MENU_MOST;
+  const longer = rows - [true, true, true, slides, files.pick, files.print, onStickies].filter(Boolean).length + 1 > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
 
@@ -100,11 +105,13 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     setAll(false);
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
+    setSelection(open ? "" : selected());
     setOpen(!open);
   };
   const closeKind = () => { setFollow(null); focusMore(); };
   // The rows a long menu keeps behind "More…"; a short one has them in their usual places.
   const fileRows = <>
+    <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
     <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
     {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
@@ -136,8 +143,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
           {/* The menu closes first, so it is not on the paper. */}
           {files.print && <MenuItem icon="file" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>}
-          <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           {!long && fileRows}
+          <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
           {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
           {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
           {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}

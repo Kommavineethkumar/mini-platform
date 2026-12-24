@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot } from "./store";
 import { readLab, AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP, BUILDER_APP, CREATIVE_APP } from "./labs";
+import { LAB_MORE_WORDS } from "./labMoreWords";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -458,6 +459,23 @@ describe("labs", () => {
     expect(LABS.map((x) => x.id)).toContain("sayland");
     expect(l.sentence).toContain("never sends");
     expect(l.sentence).toContain("Room names");
+  });
+
+  it("explains each lab in a few short sentences: about 220 characters, 320 when it needs them", () => {
+    // It opens under the "?" on a lab's row, below the short line (labShort.ts). Longer, and nobody reads the part that matters:
+    // what it keeps, sends, reads or costs. Words worth finding that no longer fit go in labMoreWords.ts.
+    // A new lab may run a little over while it is being written, never to the walls of text this list once had.
+    for (const l of LABS) expect(l.sentence.length, l.id).toBeLessThanOrEqual(480);
+    expect(LABS.filter((l) => l.sentence.length > 320).length).toBeLessThanOrEqual(LABS.length / 20);
+  });
+
+  it("finds a lab by the words its shorter sentence left out", () => {
+    const rows = new Set(LABS.map((l) => labRowId(l.id)));
+    for (const [words, row] of Object.entries(LAB_MORE_WORDS)) {
+      expect(rows.has(row), words).toBe(true);
+      expect(SECTION_KEYWORDS.labs).toContain(words);
+      expect(ROW_IDS.labs?.[words.toLowerCase()]).toBe(row);
+    }
   });
 
   it("calls each lab by plain words, and finds it by the design hub's name too", () => {

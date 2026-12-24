@@ -71,11 +71,13 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | `browser.bookmarked` | a page is newly bookmarked, from its sheet or `browser.bookmark.add.v1` (not an edit, an import or "Bookmark all") | `{ url, title }`. Nothing for a private tab (`apps/browser/src/tellRoutines.ts`, `tellRoutines.test.ts`) |
 | `focus.session.ended` | a focus block is ended or runs out (not a cancelled one) | `{ title, minutes }`, `minutes` the ones really spent |
 | `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title, startsAt }`, where `title` is "A private event", as its card says, unless the person turned on Schedule's “Let recipes and routines read my Only me events” (`recipesReadPrivate`, off by default; a yes to Chat, `chatReadsPrivate`, gives a routine nothing) |
+| `platform.item.handed` | a teammate hands the person a shared item. Mini's own window tells it (`ui/shell/src/state/handedRoutines.ts`), once for each time it is handed, also what came while Mini was closed (the ten newest) | `{ title, from, link }`: the item's name, the teammate's, and the item's link. Never the note |
 | `teamboard.task.assigned` | a task is given to a bot | `{ taskId, title, assignee }` |
 | `teamboard.task.moved` | a task changes column, on the board or through `teamboard.task.update.v1` | `{ taskId, title, column }`, `column` the column's name |
 | `teamboard.task.done` | it lands in the board's done column | `{ taskId, title }` |
 
 - *Who counts.* Only what the person did: themselves, or through the app's own view or timer (`startsRoutines`). A recipe's step, an agent and another app send nothing, so a routine never starts itself again; Recipes also refuses an event from its own steps and a known event from any app but its own (`apps/recipes/src/eventStart.ts`). What ends later by itself remembers who began it: a focus block a recipe or an agent started is not told. An event a recipe put in Schedule cannot be told apart, so a recipe that may use `schedule.event.create.v1` is refused for `schedule.event.starting` (`causes` in `apps/recipes/src/events.ts`).
+- *What a teammate did.* `platform.item.handed` is the one event the person did not make. The routine's quote says it came from a teammate, the run is held to Ask as any app's firing is, and a recipe that may hand something over is refused for it, so two people's routines cannot pass an item to and fro. It has no cooldown: when a run is still going the answer says so (`busy`), and the window tells it again when the run is over.
 - *Best effort.* The action is saved first; the message is waited for at most 1.5 s and its failure is dropped. Recipes only keeps what happened beside the routine and asks the host to run it, so nothing waits for the run. In a worker it must be awaited: the host drops a call the worker left behind.
 - *Bursts.* One run at a time per routine, and none again within `cooldownSec` (60 for the noisy ones unless the person says otherwise). What happens in between is left out, and the sheet says so.
 - *What the run gets.* An answer of the recipe can be taken from the payload (`eventInputs: { input: key }`): `url` for a page, `title` cut to one line of 200 characters, and so on; a missing one ends the run in words, before any step. A recipe with a part for the agent also gets the payload quoted as data from its sender (`eventContextBlock`), and that part runs no looser than Ask.
@@ -214,6 +216,9 @@ private tabs out before it builds anything.
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
 
+
+| Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
+
 ## Send to…
 
 One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
@@ -222,6 +227,41 @@ One moment every hand-off by intent passes through: the shell's chooser (`ui/she
 - **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
+
+
+| Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
+| Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
+| Board `apps/teamboard/src/recipeThis.ts` `openRecipesFor` ("Run a recipe on this…" in a task's More menu) | `params.forThing`, exactly `{ kind: "task", id, title }`, the title cut to 200 characters | `dev.mini.recipes` main; offered while Recipes is here, for a task of the board that is open (not for one of another project shown beside it). A recipe reads it with `teamboard.task.get.v1`, which knows only the tasks `teamboard.tasks.list.v1` lists |
+| Schedule `apps/schedule/src/RecipeThis.tsx` `forEvent` ("Run a recipe on this…" beside Take notes in an event) | `params.forThing`, exactly `{ kind: "event", id, title }`, `id` with `@day` for one time of a series and `me:` for an Only me event | `dev.mini.recipes` main; for an event only the person can see nothing leaves until "Let Chat read my Only me events" is on, and the press says so. A recipe reads it with `schedule.event.get.v1`, which refuses such an event under the same setting |
+| Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
+
+## Notes and Board: "Send to…"
+
+"Send to…" in a note's or a task's More menu asks Mini which app takes it (`mini.intents.send({ intent: "share.text", choose: true })`). `back`
+is `{ view, params }`, the view params that open the thing again in the sending app, ids only; which app that is comes from the host's `from`.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/notes/src/sendTo.ts` `noteShare`, `sendNote` | the open note's More, "Send to…" (the selected text when there is some, and the row says so) | `title` (at most 160), `text` as it is written (at most 100,000 characters, cut at the end of a line and said), `back?: { view: "main", params: { noteId } }` (left out while the note has no id) | the app the person picks that takes `share.text` | where the note was captured from, its kind, tags kept beside it, pin, links by id (Kin), earlier versions, who edits it. Notes has no private or locked notes; a note in Trash has no More menu, one being deleted turns the row off, and one from a workspace that was left is refused in words | `apps/notes/test/sendTo.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line, "Task in To do", with the due date and project when it has them, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
+
+**Into Board** (`share.text` "Add as tasks", `share.url` "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens a form over the
+board, filled in, and makes nothing until the person presses the button that adds. Only `text`, `title`, `url`, `excerpt` and `back` are read, cut to
+the board's limits, and shown as text; a page has to be http or https, loses a name or password in its address, and goes by its site when it has no title.
+
+- **A list** (two or more checkboxes, or nothing but points under one line) opens as the tasks in it (`TasksFromList.tsx` with `sent`), one press from
+  added; "Make one task" keeps it whole. Points inside a longer text open as one task, with "Make N tasks" beside it. Labs' Tasks from a list governs only
+  its own entry in the board's More menu.
+- **One task:** a text of one line is the task itself; a due date is read only at the end of the text's first line.
+- **The way back:** "From Notes: Launch plan" opens the source again when the sender gave a `back`; words the person sent from the launcher name no app. On
+  a personal board it is kept beside each task on this device (`teamboard.from` in Board's `storage.kv`: app, title and `back`, the last 200, dropped with
+  the task and put back by its Undo), never on the task, so no action hands it out. On a team's board nothing of it is stored: a link to a private note must
+  not reach the team.
+- A finished hand-off is remembered by view and a digest of its words (`teamboard.arrived`), so a restored layout does not offer it again.
+
+**Into Notes** (`share.text` with a `back`, `apps/notes/src/capture/capture.ts` `parseCapture`): it is that app's own thing, so it is kept as the text it
+is and not as a quote, and "From Board" on the sheet opens it there. The saved note says "via Board"; `back` is never kept in it.
 
 ### Send a contacts file
 
@@ -567,6 +607,23 @@ without Schedule, or with one from before this, there is no control and no reque
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
 
+## Schedule, Notes and Focus: time for a to-do
+
+"Fit my tasks" (Labs, `labsFitTasks`) gives the dated to-dos of a person's notes a time too. The block is an Only me event whose
+`about` is `{ app: "dev.mini.notes", task, title, also? }`: `task` is the note's id and `title` the to-do's words without its date, since a
+to-do has no id of its own that lasts (its line moves). `also` names up to three more that share the block, each `{ task, title }`; it is
+read by `thingsOf` (`apps/schedule/src/about.ts`), which leaves out what is not one, so an event is never unreadable for it, and an
+older Schedule keeps it as it is. Everything the section above says of `about` holds: it never reaches a shared schedule, a calendar
+file or the Agent. The event's own notes name no to-do, because they would go along to a shared schedule.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | What is kept back, and when | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/useNoteTodos.ts` (`notes.todos.dated.v1`, `notes.todos.ticked.v1`) | the panel is open, or a block for a to-do is on the schedule and not four weeks past; then again when Schedule is shown or clicked, and every five minutes | `{ today, from, to }`, from six weeks ago to a year ahead; `{ since }` only when there is such a block | Notes, reads only | nothing is asked with the switch off; the answer stays in memory. Remembered lengths go by the note's id and a sum of the words, never the words | `apps/schedule/test/fit-notes.ui.test.tsx`, `note-tasks.test.ts` |
+| the same file `tick` (`notes.todo.set.v1`) | "Tick it off" and "Undo" by a to-do in its block's dialog | `{ id, line, text, done, expectedWorkspace }`, the line and the words as Notes gave them; Notes finds the line by its words and changes nothing when they are gone | Notes (writes one line; an earlier version is kept) | the block, its time and title | `fit-notes.ui.test.tsx` |
+| `apps/schedule/src/NoteTodos.tsx` | "Open note" | view params `{ noteId, todo? }`, `todo` left out for one that is ticked or not known any more | Notes | as above | `fit-notes.ui.test.tsx` |
+| `apps/schedule/src/blocksList.ts` (`schedule.blocks.list.v1`) | Focus asks for today's blocks | a block for to-dos has `todos: [{ noteId, text }]` | Focus alone, and the person | the Board and Check-ins are not told of such a block at all; every other app and every agent is refused, as before | `apps/schedule/test/blocks-list.test.ts` |
+| `apps/focus/src/BlockTodosView.tsx` (`notes.todos.dated.v1`, `notes.todo.set.v1`) | a block for several to-dos runs, or a block for any has ended ("Start what you planned", Labs) | the same as Schedule's | Notes | the block. Focus keeps the to-dos of the current block under `focus.noteTodos` on this device until the next one starts | `apps/focus/test/noteTodos.test.ts`, `planned.ui.test.tsx` |
+
 ## The person's day on Mini's own screens
 
 In a personal workspace every event is an Only me event, so `schedule.events.list.v1`, which any app and Chat may call, says only "A
@@ -673,15 +730,17 @@ that the task is gone. A task moved to another project's board leaves its links 
 ## Closing the day
 
 The Dashboard's "Wrap up the day" card (Labs, `labsWrapup`) can deal with what it lists, from its hour until midnight. It asks the host
-which actions are here at each read (`apps/dashboard/src/closeDayState.ts` `look`), so an app that is missing or older gives no control
-and no request. It reads when it opens, when the Dashboard is shown again and every five minutes while it is on screen.
+which actions are here at each read (`apps/dashboard/src/wrapUpState.ts` `plan`), so an app that is missing or older gives no control
+and no request. It reads when it opens, when the Dashboard is shown again and every five minutes while it is on screen. What it changes
+is only ever the person's press: the Dashboard has no action that starts it, so no agent and no other app can.
 
 | Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
 |---|---|---|---|---|---|
-| `apps/dashboard/src/closeDayState.ts` `move`, `moveAll` (`teamboard.task.update.v1`) | "Tomorrow" (or "Monday", when tomorrow is a day off) beside a task that is due or overdue; "Move all 4 to tomorrow" from three due tasks, at most 25 | exactly `{ id, due }`, one task at a time, `due` the next working day; the board is read before (`teamboard.tasks.list.v1`, `{ limit: 500 }`, with `assignee: "me"` on a team's board) and after | Board, which others on a team's board see: the card says so before the press | not sent when the task is done, gone, renamed or has another date than the card showed. A request that waits, a no and a rule are said in words, and "Move all" stops there and says how many went | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
-| the same file `undo`, `undoAll` | "Undo" beside what was moved | exactly `{ id, due }`, `due` the date the task had | Board | only while the date is still the one the card set and the task is open; the way back is kept in memory and goes with the card | as above |
-| the same file `look`, `schedule.about.today.v1` (`apps/schedule/src/about.ts` `plannedToday`) | each read of the card | asked with `{}`; the answer is `{ tasks: [{ task, start, end }], incomplete? }`: Board tasks with a time set aside today that is over, at most 50 | the Dashboard | titles, notes, event ids, times of other days and of other apps' tasks; a task with a time still on or to come is left out. Answered to the Dashboard (as the host names it) and to the person, refused to every other app and to an agent. The Dashboard shows only those Board says are open | `apps/schedule/test/about.test.ts`, `open-time.test.ts` |
-| `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again" | view params `{ planFor: { app, task, title, minutes, start }, at }`, the same hour on the next working day | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
+| `apps/dashboard/src/core/settleRun.ts` `runSettle` (`teamboard.task.update.v1`) | the card's one button ("Move 3 to tomorrow", "Move 2 to Monday, mark 1 done"), after each task's own choice | exactly `{ id, due }`, or `{ id, column }` for one marked done, one task at a time; the board is read before (`teamboard.tasks.list.v1`, `{ limit: 500 }`, with `assignee: "me"` on a team's board) and again after a minute's wait | Board, which others on a team's board see: the card says so before the press | not sent when the task is done, gone, renamed or has another date than the card showed. A request that waits, a no and a rule are said in words and end it there | `apps/dashboard/test/settle.test.ts`, `wrapup.ui.test.tsx` |
+| the same file, `teamboard.today.pick.v1` | the same button, for a task that was picked or had a time today and has no date that is over | `{ day, add? }`, task ids only | Board's "Plan today" for that day, kept on this device | everything else of the task. Answered to the person and to the Dashboard when no task runs it (`mayPick` in `apps/teamboard/src/todayPicks.ts`), refused to every other app and to an agent | `apps/teamboard/test/today-worker.test.ts`, `todaypicks.test.ts` |
+| the same file `runUndo` | "Undo" | `{ id, due }` with the date it had, `{ id, column }`, and `{ day, remove }` | Board | only where Board's own stamp says nobody changed the task since, and only picks this card added. What was moved is kept on this device for a week (`wrapup.carried.v1`, one record for each board): ids, titles, dates | as above |
+| `apps/dashboard/src/wrapUpState.ts` `plan`, `schedule.about.today.v1` (`apps/schedule/src/about.ts` `plannedToday`) | each read of the card | asked with `{}`; the answer is `{ tasks: [{ task, start, end }], incomplete? }`: Board tasks with a time set aside today that is over, at most 50 | the Dashboard | titles, notes, event ids, times of other days and of other apps' tasks; a task with a time still on or to come is left out. Answered to the Dashboard (as the host names it) and to the person, refused to every other app and to an agent. The Dashboard shows only those Board says are open | `apps/schedule/test/about.test.ts`, `open-time.test.ts` |
+| `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again", in the choices of a task and once it was moved | view params `{ planFor: { app, task, title, minutes, start }, at }`, the same hour on the day the task goes to | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
 | the same file `writeCheckin`, read by `apps/checkin/src/fromDay.ts` `dayAsked` | "Write a check-in" | view params exactly `{ fromDay: "YYYY-MM-DD", at }` | Check-ins, which gathers the day itself and opens its list with what was finished today picked; a draft that is there stays, and nothing is posted | every word of the day. Any date but today's, or an `at` more than two minutes away, is ignored; the same ask twice gathers once. A time set aside for a Board task is not offered as a meeting, and a bot's tasks are left out | `apps/checkin/test/from-day.test.ts`, `from-day.ui.test.tsx` |
 
 ## Voice: read aloud, and what you said goes on
