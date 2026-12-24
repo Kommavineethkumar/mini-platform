@@ -168,7 +168,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await until("Ben's change on Asha's page", () => asha.field(1)?.value === "40 + 3");
     await ben.press("Run", ".sf-snip button");
     await ben.says("Done in");
-    await until("its value", () => ben.root.querySelector(".sf-value code")?.textContent === "43");
+    await until("its value", () => ben.root.querySelector(".mo-peek code")?.textContent === "43");
     expect(asha.root.querySelector(".sf-result")).toBeNull();
     await asha.type(1, "1 + 1");
     await ben.says("Changed since you ran it.");
@@ -190,7 +190,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     expect(["Add snippet", "New shared page", "Undo"].map((n) => vic.find(n))).toEqual([undefined, undefined, undefined]);
     expect(vic.snippets().map((s) => s.querySelector('[aria-label="More"]'))).toEqual([null, null, null]);
     expect(vic.field(1)?.readOnly).toBe(true);
-    await vic.press("Run", ".sf-snip button"); await until("its value", () => vic.root.querySelector(".sf-value code")?.textContent === "2");
+    await vic.press("Run", ".sf-snip button"); await until("its value", () => vic.root.querySelector(".mo-peek code")?.textContent === "2");
 
     // Removed for everyone; Ben had it open and keeps a copy of his own.
     await asha.press("More", "article .sf-toolbar button"); await asha.item("Remove for everyone…"); await asha.inDialog("Remove for everyone");

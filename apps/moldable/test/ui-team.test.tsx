@@ -175,12 +175,22 @@ describe("a notebook in a team", () => {
     const { ui, ran, id, parts } = await plan();
     await click(ui.byText(".sf-snip button", "Run"));
     await settle();
-    expect(said(".sf-value")).toContain("42");
+    expect(said(".mo-peek")).toContain("42");
     expect(said(".sf-result")).not.toContain("Changed since");
     kim.write(id, parts[1], 'readFile("y"); 1');
     await saved();
     expect(said(".sf-result")).toContain("Changed since you ran it.");
     expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a result as a table without the person's own views meeting it", async () => {
+    const { ui, services, parts } = await plan([newSnippet("script", '[{ city: "Oslo" }, { city: "Rome" }]')]);
+    await services.session.saveTool({ id: "t_mine", title: "Mine", enabled: true, source: 'defineView({ title: "Mine", priority: 99, build: () => list(["my own view"]) })' });
+    expect(ui.q(".mo-peek")).toBeNull();
+    await click(must(ui.byText(`[data-part="${parts[0]}"] button`, "Run")));
+    await settle();
+    expect(ui.qa(".mo-peek tbody tr").map((r) => r.textContent)).toEqual(["Oslo", "Rome"]);
+    expect(said(".mo-peek")).not.toContain("my own view");
   });
 
   it("shows who is here and where they write", async () => {
@@ -417,7 +427,7 @@ describe("a notebook in a team", () => {
     expect((ui.q(".sf-snip textarea") as HTMLTextAreaElement).readOnly).toBe(true);
     await click(ui.byText(".sf-snip button", "Run"));
     await settle();
-    expect(said(".sf-value")).toContain("42");
+    expect(said(".mo-peek")).toContain("42");
     await click(ui.byText(".sf-prose button", "Notes"));
     expect(said("main")).toContain("There is no shared page called 'Notes'.");
     await more();

@@ -2,6 +2,8 @@ import { Button, ErrorNote, MenuItem, MenuSep, peerHue, peerShape } from "@mini/
 import type { CollabPeer } from "@mini/types";
 import type { Snippet } from "../core/notebook";
 import type { ExampleRow } from "../core/examples";
+import type { Session } from "../core/session";
+import type { Inspect } from "./BasicViews";
 import { Editor } from "./Editor";
 import { MenuButton } from "./MenuButton";
 import { SnippetResult } from "./SnippetResult";
@@ -21,7 +23,8 @@ interface Props {
   /** What the person may do to it. Left out where the page may only be read. */
   edits?: { write(source: string, from: string): void; move(by: -1 | 1): void; duplicate(): void; remove(): void };
   onRun(): void;
-  onInspect(value: unknown): void;
+  session: Session;
+  onInspect: Inspect;
   onOpenTitle(title: string): void;
   /** On a page a team shares. */
   shared?: {
@@ -71,7 +74,7 @@ export function SnippetView(p: Props) {
         : <TextSnippet source={s.source} onChange={change} readOnly={!edits} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
       {shared?.note && <p role="status" class="sf-muted">{shared.note}</p>}
-      {p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} onInspect={p.onInspect} />}
+      {p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} session={p.session} onInspect={p.onInspect} />}
       {s.kind === "example" && p.examples.length > 0 && (
         <ul class="sf-ex-list" aria-label="Examples in this snippet">
           {p.examples.map((e) => (

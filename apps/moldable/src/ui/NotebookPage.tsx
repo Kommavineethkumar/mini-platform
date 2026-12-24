@@ -164,7 +164,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       <div ref={list} class="sf-snips">
         {page.snippets.map((s, i) => (
           <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
-            onRun={() => void run(s)} onInspect={(v) => inspect(v)} onOpenTitle={onOpenTitle}
+            onRun={() => void run(s)} session={session} onInspect={inspect} onOpenTitle={onOpenTitle}
             edits={edits ? { write: (source, from) => edits.write(s.id, source, from), move: (by) => edits.move(s.id, by), duplicate: () => duplicate(i), remove: () => remove(i) } : undefined}
             shared={book && {
               start: landing.current?.id === s.id && !!landing.current.write, writer: book.writer(page.id, s.id), note: book.notes.get(s.id), problem: book.problem(page.id, s.id),
