@@ -312,8 +312,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .narrow .file-column { flex: 1; border-right: 0; }
 .narrow .preview-column { flex: 1; }
 .copy-buffer { position: fixed; opacity: 0; pointer-events: none; }
-.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
-.files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }
 /* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a

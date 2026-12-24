@@ -192,25 +192,8 @@ body {
 }
 
 /* Primary & secondary controls */
-.cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 var(--sp-5);
-  border: 0;
-  border-radius: var(--c-btn-r, var(--r-md));
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-medium);
-  color: var(--on-ink);
-  background: var(--ink-fill);
-  transition: opacity 120ms ease;
-}
-.cta:hover { opacity: 0.9; }
-.cta:active { transform: translateY(0.5px); }
+/* The kit's primary button (.btn.primary), a step taller here: it is the one thing to press. */
+.btn.cta { height: 34px; padding: 0 var(--sp-5); gap: 7px; }
 
 .sec-btn {
   display: inline-flex;
