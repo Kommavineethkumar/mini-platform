@@ -839,6 +839,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
 /* "Catch up on meetings" (CatchUpDialog.tsx): each meeting is a small heading with its lines under it. */
 .catch-up { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.catch-up > .mini-empty-panel { align-self: stretch; }
 .cu-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
 .cu-meeting { padding: var(--sp-3) 0; }
 .cu-meeting + .cu-meeting { border-top: 1px solid var(--hair-0); }
@@ -1116,9 +1117,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dates from your apps (Labs: labsAppDates) */
 .ad-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: var(--sp-2) 0; }
+.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) 0; }
 .ad-row + .ad-row { border-top: 1px solid var(--hair); }
-.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); }
+.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }
 .ad-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

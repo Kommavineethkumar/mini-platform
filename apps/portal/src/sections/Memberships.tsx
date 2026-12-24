@@ -4,7 +4,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource, useWidth } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { AddPeople } from "./AddPeople";
@@ -25,6 +25,8 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
   const [addRole, setAddRole] = useState<string>("member");
   const [several, setSeveral] = useState(false);
   const [busy, wrap] = useBusy();
+  const [box, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 420;
   const selection = useRef({ user: addUser, role: addRole });
   const adding = useRef(false);
   const changingRole = useRef(false);
@@ -72,16 +74,24 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
             }
           } finally { adding.current = false; }
         };
+        const roleOf = (m: ScopeMember) => editable
+          ? <Select label="" ariaLabel={`${m.name}'s role`} width={150} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
+          : <span style={{ textTransform: "capitalize" }}>{m.role}</span>;
+        const removeButton = (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} />;
         return (
           <Rows as="div" rows="tbody > tr, :scope > .portal-addseat" keys={[...members.map((m) => m.userId), "add"]} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {members.length > 0 && (
-              <Table compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={[
+              <div ref={box} class="pt-lead-col"><Table compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={narrow ? [
+                { key: "who", title: "Person", render: (m) => (
+                  <div class="pt-stack">
+                    <Person m={m} lead={m.userId === leadUserId} />
+                    <div class="pt-stack-row">{roleOf(m)}{editable && <span class="pt-headacts">{removeButton(m)}</span>}</div>
+                  </div>) },
+              ] : [
                 { key: "who", title: "Person", render: (m) => <Person m={m} lead={m.userId === leadUserId} /> },
-                { key: "role", title: "Role", width: 150, render: (m) => editable
-                  ? <Select label="" ariaLabel={`${m.name}'s role`} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
-                  : <span style={{ textTransform: "capitalize" }}>{m.role}</span> },
-                ...(editable ? [{ key: "rm", title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
-              ]} />
+                { key: "role", title: "Role", width: 150, render: roleOf },
+                ...(editable ? [{ key: "rm", title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: removeButton }] : []),
+              ]} /></div>
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No members yet.</div>}
             {editable && !available.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Everyone is already here.</div>}
@@ -104,11 +114,11 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
 /** Name and email, with the lead marked on the name line: it is shorter than the email, so the role column keeps its width. */
 function Person({ m, lead }: { m: ScopeMember; lead: boolean }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
+    <span class="pt-who">
       <Avatar name={m.name} size={24} />
-      <span style={{ lineHeight: "var(--lh-tight)", minWidth: 0 }}>
-        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>{m.name}{lead && <Pill kind="progress">Lead</Pill>}</span>
-        <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{m.email}</span>
+      <span class="pt-who-words">
+        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><span class="pt-who-name" title={m.name}>{m.name}</span>{lead && <Pill kind="progress">Lead</Pill>}</span>
+        <span class="muted pt-who-sub" title={m.email}>{m.email}</span>
       </span>
     </span>
   );
