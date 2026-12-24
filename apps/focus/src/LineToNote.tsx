@@ -58,7 +58,7 @@ export function LineToNote({ noteId, workspace }: { noteId: string; workspace: s
   const adding = step.is === "adding";
   return <form class="note-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
     <div class="note-line-row">
-      <input ref={field} aria-label="A line for the note" placeholder="What came of it?" maxLength={LINE_MAX} autocomplete="off" enterkeyhint="done" value={text} readOnly={adding}
+      <input ref={field} class="inp" aria-label="A line for the note" placeholder="What came of it?" maxLength={LINE_MAX} autocomplete="off" enterkeyhint="done" value={text} readOnly={adding}
         onInput={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !adding) { e.preventDefault(); e.stopPropagation(); show({ is: "offer" }); } }} />
       <button type="submit" class="sec-btn" disabled={adding || !text.trim()}>{adding ? "Adding…" : "Add"}</button>

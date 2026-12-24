@@ -81,7 +81,7 @@ export function SeveralEvents(p: SeveralEventsProps) {
                 <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
                 <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />
               </div>
-              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.start ? "" : "Whole day. "}<q>{r.line}</q></>}</p>
+              <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{r.there ? "On your schedule already. " : ""}{r.start ? "" : "Whole day. "}{r.under && <><q>{r.under}</q>, </>}<q>{r.line}</q></>}</p>
             </div>
           </li>;
         })}</ul>

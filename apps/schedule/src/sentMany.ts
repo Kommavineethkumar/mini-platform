@@ -16,6 +16,8 @@ export interface ManyRow {
   key: number;
   /** The line it was read from, as it is shown. */
   line: string;
+  /** The line over it that says the day, when its own does not. */
+  under: string;
   title: string;
   /** `YYYY-MM-DD`. */
   date: string;
@@ -48,7 +50,7 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
   const read = lines.map((line) => ({ line, typed: DAY_WORDS.test(line) || CLOCK_WORDS.test(line) ? readLine(line.replace(AFTER_TIME, "$1 "), { now: o.now, weekStart: o.weekStart, names: [] }) : null }));
   const today = startOfDay(o.now), taken = new Set(o.stored.map((x) => `${x.value.title.trim().toLowerCase()}@${x.value.start}`));
   const rows: ManyRow[] = [];
-  let under: { day: number; name: string } | null = null, past = 0, rest = 0, used = 0;
+  let under: { day: number; name: string; line: string } | null = null, past = 0, rest = 0, used = 0;
   for (const [i, { line, typed }] of read.entries()) {
     if (!typed || typed.repeat !== "none") continue;
     const named = typed.dayNamed && typed.day !== null && DAY_WORDS.test(line);
@@ -58,7 +60,7 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
     if (named && !timed && typed.day !== null) {
       // "Mon 28 Dec", or "Day 1: Mon 28 Dec, Lisbon" with times under it: the day of the lines that follow.
       const heads = !names(name) || COUNTS.test(name) || !!next && !next.dayNamed && next.start !== null && CLOCK_WORDS.test(read[i + 1]?.line ?? "");
-      under = heads ? { day: typed.day, name: COUNTS.test(name) ? "" : name } : null;
+      under = heads ? { day: typed.day, name: COUNTS.test(name) ? "" : name, line } : null;
       if (heads) { used++; continue; }
     }
     const day = named ? typed.day : under?.day ?? null;
@@ -71,7 +73,7 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
     if (timed ? start <= o.now : day < today) { past++; continue; }
     if (rows.length >= MANY_MAX) { rest++; continue; }
     const there = taken.has(`${title.toLowerCase()}@${start}`);
-    rows.push({ key: rows.length + 1, line, title: cutTo(title, LIMITS.title), date: dateInput(day), start: timed ? timeInput(start) : "", length: typed.length, include: !there, there });
+    rows.push({ key: rows.length + 1, line, under: named ? "" : under?.line ?? "", title: cutTo(title, LIMITS.title), date: dateInput(day), start: timed ? timeInput(start) : "", length: typed.length, include: !there, there });
   }
   return { rows, past, rest, list: rows.length + rest >= 3 && used * 2 >= lines.length };
 }
@@ -103,7 +105,7 @@ const words = (n: number, one: string, many: string): string => `${n} ${n === 1 
 /** Under the title of the list: where the lines come from, and what was left out. */
 export function manySaid(m: Many): string {
   return [
-    `Each line that names a day, read from what was sent. Change or leave out any of them.`,
+    m.rows.every((r) => r.there) && m.rest === 0 ? "All of these are on your schedule already." : "Each line that names a day, read from what was sent. Change or leave out any of them.",
     m.past > 0 ? `${words(m.past, "line is", "lines are")} over and left out.` : "",
     m.rest > 0 ? `${words(m.rest, "more line does", "more lines do")} not fit here.` : "",
   ].filter(Boolean).join(" ");

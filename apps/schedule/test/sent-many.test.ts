@@ -15,6 +15,7 @@ describe("an itinerary", () => {
       ["Walk through Alfama", "2026-12-29", "09:30", 90], ["Dinner with Ana", "2026-12-29", "20:00", null],
     ]);
     expect(find(text).list).toBe(true);
+    expect(find(text).rows[0]).toMatchObject({ under: "Mon 28 Dec", line: "10:40 Flight TP 1337" });
   });
   it("a named day heads the times under it, and is a whole day with none", () => {
     expect(rows("Day 1: Mon 28 Dec\n10:00 Museum\nDay 2: Tue 29 Dec\n11:00 Market")).toEqual([["Museum", "2026-12-28", "10:00", null], ["Market", "2026-12-29", "11:00", null]]);
