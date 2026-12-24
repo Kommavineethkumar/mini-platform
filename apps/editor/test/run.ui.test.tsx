@@ -233,7 +233,7 @@ it("results that Changes covers are not reached with Tab; their line in the stat
   await key("C", { code: "KeyC", altKey: true, shiftKey: true });
   await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
   expect([$(".run-panel"), $(".status .ed-run")?.getAttribute("aria-expanded")]).toEqual([null, "false"]);
-  await act(async () => { $<HTMLElement>(".status .ed-run")?.click(); });
+  await act(async () => { $(".status .ed-run")?.click(); });
   await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
   expect($(".ed-commit")).toBeNull();
 });

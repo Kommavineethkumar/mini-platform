@@ -128,6 +128,8 @@ it("with the keyboard: the list opens on its first row, the arrows walk it, Esc 
   expect(await key("Home")).toBe("test_adds_up");
   await key("Escape");
   expect([rows(), document.activeElement]).toEqual([[], btn("3 tests failed")]);
+  await key("Escape");
+  expect([!!bar(), document.activeElement?.className]).toEqual([true, "xterm-helper-textarea"]); // back at the prompt, and the line stays
   expect(typed()).toBe("");
 });
 

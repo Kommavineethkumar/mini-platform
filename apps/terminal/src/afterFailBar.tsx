@@ -176,9 +176,9 @@ export class AfterFail {
   private listProps(s: Shown): TestListProps | null {
     const t = s.tests;
     if (!this.listed || !t?.run || !t.again) return null;
-    const again = t.again, off = () => { this.listed = false; this.draw(); this.box?.querySelector<HTMLElement>(".after-count")?.focus(); };
+    const again = t.again;
     return {
-      run: t.run, cwd: s.entry.cwd, at: this.went, again, cover: this.d.covering() ? maskedText : null, onClose: off,
+      run: t.run, cwd: s.entry.cwd, at: this.went, again, cover: this.d.covering() ? maskedText : null, onClose: () => this.fold(),
       onOpen: (i, link) => { this.went = i; this.d.went(); this.d.open(link, s.entry.cwd); this.draw(); },
       onAgain: () => { if ("command" in again) { this.d.went(); this.d.only(again.command, s.entry.cwd); } },
     };
@@ -193,6 +193,12 @@ export class AfterFail {
       // A press keeps the selection and the keyboard where they are, and is not the start of a selection in the terminal.
       box.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
       box.addEventListener("click", (e) => e.stopPropagation());
+      // Esc closes the open list first, then goes back to the terminal; the line stays.
+      box.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.preventDefault(); e.stopPropagation();
+        if (this.listed) this.fold(); else this.term.focus();
+      });
       // Before the terminal, whose own field keeps Tab for the shell: this way the line is reached from the tabs.
       this.host.prepend(box);
       this.box = box;
@@ -205,6 +211,9 @@ export class AfterFail {
       tests={words ? { words, open: this.listed, toggle: (keys) => { this.listed = !this.listed; this.draw(); if (keys && this.listed && this.box) this.tests?.openRows(this.box)[0]?.focus(); } } : null} /></>, this.box);
     this.fit();
   }
+
+  /** The list goes, and the keyboard is on what opened it. */
+  private fold(): void { this.listed = false; this.draw(); this.box?.querySelector<HTMLElement>(".after-count")?.focus(); }
 
   private open(): void {
     const s = this.shown, next = s?.found && this.rules?.nextProblem(s.found, this.at);

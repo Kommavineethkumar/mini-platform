@@ -7,6 +7,7 @@ import { swapOnce } from "../core/seam-box";
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
+import { listStep } from "@mini/kit/src/keys";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -100,10 +101,12 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
         }
         onClose();
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const at = document.activeElement;
+      const steps = e.key === "ArrowDown" || e.key === "ArrowUp" || ((e.key === "Home" || e.key === "End") && !(at instanceof HTMLInputElement));
+      if (steps) {
         const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        const to = listStep(e.key, items.indexOf(at as HTMLButtonElement), items.length, true);
+        if (to !== null) items[to]?.focus();
         e.preventDefault();
       }
     };
@@ -1346,6 +1349,8 @@ function DraftWait() {
   return slow ? <div class="ag-slash-unknown ag-draft-wait" role="status">Checking the saved draft…</div> : null;
 }
 
+/** The box that is just being replaced had the keyboard. */
+let keyboardHere = false;
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
@@ -1907,6 +1912,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     window.addEventListener("focus", claim);
     return () => window.removeEventListener("focus", claim);
   }, [compact]);
+  // A new chat gets its id with the first message, and the box is drawn anew: the keyboard goes on in it.
+  useLayoutEffect(() => {
+    if (keyboardHere) { keyboardHere = false; ta.current?.focus({ preventScroll: true }); }
+    return () => { if (ta.current && document.activeElement === ta.current) { keyboardHere = true; queueMicrotask(() => { keyboardHere = false; }); } };
+  }, []);
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
