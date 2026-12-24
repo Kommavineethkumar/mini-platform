@@ -121,9 +121,10 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
                           <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}`} onClick={() => onOpen(o)}>
-                            <Icon name={KIND_ICON[v.kind]} size={11} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span>
+                            {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
+                            {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={11} />}<span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
-                            {o.repeating && <><Icon name="sync" size={10} /><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
+                            {o.repeating && <><span class="again" aria-hidden="true"><Icon name="sync" size={10} /></span><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
                             {cant && <span class="sr-only">, {CANT.toLowerCase()}</span>}
                             {asks && who && <><Icon name="mail" size={10} /><span class="sr-only">, {askSaid(who)}</span></>}
                           </button>

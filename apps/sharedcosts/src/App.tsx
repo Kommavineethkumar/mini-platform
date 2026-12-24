@@ -8,6 +8,7 @@ import { guessCurrency } from "./currencies";
 import { EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import { GroupPage, type Ask } from "./GroupPage";
 import { GroupsPage } from "./GroupsPage";
+import { useShown } from "./motion";
 import { ExplainDialog, SummaryDialog } from "./InfoDialogs";
 import { PaymentForm } from "./PaymentForm";
 import { costs, type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, saveFile, type Undo } from "./shared";
@@ -47,6 +48,10 @@ export function App() {
     const to = focus.current.flatMap((q) => root.current?.querySelector<HTMLElement>(q) ?? [])[0];
     if (to) { focus.current = []; to.focus({ preventScroll: to.tagName === "H1" }); }
   });
+
+  // The groups, one of them, and the first cost of a group are each another page.
+  const column = useRef<HTMLDivElement>(null);
+  useShown(column, !lists || (openId && !group) ? "" : group ? `${group.id} ${group.entries.length > 0}` : used.length ? "groups" : "none");
 
   const tell: Desk["tell"] = (text, undo) => setTold({ id: ++messages.current, text, undo });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
@@ -104,7 +109,7 @@ export function App() {
 
   return (
     <main ref={root} class="page mini-root" data-page-scroll>
-      <div class="column" data-wide={group?.entries.length ? "" : undefined} aria-busy={!lists && !error}>
+      <div ref={column} class="column" data-wide={group?.entries.length ? "" : undefined} aria-busy={!lists && !error}>
         {!openId && <h1 class="sr-only">{TITLE}</h1>}
         {!lists || (openId && !group) ? (error ? <EmptyPanel kind="error" title="Your groups could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>) : (
           <>
