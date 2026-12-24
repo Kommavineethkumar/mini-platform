@@ -26,6 +26,7 @@ export function useKeepPlace(root: RefObject<HTMLElement>): void {
       if (!(t instanceof Element) || !box?.contains(t)) return;
       // The bar of picked tasks and its menus look after the keyboard themselves.
       if (t.closest(".sel-bar")) { last.current = null; return; }
+      const lost = last.current;
       last.current = {
         el: t, column: t.closest(".col"),
         zone: t.closest(".quick") ? "add" : t.closest(".tb-filters, .tb-clear") ? "filters" : t.closest(".tb-nomatch") ? "no-match" : null,
@@ -33,6 +34,14 @@ export function useKeepPlace(root: RefObject<HTMLElement>): void {
       const id = t.closest<HTMLElement>("[data-task], .task-wrap")?.querySelector<HTMLElement>("[data-task]")?.dataset.task
         ?? (t as HTMLElement).dataset.task ?? t.closest<HTMLElement>("[data-undo]")?.dataset.undo;
       if (!id) return;
+      // A sheet that closes after its card moved to another column finds the card it was opened from gone, and gives the keyboard
+      // to the one that followed it. The card itself is still on the board: the keyboard goes there.
+      const was = card.current, from = lost?.el;
+      if (was && from && !from.isConnected && from.matches("[data-task]") && was.id !== id && was.near.includes(id)) {
+        const same = cards(box).find((n) => n.dataset.task === was.id && usable(n));
+        // Once the sheet has finished handing over, which may try more than one control.
+        if (same) { last.current = lost; queueMicrotask(() => same.focus()); return; }
+      }
       // The cards after this one, then the ones before it, nearest first: where to go when it is gone.
       const ids = cards(t.closest(".col") ?? box).map((n) => n.dataset.task ?? ""), i = ids.indexOf(id);
       card.current = { id, near: [...ids.slice(i + 1), ...ids.slice(0, Math.max(0, i)).reverse()] };
