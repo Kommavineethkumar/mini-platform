@@ -110,9 +110,11 @@ it("Map's workspace button says what is in the workspace, and the panel has the 
   vi.spyOn(api, "layout").mockImplementation(async (id) => ({ panes: id === "w" ? [{ appId: "dev.t.notes", viewId: "main" }, { appId: "dev.t.notes", viewId: "tags" }] : [] }) as never);
   show(h(MapPage, props()));
   await flush();
-  expect([...root.querySelectorAll('[role="button"]')].map((b) => b.getAttribute("aria-label"))).toEqual(["Show Personal, open now. 2 views: Notes; Notes, Tags", "Open Side work. Empty workspace"]);
+  expect([...root.querySelectorAll(".map-frame")].map((b) => b.getAttribute("aria-label"))).toEqual(["Show Personal, open now. 2 views: Notes; Notes, Tags", "Open Side work. Empty workspace"]);
   expect(headings()).toContain("h2 Personal");
-  expect(headings()).toContain("h3 Layout");
+  expect(headings()).toContain("h3 Views");
+  expect([...root.querySelectorAll(".map-views .name")].map((n) => n.textContent)).toEqual(["Notes", "Notes · Tags"]);
+  expect(root.querySelector(".map-new")?.textContent).toBe("New workspace");
 });
 
 it("Widget gallery gives each card a heading, says a preview is a sample, and says how many match", async () => {

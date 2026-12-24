@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.6.0",
+  "version": "1.7.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -91,7 +91,7 @@
         "properties": {
           "board": {
             "type": "object",
-            "description": "{workspace, project, columns:[{id,name}]}"
+            "description": "{workspace, project, columns:[{id,name}], doneColumn?, readOnly?}; doneColumn only on a board with a review, readOnly when you may not change it"
           },
           "tasks": {
             "type": "array",
@@ -992,7 +992,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, and add an event to your Schedule from a message when you ask"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, and find open times on your Schedule and add the one you pick for a task"
     },
     {
       "id": "portal.api",
@@ -1010,7 +1010,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on"
+      "reason": "Hand a task card to the Agent to work on, and open Schedule at the time planned for a task"
     },
     {
       "id": "collab.messages",

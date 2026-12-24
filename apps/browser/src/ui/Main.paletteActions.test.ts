@@ -16,6 +16,7 @@ import { boot, bookmarks, dispatch, settings, tabs } from "../state";
 import { toasts } from "../live";
 import { visible } from "../pages";
 import { siteMutes } from "../siteMute";
+import { readLater } from "../readLater";
 import { AGENT_ACTION_NAMES } from "../agent";
 import { PALETTE_ACTION_IDS } from "../paletteActions";
 import { closedTabsOn } from "../closedTabsLab";
@@ -28,8 +29,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1",
-  readLater: "browser.page.readLater.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -136,12 +136,13 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.sideEffect).toBe("local");
     expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
     expect(entry(IDS.agentsRead)?.sideEffect).toBe("local");
+    expect(entry(IDS.readLater)?.title).toBe("Read page later");
     expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.21.0");
+    expect((manifest as { version: string }).version).toBe("1.24.0");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });
@@ -248,31 +249,25 @@ describe("Let agents only read this page", () => {
   });
 });
 
-describe("Read this page later", () => {
-  const kept = async () => await mini.kv.get<{ folders: { id: string; name: string }[]; items: { url: string; title: string; folder: string | null }[] }>("browser.bookmarks");
-  it("puts the page in the Read later folder once, and says so", async () => {
-    await mini.kv.set("browser.bookmarks", { folders: [], items: [] });
+describe("Read page later", () => {
+  it("saves the page in front and leaves its tab open", async () => {
     await fresh(() => open("news"));
     expect(await run(IDS.readLater, ctxOf(user))).toEqual({ ok: true });
-    expect(toastText()).toContain("Saved to read later.");
-    await run(IDS.readLater, ctxOf(user));
-    expect(toastText()).toContain("already waiting");
-    const b = await kept();
-    expect(b?.folders.map((f) => f.name)).toEqual(["Read later"]);
-    expect(b?.items.map((x) => [x.url, x.folder === b.folders[0]?.id])).toEqual([[tabs.peek().tabs[0]?.url, true]]);
+    expect(toastText()).toContain("Saved to Read later.");
+    expect(readLater.peek().items.map((x) => x.url)).toEqual(["https://news.example/"]);
+    expect(openIds()).toEqual(["news"]);
   });
-  it("leaves a page bookmarked elsewhere alone, and refuses a private tab and the start page", async () => {
-    await fresh(() => open("news"));
-    const url = tabs.peek().tabs[0]?.url;
-    const before = { folders: [{ id: "w", name: "Work" }], items: [{ id: "1", url, title: "N", folder: "w", addedAt: 1 }] };
-    await mini.kv.set("browser.bookmarks", before);
-    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ code: "conflict", message: "This page is already in your bookmarks." });
+
+  it("refuses a private tab, a page that is not on the web, and everyone but the person", async () => {
     await fresh(() => open("hush", { private: true, title: "Secret plans" }));
     await front("hush");
-    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ code: "conflict" });
+    const before = readLater.peek().items.length;
+    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ code: "conflict", message: "Pages in private tabs are not saved to Read later." });
     await fresh(() => open("start", { url: "mini://newtab" }));
-    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ message: "Open a web page first." });
-    expect(await kept()).toEqual(before);
+    expect(await refusal(IDS.readLater, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a web page first." });
+    await fresh(() => open("news"));
+    expect(await refusal(IDS.readLater, ctxOf({ kind: "agent" }))).toMatchObject({ code: "conflict", message: "Only you can run this from the command bar." });
+    expect(readLater.peek().items).toHaveLength(before);
   });
 });
 

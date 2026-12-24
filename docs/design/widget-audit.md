@@ -38,6 +38,10 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `voice` (2) | | | `recent` | s m (m) | sidebar, dashboard | private | list | Filled from kv `voice.recent`: the last 5 transcripts that went to a bot (200 characters each, time, which bot), kept only while the setting "Keep my last 5 transcripts" is on, deleted when it is turned off and after the transcripts retention period (CR `WG-VOICE1`, 2026-12-16). |
 | `voice` (3) | | | `messages` | s m l (m) | sidebar, menubar, dashboard | private | list | Filled from kv `voice.messages`: what bots left or answered and the person has not heard, what was not sent today, and what is on its way (2026-12-24). A tick marks one heard, with Undo; the box leaves a typed message for the main Agent, which the Voice session hands over as it does a spoken one. Only the person may use those two actions. |
 | `voice-island` | 0 | 0 | none | | | | | **Retired, none by design.** Replaced by Voice and Island (`RETIRED` in `tools/pack-apps.mjs`); it is not packed or listed. |
+| `habits` | new | 1 | `today` | s m l (s) | sidebar, dashboard, menubar | private | list | Filled from the habits due today, open ones first, with a tick for each. |
+| `chores` | new | 1 | `due` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the chores that are due or due soon, with Done on each row. |
+| `spending` | new | 1 | `month` | s m (m) | sidebar, dashboard | private | metric | Filled from this month's entries: the total, what is left of a limit and the top categories. |
+| `flashcards` | new | 1 | `due` | s m (s) | sidebar, dashboard, menubar | private | list | Filled from the decks with cards ready to review. |
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16, and **34** with the Browser's `read-later` and Voice's `messages` of 2026-12-24. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
@@ -59,6 +63,10 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `voice/recent` | `storage.kv`, `actions.invoke` | `voice.recent`, and bot names from `agent.bots.list.v1` | rows `private: true`; the glance is a count |
 | `voice/messages` | `storage.kv` | `voice.messages` | rows `private: true`; the glance is a count |
 | `voice/status` | `storage.kv` | `ctx.settings` and `voice.target` | public |
+| `habits/today` | `storage.kv` | kv `habit:*` and `ticks:<habit id>:<year>` | nothing marked, so all of it is redacted; the glance is a count |
+| `chores/due` | `storage.kv` | kv `chore:*` (at most 300) | nothing marked, so all of it is redacted; the glance is a count |
+| `spending/month` | `storage.kv` | kv `book` and `month:<this month>` | nothing marked, so all of it is redacted; the glance is a number of entries, never an amount |
+| `flashcards/due` | `storage.kv` | kv `deck:*` (counts only, no cards) | nothing marked, so all of it is redacted; the glance is a count |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.
 

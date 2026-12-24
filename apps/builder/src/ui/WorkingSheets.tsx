@@ -1,5 +1,6 @@
 import { Button, Dialog, Kbd, Sheet, formatShortcut } from "@mini/kit";
 import { changeLines, turnChanges } from "../core/app/changes";
+import { splitPointed } from "../core/point";
 import type { AppDraft } from "../core/types";
 
 // Two overlays of the working screen: the keyboard shortcuts (`?`, or More › Keyboard shortcuts) and what one change did
@@ -20,7 +21,7 @@ export const START_KEYS: readonly { what: string; keys: string }[] = [
 export const KEYS: readonly { what: string; keys: string }[] = [
   { what: "Send what you typed", keys: "Enter" },
   { what: "Start a new line", keys: "Shift+Enter" },
-  { what: "Bring back the last ask, in an empty box", keys: "↑" },
+  { what: "Bring back what you asked before, in an empty box", keys: "↑ ↓" },
   { what: "Stop the change being made", keys: "Esc" },
   { what: "Write a change", keys: "/" },
   { what: "Undo the last change", keys: "Mod+Z" },
@@ -54,6 +55,7 @@ export function ChangesSheet({ app, index, onClose, onGoTo, onAnother }: { app: 
   onAnother?: () => void }) {
   const turn = app.turns[index];
   if (!turn) return null;
+  const asked = splitPointed(turn.ask);
   const lines = changeLines(turnChanges(app, index));
   return (
     <Sheet title="What changed" scrim width={420} onClose={onClose}
@@ -64,7 +66,8 @@ export function ChangesSheet({ app, index, onClose, onGoTo, onAnother }: { app: 
           <Button onClick={onClose}>Close</Button>
         </>
       )}>
-      <p class="bd-changes-ask muted small">You asked: {turn.ask}</p>
+      {/* The names of what was pointed at, as in the chat; where it is in the page and its markup are for the model only. */}
+      <p class="bd-changes-ask muted small">You asked: {asked.said}{asked.pointed.length > 0 && ` (about ${asked.pointed.join(", ")})`}</p>
       {turn.say && <p class="bd-changes-say">{turn.say}</p>}
       <ul class="bd-changes" aria-label="Changes">
         {lines.map((l) => <li key={l}>{l}</li>)}

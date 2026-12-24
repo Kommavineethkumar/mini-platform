@@ -9,6 +9,8 @@ import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
+import { CHAT_WIDTH_KEY } from "./core/chatWidth";
+import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
@@ -126,7 +128,10 @@ async function boot() {
     request,
     fixtures: (appId) => templateById(appId)?.fixture,
   })));
+  // Read beside the draft, so the first frame already has the chat at the person's own width.
+  const keptWidth: Promise<unknown> = inside ? mini.kv.get(CHAT_WIDTH_KEY).catch(() => null) : Promise.resolve(null);
   const draft = await openInitialDraft(inside, store);
+  const chatWidth = await keptWidth;
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
@@ -166,6 +171,8 @@ async function boot() {
       // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
+      startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
+      chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
       // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
       // Trail (Labs): who is at a stop now, asked of Canvas and Creative over `work.here` while the trail is on screen.

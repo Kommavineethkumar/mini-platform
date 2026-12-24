@@ -153,7 +153,7 @@ function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
   return (
     <>
       {list.map((a) => (
-        <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key}>
+        <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key} data-acts={a.actions.length > 1 ? "many" : undefined}>
           <button type="button" class="mb-act-main" aria-label={`${a.appName}: ${a.title}`} onClick={() => open({ appId: a.appId })}>
             <span class="mb-act-ico" style={a.tint ? { color: `var(--${a.tint})` } : undefined}><Icon name={a.icon ?? "zap"} size={15} /></span>
             <span class="mb-act-text">

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.21.0",
+  "version": "1.24.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2531,18 +2531,18 @@
     {
       "id": "browser.readLater.add.v1",
       "title": "Save a page to read later",
-      "description": "Puts a web address in the Read later folder of the bookmarks. With no title, the one it had when it was last visited is used. A page already bookmarked in another place is left there and refused.",
-      "input": { "type": "object", "properties": { "url": { "type": "string" }, "title": { "type": "string" } }, "required": ["url"] },
-      "output": { "type": "object", "properties": { "id": { "type": "string" }, "added": { "type": "boolean", "description": "False when it was already waiting there." } } },
+      "description": "Puts a web address on the person's Read later list, with the title it had when it was last visited. A page already on it moves to the top and waits again. Only the person can run this.",
+      "input": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
+      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "browser.readLater.done.v1",
       "title": "Mark a page as read",
-      "description": "Takes one page out of the Read later folder, by the bookmark's id. A page moved to another folder since stays bookmarked.",
-      "input": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
-      "output": { "type": "object", "properties": { "done": { "type": "boolean" } } },
+      "description": "Marks one page on the person's Read later list as read, or as waiting again with read false. It stays on the Read later page. Only the person can run this.",
+      "input": { "type": "object", "properties": { "id": { "type": "string" }, "read": { "type": "boolean", "description": "False to put it back among the waiting ones" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -2752,6 +2752,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.readLater.v1",
+      "title": "Read page later",
+      "description": "Saves the page in the front tab to the person's Read later list. It reads nothing back. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this page to Read later" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.backToPin.v1",
       "title": "Back to the pinned page",
       "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
@@ -2788,16 +2808,6 @@
         }
       },
       "preview": { "kind": "text", "template": "Opens a new tab in this group" },
-      "sideEffect": "local",
-      "handler": "ui"
-    },
-    {
-      "id": "browser.page.readLater.v1",
-      "title": "Read this page later",
-      "description": "Puts the page in the front tab in the Read later folder of your bookmarks, where the Read later widget lists it. A page you bookmarked in another folder stays there. Private tabs are refused. Only a person can run this, from the command bar.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } },
-      "preview": { "kind": "text", "template": "Puts this page in Read later, in your bookmarks" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -2926,7 +2936,7 @@
     {
       "id": "browser.widget.readLater.v1",
       "title": "Read later widget",
-      "description": "The pages waiting in the Read later folder, as a widget. A page saved from a private tab is never in it.",
+      "description": "The pages waiting on the person's Read later list, as a widget. Agents cannot read it.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object" },
       "sideEffect": "none",
@@ -3707,7 +3717,7 @@
             "id": "b1",
             "title": "How cities plan for heat",
             "subtitle": "weather.example.org",
-            "icon": "bookmark",
+            "icon": "book",
             "private": true,
             "open": {
               "app": "dev.mini.browser",
@@ -3730,7 +3740,7 @@
             "id": "b2",
             "title": "A short history of maps",
             "subtitle": "maps.example.com",
-            "icon": "bookmark",
+            "icon": "book",
             "private": true,
             "open": {
               "app": "dev.mini.browser",
@@ -3753,7 +3763,7 @@
             "id": "b3",
             "title": "Notes on writing clearly",
             "subtitle": "writing.example.net",
-            "icon": "bookmark",
+            "icon": "book",
             "private": true,
             "open": {
               "app": "dev.mini.browser",
@@ -3781,7 +3791,7 @@
         },
         "glance": {
           "text": "3 to read",
-          "icon": "bookmark"
+          "icon": "book"
         }
       }
     }

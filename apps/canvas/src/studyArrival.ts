@@ -56,7 +56,8 @@ export function studyPath(v: unknown): string | null {
 export function readStudyArrival(params: unknown, now: number): Read<StudyArrival> {
   const p = rec(params);
   const h = p ? rec(p[HANDOFF_KEY]) : null;
-  if (h?.from !== "reader") return null;
+  // Reader's "Put on a board" sends groups of notes instead of a map (handoff.ts).
+  if (h?.from !== "reader" || (h.map === undefined && Array.isArray(h.groups))) return null;
   const refuse = (why: string): Read<StudyArrival> => ({ ok: false, reason: `${why} Try again from ${READER_NAME}.` });
   if (h.v !== HANDOFF_V || typeof h.id !== "string" || !ID.test(h.id)) return refuse("Canvas could not read the map that was sent.");
   if (typeof h.at !== "number" || !Number.isFinite(h.at) || Math.abs(now - h.at) > HANDOFF_MAX_AGE_MS) return refuse("That was sent a while ago, so Canvas left the board as it is.");

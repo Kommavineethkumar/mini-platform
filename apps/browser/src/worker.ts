@@ -15,7 +15,7 @@ import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { readClosed } from "./core/closed";
-import { addReadLater, doneReadLater } from "./core/readLater";
+import { addLater, LATER_MAX, laterUrl, readLaterList, setLaterRead, type LaterList } from "./core/readLater";
 import { readLaterWidget, recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
@@ -141,6 +141,22 @@ function mayReadIcons(ctx: Ctx): boolean {
 function seesPrivateBookmarks(ctx: Ctx): boolean {
   const a = ctx.actor;
   return !ctx.task && (a?.kind === "user" || (a?.kind === "app" && a.appId === "dev.mini.browser"));
+}
+
+/** Read later is the person's own list: no agent run and no other app reads or changes it (../readLater.ts says why). */
+const notYours = () => Object.assign(new Error("Only the person can use their Read later list."), { code: "forbidden" });
+function personOnly(ctx: Ctx): void { if (ctx.task || ctx.actor?.kind !== "user") throw notYours(); }
+
+/** Change the stored list on top of what is stored now: the Read later page or another window may have changed it meanwhile. */
+async function changeLater(ctx: Ctx, fn: (s: LaterList) => LaterList): Promise<void> {
+  const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+  for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+    const stored = await get<unknown>(ctx, KV.readLater), cur = readLaterList(stored);
+    if (!cur) throw new Error("The saved Read later list could not be read.");
+    const next = fn(cur);
+    if (next === cur || await write(KV.readLater, stored, next)) return;
+  }
+  throw new Error("Read later kept changing while saving. Try again.");
 }
 
 /**
@@ -345,46 +361,36 @@ export default {
     return recentPagesWidget(history, bookmarks);
   },
 
-  /** The "Read later" widget (core/readLater.ts). */
+  /** The "Read later" widget: the list the Read later page keeps. An agent is never handed it (../readLater.ts). */
   async "browser.widget.readLater.v1"(_input: unknown, ctx: Ctx) {
-    return readLaterWidget(await get<BookmarksState>(ctx, KV.bookmarks));
+    if (!seesPrivateBookmarks(ctx)) throw notYours();
+    return readLaterWidget(readLaterList(await get<unknown>(ctx, KV.readLater)));
   },
 
-  /**
-   * Put a page aside to read. With no title, the one it had when it was last visited. A page bookmarked in another place is left
-   * there and refused in words: moving it would lose its folder, and ticking it off would then delete the bookmark.
-   */
-  async "browser.readLater.add.v1"(input: { url?: unknown; title?: unknown } | undefined, ctx: Ctx) {
-    const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
+  /** Put a link aside to read, from the widget's box. With no title, the one it had when it was last visited. */
+  async "browser.readLater.add.v1"(input: { url?: unknown } | undefined, ctx: Ctx) {
+    personOnly(ctx);
+    const typed = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null, url = typed && laterUrl(typed);
     if (!url) throw new InvalidInput("That is not a web address. Try one such as example.com.");
-    let title = typeof input?.title === "string" ? input.title : "";
-    if (!title.trim()) {
-      const history = await get<HistoryEntry[]>(ctx, KV.history).catch(() => undefined);
-      for (const h of Array.isArray(history) ? history : []) if (h?.url === url && typeof h.title === "string" && h.title) title = h.title;
-    }
-    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
-    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
-      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
-      const r = addReadLater(stored ?? emptyBookmarks(), { url, title, at: Date.now() }, id);
-      if (r.how === "bookmarked") throw Object.assign(new Error("That page is already in your bookmarks."), { code: "conflict" });
-      if (r.how === "there" || await write(KV.bookmarks, stored, r.state)) return { id: r.id, added: r.how === "added" };
-    }
-    throw new Error("Bookmarks kept changing while saving.");
+    const history = await get<HistoryEntry[]>(ctx, KV.history).catch(() => undefined);
+    let title = "";
+    for (const h of Array.isArray(history) ? history : []) if (h?.url === url && typeof h.title === "string" && h.title) title = h.title;
+    const made = id("l"), at = Date.now();
+    await changeLater(ctx, (list) => {
+      const r = addLater(list, { id: made, url, title, at });
+      if (r.kind === "full") throw Object.assign(new Error(`Read later is full (${LATER_MAX} pages). Mark some as read first.`), { code: "conflict" });
+      return r.list;
+    });
+    return { ok: true };
   },
 
-  /** A page put aside was read: it leaves the list. One moved to another folder since stays a bookmark. */
-  async "browser.readLater.done.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
+  /** A page put aside was read, or waits again (`read: false`, the widget's Undo). It stays on the Read later page either way. */
+  async "browser.readLater.done.v1"(input: { id?: unknown; read?: unknown } | undefined, ctx: Ctx) {
+    personOnly(ctx);
     const want = typeof input?.id === "string" ? input.id : "";
     if (!want) throw new InvalidInput("id must be the id of a page in Read later.");
-    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
-    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
-      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
-      const cur = stored ?? emptyBookmarks();
-      const next = doneReadLater(cur, want);
-      if (next === cur) return { done: false };
-      if (await write(KV.bookmarks, stored, next)) return { done: true };
-    }
-    throw new Error("Bookmarks kept changing while saving.");
+    await changeLater(ctx, (list) => setLaterRead(list, want, input?.read === false ? null : Date.now()));
+    return { ok: true };
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */
@@ -431,7 +437,7 @@ export default {
     const mine = seesPrivateBookmarks(ctx);
     return {
       folders: b.folders.map((f) => f.name),
-      bookmarks: b.items.filter((x) => mine || !x.private).map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
+      bookmarks: b.items.filter((x) => mine || !x.private).map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt, ...(x.private ? { private: true } : {}) })),
     };
   },
 

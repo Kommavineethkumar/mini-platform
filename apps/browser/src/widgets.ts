@@ -3,7 +3,7 @@
 import type { BookmarksState, HistoryEntry, Tab, TabsState } from "./core/types";
 import { identityOf, profileField } from "./core/identity";
 import { hostOf, urlKey } from "./core/url";
-import { readLaterItems } from "./core/readLater";
+import { laterName, minutesWords, waitingLater, type LaterList } from "./core/readLater";
 
 export const APP_ID = "dev.mini.browser";
 const LIMIT = 6;
@@ -93,25 +93,26 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
   };
 }
 
-/** What was put aside to read (core/readLater.ts): a tick takes a page off, with a way back, and the box takes a pasted link. */
-export function readLaterWidget(bookmarks: BookmarksState | undefined | null, now = Date.now()) {
-  const list = readLaterItems(bookmarks);
+/** What waits on the Read later page: a tick marks a page as read, with a way back, and the box takes a pasted link. Undefined: a list this Mini cannot read. */
+export function readLaterWidget(later: LaterList | undefined, now = Date.now()) {
+  if (!later) return { kind: "empty" as const, title: "Read later", updatedAt: now, empty: { text: "Your Read later list can't be read right now." } };
+  const list = waitingLater(later);
   const base = {
     title: "Read later", updatedAt: now,
     add: { id: "browser.readLater.add.v1", label: "Add a link to read later", placeholder: "Paste a link", field: "url", done: "Saved to read later" },
   };
   if (!list.length) {
-    return { kind: "empty" as const, ...base, empty: { text: "Nothing waiting to be read." }, glance: { text: "Nothing to read", icon: "bookmark" } };
+    return { kind: "empty" as const, ...base, empty: { text: "Nothing waiting to be read." }, glance: { text: "Nothing to read", icon: "book" } };
   }
   return {
     kind: "list" as const, ...base, value: list.length, subtitle: "to read",
     items: list.slice(0, LIMIT).map((b): Item => {
-      const host = hostOf(b.url);
+      const about = [hostOf(b.url), minutesWords(b.minutes)].filter(Boolean).join(" · ");
       return {
-        id: b.id, title: nameOf(b.title === b.url ? "" : b.title, b.url), ...(host ? { subtitle: host } : {}), icon: "bookmark", private: true, open: open({ url: b.url }),
-        action: { id: "browser.readLater.done.v1", label: "Done reading", icon: "check", input: { id: b.id }, done: "Marked as read", undo: { id: "browser.readLater.add.v1", input: { url: b.url, title: b.title } } },
+        id: b.id, title: laterName(b).slice(0, 200), ...(about ? { subtitle: about } : {}), icon: "book", private: true, open: open({ url: b.url }),
+        action: { id: "browser.readLater.done.v1", label: "Done reading", icon: "check", input: { id: b.id }, done: "Marked as read", undo: { id: "browser.readLater.done.v1", input: { id: b.id, read: false } } },
       };
     }),
-    glance: { text: `${list.length} to read`, icon: "bookmark" },
+    glance: { text: `${list.length} to read`, icon: "book" },
   };
 }
