@@ -2,6 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { shortLinks } from "./CardWords";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
 import { carryShape, takeCarry, TAKE_SHAPE, type Told } from "./carry";
@@ -320,7 +321,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         onKeyDown={(e) => { if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); } }}>
         {mark}
         <span class="session-title">
-          <span class="t">{row.title}</span>
+          <span class="t">{shortLinks(row.title)}</span>
           {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
           {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
@@ -332,7 +333,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
       {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
       <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
       {!readOnly && <span class="row-tools">
-        <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
+        <IconButton icon="more" label={`More for ${shortLinks(row.title)}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
       </span>}
       {menu && !readOnly && (
         <Popover x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
