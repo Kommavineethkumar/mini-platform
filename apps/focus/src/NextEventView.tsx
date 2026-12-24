@@ -6,11 +6,18 @@ import { timeOfDay } from "./BarDryRun";
 import { useMinute } from "./BlockPlanView";
 import { actionIds, personalPlace, samePlace, type TaskPlace } from "./focusTasks";
 import { here } from "./FocusTasksView";
-import { AHEAD_MS, askFor, cutShort, cutWords, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
+import { AHEAD_MS, askFor, clashOf, cutShort, cutWords, eventsOf, EVENTS_ACTION, idleWords, inWords, nextOf, runningWords, untilMinutes, untilTime, type DayEvent } from "./nextEvent";
 
 const NONE: DayEvent[] = [];
 /** A time inside a sentence: "11:00 AM" stays on one line. */
-const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
+export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
+
+/** Schedule's answer about the day of `at`; null without Schedule, when it does not answer, and once `current` says it is too late. */
+async function askSchedule(at: number, current: () => boolean): Promise<unknown> {
+  // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
+  const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
+  return current() && ids?.has(EVENTS_ACTION) ? mini.call<unknown>(EVENTS_ACTION, askFor(at)).catch(() => null) : null;
+}
 
 /**
  * Today's events of the place in front. `turn` names the block that runs, or that none does, and is undefined until the timer
@@ -24,10 +31,7 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     const mine = ++asked.current, place = here();
     if (!place) { setRead(undefined); return; }
     const current = () => asked.current === mine && samePlace(place, here());
-    // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
-    const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
-    if (!current()) return;
-    const answer = ids?.has(EVENTS_ACTION) ? await mini.call<unknown>(EVENTS_ACTION, askFor(Date.now())).catch(() => null) : null;
+    const answer = await askSchedule(Date.now(), current);
     if (current()) setRead({ place, events: eventsOf(answer, !personalPlace(place)) });
   };
   const on = turn !== undefined;
@@ -47,6 +51,22 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
     return () => clearTimeout(t);
   }, [next]);
   return events;
+}
+
+/** The event the person has between `start` and `end`, in the place in front. Asked once for each day `start` is moved to; undefined while that is not known. */
+export function useClash(start: number | undefined, end: number): DayEvent | undefined {
+  const [read, setRead] = useState<{ place: TaskPlace; day: string; answer: unknown }>();
+  const day = start === undefined ? undefined : askFor(start).from;
+  useEffect(() => {
+    const place = here();
+    if (start === undefined || day === undefined || !place) return;
+    let live = true;
+    const current = () => live && samePlace(place, here());
+    void askSchedule(start, current).then((answer) => { if (current()) setRead({ place, day, answer }); });
+    return () => { live = false; };
+  }, [day]);
+  if (start === undefined || !read || read.day !== day || !samePlace(read.place, here())) return undefined;
+  return clashOf(read.answer, !personalPlace(read.place), start, end);
 }
 
 /** Before a block, and after one: `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */
