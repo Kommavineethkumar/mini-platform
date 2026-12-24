@@ -38,13 +38,14 @@
   font-feature-settings: var(--font-features);
   text-rendering: auto;
   font-optical-sizing: auto;
-  letter-spacing: var(--track-body);
+  /* No letter-spacing here: the body's is the same and is inherited. Said again, WebKit takes the font for a new one each time it looks
+     at the sidebar, and works out the style of every row again. */
   color: var(--sb-label);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* The root says these about the top band, the page card and the toasts, and says them anew as apps and pages change. Nothing in the
-     sidebar reads them, so they stop here: passed on, each change made the browser work out the style of every row again. */
-  --tb-right-w: initial; --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; --card-right: initial; --toast-lift: initial;
+  /* The shell says these about the top band and the page card, and says them anew as apps and pages change. Nothing in the sidebar
+     reads them, so they stop here: passed on, each change made the browser work out the style of every row again. */
+  --tb-right-w: initial; --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; --card-right: initial;
 }
 .dark .sidebar {
   --sb-label: var(--ink, rgba(255, 255, 255, .94));

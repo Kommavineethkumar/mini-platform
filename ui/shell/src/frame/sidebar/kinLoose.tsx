@@ -155,7 +155,7 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
             </button>
             <button type="button" class="rm-ghost kin-loose-not" title="Not now" aria-label={`Not now, keep ${words} ungrouped`}
               onClick={(ev) => { notNow(t, ev); }}>
-              <Icon name="x" size={11} />
+              <Icon name="x" size={12} />
             </button>
           </li>
         );

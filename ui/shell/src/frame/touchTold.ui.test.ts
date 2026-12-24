@@ -182,13 +182,13 @@ describe("a press on the installed map", () => {
     expect(view.heard).toEqual([]);
   });
 
-  it("an install grant: the no-undo line says it was told too", async () => {
+  it("an install grant: the line on allowing it again says it was told too", async () => {
     const view = await sdkView();
     const { notify } = mount([grant("g1", "host.pty", "user")]);
     await act(async () => { tile("host.pty").click(); });
     await vi.waitFor(() => { expect(notify).toHaveBeenCalled(); });
     expect(view.heard).toEqual([{ lost: ["host.pty"], back: [] }]);
-    expect(notify).toHaveBeenCalledWith("Terminal Buddy can no longer reach Terminal. Allowed when it was installed, so there is no undo here. Terminal Buddy was told at once.");
+    expect(notify).toHaveBeenCalledWith("Terminal Buddy can no longer reach Terminal. You can allow it again on its page in the Library. Terminal Buddy was told at once.");
   });
 });
 

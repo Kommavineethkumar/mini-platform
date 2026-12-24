@@ -216,7 +216,7 @@ function StepOutputNote({ step, shown, c, masked }: OutputNoteProps) {
   };
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
-      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
+      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={12} />{label}</span>}
       {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={masked ? stepTitleMasked(step) : step.title} totalChars={step.outputChars} masked={masked} onClose={() => setView(undefined)} />}
@@ -248,7 +248,7 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <code style={{ flex: 1, minWidth: 0, paddingBlock: "var(--sp-1)", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
         {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
-        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
+        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={14} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
       {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
       {commandFailed(step.status, code) && <FailedPlaces command={written} output={terminalOut(step)} masked={masked} />}
@@ -465,7 +465,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       <div class="sub-head">
         {c?.state
           ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={visibleState} bare={unconfirmed} size="xs" />
-          : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
+          : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={14} color="var(--agent)" />}
         <b class="sub-name">{who}</b>
         {role && role !== who && <span class="sub-role">{role}</span>}
         {/* The state is a word, not a pill: muted, agent-ink while it waits on you, danger-ink when it failed or was lost (the stylesheet's). */}
@@ -611,7 +611,7 @@ function FanoutCard({ step, runId, c }: { step: Step; runId?: string; c?: Contro
   return (
     <div class="fan-card" role="group" aria-label={line ? `Parallel sub-agents: ${line}` : "Parallel sub-agents"}>
       <div class="fan-top">
-        <Icon name="users" size={13} color="var(--agent)" />
+        <Icon name="users" size={14} color="var(--agent)" />
         <b>{kids.length === 1 ? "1 sub-agent in parallel" : `${kids.length} sub-agents in parallel`}</b>
         {line && <span class="muted num">{line}</span>}
       </div>
@@ -747,7 +747,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
     <div class="step-mark">
       <button type="button" class="lnk" aria-label={`${words}. Open it in What you've allowed`} title="Open it in What you've allowed"
         onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
-        <Icon name="shield" size={11} />{words}
+        <Icon name="shield" size={12} />{words}
       </button>
     </div>
   );
@@ -832,7 +832,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
         {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
         {/* A tool's id is not a label: the title says what it did, and the opened step holds the id to copy. */}
         {(compact || fanout || step.virtual) && <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : ""}</span>}
-        {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
+        {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
       </button>
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
       {!open && !compact && step.status === "error" && error && <div class="step-err">{error}</div>}
@@ -878,7 +878,7 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
         <StepLead glyph={batchGlyph(steps)} status={live ? "running" : "ok"} quiet={quiet} small={compact} />
         {/* The time is part of the line's text (" · 2s"), not a flex item of its own: the head's gap would stand before the dot as a double space. */}
         <span class="t">{live ? "Exploring" : "Explored"} {counts}<span class="muted num"> · {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span></span>
-        <Icon name={open ? "down" : "right"} size={10} />
+        <Icon name={open ? "down" : "right"} size={12} />
       </button>
       {open && <div class="explore-body" id={bodyId}><QuietLiveSteps.Provider value={live}>{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</QuietLiveSteps.Provider></div>}
     </div>
@@ -998,7 +998,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
           <button type="button" class="steps-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setChosen(!open)}>
             {running
               ? <span class="sicon"><Spinner size={11} color="var(--muted)" /></span>
-              : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
+              : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
             {/* One line of text, every piece parted by " · " and nothing else (no flex gap between them), the same at
                 every width (the line ends in an ellipsis when it is cut). The steps are counted by kind alone ("1 read ·
                 3 sub-tasks"): a separate "4 steps" would only say the sum again. */}
@@ -1334,7 +1334,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const retryPlain = () => void c.retryRun(run.id, { withoutAttachments: true });
   const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
-  const canContinue = run.reason === "max_steps" || run.reason === "stopped";
+  // A run that stopped at its spending or token limit has its work in the chat: carrying on costs less than asking all of it again.
+  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot

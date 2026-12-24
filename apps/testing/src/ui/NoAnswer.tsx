@@ -46,7 +46,7 @@ export function NoAnswer({ m, req, outcome, side, open }: { m: Tests; req: Req; 
         <p>{said ? e?.text : hint}</p>
         {act === "certificate" && <Button icon="lock" onClick={() => certificate(true)}>Accept this server's own certificate</Button>}
         {act === "certificateOff" && <Button onClick={() => certificate(false)}>Check the certificate and send</Button>}
-        {act === "vault" && <Button icon="popout" onClick={() => m.host.show("vault")}>Open Vault</Button>}
+        {act === "vault" && <Button icon="key" onClick={() => m.host.show("vault")}>Open Vault</Button>}
         {act === "signIn" && <Button onClick={() => open("sign")}>Open Sign-in</Button>}
         {e && !said && !heldBack(outcome) && <details><summary>Technical details</summary><p class="mono">{e.text}</p></details>}
       </div>

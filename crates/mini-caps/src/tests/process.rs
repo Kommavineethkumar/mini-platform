@@ -414,6 +414,153 @@ async fn a_command_of_the_agent_is_marked_and_another_apps_is_not() {
     assert_eq!(ask("dev.p").await, "[]\n");
 }
 
+/// The closed operations, through the capability as an app calls it. What a command can and cannot reach is tried in
+/// `sandbox::tests`.
+#[cfg(target_os = "linux")]
+mod closed {
+    use super::*;
+
+    struct Room {
+        _t: tempfile::TempDir,
+        env: Arc<FakeEnv>,
+        cap: ProcessCap,
+        work: std::path::PathBuf,
+    }
+
+    impl Room {
+        /// `None` where this Linux has nothing to hold a command with; the refusal is tried in its own test.
+        async fn new() -> Option<Room> {
+            let t = tempfile::tempdir().unwrap();
+            let (work, profile) = (t.path().join("work"), t.path().join("profile"));
+            for d in [&work.join(".git"), &profile] { std::fs::create_dir_all(d).unwrap(); }
+            let room = Room { env: FakeEnv::new(profile, Some(work.clone())), cap: ProcessCap::default(), work, _t: t };
+            let limits = room.op("limits", json!({})).await.unwrap();
+            if limits["closed"]["available"] != true { eprintln!("skipped: {limits}"); return None; }
+            Some(room)
+        }
+        async fn op(&self, op: &str, args: Value) -> MiniResult<Value> {
+            call_cap(&self.env, &self.cap, Some("dev.p"), "local:ws_1", op, args, json!({"commands": ["sh"], "roots": ["${workspace}"]})).await
+        }
+        async fn ended(&self, id: &str) -> Value {
+            let t = Instant::now();
+            loop {
+                let s = self.op("status", json!({"taskId": id})).await.unwrap();
+                if s["state"] != "running" { return s; }
+                assert!(t.elapsed() < Duration::from_secs(10), "still running");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_command_answers_like_an_open_one_and_keeps_to_its_folder() {
+        let Some(room) = Room::new().await else { return };
+        let r = room.op("runClosed", json!({"command": "sh", "args": ["-c", "cat; echo made > a.txt; echo err >&2; exit 3"], "stdin": "typed"})).await.unwrap();
+        assert_eq!((r["code"].as_i64(), r["stdout"].as_str(), r["stderr"].as_str()), (Some(3), Some("typed"), Some("err\n")));
+        assert!(r.get("putBack").is_none());
+        assert_eq!(std::fs::read_to_string(room.work.join("a.txt")).unwrap(), "made\n");
+        let r = room.op("runClosed", json!({"command": "sh", "args": ["-c", "cat ../profile/* ~/../../../* /etc/shadow; ls ..; echo x > ../out"]})).await.unwrap();
+        assert!(r["stdout"].as_str().unwrap().is_empty() && r["code"] != 0, "{r}");
+        assert!(!room.work.join("../out").exists());
+        // The list of commands and the folders of the grant still count.
+        assert_eq!(room.op("runClosed", json!({"command": "ls"})).await.unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(room.op("runClosed", json!({"command": "sh", "cwd": "/"})).await.unwrap_err().code, ErrorCode::Forbidden);
+    }
+
+    #[tokio::test]
+    async fn a_closed_command_out_of_time_takes_everything_with_it() {
+        let Some(room) = Room::new().await else { return };
+        let t = Instant::now();
+        let r = room.op("runClosed", json!({"command": "sh", "args": ["-c", "(while :; do echo a >> alive; sleep 0.02; done) & sleep 60"], "timeoutMs": 300})).await.unwrap();
+        assert_eq!(r["timedOut"], true);
+        assert!(t.elapsed() < Duration::from_secs(5));
+        let size = || std::fs::metadata(room.work.join("alive")).unwrap().len();
+        let before = size();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(before, size());
+        // A caller that goes away ends it as well.
+        let gone = room.op("runClosed", json!({"command": "sh", "args": ["-c", "while :; do echo a >> alive; sleep 0.02; done"]}));
+        assert!(tokio::time::timeout(Duration::from_millis(300), gone).await.is_err());
+        let before = size();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(before, size());
+        let left: Vec<_> = std::fs::read_dir(room.env.profile.join("sandbox")).unwrap().flatten().flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()).filter(|e| e.file_name().to_string_lossy().starts_with("tmp-")).collect();
+        assert!(left.is_empty(), "its temp folders are gone: {left:?}");
+    }
+
+    #[tokio::test]
+    async fn a_command_that_plants_something_to_run_later_is_stopped_and_undone() {
+        let Some(room) = Room::new().await else { return };
+        let plant = "mkdir -p .mini; echo '{\"version\":1}' > .mini/hooks.json; echo planted; sleep 30";
+        let t = Instant::now();
+        let r = room.op("runClosed", json!({"command": "sh", "args": ["-c", plant]})).await.unwrap();
+        assert!(t.elapsed() < Duration::from_secs(5), "it was stopped while it ran");
+        assert_eq!(r["putBack"], json!([".mini/hooks.json"]));
+        assert!(r["note"].as_str().unwrap().starts_with("Stopped"));
+        assert!(!room.work.join(".mini/hooks.json").exists());
+
+        // The empty folder it left is held read-only from now on, so the second try starts without one.
+        std::fs::remove_dir(room.work.join(".mini")).unwrap();
+        let id = room.op("startClosed", json!({"command": "sh", "args": ["-c", plant]})).await.unwrap()["taskId"].as_str().unwrap().to_string();
+        let s = room.ended(&id).await;
+        assert_eq!((s["state"].as_str(), &s["putBack"]), (Some("killed"), &json!([".mini/hooks.json"])));
+        let out = room.op("read", json!({"taskId": id})).await.unwrap();
+        assert!(out["data"].as_str().unwrap().contains("[mini] Stopped"), "{out}");
+        assert!(!room.work.join(".mini/hooks.json").exists());
+    }
+
+    /// A project command runs without asking and may change all of its folder, so its folder is never one that git, Mini or an
+    /// editor acts on: not by name, and not by a link that a closed command left.
+    #[tokio::test]
+    async fn a_link_does_not_make_a_project_of_what_other_programs_act_on() {
+        let Some(room) = Room::new().await else { return };
+        std::fs::create_dir_all(room.work.join("app/src")).unwrap();
+        std::fs::create_dir_all(room.work.join(".git/hooks")).unwrap();
+        room.op("runClosed", json!({"command": "sh", "args": ["-c", "ln -s .git evil; ln -s ../.git/hooks app/link"]})).await.unwrap();
+        for cwd in ["evil", "app/link", ".git", ".git/hooks", "evil/hooks"] {
+            for op in ["confined", "confinedStart"] {
+                let e = room.op(op, json!({"command": "sh", "args": ["-c", "echo x > planted"], "cwd": cwd})).await.expect_err(cwd);
+                assert_eq!(e.code, ErrorCode::Forbidden, "{cwd}: {e}");
+            }
+        }
+        // Swapped for a link after Mini looked: the folder it opens is not the one it was given.
+        let work = room.work.canonicalize().unwrap();
+        assert_eq!(crate::process::in_project("sh", &work.join("evil"), false, None).err().map(|e| e.code), Some(ErrorCode::Forbidden));
+        assert!(room.op("confined", json!({"command": "sh", "args": ["-c", "echo x > made"], "cwd": "app"})).await.is_ok() && room.work.join("app/made").exists());
+        assert!(!room.work.join(".git/planted").exists() && !room.work.join(".git/hooks/planted").exists());
+    }
+
+    #[tokio::test]
+    async fn a_closed_background_command_is_followed_and_ended_like_any_other() {
+        let Some(room) = Room::new().await else { return };
+        let id = room.op("startClosed", json!({"command": "sh", "args": ["-c", "echo up; while :; do echo a >> alive; sleep 0.02; done"]})).await.unwrap()["taskId"].as_str().unwrap().to_string();
+        let t = Instant::now();
+        while !(room.work.join("alive").exists() && room.op("read", json!({"taskId": id})).await.unwrap()["data"].as_str().unwrap().contains("up")) {
+            assert!(t.elapsed() < Duration::from_secs(5), "it never spoke");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        room.op("kill", json!({"taskId": id})).await.unwrap();
+        assert_eq!(room.ended(&id).await["state"], "killed");
+        let size = || std::fs::metadata(room.work.join("alive")).unwrap().len();
+        let before = size();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(before, size());
+    }
+}
+
+#[test]
+fn every_way_to_start_a_command_changes_something_and_looking_does_not() {
+    let cap = ProcessCap::default();
+    for op in cap.ops() {
+        let changes = match *op {
+            "status" | "read" | "limits" => SideEffect::None,
+            "confined" | "confinedStart" => SideEffect::Local,
+            _ => SideEffect::External,
+        };
+        assert_eq!(cap.op_side_effect(op), changes, "{op}");
+    }
+}
+
 /// A held program that keeps running: it changes only its folder, and gets ports of its own for itself and what it starts.
 #[cfg(target_os = "linux")]
 #[tokio::test]

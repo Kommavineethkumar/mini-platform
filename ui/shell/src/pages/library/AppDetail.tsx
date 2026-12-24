@@ -24,6 +24,7 @@ import { AppWidgets } from "../widgets/Gallery";
 import { helpsWith } from "./findApps";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
+import { addedLabel } from "./installSteps";
 import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, kindOf, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
 import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
@@ -163,7 +164,7 @@ export function AppDetail(props: {
       </div>}
       {blockWords && <BlockWords block={blockWords} sheet />}
       <div class="lib-lead">
-        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
+        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={48} />
         <div class="lib-lead-t">
           <p>{e.summary || e.description || "No description."}</p>
           {helps.length > 0 && <p class="muted" data-testid="helps-with">Helps with {helps.join(", ").replace(/\bai\b/g, "AI")}</p>}
@@ -184,7 +185,7 @@ export function AppDetail(props: {
         <div class="lib-sec" data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
+          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${addedLabel(e, p)}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
@@ -220,7 +221,7 @@ export function AppDetail(props: {
             : <>
               <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(caps)}</p>
               <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
+                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span style={{ fontWeight: "var(--fw-semibold)" }}>{i.title}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
               </ul>
             </>}
         </div>

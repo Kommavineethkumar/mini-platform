@@ -38,7 +38,19 @@ function useBoardHere(want: boolean, workspace: string | undefined): boolean | n
 /** When the note was made and last changed. */
 interface Dates { createdAt: number; updatedAt: number }
 
-const placeNow = (): string => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
+/** Every call names the place it was begun in, so a task never lands on the board of a workspace shown since. */
+export const boardDeps = (at: typeof mini.context): BoardDeps => ({
+  call: (action, input, waiting, signal) => mini.invokeOrWait(action, input, { context: at, ...(signal ? { signal } : {}), ...(waiting ? { onPending: () => waiting(true), onAllowed: () => waiting(false) } : {}) }),
+  kv: {
+    get: (key) => mini.kv.get(key, at?.workspace),
+    swap: async (key, was, next) => mini.kv.compareExchange?.(key, was, next, at?.workspace),
+    set: (key, value) => mini.kv.set(key, value, at?.workspace),
+  },
+});
+/** The person among a board's people. */
+export const boardMe = (personal: boolean): string | null => { try { return personal ? "me" : collabApi()?.scope().self?.id ?? null; } catch { return null; } };
+
+export const placeNow = (): string => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
 
 export function useBoardSend({ sel, note, draft, text, count, readOnly, workspace, flush, tick }: {
   sel: Sel; note: Dates | undefined; draft: string;
@@ -76,17 +88,9 @@ function Opened({ noteId, place, note, draft, readOnly, workspace, flush, tick, 
   flush: () => Promise<boolean>; tick: (todo: Todo, done: boolean) => Promise<string | null>; onClose: () => void;
 }) {
   const at = useRef(mini.context).current;
-  const deps = useMemo((): BoardDeps => ({
-    // Every call names the place the sheet was opened in, so a task never lands on the board of a workspace shown since.
-    call: (action, input, waiting, signal) => mini.invokeOrWait(action, input, { context: at, ...(signal ? { signal } : {}), ...(waiting ? { onPending: () => waiting(true), onAllowed: () => waiting(false) } : {}) }),
-    kv: {
-      get: (key) => mini.kv.get(key, at?.workspace),
-      swap: async (key, was, next) => mini.kv.compareExchange?.(key, was, next, at?.workspace),
-      set: (key, value) => mini.kv.set(key, value, at?.workspace),
-    },
-  }), []);
+  const deps = useMemo(() => boardDeps(at), []);
   const personal = !isTeamWorkspace(at);
-  const me = useMemo(() => { try { return personal ? "me" : collabApi()?.scope().self?.id ?? null; } catch { return null; } }, []);
+  const me = useMemo(() => boardMe(personal), []);
   return <BoardSheet noteId={noteId} text={draft} createdAt={note?.createdAt} updatedAt={note?.updatedAt} at={at} personal={personal} me={me} readOnly={readOnly} deps={deps} onClose={onClose}
     here={() => placeNow() === place && workspace.current === at?.workspace} save={flush} tick={tick}
     openBoard={(task) => void mini.ui.openView({ app: "dev.mini.teamboard", view: "main", ...(task ? { params: { task } } : {}) })}

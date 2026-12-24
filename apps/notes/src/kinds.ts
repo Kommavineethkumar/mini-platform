@@ -17,7 +17,7 @@ export const ALL_KINDS_LABEL = "All";
 
 /** Names from the kit's icon set (ui/kit/src/icons.ts). */
 export const KIND_ICON: Readonly<Record<NoteKind, string>> = {
-  note: "note", clip: "globe", bookmark: "bookmark", transcript: "mic", recipe: "list", notebook: "book",
+  note: "note", clip: "globe", bookmark: "bookmark", transcript: "mic", recipe: "wand", notebook: "book",
 };
 
 /** A `kind` view param: the kind it names, or null (every kind) for anything else. */

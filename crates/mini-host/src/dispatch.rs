@@ -1660,10 +1660,17 @@ pub fn grant_constraints(state: &HostState, app: &InstalledApp, capability: &str
             return Ok(g.constraints.clone());
         }
     }
-    Err(MiniError::new(
-        ErrorCode::CapabilityNotGranted,
-        format!("{} has not been allowed to use {capability}.", app.manifest.name),
-    ))
+    Err(not_allowed(app, capability))
+}
+
+/// The refusal for an access the person declined or took back, in their words and with the way forward. The capability id is
+/// in `detail`, for the shell and for apps; it is never in the sentence.
+pub(crate) fn not_allowed(app: &InstalledApp, capability: &str) -> MiniError {
+    let name = &app.manifest.name;
+    let what = mini_contract::capability_use(capability).unwrap_or("do this");
+    let s = if name.ends_with(['s', 'S']) { "" } else { "s" };
+    MiniError::new(ErrorCode::CapabilityNotGranted, format!("{name} is not allowed to {what}. You can allow it on {name}'{s} page in the Library."))
+        .with_detail(json!({ "capability": capability }))
 }
 
 /// `actions.invoke` narrowed with `actions` (mini_contract::invoke_scope): the action must match what the manifest declares
