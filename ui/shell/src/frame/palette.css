@@ -59,6 +59,7 @@
 
 .pal-snippet-editor textarea {
   min-height: 90px;
+  padding: var(--sp-2) var(--sp-25);
   resize: vertical;
 }
 
