@@ -68,6 +68,13 @@ export function teamSource(s: CardSource): CardSource | null {
   return { app: BOARD, ...title, back: { view: "main", params: { task } } };
 }
 
+/** The Board task a card was made from; null for a card from anywhere else. The team's rule reads it in a personal session too: it names
+ *  exactly one task and nothing more, and a task is always kept on the card itself. */
+export function sourceTask(card: { source?: unknown }): { task: string; title?: string } | null {
+  const s = sourceOn(card, true), task = s?.app === BOARD ? s.back?.params?.task : undefined;
+  return typeof task === "string" ? { task, ...(s?.title ? { title: s.title } : {}) } : null;
+}
+
 /** The source a card itself carries, as it may be shown here. `shared`: other people can open this session. */
 export function sourceOn(card: { source?: unknown }, shared: boolean): CardSource | null {
   if (card.source === undefined) return null;

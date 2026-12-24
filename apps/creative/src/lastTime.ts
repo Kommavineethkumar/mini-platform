@@ -90,7 +90,7 @@ export const addedText = (n: number): string => `${actionCount(n)} added`;
 /** Where the card came from goes along as far as this session's people may have it (cardSource.ts); last time is never a personal session. */
 const onCard = (c: Card): Pick<Card, "source"> => { const source = sourceOn(c, true); return source ? { source } : {}; };
 
-/** A card to write, and the task it stands for. */
+/** A card to write, and the link to write with it: the task that was made from it. One it was made from comes along as its source. */
 export interface BroughtCard { id: string; card: Card; task?: MadeCardTask }
 /** The cards to write, each at an id made from where it was, so the same action is the same card whoever presses. */
 export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[] {
@@ -98,7 +98,7 @@ export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[]
     id: `l:${feedbackNoteId("creative-last", l.session, id)}`,
     // One that came along before keeps the day it was first agreed.
     card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), ...onCard(c), last: { at: c.last?.at ?? l.at } },
-    ...(task ? { task } : {}),
+    ...(task && !task.from ? { task } : {}),
   }));
 }
 
