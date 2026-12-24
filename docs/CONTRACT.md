@@ -1326,7 +1326,7 @@ Reads one window of a declared program as text and presses a control or sets a f
 // POST /api/v1/actions/invoke
 { "action": "notes.create.v1", "input": { "text": "hi" }, "context": { "workspace": "local:w_1" }, "task": "run_42",
   "claim": "Saving the notes from this call", "stain": { "from": ["news.example"], "to": "mail.example" },
-  "idempotencyKey": "run_42:3:toolu_01" }  // claim, stain and idempotencyKey are optional
+  "idempotencyKey": "run_42:3:toolu_01", "mode": "ask", "mustAsk": true }  // claim, stain, idempotencyKey, mode and mustAsk are optional
 // 200
 { "status": "ok", "output": { "id": "n_9" }, "invocation": "inv_…" }
 // 202 when a person must decide
