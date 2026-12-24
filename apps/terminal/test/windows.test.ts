@@ -1,5 +1,6 @@
 // Terminal on Windows: folder names, tab titles, file links and the copy and paste keys, next to what macOS and Linux keep.
 import { describe, expect, it } from "vitest";
+import { copilotView, explain, riskOf } from "../src/copilot";
 import { pasteChord, shortcutFor, type KeyLike } from "../src/keys";
 import { oscTitleShown, shellName, shortCwd, titleFor, toView } from "../src/sessions";
 import { findFileLinks, parseOsc7, resolvePath } from "../src/shellint";
@@ -69,5 +70,26 @@ describe("Ctrl+C and Ctrl+V", () => {
     expect(pasteChord(k("v", { ctrlKey: true, altKey: true }), "win")).toBe(false);
     expect(pasteChord({ ...k("v", { ctrlKey: true }), type: "keyup" }, "win")).toBe(false);
     for (const os of ["mac", "linux"] as const) expect(pasteChord(k("v", { ctrlKey: true }), os)).toBe(false);
+  });
+});
+
+describe("the co-pilot's suggestions", () => {
+  const view = (typed: string, os?: "mac" | "win" | "linux") => copilotView(typed, [], { before: `> ${typed}`, after: "", room: 80 }, os);
+  it("offers commands Windows has", () => {
+    expect(view("st", "win")).toMatchObject({ ghost: "art .", explain: "Opens this folder in File Explorer." });
+    expect(view("di", "win")?.ghost).toBe("r");
+    expect(view("git st", "win")?.ghost).toBe("atus");
+    expect(view("ope", "win")).toBeNull();
+    expect(view("ope", "mac")).toMatchObject({ ghost: "n .", explain: "Opens this folder in the Finder." });
+    expect(view("st", "mac")?.ghost).toBeUndefined();
+  });
+  it("warns before Windows' own ways to lose files", () => {
+    expect(riskOf("rd /S /Q build", "win")).toMatchObject({ level: "danger", start: 3, end: 5 });
+    expect(riskOf("Remove-Item build -Recurse -Force", "win")?.why).toContain("Recycle Bin");
+    expect(riskOf("format D:", "win")?.why).toBe("Erases everything on that drive.");
+    expect(riskOf("del a.txt", "win")).toMatchObject({ level: "caution" });
+    expect(explain("rd build", "win")).toBe("Deletes the folder build if it is empty.");
+    expect(explain("type C:\\Users\\Pat\\a.txt", "win")).toBe("Prints the contents of C:\\Users\\Pat\\a.txt.");
+    expect(riskOf("rm -rf build", "win")?.level).toBe("danger");
   });
 });

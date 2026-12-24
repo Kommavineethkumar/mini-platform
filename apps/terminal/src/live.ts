@@ -755,7 +755,7 @@ export class LiveSession {
     // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
     if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
     const after = row.translateToString(false, x);
-    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x });
+    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x }, this.o.os);
   }
 
   private cellGeometry(): CellGeometry | null {
