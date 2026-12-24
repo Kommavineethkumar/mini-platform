@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, ListRow, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
+import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece, inside } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
 import { openItemOf } from "../state/itemDiscussions";
 import { STARTER_APPS } from "../state/starterApps";
@@ -25,7 +25,7 @@ export function GoalsDialog() {
 const NONE: GoalWords = { title: "", tasks: [], milestones: [], shelf: [] };
 const cut = (v: string): string => [...v].slice(0, GOAL_TITLE).join("");
 /** "today", "Fri 9 Jan" */
-const dayOf = (key: string, now: number): string => { const d = dayFromKey(key); return d ? dayWords(d, now) : key; };
+const dayOf = (key: string, now: number): string => { const d = dayFromKey(key); return d ? inside(dayWords(d, now)) : key; };
 
 function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   const place = placeName(scope), word = placeWord(scope), may = scope.capabilities.canWrite, [now] = useState(() => Date.now());
@@ -168,10 +168,10 @@ function Form({ words, read, rows, word, now, busy, onChange }: { words: GoalWor
             {groups.map((g) => {
               const all = g.all.filter(fits).sort(lead), shown = wide || needle ? all.slice(0, 100) : all.slice(0, Math.max(PICK_SHOWN / 2, all.filter((c) => first.has(c.id)).length));
               return shown.length > 0 && (
-                <div class="goals-group" key={g.key} role="group" aria-label={g.name}>
+                <fieldset class="goals-group" key={g.key} aria-label={g.name}>
                   <h4>{g.name}</h4>
                   {shown.map((c) => <Checkbox key={c.id} checked={words[g.key].includes(c.id)} label={c.title} sub={c.sub} disabled={busy} onChange={(on) => set(g.key, c.id, on)} />)}
-                </div>
+                </fieldset>
               );
             })}
             {!groups.some((g) => g.all.some(fits)) && <p role="status">Nothing here is called that.</p>}

@@ -1,7 +1,8 @@
 /* Goals: the bar on Home (frame/HomeGoals.tsx) and in the dialog (frame/GoalsDialog.tsx), and the dialog's list and form. */
-.goal-bar { display: block; overflow: hidden; block-size: var(--sp-1); margin-block-start: var(--sp-15); border-radius: var(--r-round); background: var(--hair2); }
+.goal-bar { display: block; overflow: hidden; block-size: var(--sp-1); margin-block-start: var(--sp-15); border-radius: var(--r-pill); background: var(--hair2); }
 .goal-bar > span { display: block; block-size: 100%; border-radius: inherit; background: var(--ink); transition: inline-size var(--dur-layout) var(--ease); }
 .goal-bar[data-all] > span { background: var(--ok-ink); }
+.home-row .goal-bar { max-inline-size: 320px; }
 .goal-due { font-variant-numeric: tabular-nums; }
 .goal-due[data-late] { color: var(--warn-ink); }
 
@@ -23,12 +24,12 @@
 .goals-reached small { display: block; color: var(--muted); font-size: var(--fs-sm); }
 
 .goals-form { display: flex; flex-direction: column; gap: var(--sp-4); }
-.goals-words { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: start; }
+.goals-words { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: var(--sp-3); align-items: start; }
 .goals-pick { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .goals-pick legend { padding: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .goals-pick > p, .goals-group > h4 { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .goals-pick-list { display: flex; flex-direction: column; gap: var(--sp-3); }
-.goals-group { display: flex; flex-direction: column; }
+.goals-group { display: flex; flex-direction: column; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .goals-group > h4 { font-weight: var(--fw-medium); }
 .goals-group .mini-check { min-height: var(--hit); padding: var(--sp-1) 0; box-sizing: border-box; line-height: var(--lh); overflow-wrap: anywhere; }
 .goals-out { align-self: flex-start; }
