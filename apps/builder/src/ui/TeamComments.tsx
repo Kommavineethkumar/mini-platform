@@ -25,6 +25,13 @@ export interface TeamCommentsProps {
   onReply?: (c: TeamComment, text: string) => Promise<boolean>;
   /** A teammate's: do what a comment asks for, in a copy of their own; and say that they don't after all. */
   onDo?: (c: TeamComment) => void;
+  /** For a comment that suggests other words: show them in the app on screen, which can for those in `seeable`; and put them in the maker's
+   *  own app, which has those in `worded`. */
+  onSee?: (c: TeamComment) => void;
+  seeable?: ReadonlySet<string>;
+  seeing?: string;
+  onWords?: (c: TeamComment) => void;
+  worded?: ReadonlySet<string>;
   onLeave?: (c: TeamComment) => void;
   /** Take back a comment of one's own. */
   onUnsay?: (c: TeamComment) => void;
@@ -39,7 +46,7 @@ export function threads(comments: readonly TeamComment[]): Thread[] {
   return [...top.filter((t) => !t.c.done), ...top.filter((t) => t.c.done)];
 }
 
-export function TeamComments({ comments, number, version, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply, onDo, onLeave }: TeamCommentsProps) {
+export function TeamComments({ comments, number, version, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply, onDo, onLeave, onSee, seeable, seeing, onWords, worded }: TeamCommentsProps) {
   const [replying, setReplying] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { if (lit) list.current?.querySelector("[data-lit]")?.scrollIntoView?.({ block: "nearest" }); }, [lit?.key]);
@@ -59,9 +66,11 @@ export function TeamComments({ comments, number, version, onPart, spots = [], li
               : <span class="bd-say-part">{c.part.label}</span>)}
             <p class="bd-say-text">{c.text}</p>
             {c.work && <p class="muted small">{workLine(c.work)}</p>}
-            {((onChange && !c.done) || onDo || onDone || onReply || (onUnsay && c.mine)) && (
+            {((onChange && !c.done) || seeable?.has(c.id) || onDo || onDone || onReply || (onUnsay && c.mine)) && (
               <div class="bd-say-acts">
-                {onChange && !c.done && <Button size="sm" onClick={() => onChange(c)}>Change this</Button>}
+                {onWords && c.words && !c.done ? <Button size="sm" disabled={worded?.has(c.id)} title="Changes only these words in your app, without a model" onClick={() => onWords(c)}>{worded?.has(c.id) ? "In your app" : "Use these words"}</Button>
+                  : onChange && !c.done && <Button size="sm" onClick={() => onChange(c)}>Change this</Button>}
+                {onSee && seeable?.has(c.id) && <Button kind="ghost" size="sm" pressed={seeing === c.id} onClick={() => onSee(c)}>See it in the app</Button>}
                 {onDo && !c.done && (!c.work || (c.work.mine && !c.work.made)) && <Button size="sm" title="In a copy of your own, which you can suggest when it is ready" onClick={() => onDo(c)}>{c.work ? "Go on with it" : "I'll do this"}</Button>}
                 {onLeave && c.work?.mine && !c.work.made && <Button kind="ghost" size="sm" onClick={() => onLeave(c)}>Leave it to others</Button>}
                 {onReply && <span data-reply={c.id}><Button kind="ghost" size="sm" expanded={replying === c.id} onClick={() => (replying === c.id ? close(c.id) : setReplying(c.id))}>Reply</Button></span>}
