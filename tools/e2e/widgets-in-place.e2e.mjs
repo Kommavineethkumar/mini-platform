@@ -77,6 +77,20 @@ try {
     await press(row.action.undo);
     assert.ok(titled(await todos(), "Book the train"));
   });
+  await check("Board and Notes: a day read out of the words arrives in its own field, and what was added is taken back", async () => {
+    const day = (n) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    for (const [app, widget, due] of [["dev.mini.teamboard", "my-open", "due"], ["dev.mini.notes", "todos", "day"]]) {
+      const now = () => read(app, widget), d = await now(), out = [];
+      assert.equal(d.add.day, due);
+      for (const words of ["Pay rent", "Call Priya"]) out.push(await press(d.add, { [d.add.field]: words, [d.add.day]: day(1) }));
+      const row = titled(await now(), "Pay rent");
+      assert.deepEqual([row?.title, /^Due tomorrow/.test(row?.subtitle)], ["Pay rent", true], JSON.stringify(row));
+      // As one Undo for a pasted list does: the last first.
+      for (const o of out.reverse()) await press({ id: o.undo.action, input: o.undo.input });
+      const after = await now();
+      assert.deepEqual([titled(after, "Pay rent"), titled(after, "Call Priya")], [undefined, undefined]);
+    }
+  });
   await check("Focus: start, add time, pause, go on, finish", async () => {
     const now = () => read("dev.mini.focus", "active");
     await press(button(await now(), "Start"));
