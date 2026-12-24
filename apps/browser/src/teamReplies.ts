@@ -6,7 +6,7 @@ import { PASSAGE_REPLIES_MAX, TEAM_REPLIES_MAX, cleanReply, passageOfReply, repl
 import type { TeamPassageRow } from "./core/teamPassages";
 import { mini } from "./mini";
 import { uid } from "./state";
-import { TEAM_CLOSED, askOfTeam, said, teamHere, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, goneAt, said, teamHere, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamWhy } from "./teamPages";
 
 export const PASSAGE_GONE = "That passage is no longer on the team reading list.";
 const isThere = (id: string) => Object.values(teamPassages.peek()).some((list) => list.some((p) => p.id === id));
@@ -40,5 +40,5 @@ export async function removeReply(id: string): Promise<string | null> {
 export const startTeamReplies = (): (() => void) => effect(() => {
   if (teamPagesStatus.value !== "ready") return;
   const at = teamHere();
-  if (at?.self && at.room.status === "live") for (const id of spentReplies(at.room.entries(), at.self.id, Date.now())) void at.room.remove(id).catch(() => { /* next time */ });
+  if (at?.self && at.room.status === "live") for (const id of spentReplies(at.room.entries(), at.self.id, Date.now(), goneAt(at.room))) void at.room.remove(id).catch(() => { /* next time */ });
 });

@@ -45,6 +45,14 @@ describe("the replies to each passage", () => {
     expect(repliesToMe({ ...own, mine: false }, list.filter((r) => !r.mine))).toEqual([]);
     expect(repliesToMe(own)).toEqual([]);
   });
+  it("are for whoever replied before, also when written offline or by a clock that is behind, and only what came after", () => {
+    // Ben wrote his at 1_800 with no network, and it reached the team after Asha's.
+    const put = (id: string, seq: number, value: TeamReply, more = {}) => ({ ...entry(id, value), seq, ...more });
+    const all = [...base, put("y:tide:one1:bens", 5, reply({ at: 4_000 })), put("y:tide:one1:mine", 6, reply({ by: asha, at: 3_000 })), put("y:tide:one1:bens2", 7, reply({ at: 1_800 }))];
+    const [own] = passagesOf(base)["p:tide"] ?? [];
+    if (!own) throw new Error("no passage");
+    expect(repliesToMe({ ...own, mine: false }, rowsOf(all)["q:tide:one1"]).map((r) => r.id)).toEqual(["y:tide:one1:bens2"]);
+  });
   it("find their page in the team’s search", () => {
     const all = [...base, entry("y:tide:one1:bens", reply())], lists = { pages: teamRows(all as CollabEntry<TeamEntry>[], asha.id), passages: passagesOf(all), replies: rowsOf(all), groups: [], links: [], sites: [], watches: [] };
     expect(searchTeam(lists, searchWords("rang noon")).pages.map((p) => p.id)).toEqual(["p:tide"]);
@@ -55,4 +63,6 @@ describe("the replies to each passage", () => {
 it("lets go of one’s own to passages that are gone, but not at once", () => {
   const all = [entry("p:tide", page), entry("q:tide:one1", passage()), entry("y:tide:one1:mine", reply({ by: asha })), entry("y:tide:gone:mine", reply({ by: asha })), entry("y:tide:gone:bens", reply()), entry("y:tide:gone:late", reply({ by: asha, at: 3_600_000 }))];
   expect(spentReplies(all, asha.id, 3_700_000)).toEqual(["y:tide:gone:mine"]);
+  // The passage went a minute ago, however old the reply is.
+  expect(spentReplies(all, asha.id, 3_700_000, () => 3_640_000)).toEqual([]);
 });

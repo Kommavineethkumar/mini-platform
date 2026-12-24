@@ -7,7 +7,7 @@
 import type { CollabEntry } from "@mini/types";
 import { plainLine } from "./readLater";
 import { isObj, isPerson, isText, isTime, type Person } from "./teamPages";
-import type { TeamPassageRow, TeamPassages } from "./teamPassages";
+import { goneLong, type GoneAt, type TeamPassageRow, type TeamPassages } from "./teamPassages";
 
 /** On all passages together, and on one of them. */
 export const TEAM_REPLIES_MAX = 400;
@@ -16,7 +16,7 @@ export const REPLY_MAX = 400;
 
 export interface TeamReply { v: 1; reply: string; at: number; by: Person }
 export interface TeamReplyRow extends TeamReply { id: string; mine: boolean; pending: boolean }
-/** By the passage's entry id, the oldest first. */
+/** By the passage's entry id, the first to arrive first. */
 export type TeamReplies = Readonly<Record<string, readonly TeamReplyRow[]>>;
 
 const REPLY_ID = /^y:([A-Za-z0-9_-]{4,64}):([A-Za-z0-9_-]{4,64}):[A-Za-z0-9_-]{4,64}$/;
@@ -34,27 +34,31 @@ export function teamReplyProblem(id: string, value: unknown): string | null | un
   return REPLY_ID.test(id) && isReply(value) ? null : "That is not a reply to a passage on the reading list.";
 }
 
-/** The replies to each passage that is shown. Only what the Portal says its writer wrote as themselves. */
+/**
+ * The replies to each passage that is shown, as they reached the team: one written offline comes after what the others said meanwhile.
+ * Only what the Portal says its writer wrote as themselves.
+ */
 export function teamReplyRows(entries: readonly CollabEntry<unknown>[], passages: TeamPassages, me: string | undefined): TeamReplies {
   const shown = new Set(Object.values(passages).flatMap((list) => list.map((p) => p.id))), out: Record<string, TeamReplyRow[]> = {};
-  for (const e of entries) {
+  const said = entries.flatMap((e) => {
     const to = passageOfReply(e.id);
-    if (!to || !shown.has(to) || !isReply(e.value) || e.value.by.id !== e.by) continue;
-    const row = { ...e.value, id: e.id, mine: e.by === me, pending: !!e.pending }, held = out[to];
-    if (held) held.push(row); else out[to] = [row];
+    return to && shown.has(to) && isReply(e.value) && e.value.by.id === e.by ? [{ to, seq: e.seq, row: { ...e.value, id: e.id, mine: e.by === me, pending: !!e.pending } }] : [];
+  }).sort((a, b) => a.seq - b.seq || a.row.at - b.row.at || (a.row.id < b.row.id ? -1 : 1));
+  for (const { to, row } of said) {
+    const held = out[to];
+    if (!held) out[to] = [row]; else if (held.length < PASSAGE_REPLIES_MAX) held.push(row);
   }
-  for (const [to, list] of Object.entries(out)) out[to] = list.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).slice(0, PASSAGE_REPLIES_MAX);
   return out;
 }
 
 /** The replies that are for the person: from somebody else, to what they pointed out, or after they replied to it themselves. */
 export function repliesToMe(passage: TeamPassageRow, list: readonly TeamReplyRow[] = []): readonly TeamReplyRow[] {
-  const from = passage.mine ? 0 : list.find((r) => r.mine)?.at;
-  return from === undefined ? [] : list.filter((r) => !r.mine && r.at >= from);
+  const from = passage.mine ? 0 : list.findIndex((r) => r.mine);
+  return from < 0 ? [] : list.slice(from).filter((r) => !r.mine);
 }
 
 /** My replies to passages that were taken off long enough ago that nobody is about to put them back. */
-export const spentReplies = (entries: readonly CollabEntry<unknown>[], me: string, now: number, after = 3_600_000): string[] => {
+export const spentReplies = (entries: readonly CollabEntry<unknown>[], me: string, now: number, goneAt?: GoneAt): string[] => {
   const passages = new Set(entries.filter((e) => e.id.startsWith("q:")).map((e) => e.id));
-  return entries.filter((e) => { const to = passageOfReply(e.id); return !!to && !passages.has(to) && e.by === me && isReply(e.value) && now - e.value.at > after; }).map((e) => e.id);
+  return entries.filter((e) => { const to = passageOfReply(e.id); return !!to && !passages.has(to) && e.by === me && isReply(e.value) && goneLong(to, e.value.at, now, goneAt); }).map((e) => e.id);
 };
