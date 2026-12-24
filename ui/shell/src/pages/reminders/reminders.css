@@ -8,6 +8,8 @@
 .rem-list { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
 .rem-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 48px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); transition: background var(--dur-fast) var(--ease); }
 .rem-row:not([data-editing]):hover { background: var(--hover); }
+/* The one the launcher opened the page at. */
+.rem-row[data-here] { background: var(--sel); }
 .rem-icon { flex: none; display: grid; color: var(--muted); }
 .rem-icon[data-live] { color: var(--accent-text); }
 .rem-text { flex: 1; min-width: 0; display: grid; }
@@ -15,7 +17,7 @@
 .rem-when { font-size: var(--fs-sm); }
 .rem-left { flex: none; font-size: var(--fs-head); font-weight: var(--fw-medium); color: var(--ink); }
 .rem-acts { flex: none; display: flex; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.rem-row:is(:hover, :focus-within) .rem-acts { opacity: 1; }
+.rem-row:is(:hover, :focus-within, [data-here]) .rem-acts { opacity: 1; }
 @media (hover: none) { .rem-acts { opacity: 1; } }
 .rem-edit { flex: 1; min-width: 0; display: grid; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .rem-edit-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
