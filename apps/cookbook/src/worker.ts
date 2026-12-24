@@ -4,6 +4,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput, parseKeptSubject } from "@mini/sdk/kept";
 import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
+import { shoppingWidget } from "./shoppingWidget";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
@@ -35,7 +36,7 @@ export type Actions = {
   "cookbook.dish.update.v1": { input: DishInput & { id: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.delete.v1": { input: Which; output: Said & { id: string } };
   "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
-  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number }; output: Said & { meal: MealOut } };
+  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Said & { meal: MealOut } };
   "cookbook.week.change.v1": { input: { meal: string; date: string; to?: string; servings?: number }; output: Said & { meal: MealOut } };
   "cookbook.week.remove.v1": { input: { meal: string; date: string }; output: Said & { meal: MealOut } };
   "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[] } };
@@ -51,6 +52,7 @@ export type Actions = {
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
   "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
   "cookbook.widget.tonight.v1": { input: Record<string, never>; output: WidgetData };
+  "cookbook.widget.shopping.v1": { input: Record<string, never>; output: WidgetData };
 };
 
 const SEARCH_LIMIT = 50;
@@ -229,7 +231,8 @@ export default defineWorker<Actions>({
     const date = dayFrom(input?.date, "date"), servings = servingsOf(input?.servings), line = input?.text === undefined ? "" : oneLine(textOf(input.text, "text", MEAL_NAME_MAX));
     if (!input?.dish && !line) throw refuse("Say what to plan: a dish, or text like “Leftovers”.");
     const { out, undo } = await change(ctx, { days: [date] }, (s) => {
-      const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : null;
+      const same = input.match === true ? [...s.rows.values()].filter((r) => r.name.toLowerCase() === line.toLowerCase()) : [];
+      const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : same.length === 1 ? same[0] ?? null : null;
       if (Object.values(s.meals).filter((m) => m.date === date).length >= DAY_MAX) throw refuse(`A day holds up to ${DAY_MAX} entries.`, "conflict");
       const m: Meal = { id: newId("m"), date, at: Date.now(), name: row?.name ?? line, ...(row ? { dish: row.id, serves: servings ?? row.serves } : {}) };
       s.meals[m.id] = m;
@@ -388,6 +391,7 @@ export default defineWorker<Actions>({
 
   async "cookbook.widget.tonight.v1"(_input, ctx) {
     const day = today(), s = await read(ctx, { days: [day], shopping: true });
-    return tonightWidget(inOrder(Object.values(s.meals).filter((m) => m.date === day)).map((m) => mealOut(m, s.rows, s.shopping.meals)), left(s));
+    return tonightWidget(inOrder(Object.values(s.meals).filter((m) => m.date === day)).map((m) => mealOut(m, s.rows, s.shopping.meals)), left(s), day);
   },
+  async "cookbook.widget.shopping.v1"(_input, ctx) { return shoppingWidget(groupsOf((await read(ctx, { shopping: true })).shopping, today())); },
 });
