@@ -158,7 +158,8 @@ it("another workspace has its own record: its tiles are compared, and the toggle
   const layout = { v: 1, items: ITEMS, customs: {}, edited: true, seeded: [] };
   const other = new Map<string, unknown>([[DOC_KEY, layout], [CALM_KEY, { on: false, base: null, seen: null }]]);
   const m = await mountLab(root, { host, items: ITEMS, settings: { labsCalmboard: true }, workspace: () => ws });
-  const s = store = m.store;
+  const s = m.store;
+  store = s;
   const own = { get: s.kv.get.bind(s.kv), set: s.kv.set.bind(s.kv) };
   s.kv.get = async (k, w) => (w === "local:two" ? structuredClone(other.get(k) ?? null) : own.get(k, w));
   s.kv.set = async (k, v, w) => { if (w === "local:two") other.set(k, structuredClone(v)); else await own.set(k, v, w); };
