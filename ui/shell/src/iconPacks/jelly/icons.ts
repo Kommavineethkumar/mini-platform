@@ -16,18 +16,19 @@ import f11 from "./dev.mini.focus/icon.svg?raw";
 import f12 from "./dev.mini.island/icon.svg?raw";
 import f13 from "./dev.mini.moldable/icon.svg?raw";
 import f14 from "./dev.mini.notes/icon.svg?raw";
-import f15 from "./dev.mini.platform/icon.svg?raw";
-import f16 from "./dev.mini.portal/icon.svg?raw";
-import f17 from "./dev.mini.reader/icon.svg?raw";
-import f18 from "./dev.mini.recipes/icon.svg?raw";
-import f19 from "./dev.mini.remote/icon.svg?raw";
-import f20 from "./dev.mini.schedule/icon.svg?raw";
-import f21 from "./dev.mini.sysmon/icon.svg?raw";
-import f22 from "./dev.mini.teamboard/icon.svg?raw";
-import f23 from "./dev.mini.terminal/icon.svg?raw";
-import f24 from "./dev.mini.theme-dusk/icon.svg?raw";
-import f25 from "./dev.mini.vault/icon.svg?raw";
-import f26 from "./dev.mini.voice/icon.svg?raw";
+import f15 from "./dev.mini.people/icon.svg?raw";
+import f16 from "./dev.mini.platform/icon.svg?raw";
+import f17 from "./dev.mini.portal/icon.svg?raw";
+import f18 from "./dev.mini.reader/icon.svg?raw";
+import f19 from "./dev.mini.recipes/icon.svg?raw";
+import f20 from "./dev.mini.remote/icon.svg?raw";
+import f21 from "./dev.mini.schedule/icon.svg?raw";
+import f22 from "./dev.mini.sysmon/icon.svg?raw";
+import f23 from "./dev.mini.teamboard/icon.svg?raw";
+import f24 from "./dev.mini.terminal/icon.svg?raw";
+import f25 from "./dev.mini.theme-dusk/icon.svg?raw";
+import f26 from "./dev.mini.vault/icon.svg?raw";
+import f27 from "./dev.mini.voice/icon.svg?raw";
 
 /** Each app's icon in this pack, as SVG text, by app id. */
 export const ICONS: Readonly<Record<string, string>> = {
@@ -46,16 +47,17 @@ export const ICONS: Readonly<Record<string, string>> = {
   "dev.mini.island": f12,
   "dev.mini.moldable": f13,
   "dev.mini.notes": f14,
-  "dev.mini.platform": f15,
-  "dev.mini.portal": f16,
-  "dev.mini.reader": f17,
-  "dev.mini.recipes": f18,
-  "dev.mini.remote": f19,
-  "dev.mini.schedule": f20,
-  "dev.mini.sysmon": f21,
-  "dev.mini.teamboard": f22,
-  "dev.mini.terminal": f23,
-  "dev.mini.theme-dusk": f24,
-  "dev.mini.vault": f25,
-  "dev.mini.voice": f26,
+  "dev.mini.people": f15,
+  "dev.mini.platform": f16,
+  "dev.mini.portal": f17,
+  "dev.mini.reader": f18,
+  "dev.mini.recipes": f19,
+  "dev.mini.remote": f20,
+  "dev.mini.schedule": f21,
+  "dev.mini.sysmon": f22,
+  "dev.mini.teamboard": f23,
+  "dev.mini.terminal": f24,
+  "dev.mini.theme-dusk": f25,
+  "dev.mini.vault": f26,
+  "dev.mini.voice": f27,
 };

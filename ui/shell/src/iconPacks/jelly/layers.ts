@@ -43,41 +43,44 @@ import f38 from "./dev.mini.moldable/4-detail.svg?raw";
 import f39 from "./dev.mini.notes/1-body.svg?raw";
 import f40 from "./dev.mini.notes/2-detail.svg?raw";
 import f41 from "./dev.mini.notes/3-accent.svg?raw";
-import f42 from "./dev.mini.platform/1-back.svg?raw";
-import f43 from "./dev.mini.platform/2-body.svg?raw";
-import f44 from "./dev.mini.portal/1-back.svg?raw";
-import f45 from "./dev.mini.portal/2-body.svg?raw";
-import f46 from "./dev.mini.portal/3-detail.svg?raw";
-import f47 from "./dev.mini.reader/1-back.svg?raw";
-import f48 from "./dev.mini.reader/2-body.svg?raw";
-import f49 from "./dev.mini.recipes/1-back.svg?raw";
-import f50 from "./dev.mini.recipes/2-body.svg?raw";
-import f51 from "./dev.mini.recipes/3-detail.svg?raw";
-import f52 from "./dev.mini.recipes/4-detail.svg?raw";
-import f53 from "./dev.mini.recipes/5-detail.svg?raw";
-import f54 from "./dev.mini.remote/1-back.svg?raw";
-import f55 from "./dev.mini.remote/2-body.svg?raw";
-import f56 from "./dev.mini.remote/3-body2.svg?raw";
-import f57 from "./dev.mini.schedule/1-body.svg?raw";
-import f58 from "./dev.mini.schedule/2-detail.svg?raw";
-import f59 from "./dev.mini.schedule/3-detail.svg?raw";
-import f60 from "./dev.mini.schedule/4-detail.svg?raw";
-import f61 from "./dev.mini.schedule/5-accent.svg?raw";
-import f62 from "./dev.mini.sysmon/1-body.svg?raw";
-import f63 from "./dev.mini.teamboard/1-back.svg?raw";
-import f64 from "./dev.mini.teamboard/2-body.svg?raw";
-import f65 from "./dev.mini.teamboard/3-body2.svg?raw";
-import f66 from "./dev.mini.terminal/1-body.svg?raw";
-import f67 from "./dev.mini.terminal/2-detail.svg?raw";
-import f68 from "./dev.mini.theme-dusk/1-body.svg?raw";
-import f69 from "./dev.mini.theme-dusk/2-detail.svg?raw";
-import f70 from "./dev.mini.theme-dusk/3-accent.svg?raw";
-import f71 from "./dev.mini.vault/1-body.svg?raw";
-import f72 from "./dev.mini.vault/2-detail.svg?raw";
-import f73 from "./dev.mini.vault/3-detail.svg?raw";
-import f74 from "./dev.mini.vault/4-accent.svg?raw";
-import f75 from "./dev.mini.voice/1-back.svg?raw";
-import f76 from "./dev.mini.voice/2-body.svg?raw";
+import f42 from "./dev.mini.people/1-back.svg?raw";
+import f43 from "./dev.mini.people/2-body.svg?raw";
+import f44 from "./dev.mini.people/3-detail.svg?raw";
+import f45 from "./dev.mini.platform/1-back.svg?raw";
+import f46 from "./dev.mini.platform/2-body.svg?raw";
+import f47 from "./dev.mini.portal/1-back.svg?raw";
+import f48 from "./dev.mini.portal/2-body.svg?raw";
+import f49 from "./dev.mini.portal/3-detail.svg?raw";
+import f50 from "./dev.mini.reader/1-back.svg?raw";
+import f51 from "./dev.mini.reader/2-body.svg?raw";
+import f52 from "./dev.mini.recipes/1-back.svg?raw";
+import f53 from "./dev.mini.recipes/2-body.svg?raw";
+import f54 from "./dev.mini.recipes/3-detail.svg?raw";
+import f55 from "./dev.mini.recipes/4-detail.svg?raw";
+import f56 from "./dev.mini.recipes/5-detail.svg?raw";
+import f57 from "./dev.mini.remote/1-back.svg?raw";
+import f58 from "./dev.mini.remote/2-body.svg?raw";
+import f59 from "./dev.mini.remote/3-body2.svg?raw";
+import f60 from "./dev.mini.schedule/1-body.svg?raw";
+import f61 from "./dev.mini.schedule/2-detail.svg?raw";
+import f62 from "./dev.mini.schedule/3-detail.svg?raw";
+import f63 from "./dev.mini.schedule/4-detail.svg?raw";
+import f64 from "./dev.mini.schedule/5-accent.svg?raw";
+import f65 from "./dev.mini.sysmon/1-body.svg?raw";
+import f66 from "./dev.mini.teamboard/1-back.svg?raw";
+import f67 from "./dev.mini.teamboard/2-body.svg?raw";
+import f68 from "./dev.mini.teamboard/3-body2.svg?raw";
+import f69 from "./dev.mini.terminal/1-body.svg?raw";
+import f70 from "./dev.mini.terminal/2-detail.svg?raw";
+import f71 from "./dev.mini.theme-dusk/1-body.svg?raw";
+import f72 from "./dev.mini.theme-dusk/2-detail.svg?raw";
+import f73 from "./dev.mini.theme-dusk/3-accent.svg?raw";
+import f74 from "./dev.mini.vault/1-body.svg?raw";
+import f75 from "./dev.mini.vault/2-detail.svg?raw";
+import f76 from "./dev.mini.vault/3-detail.svg?raw";
+import f77 from "./dev.mini.vault/4-accent.svg?raw";
+import f78 from "./dev.mini.voice/1-back.svg?raw";
+import f79 from "./dev.mini.voice/2-body.svg?raw";
 
 /** Each app's icon in this pack cut into layers, back first, as SVG text, by app id. */
 export const LAYERS: Readonly<Record<string, readonly string[]>> = {
@@ -96,16 +99,17 @@ export const LAYERS: Readonly<Record<string, readonly string[]>> = {
   "dev.mini.island": [f32, f33, f34],
   "dev.mini.moldable": [f35, f36, f37, f38],
   "dev.mini.notes": [f39, f40, f41],
-  "dev.mini.platform": [f42, f43],
-  "dev.mini.portal": [f44, f45, f46],
-  "dev.mini.reader": [f47, f48],
-  "dev.mini.recipes": [f49, f50, f51, f52, f53],
-  "dev.mini.remote": [f54, f55, f56],
-  "dev.mini.schedule": [f57, f58, f59, f60, f61],
-  "dev.mini.sysmon": [f62],
-  "dev.mini.teamboard": [f63, f64, f65],
-  "dev.mini.terminal": [f66, f67],
-  "dev.mini.theme-dusk": [f68, f69, f70],
-  "dev.mini.vault": [f71, f72, f73, f74],
-  "dev.mini.voice": [f75, f76],
+  "dev.mini.people": [f42, f43, f44],
+  "dev.mini.platform": [f45, f46],
+  "dev.mini.portal": [f47, f48, f49],
+  "dev.mini.reader": [f50, f51],
+  "dev.mini.recipes": [f52, f53, f54, f55, f56],
+  "dev.mini.remote": [f57, f58, f59],
+  "dev.mini.schedule": [f60, f61, f62, f63, f64],
+  "dev.mini.sysmon": [f65],
+  "dev.mini.teamboard": [f66, f67, f68],
+  "dev.mini.terminal": [f69, f70],
+  "dev.mini.theme-dusk": [f71, f72, f73],
+  "dev.mini.vault": [f74, f75, f76, f77],
+  "dev.mini.voice": [f78, f79],
 };
