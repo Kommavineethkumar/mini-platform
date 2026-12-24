@@ -419,7 +419,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .row-date { color: var(--faint); }
 .file-row.selected .row-date { color: var(--muted); }
 .file-list { container-type: inline-size; }
-@container (max-width: 240px) { .row-date { display: none; } }
+/* In em: with larger text the date goes sooner, while the name still has room. */
+@container (max-width: 18.5em) { .row-date { display: none; } }
 
 /* The "/" keycap at the end of the filter says how to jump here; it steps aside while the field is in use. */
 .search-key { flex: none; display: inline-flex; }

@@ -73,11 +73,12 @@ body {
 .intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 .intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
-/* Architectural 204px SVG ring */
+/* Architectural 204px SVG ring, larger with larger text so the time stays inside it */
 .dial {
   position: relative;
-  width: 204px;
-  height: 204px;
+  width: min(calc(204px * max(1, var(--text-scale, 1))), 100%);
+  aspect-ratio: 1;
+  container-type: inline-size;
 }
 .dial svg {
   display: block;
@@ -120,7 +121,7 @@ body {
 .time {
   margin: 0;
   font-family: var(--mono);
-  font-size: calc(48px * var(--text-scale));
+  font-size: min(calc(48px * var(--text-scale)), 23.6cqi);
   font-weight: var(--fw-regular);
   letter-spacing: -0.03em;
   line-height: 1;

@@ -132,9 +132,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv > label, .kv > .k { color: var(--muted); }
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
-.kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
+.kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 /* The date takes the room its row has, like every other field; what sits beside it (Clear, Today, Open) keeps its own width. */
-.kv .due-row > :first-child { flex: 1; min-width: 0; }
+.kv .due-row > :first-child { flex: 1 1 9.5em; min-width: 0; }
 .kv .due-row > :not(:first-child) { flex: none; }
 /* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
 .kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
