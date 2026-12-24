@@ -87,7 +87,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
-| `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
+| `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches, quietUntil}`, those with a problem first. `quietUntil`: when the person's quiet hours end, or null outside them |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |

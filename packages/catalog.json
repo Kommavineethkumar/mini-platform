@@ -15052,8 +15052,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.49.0",
-    "sha256": "a071e69c2cbb90bb976afb200c0ce3ae8fd18d48a0cf8465549cc30be307f9e9",
-    "size": 1306533,
+    "sha256": "eecfd5b988f9d311a67bfdd66a56bdfef7c5fb085a508162aa50fb868a2cc2a8",
+    "size": 1306645,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -18251,6 +18251,9 @@
                   "type": "object",
                   "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
                 }
+              },
+              "quietUntil": {
+                "description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."
               }
             }
           },

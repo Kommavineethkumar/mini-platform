@@ -3,6 +3,7 @@
 import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Ledger } from "../core/backgroundLimits";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { KV, type TabsState } from "../core/types";
+import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
 import { problemWords } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
@@ -296,11 +297,14 @@ export const watchActions = {
     return { removed: removed === true };
   },
 
-  /** Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest. */
+  /**
+   * Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest.
+   * `quietUntil`: when the person's quiet hours end if they are on now, so an app that tells of its own watches can keep to them.
+   */
   async "browser.watch.list.v1"(input: { id?: unknown; url?: unknown; ref?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), url = input?.url === undefined ? undefined : watchUrl(input.url);
     const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
-    return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map(shown) };
+    return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map(shown), quietUntil: quietUntil(Date.now(), readPrefs(ctx.settings).quiet) };
   },
 
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */

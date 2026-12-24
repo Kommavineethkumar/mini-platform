@@ -59,4 +59,10 @@ the same decision. With nothing watched there is no entry.
 ## For other features
 
 * `tell` on a watch: `summary` (default), `notice` (right away) or `quiet` (a feature tells of it in its own way, and it is in no summary).
+* **An app that tells of its own watches** (`tell: "quiet"`, as Trips and Bills do) is not held by the summary, so it keeps to the same times
+  itself: `browser.watch.list.v1` answers `quietUntil`, and `notify/dnd` says whether Do Not Disturb is on. What is news then waits, and goes
+  out as one notice.
+* **News that is worthless in the morning**, like a new gate for a flight at six, may come at any hour, only where the person said so for
+  that one thing, in words that name the hours ("Tell me at any hour in the last 4 hours before it leaves"). The app raises it as a
+  `notify/activity` with priority `urgent`, the one kind of notice that Do Not Disturb lets through. Off until they choose it.
 * Pages that cannot be checked are not in the summary. "Say clearly when a watched page can't be checked" owns what is said of them.
