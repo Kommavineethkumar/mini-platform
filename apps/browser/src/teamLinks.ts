@@ -2,7 +2,6 @@
 // in core/teamLinks.ts, the room in teamPages.ts, the dialog in ui/TeamLinkDialog.tsx, the list in ui/TeamLinks.tsx.
 //
 // A name opens one page for everybody, so a name that is taken is pointed elsewhere only when the person was shown where it leads now.
-import type { CollabOp } from "@mini/sdk";
 import { TEAM_LINKS_MAX, linkId, linkName, linkWords, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
 import { teamOffer, type Offer, type Refusal } from "./core/teamPages";
 import { mini } from "./mini";
@@ -33,14 +32,19 @@ export async function saveTeamLink(offer: Offer, typed: string, over: TeamLinkRo
   const at = teamHere(), name = linkName(typed);
   if (!at?.self) return TEAM_CLOSED;
   if (!name) return "Give it a name of letters or digits.";
-  const id = linkId(name), has = teamLinks.peek().find((r) => r.id === id);
-  if (has && has.id !== row?.id && (has.id !== over?.id || has.at !== over.at)) return `Somebody has just used ${linkWords(name)} for another page.`;
+  const id = linkId(name), has = teamLinks.peek().find((r) => r.id === id), used = `Somebody has just used ${linkWords(name)} for another page.`;
+  if (has && has.id !== row?.id && (has.id !== over?.id || has.at !== over.at)) return used;
   if (row && !at.room.get(row.id)) return "Somebody removed this link.";
   if (!has && !row && teamLinks.peek().length >= TEAM_LINKS_MAX) return FULL;
   const value: TeamLink = { v: 1, url: offer.url, title: offer.title, at: Date.now(), by: { id: at.self.id, name: at.self.name } };
-  // A new name for a link is one change, so nobody finds both or neither.
-  const ops: CollabOp<TeamLink, never>[] = [{ op: "set", id, value }, ...(row && row.id !== id ? [{ op: "del" as const, id: row.id }] : [])];
-  try { await at.room.batch(ops); said(at.room, id, `Teammates can type ${linkWords(name)} now.`); return null; } catch (e) { return teamWhy(e, "The link was not saved.", FULL); }
+  try {
+    // Only over what was there when the person pressed: of two who give one name at once, the second hears it is taken.
+    await at.room.update(id, value, { ifSeq: at.room.get(id)?.seq ?? 0 });
+    // The old name goes once the new one stands, so the page is never without one.
+    if (row && row.id !== id) await at.room.remove(row.id);
+    said(at.room, id, `Teammates can type ${linkWords(name)} now.`);
+    return null;
+  } catch (e) { return (e as { collabCode?: unknown } | null)?.collabCode === "collab_conflict" ? used : teamWhy(e, "The link was not saved.", FULL); }
 }
 export async function removeTeamLink(id: string): Promise<string | null> {
   const at = teamHere();
