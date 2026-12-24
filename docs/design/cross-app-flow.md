@@ -794,7 +794,9 @@ time: the one that was sent, else the first day and time still ahead that the wo
 (`typeEvent.ts`), with the line it was read from quoted under the hours. Words whose title is only that of the note they stand in take the
 name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"). While a form is open, what else arrives waits and
 opens after it, in order. The notes stand by the times. Of an event another app named itself (`create.event`) only the name is read for a day,
-never its notes. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
+never its notes. A day without a time is the whole day, and days said together ("Jan 5 to 9", "Mon to Wed", `stretch.ts`) are one event over them, at most
+14; a `start` that is a date alone is a whole day too, and an `end` that is one is the last day. Whole days are kept from midnight to midnight
+(`wholeDays.ts`), as a calendar file's are, so an older Schedule reads them, and stand in the week's All day row. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
 name, day and time to change, or offer that list in the form when they only mention days; nothing is made until Add, and one Undo takes all of it
 back. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
