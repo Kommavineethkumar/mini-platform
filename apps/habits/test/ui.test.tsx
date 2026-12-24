@@ -182,6 +182,39 @@ describe("today", () => {
     expect(rows()).toEqual(["Read", "Walk"]);
     expect(heading()).toBe("1 of 2 done");
   });
+  it("brings a deleted habit back long after its message has gone, also when it was the only one", async () => {
+    await run("habits.add.v1", { name: "Read" }); await run("habits.tick.v1", { name: "Read" });
+    await open();
+    await press("More"); expect(names()).not.toContain("Deleted habits"); await key("Escape");
+    await press("More for Read"); await press("Delete"); await press("Dismiss");
+    expect(heading()).toBe("No habits yet");
+    await press("More"); await press("Deleted habits");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Deleted today");
+    await press("Bring back Read");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Nothing left to bring back.");
+    await press("Close");
+    expect(heading()).toBe("1 of 1 done");
+  });
+  it("takes an amount in one go, for today and for a day before", async () => {
+    const { habit } = await run("habits.add.v1", { name: "Piano", amount: 30, unit: "minutes", from: back(3) });
+    await run("habits.add.v1", { name: "Read" });
+    await open();
+    await press("More for Read"); expect(names()).not.toContain("Enter an amount…"); await key("Escape");
+    const select = vi.spyOn(HTMLInputElement.prototype, "select");
+    await press("More for Piano"); await press("Enter an amount…");
+    expect(select).toHaveBeenCalled(); // so that typing 20 is not 3020
+    select.mockRestore();
+    expect((control("How much you did") as HTMLInputElement).value).toBe("30");
+    await type("How much you did", ""); await press("Save");
+    expect(control("How much you did").getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(control("How much you did").getAttribute("aria-describedby") ?? "")?.textContent).toBe("Give a whole number, or 0 for none.");
+    await type("How much you did", "20"); await act(async () => { control("How much you did").focus(); }); await key("Enter");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(text()).toContain("20 of 30 minutes");
+    await press("Tuesday 22 December: not done"); await press("Enter an amount…"); await press("Save");
+    expect(control("Tuesday 22 December: done")).toBeTruthy();
+    expect((await run("habits.history.v1", { id: habit.id, weeks: 1 })).days.at(1)).toMatchObject({ date: "2026-12-22", amount: 30 });
+  });
   it("shows a refusal and puts the row back as it is stored", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
@@ -244,6 +277,13 @@ describe("a habit's own page", () => {
     expect(control("Monday 23 November: done")).toBeTruthy();
     await press("Back");
     expect(focused()).toContain("Read");
+  });
+  it("says how much of an amount is done, and takes it there too", async () => {
+    await run("habits.add.v1", { name: "Drink water", amount: 8, unit: "glasses" });
+    await open(); await press("Drink water");
+    expect(text()).toContain("0 of 8 glasses today");
+    await press("Enter an amount"); await type("How much you did", "3"); await press("Save");
+    expect(text()).toContain("3 of 8 glasses today");
   });
   it("edits, stops, and starts again with the history kept", async () => {
     await run("habits.add.v1", { name: "Read", from: back(3) }); await run("habits.add.v1", { name: "Walk" });

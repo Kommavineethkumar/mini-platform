@@ -13,16 +13,20 @@ import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
-import { ExportCard, ImportCard } from "./Transfer";
+import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
+import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { focusFell } from "./focus";
 import { heldDelete } from "./heldDelete";
+import { NoteFields } from "./NoteFields";
+import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
 type NewKind = "login" | "api_key" | "note";
-type FormState = { name: string; site: string; username: string; password: string; totpSecret: string; notes: string; provider: string; key: string; text: string };
+type FormState = { name: string; site: string; username: string; password: string; totpSecret: string; notes: string; provider: string; key: string; text: string; /** Of a secure note that starts from a form (noteForms.ts). */ fields: NoteValues };
 type LiveCode = { code: string; period: number; secondsRemaining: number; expiresAt: number; hideAt: number };
-const blankForm = (): FormState => ({ name: "", site: "", username: "", password: "", totpSecret: "", notes: "", provider: "", key: "", text: "" });
+const blankForm = (): FormState => ({ name: "", site: "", username: "", password: "", totpSecret: "", notes: "", provider: "", key: "", text: "", fields: {} });
+const holdsTyped = ({ fields, ...rest }: FormState): boolean => [...Object.values(rest), ...Object.values(fields)].some(value => value !== "");
 const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
   id: item.id,
   name: item.name ?? item.title ?? item.site ?? "Untitled",
@@ -311,6 +315,7 @@ export function App() {
   const selectedDetail = useRef<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [newKind, setNewKind] = useState<NewKind>("login");
+  const [noteStart, setNoteStart] = useState<NoteFormId>("blank");
   const [form, paintForm] = useState<FormState>(blankForm);
   const currentForm = useRef(form);
   const setForm = (next: FormState | ((current: FormState) => FormState)) => {
@@ -618,10 +623,14 @@ export function App() {
     const typed = currentForm.current;
     const site = newKind === "login" ? typedSite(typed.site) : "";
     if (site === null) { savePending.current = false; setSiteError(true); focusOn(".site-field input"); return; }
+    const ready = newKind === "note" ? noteForm(noteStart) : undefined;
+    const missing = ready && missingField(ready, typed.fields);
+    if (ready && missing) { savePending.current = false; setFormError(`Fill in “${missing.label}” first.`); focusOn(`#vault-note-${ready.id}-${missing.id}`); return; }
     const payload = newKind === "login"
       ? { kind: "login" as const, name: typed.name, site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
         ? { kind: "api_key" as const, name: typed.name, provider: typed.provider, key: typed.key }
+        : ready ? { kind: "note" as const, name: typed.name.trim() || suggestedName(ready, typed.fields, vault.items), text: noteText(ready, typed.fields, typed.text) }
         : { kind: "note" as const, name: typed.name, text: typed.text };
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
@@ -683,7 +692,7 @@ export function App() {
   const undoLatest = useRef(undoDelete);
   undoLatest.current = undoDelete;
 
-  function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
+  function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   function openPanel(next: "import" | "export") { if (changeStays()) return; closeForm(); setDetail(null); setPanel(next); }
   // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
   async function imported(saved: { id: string; password: string }[]): Promise<number> {
@@ -692,11 +701,23 @@ export function App() {
     const groups = reuse.current?.groups(saved.map(s => s.id));
     return groups ? saved.filter(s => groups.has(s.id)).length : 0;
   }
+  /** The way back from the last import (importUndo.ts). Only ids and times are kept; storage that refuses costs only the later take-back. */
+  const importUndo: ImportUndo = {
+    load: async () => { try { return readLastImport(await mini.kv.get(LAST_IMPORT_KEY)); } catch { return null; } },
+    save: async last => { try { await (last ? mini.kv.set(LAST_IMPORT_KEY, last) : mini.kv.delete(LAST_IMPORT_KEY)); } catch { /* see above */ } },
+    items: async () => {
+      const now = await waitingOn(mini.vault.listStatus());
+      if (now.locked) throw new Error("The vault is locked.");
+      return appItems(now.items);
+    },
+    remove: id => waitingOn(mini.vault.delete(id)),
+    removed: async ids => { for (const id of ids) reuse.current?.forget(id); await refresh(); },
+  };
   function closeForm() { setFormOpen(false); setForm(blankForm()); setEscapeAgain(false); }
   function onFormEscape(e: KeyboardEvent) {
     // Escape that ends an input method's composition is not a wish to close the form.
     if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
-    if (!escapeAgain && Object.values(currentForm.current).some(value => value !== "")) setEscapeAgain(true);
+    if (!escapeAgain && holdsTyped(currentForm.current)) setEscapeAgain(true);
     else closeForm();
   }
 
@@ -719,7 +740,7 @@ export function App() {
     if (before === card) return;
     // After the More menu has closed and handed focus back.
     const timer = setTimeout(() => {
-      if (card) focusOn(".create-card form input, .create-card input", ".create-card");
+      if (card) focusOn(".create-card form input, .create-card .bring-drop button", ".create-card");
       else if (focusFell()) focusOn(before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
     }, 0);
     return () => clearTimeout(timer);
@@ -861,7 +882,7 @@ export function App() {
               {SORTS.map(([value, label]) => <MenuItem key={value} check={sort === value} onClick={() => { setMenuAt(null); setSort(value); setSaid(`Sorted by ${label.toLowerCase()}.`); }}>{`Sort: ${label.toLowerCase()}`}</MenuItem>)}
             </>}
             <MenuSep />
-            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import logins…</MenuItem>
+            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import…</MenuItem>
             {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
           </>}
         </Popover>}
@@ -888,7 +909,7 @@ export function App() {
           </ChipGroup>}
         </div>}
 
-        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} onClose={() => setPanel(null)} />}
+        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} undo={importUndo} onClose={() => setPanel(null)} />}
         {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
 
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>
@@ -902,7 +923,7 @@ export function App() {
             ))}
           </div>
           <form onSubmit={e => void saveItem(e)}>
-            <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>
+            {newKind !== "note" && <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>}
             {newKind === "login" && <>
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
@@ -923,7 +944,9 @@ export function App() {
               <label class="field">Provider<input required value={form.provider} onInput={e => setForm(current => ({ ...current, provider: e.currentTarget.value }))} placeholder="e.g. OpenAI" /></label>
               <label class="field">API key<input required type="password" autoComplete="off" value={form.key} onInput={e => setForm(current => ({ ...current, key: e.currentTarget.value }))} /></label>
             </>}
-            {newKind === "note" && <label class="field">Secure note<textarea required value={form.text} onInput={e => setForm(current => ({ ...current, text: e.currentTarget.value }))} rows={4} /></label>}
+            {newKind === "note" && <NoteFields form={noteStart} values={form.fields} text={form.text} name={form.name} items={vault.items} hideSignal={hideSignal}
+              onForm={next => { setNoteStart(next); setFormError(""); }} onValue={(key, value) => setForm(current => ({ ...current, fields: { ...current.fields, [key]: value } }))}
+              onText={text => setForm(current => ({ ...current, text }))} onName={name => setForm(current => ({ ...current, name }))} />}
             {formError && <p class="error" role="alert">{formError}</p>}
             {escapeAgain && <p class="transfer-note" role="status">Press Esc again to drop what you typed.</p>}
             <div class="form-actions">
@@ -951,7 +974,7 @@ export function App() {
             title={vault.items.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
             body={vault.items.length ? `${vault.items.length} ${vault.items.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Save logins, API keys, and secure notes in your encrypted vault."}
             action={vault.items.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "New item", icon: "plus", onClick: startCreate }}
-            secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
+            secondary={vault.items.length ? undefined : { label: "Import from another tool", icon: "upload", onClick: () => openPanel("import") }} />)}
 
           {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>
@@ -992,7 +1015,7 @@ export function App() {
             </p>}
             {detail.kind !== "portal_token" && <div class="detail-actions">
               {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
-              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are edited" onClick={openVaultSettings}>Edit in Settings</Button>
+              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Edit in Settings"}</Button>
             </div>}
             </>}
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}

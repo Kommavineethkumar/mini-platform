@@ -102,3 +102,5 @@ export function monthsText(months: readonly number[]): string {
   const names = months.map(name);
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");
 }
+
+export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);

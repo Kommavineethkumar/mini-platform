@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Excerpt } from "../src/study/model";
 import {
-  LIMITS, count, fits, keptKey, leftovers, markId, markValue, names, news, plan, readKept, readTeam, replyId, replyValue, seenIds, shareId, sharedWords, shareValue, stopOps, toShare,
+  LIMITS, count, fits, freshOf, freshWords, keptKey, leftovers, markId, markValue, names, news, plan, readKept, readTeam, remember, replyId, replyValue, seenIds, shareId, sharedWords, shareValue, stopOps, toShare, wordsOf,
   type Entry, type Op,
 } from "../src/team/model";
 
@@ -100,4 +100,32 @@ it("says who and how many", () => {
   const now = readTeam([share("asha", DOC, "Asha"), mark("asha", 1), mark("asha", 2), share("me"), mark("me", 5), entry("asha", replyId("asha", "r"), replyValue(mine, "Yes", "Asha"))], DOC, "me", 3);
   expect(news(seenIds(was), now, "me", () => 4)).toEqual({ marks: "Asha added a highlight on page 1.", replies: "Asha replied to your highlight on page 4." });
   expect(news(seenIds(now), now, "me", () => 4)).toEqual({ marks: "", replies: "" });
+});
+
+describe("new since the person looked", () => {
+  const all = [share("me"), mark("me", 1), share("ben", DOC, "Ben"), mark("ben", 2), share("sara", DOC, "Sara"), mark("sara", 3),
+    entry("ben", replyId("ben", "r1"), replyValue(markId("me", xid(1)), "Hi", "Ben"), 5), entry("me", replyId("me", "r2"), replyValue(markId("ben", xid(2)), "Yes", "Me"), 6)];
+  const team = readTeam(all, DOC, "me", 3), mineHere = new Set([markId("me", xid(1))]);
+  it("counts teammates' highlights and the replies a card shows here, never mine", () => {
+    const fresh = freshOf(team, new Set(), "me", mineHere);
+    expect(fresh.map((f) => f.id)).toEqual([markId("ben", xid(2)), markId("sara", xid(3)), replyId("ben", "r1")]);
+    expect(freshWords(fresh)).toBe("3 new from Ben and Sara");
+    expect(freshWords([])).toBe("");
+    // My highlight has no card on this computer: a reply to it cannot be shown, so it is not called new.
+    expect(freshOf(team, new Set(), "me", new Set()).map((f) => f.id)).not.toContain(replyId("ben", "r1"));
+    expect(freshOf(team, new Set(all.map((e) => e.id)), "me", mineHere)).toEqual([]);
+  });
+  it("remembers what was seen, and past an end only what is still there", () => {
+    expect(remember(["a"], ["a", "b"], new Set())).toEqual(["a", "b"]);
+    const many = Array.from({ length: 2500 }, (_, i) => `e${i}`);
+    expect(remember(many, ["new"], new Set(["e1", "new"]))).toEqual(["e1", "new"]);
+    expect(readKept({ seen: ["a", 5, null, "x".repeat(300)] })).toEqual({ seen: ["a"] });
+    expect(readKept({ seen: "a" })).toEqual({});
+  });
+  it("looks for the words that were kept, without the mark where a long passage was cut", () => {
+    expect(wordsOf("To be continued…")).toBe("To be continued…");
+    const cut = readTeam([share("ben"), mark("ben", 1, DOC, { quote: "word ".repeat(9999) })], DOC, "me", 3).marks[0]?.excerpt.quote ?? "";
+    expect(cut.endsWith("…")).toBe(true);
+    expect("word ".repeat(9999).startsWith(wordsOf(cut))).toBe(true);
+  });
 });

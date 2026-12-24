@@ -200,7 +200,7 @@ describe("the sidebar", () => {
     act(() => { sidebarLayout.value = "tape"; });
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(root.querySelector(".tp-body")).toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tabs and items");
     expect(root.querySelector('[data-testid="time-ribbon"]')).toBeNull();
     // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
     // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same

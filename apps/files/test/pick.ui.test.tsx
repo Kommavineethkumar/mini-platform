@@ -43,9 +43,12 @@ const sdk = vi.hoisted(() => ({
   saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(),
   settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>(),
 }));
+const told = vi.hoisted(() => ({ visible: true, trigger: vi.fn(async () => "sent") }));
 vi.mock("@mini/sdk", () => ({ mini: {
   get context() { return sdk.context; },
   get settings() { return sdk.settings; },
+  get visible() { return told.visible; },
+  activities: { trigger: told.trigger },
   view: { params: {}, slot: "full-page" },
   on: (event: string, fn: (value: unknown) => void) => {
     const all = sdk.listeners.get(event) ?? new Set();
@@ -185,6 +188,30 @@ it("moves several files, says what happened, and one Undo puts them all back", a
   expect(buttonIn(line(), "Undo")).toBeNull();
   await press(buttonIn(line(), "Dismiss"));
   expect(line()).toBeNull();
+});
+
+it("tells Mini how a long job ended when Files is not on screen, and nothing when it is", async () => {
+  await mount(FILES);
+  const move = async (names: string[]) => {
+    for (const name of names) await click(name, { metaKey: true });
+    await press(buttonIn(bar(), "Move to…"));
+    await settle();
+    const title = `Move ${names.length} items`;
+    await press(buttonIn(modal(title), "Reports"));
+    await settle();
+    // The clock of the job alone: it began, and ended eleven seconds later.
+    const real = Date.now.bind(Date);
+    let asked = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + (asked++ === 0 ? 0 : 11_000));
+    try { await press(buttonIn(modal(title), "Move here")); await settle(); } finally { clock.mockRestore(); }
+  };
+  await move(["agenda.md", "budget.csv"]);
+  expect(told.trigger).not.toHaveBeenCalled();
+  told.visible = false;
+  try {
+    await move(["notes.md", "plan.md"]);
+    expect(told.trigger).toHaveBeenCalledWith("job.done", { said: "Moved 2 items" }, { title: "Moved 2 items", priority: "normal" });
+  } finally { told.visible = true; told.trigger.mockClear(); }
 });
 
 it("does not offer a picked folder as the place its own things go", async () => {

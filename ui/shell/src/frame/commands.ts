@@ -24,6 +24,7 @@ import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
+import { TOAST_KEY_COMMANDS, TOAST_KEY_PALETTE_COMMANDS } from "./toastKey";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -39,6 +40,7 @@ import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
+import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS } from "./widgetGlanceCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
@@ -103,6 +105,8 @@ import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntent
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
+import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
+import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
@@ -296,6 +300,8 @@ export const COMMANDS: Record<string, () => void> = {
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...DISCUSSION_COMMANDS,
   ...SHELF_COMMANDS,
+  ...ACTIVITY_COMMANDS,
+  ...STARTER_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
@@ -329,6 +335,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
   ...SIDEBAR_KEY_COMMANDS,
+  // To the newest notification's button, and back (frame/toastKey.ts).
+  ...TOAST_KEY_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -352,6 +360,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...TAIL_COMMANDS,
   // One island as a controller: open its control centre from the palette (labs.islandcc; frame/islandControlsCommands.ts).
   ...CC_COMMANDS,
+  // Widgets at a glance (labs.widgetglance) and one sidebar widget at a time (frame/widgetGlanceCommands.ts).
+  ...WIDGET_GLANCE_COMMANDS,
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
@@ -383,7 +393,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
   { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },
-  { name: "stageStrip", title: "Sidebar only", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
+  { name: "stageStrip", title: "Sidebar only", sub: "Opening an app brings the rest of the window back", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
   { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
   { name: "toggleSkin", title: "Exit full window", sub: "Bring the sidebar and panes back", keywords: ["exit", "full", "skin", "restore"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-skin" },
@@ -436,6 +446,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...RESUME_FOCUS_PALETTE_COMMANDS,
   ...DISCUSSION_PALETTE_COMMANDS,
   ...SHELF_PALETTE_COMMANDS,
+  ...ACTIVITY_PALETTE_COMMANDS,
+  ...STARTER_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
@@ -455,6 +467,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CIRCLE_PALETTE_COMMANDS,
   ...TAIL_PALETTE_COMMANDS,
   ...CC_PALETTE_COMMANDS,
+  ...WIDGET_GLANCE_PALETTE_COMMANDS,
 
   ...REHEARSE_PALETTE_COMMANDS,
   ...TOUR_PALETTE_COMMANDS,
@@ -469,6 +482,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...OPEN_APPS_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
+  ...TOAST_KEY_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
@@ -512,10 +526,12 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
     // Keep fork, Back and Close fork while you are in a fork you have not kept.
     ...forkPaletteCommands(),
-    // Shared items (frame/discussionCommands.ts): Discuss and Hand over, for what the pane in front shows.
+    // Shared items (frame/discussionCommands.ts): Discuss, Hand over and Copy link, for what the pane in front shows.
     ...discussionPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
+    // Taking a starter set out again (frame/starterCommands.ts).
+    ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
     ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
@@ -592,6 +608,7 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;

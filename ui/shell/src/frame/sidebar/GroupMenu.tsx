@@ -8,6 +8,7 @@ import type { SbEntry } from "../../state/sidebarModel";
 import { askToRenameGroup } from "../../state/renameTab";
 import { toggleFold } from "../../state/sidebar";
 import { groupMenuOf, type GroupMenuItem } from "../../state/groupMenu";
+import { compareRows } from "./pickedActs";
 import { runRowAction } from "./placeUndo";
 
 export interface GroupMenuHandlers {
@@ -19,6 +20,7 @@ export interface GroupMenuHandlers {
 function perform(item: GroupMenuItem, fold: { key: string } | undefined) {
   if (item.kind === "rename") askToRenameGroup(item.entry);
   else if (item.kind === "fold") { if (fold) toggleFold(fold.key); }
+  else if (item.rows) void compareRows(item.rows);
   else if (item.action) void runRowAction(item.entry, item.action);
 }
 

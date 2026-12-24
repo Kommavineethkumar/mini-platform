@@ -97,6 +97,25 @@ describe("first run", () => {
     expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe("Last amount (₹)");
     expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
   });
+  it("takes a bill that comes once, which the person marks themselves", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "School fee"); await type("Amount (₹)", "20,000");
+    const often = [...document.querySelectorAll("select")].find((s) => s.labels?.[0]?.textContent === "How often");
+    if (!often) throw new Error("No “How often”");
+    await act(async () => { often.value = "once"; often.dispatchEvent(new Event("change", { bubbles: true })); often.dispatchEvent(new Event("input", { bubbles: true })); });
+    await confirm();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Choose the day it is due.");
+    await type("Due on", "2026-12-26"); await confirm();
+    expect(group("Next 7 days")).toContain("School feeIn 2 days, 26 Dec · once");
+    expect(text()).toContain("Added: School feeDue in 2 days, 26 Dec");
+    await press("Mark School fee as paid"); await press("Dismiss"); await settle(500);
+    await press("Ended (1)");
+    expect(text()).toContain("Paid 24 Dec · once");
+    expect(text()).not.toContain("a yearIt was");
+    await press("School fee, ₹20,000, paid 24 December, once"); await press("Edit");
+    expect([...document.querySelectorAll("select")].some((s) => s.value === "once")).toBe(true);
+  });
   it("says beside each field what is missing, and keeps what was typed", async () => {
     await mount();
     await press("Add bill"); await confirm();
@@ -152,6 +171,13 @@ describe("the list", () => {
     await press("Undo");
     expect((await stored()).find((b) => b.name === "Rent")).toMatchObject({ next: "2026-12-20", waiting: 1 });
     expect(has("Mark Rent as paid")).toBe(true);
+  });
+  it("offers Paid only for what is due or near; a later one is marked from the bill itself", async () => {
+    await add("Gas", 900, { next: "2027-02-10", payMyself: true });
+    await mount();
+    expect([has("Mark Rent as paid"), has("Mark Gas as paid")]).toEqual([true, false]);
+    await press("Gas, ");
+    expect(has("Paid already")).toBe(true);
   });
   it("asks what it came to when the amount changes each time", async () => {
     await mount();

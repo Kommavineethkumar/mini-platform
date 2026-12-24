@@ -29,7 +29,7 @@ export function MonthsView({ today, version, onOpen }: { today: string; version:
   const of = months.map((x) => x.amount), most = dearest(months);
   return (
     <div class="bi-groups">
-      <p class="bi-say">{most ? `${monthName(most.month.month, today)} costs the most, ${sayAmount(m, most.month.amount, most.month.estimated)}${most.because ? `, because of ${most.because}` : ""}.` : "Every month costs about the same."}</p>
+      <p class="bi-say">{most ? `${monthName(most.month.month, today)} costs the most, ${sayAmount(m, most.month.amount, most.month.estimated)}${most.because ? `, because of ${most.because}` : ""}.` : "No month costs much more than the others."}</p>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul class="bi-bars" role="list">{months.map((x, i) => {
         const isOpen = open === x.month, full = monthName(x.month, today);

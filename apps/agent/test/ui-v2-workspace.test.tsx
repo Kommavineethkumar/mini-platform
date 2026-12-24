@@ -118,7 +118,7 @@ describe("1 · Composer: Act / Plan / Review", () => {
     await click(button());
     await click(more());
     expect([...menu()!.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["What it does", "How much it asks"]);
-    expect(doing().map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Act", "Plan", "Review"]);
+    expect(doing().map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Work", "Plan", "Review"]);
     expect(doing().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     await click(doing()[1]);
     expect(c.state.interactionMode).toBe("plan");

@@ -27,7 +27,7 @@ export interface ScheduleWidget {
   /** How long until the next one starts, or until the one that is on ends; `subtitle` has the unit ("min to go"). */
   value?: number;
   subtitle?: string;
-  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string } }[];
+  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { eventId: string; day: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
   actions?: { id: string; label: string; icon: string; input: { id: string } }[];
@@ -39,6 +39,9 @@ export interface ScheduleWidget {
 export const isPersonalContext = (c: WidgetContext) => !isTeamWorkspace(c);
 
 export interface Room { prefix: string; /** Whose eyes only: shown redacted while Mini is locked. */ private: boolean }
+
+/** Where "Only me" events are kept, in every workspace. */
+export const ONLY_ME_ROOM = "collab/v1/p/schedule-private";
 
 /**
  * The rooms to read for this context out of a list of storage keys. "Only me" events are always this person's. A personal
@@ -56,7 +59,7 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
     const prefix = m[1]!;
-    if (prefix === "collab/v1/p/schedule-private") found.set(prefix, { prefix, private: true });
+    if (prefix === ONLY_ME_ROOM) found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
     else if (prefix === team) found.set(prefix, { prefix, private: false });
   }
@@ -164,6 +167,9 @@ function gapBefore(rows: Occurrence[], i: number): string | null {
   return minutes < 0 ? "Overlaps" : minutes < 5 ? "Right after" : `${shortFor(minutes)} gap`;
 }
 
+/** Where a row opens: that event on that day (openAt.ts reads it). Ids only. */
+const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { eventId: o.eventId, day: o.day } });
+
 /**
  * The next few events from every room read, soonest first. An "Only me" event (or any event of a personal workspace) is
  * marked `private`, so the host draws a bar instead of its title when Mini is locked, shared or presenting. The glance
@@ -179,7 +185,7 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
     items: next.map((o, i) => {
       const gap = gapBefore(next, i);
       const what = [statusOf(o.value, now) === "live" ? "Live now" : null, gap, o.value.live ? "Live in Mini" : null, ...(gap ? [] : [KIND_LABEL[o.value.kind], o.repeating ? "Repeats" : null])];
-      return { id: o.id, title: o.value.title, subtitle: what.filter(Boolean).join(" · "), time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open };
+      return { id: o.id, title: o.value.title, subtitle: what.filter(Boolean).join(" · "), time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open: openEvent(o) };
     }),
     ...joinButton(next, now), add: ADD,
     glance: glanceOf(next[0]!.value, now),
@@ -204,7 +210,7 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
     items: ahead.islands.map((o, i) => ({
       id: o.id, title: o.value.title,
       subtitle: i === 0 ? words.now : words.gap ?? "",
-      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
+      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open: openEvent(o),
     })),
     ...(ahead.islands.length === 1 && words.gap ? { footer: { text: words.gap, open } } : {}),
     ...joinButton(ahead.islands, now), add: ADD,

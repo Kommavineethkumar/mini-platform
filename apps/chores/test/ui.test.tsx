@@ -182,6 +182,48 @@ describe("the list", () => {
     await press("Undo");
     expect(group("Due")).toContain("Change the water filter");
   });
+  it("puts off until a day of one's own choosing, by keyboard", async () => {
+    await mount();
+    await press("Change the water filter");
+    await press("Not now"); await press("Until a day…");
+    await key(await type("Due again on", "2026-12-20"), "Enter");
+    expect(text() + document.body.textContent).toContain("Give a day after today to put it off to.");
+    await key(await type("Due again on", "2027-01-09"), "Enter");
+    expect(group("Later")).toContain("Put off to 9 Jan");
+    await press("Undo");
+    expect(group("Due")).toContain("Change the water filter");
+  });
+  it("takes back a Done long after its message has gone", async () => {
+    await mount();
+    await press("More for Back up the laptop");
+    expect(has("Not done today")).toBe(false);
+    await press("Back up the laptop"); await press("Close");
+    await press("Mark Back up the laptop done"); await press("Dismiss");
+    await press("More for Back up the laptop"); await press("Not done today");
+    expect(group("Soon")).toContain("last done 18 Dec");
+    await press("Undo");
+    expect(group("Later")).toContain("last done today");
+  });
+  it("shows a chore that was just added, whatever was looked for before", async () => {
+    await mount();
+    const places = document.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await press("Add chore");
+    await key(await type("What needs doing", "Wash the car"), "Enter");
+    expect(group("Due")).toContain("Wash the car");
+  });
+  it("saves with Enter from the number and the date boxes too", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Wash the car");
+    await key(await type("Every how many", "3"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Due")).toContain("every 3 months");
+    await press("More for Wash the car"); await press("Done on another day…");
+    await key(await type("Day it was done", "2026-12-22"), "Enter");
+    expect(dialog()).toBeNull();
+    expect(group("Later")).toContain("last done 22 Dec");
+  });
   it("deletes with a way back, from the toast and from Deleted chores", async () => {
     await mount();
     await press("More for Change the water filter"); await press("Delete");
