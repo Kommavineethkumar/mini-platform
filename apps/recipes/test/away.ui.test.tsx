@@ -97,7 +97,7 @@ it("a failure has its reason and one step here, and its row does not say it twic
   expect(section()?.querySelector("li")?.textContent).toContain("Notes is turned off or not installed.");
   expect([...root.querySelectorAll("button")].filter((b) => b.textContent === "Find Notes in Library")).toHaveLength(1);
   await press(button("Find Notes in Library, for Plant log"));
-  expect(openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { q: "Notes" } });
+  expect(openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.notes", section: "data", show: "dev.mini.notes" } });
   await press(button("Dismiss"));
   // What still needs doing stays in the routine's own row.
   expect(root.querySelector(".rc-row-fix")?.textContent).toContain("Notes is turned off or not installed.");

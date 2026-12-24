@@ -65,7 +65,7 @@ describe("Downloads land", () => {
     expect(strip()?.getAttribute("aria-label")).toBe("Downloads that landed");
     expect(cards()).toHaveLength(1);
     expect(cards()[0]!.textContent).toContain("invoice-0412.pdf");
-    expect(cards()[0]!.textContent).toContain("Landed");
+    expect(cards()[0]!.textContent).toContain("Saved");
     expect(cards()[0]!.textContent).toContain("212 KB");
     expect(mini.intents.send).not.toHaveBeenCalled();
   });
