@@ -24,7 +24,7 @@ export function ToBoard({ h, team, board, people, onClose }: { h: TeamHandoff; t
   const [pressed, setPressed] = useState<{ tasks: HandoffTask[]; everybody: readonly Person[] | null } | null>(null), tasks = pressed?.tasks ?? forBoard(h), going = tasks.filter((t) => !out.has(t.id));
   /** Whom the person chose for a task, by id, "" for nobody. Until then it is whoever it is plainly for. */
   const [chose, setChose] = useState<ReadonlyMap<string, string>>(new Map());
-  useEffect(() => people.ask(), []);
+  useEffect(() => people.ask(), [people.me]);
   /** Null while that is not known: then each goes to whoever was picked for it in the handoff. */
   const everybody = pressed ? pressed.everybody : people.whole ? people.list : null;
   const whoFor = (t: HandoffTask) => { const id = chose.get(t.id); return id === undefined ? plainlyFor(t, team.myId, everybody ?? []) : everybody?.find((p) => p.id === id); };
