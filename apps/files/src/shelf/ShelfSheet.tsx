@@ -79,7 +79,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
       : host.state === "failed" ? <EmptyPanel kind="error" title="Shared files can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
         : host.state === "removed" ? <EmptyPanel icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared files.`} />
           : <div class={`shelf${both ? "" : " narrow"}`}>
-            {host.state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You're offline. You can look at this list; sharing, updating and comments come back when you're connected.</Banner>}
+            {host.state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You are offline. You can look at this list, and share, update or comment when you are back online.</Banner>}
             {!rows.length && !gone && !missing && !asks.needs.length && !hadNeeds.current ? <EmptyPanel icon="users" title="Nothing shared yet" secondary={askFor} body={host.readOnly ? `Files that people in ${host.team} share show up here.` : `Open a file, then pick “Share with ${host.team}” in its More menu. A copy shows up here for everyone in ${host.team}.`} />
               : <div class="shelf-split">
                 {(both || !detail) && <div class="shelf-side">
@@ -109,7 +109,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                 {(both || detail) && <section ref={pane} tabIndex={-1} class="shelf-pane" aria-label={file ? file.name : "Shared file"}>
                   {file ? <Detail key={file.id} host={host} file={file} now={now} back={narrow ? () => choose(undefined) : undefined} />
                     : gone ? <EmptyPanel fill icon="file" announce title="This file is no longer shared" body={`${gone.name} was taken off the list. Copies people saved stay with them.`} action={narrow ? { label: "Back to the list", icon: "left", onClick: () => choose(undefined) } : undefined} />
-                      : missing ? <EmptyPanel fill icon="file" announce title={host.state === "offline" ? "You're offline" : `This file is no longer shared with ${host.team}`} body={host.state === "offline" ? "This file isn't on your list yet. It opens here when you're connected." : undefined} action={narrow ? { label: "Back to the list", icon: "left", onClick: () => choose(undefined) } : undefined} />
+                      : missing ? <EmptyPanel fill icon="file" announce title={host.state === "offline" ? "You are offline" : `This file is no longer shared with ${host.team}`} body={host.state === "offline" ? "This file isn't on your list yet. It opens here when you are back online." : undefined} action={narrow ? { label: "Back to the list", icon: "left", onClick: () => choose(undefined) } : undefined} />
                       : rows.length ? <EmptyPanel fill icon="reader" title="Choose a file to look at" body="Pick any file on the left." /> : <EmptyPanel fill icon="users" title="Nothing shared yet" body="A file someone shares shows up here." />}
                 </section>}
               </div>}

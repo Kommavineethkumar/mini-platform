@@ -21,6 +21,7 @@ pub mod agent_progress;
 pub mod gateway_log;
 pub mod joint_run;
 pub mod message_search;
+pub mod message_changes;
 pub mod message_marks;
 pub mod messages;
 pub mod network;

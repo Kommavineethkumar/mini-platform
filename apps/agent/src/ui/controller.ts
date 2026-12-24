@@ -14,6 +14,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { answerParam } from "../core/usedIn";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import type { ReviewFixOutcome } from "./PlanReviewCards";
@@ -172,6 +173,7 @@ import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
+import { teamChatsFor } from "./team/look";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -420,6 +422,8 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  /** The chat the page brings on screen itself, not the person: the last one, at the start or in another workspace (no id: none yet). */
+  broughtBack?: { id?: string };
   private skillListSeq = 0;
   /** Bumped when the skill offer's card appears, moves on or goes away: a draft that finishes after that does not show. */
   private skillOfferSeq = 0;
@@ -638,6 +642,7 @@ export class Controller {
       chatOnScreen: (run) => (this.isViewVisible() && this.state.conv?.id === run.conversationId ? this.state.conv.title : undefined) });
     platform.stainWashes = (runId) => this.stainRecord(runId);
     platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
+    platform.teamChats = teamChatsFor(mini, init.app.id);
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -1254,7 +1259,10 @@ export class Controller {
     ]);
     let id = opts.conversationId;
     if (!id && opts.openLast && convs && !this.disposed && nav === this.navSeq) id = await this.restoredConv(convs);
-    if (id && !this.disposed && nav === this.navSeq) await this.open(id);
+    if (id && !this.disposed && nav === this.navSeq) {
+      if (!opts.conversationId) this.broughtBack = { id };
+      await this.open(id);
+    }
     this.startLiveSync();
     await bgBoot;
   }
@@ -1293,6 +1301,7 @@ export class Controller {
     this.chatCache.clear();
     this.seenInSession.clear();
     this.enterNewChat(false);
+    this.broughtBack = {};
     const reading = { phase: "checking" } as const;
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
@@ -1304,7 +1313,9 @@ export class Controller {
     const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
     if (!convs || !current()) return;
     const id = await this.restoredConv(convs);
-    if (id && current()) await this.open(id, () => !this.disposed && this.selWorkspace === next);
+    if (!id || !current()) return;
+    this.broughtBack = { id };
+    await this.open(id, () => !this.disposed && this.selWorkspace === next);
   }
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
@@ -2572,7 +2583,7 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.showAnswer(args.params); this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
@@ -5642,8 +5653,8 @@ export class Controller {
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
    * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
-   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
-   * read, so contacts stay empty.
+   * address of a waiting stained step the host said is their own (`askHostOwn`). People is no source: it
+   * answers only what the person asks for (`people.lookup.v1`), so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -8979,6 +8990,12 @@ export class Controller {
     await this.changeKeptAnswers((l) => dropAnswer(l, was));
     const { chat, item, text, at } = was;
     this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Opened from "Used in" (view param `answer`, core/usedIn.ts): the thread of the chat on screen goes to that answer. */
+  showAnswer(params: unknown): void {
+    const at = answerParam(params);
+    if (at && this.state.conv?.id === at.chat) this.set({ keptOpen: at });
   }
 
   /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
