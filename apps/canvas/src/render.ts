@@ -285,7 +285,7 @@ export function crispRect(r: Rect, w: number): Rect {
 
 /** The lines of a label that fit `room` tall, at least one: past that, the last one ends in "…" so nothing reads as the whole of it. */
 export function fitLines(lines: readonly string[], room: number, step: number, width: number, measure: (t: string) => number): readonly string[] {
-  const n = Math.max(1, Math.floor((room + step * 0.25) / step));
+  const n = Math.max(1, Math.floor(room / step + 0.1));
   if (lines.length <= n) return lines;
   let last = (lines[n - 1] ?? "").trimEnd();
   while (last && measure(`${last}…`) > width) last = last.slice(0, -1).trimEnd();
@@ -412,12 +412,12 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
-  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally); return; }
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch); return; }
   // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
-  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally);
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
 }
@@ -440,7 +440,7 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
   g.restore();
 }
 
-function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -476,8 +476,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.restore();
   }
   else if (px && s.fill !== "none" && s.fill !== "neutral") {
-    // A coloured fill is a see-through wash: a patch of ground under it keeps the words of a shape below from showing through this one's.
-    g.fillStyle = pal.ground; g.fill();
+    // A coloured fill is a see-through wash: a patch of what it stands on keeps the words of a shape below from showing through this one's.
+    g.fillStyle = patch; g.fill();
   }
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
@@ -1089,9 +1089,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Focus a frame (Labs): what is outside the focused frame steps back.
   const focused = scene.focus ?? null;
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
-  /** What a connector's words stand on: the frame that holds it, else the board's ground. */
-  const patchOf = (c: Connector): string => {
-    const f = c.text && c.parent.id !== "root" ? doc.get(c.parent.id) : undefined;
+  /** What a shape, or a connector's words, stand on: the frame that holds it, else the board's ground. */
+  const patchOf = (c: BoxShape | Connector): string => {
+    const f = c.parent.id !== "root" ? doc.get(c.parent.id) : undefined;
     return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.ground;
   };
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
@@ -1103,11 +1103,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
