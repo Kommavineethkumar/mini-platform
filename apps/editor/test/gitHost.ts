@@ -8,8 +8,9 @@ import type { GitCommit, GitDiff, GitDiffFile, GitDiffOptions, GitStatus, GitSta
 
 export const refusal = (code: string, message: string, detail?: unknown) => Object.assign(new Error(message), { code, detail });
 
-export function gitHost() {
-  const dir = mkdtempSync(join(tmpdir(), "ed-githost-"));
+/** `at`: a folder that is there already, for a repository inside another folder. */
+export function gitHost(at_?: string) {
+  const dir = at_ ?? mkdtempSync(join(tmpdir(), "ed-githost-"));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_LITERAL_PATHSPECS: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   const run = (...args: string[]): string => execFileSync("git", ["-C", dir, "-c", "core.quotepath=off", ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   /** Without the literal path mode, as the host runs `stash` (crates/mini-caps/src/git/branches.rs). */

@@ -15,6 +15,7 @@ import { collapse, diffLines, diffStats, splitLines } from "../diff";
 import { DiffView } from "../DiffView";
 import { useGiveBack } from "../keyboard";
 import { basename } from "../paths";
+import { gitHere } from "../repos/here";
 import "./review.css";
 import { textIn } from "./gitRead";
 import { specOf, whyNot } from "./model";
@@ -57,7 +58,7 @@ export function EarlierVersions({ path, view, unsaved, onUsed, onClose }: { path
   useEffect(() => {
     let here = true;
     setError(null);
-    mini.git.log({ paths: [specOf(path)], limit: limit + 1 }).then((found) => { if (here) { setList(found.slice(0, limit)); setMore(found.length > limit); } },
+    gitHere.log({ paths: [specOf(path)], limit: limit + 1 }).then((found) => { if (here) { setList(found.slice(0, limit)); setMore(found.length > limit); } },
       (e: unknown) => { if (here) setError(whyNot(e).words); });
     return () => { here = false; };
   }, [path, limit, tries]);

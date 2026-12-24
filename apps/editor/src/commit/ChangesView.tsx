@@ -15,6 +15,8 @@ import { fileIcon } from "../fileIcon";
 import { FileName } from "../fileName";
 import { folderTakenLine } from "../accessTaken";
 import { basename, dirname } from "../paths";
+import { RepoChoice } from "../repos/RepoChoice";
+import { useRepoDir } from "../repos/useRepoHere";
 import { askedFirst, lookedLine, sameWords } from "../gitchanges/gitFeed";
 import type { Looked } from "../gitchanges/looked";
 import { reviewable } from "../gitchanges/model";
@@ -155,7 +157,7 @@ function Send({ host, s }: { host: CommitHost; s: CommitState }) {
 const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
 export function ChangesView({ git, aside, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
-  const s = useCommitState(host);
+  const s = useCommitState(host), dir = useRepoDir();
   const [ticks, paintTicks] = useState(memory.ticks);
   const [at, paintAt] = useState<string | null>(memory.at);
   const [wide, setWide] = useState(true);
@@ -318,7 +320,8 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
       {showsList && (
         <header class="gc-head">
           <h2>Changes</h2>
-          {s.seen === "repo" && !shut && <span class="gc-branch" title={s.branch ? `Branch ${s.branch}` : undefined}><Icon name="branch" size={12} /><span>{branchWord(s)}</span></span>}
+          {s.seen === "repo" && !shut && dir && <RepoChoice class="gc-branch" branch={branchWord(s)} />}
+          {s.seen === "repo" && !shut && !dir && <span class="gc-branch" title={s.branch ? `Branch ${s.branch}` : undefined}><Icon name="branch" size={12} /><span>{branchWord(s)}</span></span>}
           <span class="grow" />
           {wide && acts}
           <IconButton icon="x" label="Close changes" onClick={onClose} />

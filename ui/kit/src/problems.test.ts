@@ -141,3 +141,18 @@ describe("the list", () => {
     expect(Date.now() - t).toBeLessThan(2000);
   });
 });
+
+describe("npm's scripts, by the folder npm says it ran them in", () => {
+  const ran = (name: string, dir: string | null) => [`> @shop/${name}@0.1.0 typecheck`, "> tsc --noEmit", "", "src/cart.ts(3,5): error TS1: x", "", ...(dir ? ["npm error Lifecycle script `typecheck` failed with error:", "npm error code 2", `npm error path ${dir}`, `npm error workspace @shop/${name}@0.1.0`, `npm error location ${dir}`] : [])].join("\n");
+  it("takes each package's own, for a package named on the line and across all of them", () => {
+    expect(says(ran("cart", "/w/packages/cart"), "npm run typecheck -w @shop/cart")).toEqual(["error /w/packages/cart/src/cart.ts:3:5 x (TS1)"]);
+    expect(says(`${ran("cart", "/w/packages/cart")}\n\n${ran("web", "/w/packages/web")}`, "npm run typecheck -ws")).toEqual(["error /w/packages/cart/src/cart.ts:3:5 x (TS1)", "error /w/packages/web/src/cart.ts:3:5 x (TS1)"]);
+  });
+  it("from a folder further down, where npm goes up to the package", () => {
+    expect(says(ran("cart", "/w/packages/cart"), "npm run typecheck", "/w/packages/cart/src")).toEqual(["error /w/packages/cart/src/cart.ts:3:5 x (TS1)"]);
+  });
+  it("never gives one package's folder to another that did not say", () => {
+    expect(says(`${ran("cart", null)}\n${ran("web", "/w/packages/web")}`, "npm run typecheck -ws")).toEqual(["error /w/packages/web/src/cart.ts:3:5 x (TS1)"]);
+    expect(says(ran("cart", "/w/packages/cart"), null)).toEqual([]);
+  });
+});

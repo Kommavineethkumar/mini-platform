@@ -11,7 +11,9 @@ import type { Said } from "../commit/job";
 import { type Change, type FileDiff, rowsOf } from "../commit/model";
 import { plainTrouble } from "../commit/trouble";
 import type { CommitView } from "../commit/useCommit";
-import { putAtPrompt } from "../handOff";
+import { putAtPrompt, sentPath } from "../handOff";
+import { join } from "../paths";
+import { repoHere } from "../repos/here";
 import { type Aside, asideFiles, type AsideFile, broughtBack, clashWords, filesWord, inTheWay, saveFirst, someCommand, tidyWords } from "./model";
 
 /** Entries whose files are read without being asked for; the others when they are looked at. */
@@ -63,6 +65,9 @@ export function useSetAside(d: SetAsideDeps): SetAside {
   const files = useRef(new Map<string, AsideFile[] | null>()), turn = useRef(0);
   const put = useCallback((next: Aside[] | null) => { listRef.current = next; setList(next); }, []);
   const repo = () => { const r = now.current.commits.on ? now.current.commits.host.state().repo : ""; return r ? { repo: r } : {}; };
+
+  /** The repository's folder in the workspace folder; "" is that folder itself. git names a set-aside file from the repository. */
+  const under = () => repoHere.tops.get(repo().repo ?? "") ?? "";
 
   const readFiles = useCallback(async (sha: string) => {
     if (files.current.get(sha)) return;
@@ -141,9 +146,11 @@ export function useSetAside(d: SetAsideDeps): SetAside {
         return { tone: "done", text: `Set ${n ? filesWord(n) : "your changes"} aside.${done.files.length ? "" : " The folder reads as it did at the last commit."}` };
       }),
       some: (chosen, all, words) => {
-        const c = someCommand(chosen, all, words, platformKind() === "windows");
+        const dir = under(), cut = (f: string) => (dir && f.startsWith(`${dir}/`) ? f.slice(dir.length + 1) : f);
+        const own = (list: readonly Change[]) => (dir ? list.map((f) => ({ ...f, path: cut(f.path), paths: f.paths.map(cut), ...(f.from ? { from: cut(f.from) } : {}) })) : list);
+        const c = someCommand(own(chosen), own(all), words, platformKind() === "windows");
         if ("why" in c) return c.why;
-        void putAtPrompt(c.command);
+        void putAtPrompt(c.command, dir ? sentPath(dir) : undefined);
         return null;
       },
       read: (sha) => { void readFiles(sha); },
@@ -153,7 +160,8 @@ export function useSetAside(d: SetAsideDeps): SetAside {
       },
       bringBack: (sha) => host.during(async () => {
         await readFiles(sha);
-        const mine = nameOf(sha)?.files ?? [], open = unsaved().filter((p) => mine.some((f) => f.path === p || f.from === p));
+        const mine = nameOf(sha)?.files ?? [], dir = under(), at = (f: string) => (dir ? join(dir, f) : f);
+        const open = unsaved().filter((p) => mine.some((f) => at(f.path) === p || (f.from && at(f.from) === p)));
         if (open.length) return no(saveFirst(open, "then commit or set aside what you saved. Nothing was brought back yet."));
         try {
           const { restored } = await mini.git.stashRestore({ ...repo(), ref: sha });

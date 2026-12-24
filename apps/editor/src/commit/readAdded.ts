@@ -1,12 +1,12 @@
 // The lines a commit adds, for the last look before it (leftovers.ts): one question to git for all the files, and from disk only the
 // files where the lines around decide. Nothing read here is kept or goes anywhere.
-import { mini } from "@mini/sdk";
 import { type FilePatch, noCr, patchOf, readPatch } from "@mini/kit/src/gitPatch";
 import { fsx } from "../files";
 import { MAX_OPEN_BYTES } from "../paths";
 import type { CommitHost, CommitState } from "./job";
 import { type Added, type AddedLine, LARGE_BYTES, keptOut, wantsText } from "./leftovers";
 import { type Change, locked } from "./model";
+import { gitHere } from "../repos/here";
 
 /** Files read one by one when git's answer was cut, or a new file is too long for it. */
 const MOST_ALONE = 30;
@@ -24,7 +24,7 @@ export async function readAdded(host: CommitHost, s: CommitState, changes: reado
   const all = changes.filter((c) => c.kind !== "deleted" && c.kind !== "repo" && c.kind !== "conflict");
   // What is in node_modules is told by its name.
   const read = all.filter((c) => c.kind !== "new" || !folderOut(c.path)), files: Added[] = [], alone: Change[] = [];
-  const d = s.head && read.length ? await mini.git.diff({ repo: s.repo, base: "HEAD", includeUntracked: true, paths: read.flatMap((c) => c.paths) }) : null;
+  const d = s.head && read.length ? await gitHere.diff({ repo: s.repo, base: "HEAD", includeUntracked: true, paths: read.flatMap((c) => c.paths) }) : null;
   const parts = d ? readPatch(d.patch ?? "", d.truncated) : [], whole = parts.length && d?.truncated ? parts[parts.length - 1] : undefined;
   const base = (c: Change) => ({ path: c.path, fresh: c.kind === "new", ...(locked(c, s.doing) ? { brought: true } : {}) });
   for (const c of all) {

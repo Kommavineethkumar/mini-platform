@@ -10,13 +10,14 @@ import { keepMine, offerOf, onOffer, swap } from "./messageBack";
 import type { CommitHost, CommitState } from "./job";
 import { askFiles, messageAsk, MOST_SUBJECTS } from "./messageAsk";
 import type { Change } from "./model";
+import { gitHere } from "../repos/here";
 
 /** What git says of these files, as one text. Before the first commit, what is staged and what is not are asked for apart. */
 async function patchOf(s: CommitState, chosen: readonly Change[]): Promise<string> {
   const paths = reviewPaths(askFiles(chosen)), at = { repo: s.repo, paths };
   if (!paths.length) return "";
-  const said = s.head ? [await mini.git.diff({ ...at, base: "HEAD", includeUntracked: true })]
-    : await Promise.all([mini.git.diff({ ...at, staged: true }), mini.git.diff({ ...at, includeUntracked: true })]);
+  const said = s.head ? [await gitHere.diff({ ...at, base: "HEAD", includeUntracked: true })]
+    : await Promise.all([gitHere.diff({ ...at, staged: true }), gitHere.diff({ ...at, includeUntracked: true })]);
   return said.map((d) => d.patch ?? "").join("");
 }
 
@@ -40,7 +41,7 @@ export function AgentMessage({ host, s, chosen, unsaved, text, onText, box }: { 
     setAsking(true);
     try {
       // A log that can't be read only means that there is no example of the style.
-      const [patch, log] = await Promise.all([patchOf(s, chosen), s.head ? mini.git.log({ limit: MOST_SUBJECTS }).catch(() => []) : []]);
+      const [patch, log] = await Promise.all([patchOf(s, chosen), s.head ? gitHere.log({ limit: MOST_SUBJECTS }).catch(() => []) : []]);
       const intent = messageAsk({ patch, chosen, subjects: log.map((c) => c.subject), unsaved, ref: mini.context.workspace });
       if (!intent) { mini.ui.toast("These files may hold passwords or keys, so the Agent is not shown them. Write this message yourself."); return; }
       await mini.intents.send(intent); // what went wrong there, Mini has said itself
