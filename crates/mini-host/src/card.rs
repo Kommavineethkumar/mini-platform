@@ -4,6 +4,7 @@
 //! undone", a pay with no stated amount is blocked, an unknown recipient, place or size leaves only Allow once and Don't
 //! allow. The cells use the shell's words (`buildCard` in `ui/shell/src/state/trustModel.ts`) where the shell words a kind.
 
+use crate::item_names::{self, Known};
 use crate::state::HostState;
 use crate::trust_model::{self, middle_ellipsis, offers_for, OfferOpts};
 use mini_contract::card::{CardBecause, CardPreview, CardWho, CellSource};
@@ -251,6 +252,11 @@ fn known(text: &str) -> CardCell {
     cell(text, None, false, 40)
 }
 
+/// A What that names the thing it is about: as long as a title, so the name is there whole (spec 5.5 rule 2).
+fn about(text: &str) -> CardCell {
+    cell(text, None, false, 60)
+}
+
 /// What undoing an action on the person's own tabs means: closing a tab opened nothing, so "Close the tab" would be wrong.
 fn tab_undo(action: &str) -> UndoCell {
     if action.contains(".close.") {
@@ -364,6 +370,197 @@ pub fn money_of(def: &ActionDef, input: &Value) -> Option<Money> {
     let currency = currency_of(&input[m.currency_from.as_str()])?;
     let fee = m.fee_from.as_deref().and_then(|k| number_of(&input[k])).filter(|f| *f >= 0.0);
     Some(Money { amount, currency, fee })
+}
+
+// ---------------------------------------------------------------- the thing it is about, and what it writes (spec 5.6)
+
+/// The one thing or the several a call is about, by name: what an answer of the same app called the ids in the input
+/// (item_names.rs), else the name the call itself gives. `unnamed` when it names things only by ids nobody showed the agent.
+#[derive(Debug, Default)]
+struct Subject {
+    names: Vec<String>,
+    /// The input key the name was read from, so the lines under the card don't say it again.
+    key: Option<&'static str>,
+    unnamed: bool,
+}
+
+/// Longest name put in a title; a longer one stands in the lines under the card.
+const SUBJECT_MAX: usize = 40;
+
+fn subject_of(input: &Value, names: Option<&Known>) -> Subject {
+    let name = |v: &Value| {
+        let id = v.as_str().map(String::from).or_else(|| v.as_i64().map(|n| n.to_string()))?;
+        names?.name(&id).map(String::from)
+    };
+    if let Some(ids) = input["ids"].as_array().filter(|l| !l.is_empty()) {
+        let found: Vec<String> = ids.iter().filter_map(name).collect();
+        return if found.len() == ids.len() { Subject { names: found, ..Default::default() } } else { Subject { unnamed: true, ..Default::default() } };
+    }
+    if !input["id"].is_null() {
+        // A title beside an id is the new one, so it never stands for what the thing is called now.
+        return match name(&input["id"]) {
+            Some(n) => Subject { names: vec![n], ..Default::default() },
+            None => Subject { unnamed: true, ..Default::default() },
+        };
+    }
+    for key in ["title", "name", "what", "text", "query"] {
+        if let Some(t) = text_of(&input[key]) {
+            let line = t.lines().next().unwrap_or("").trim().to_string();
+            if key != "text" || line.chars().count() <= SUBJECT_MAX {
+                let named = name(&input[key]).unwrap_or(line);
+                return Subject { names: vec![named], key: Some(key), unnamed: false };
+            }
+        }
+    }
+    Subject::default()
+}
+
+/// Input keys that say nothing to a person: which copy of a thing, which tab or run, how to check it, or a file's bytes.
+const PLUMBING: &[&str] = &[
+    "id", "ids", "ref", "selector", "key", "data", "thumb", "photo", "kinFrom", "kinPage", "dryRun", "tzOffsetMinutes", "timeoutMs", "idempotencyKey", "checkpoint", "createDirs",
+    "columns", "view",
+];
+
+fn is_plumbing(key: &str) -> bool {
+    PLUMBING.contains(&key) || key.starts_with("expected") || key.ends_with("Id") || key.ends_with("Ids")
+}
+
+/// The label of an input key: the schema's own title, else its words ("howOften" is "How often").
+fn label_of(def: Option<&ActionDef>, key: &str) -> String {
+    if let Some(t) = def.and_then(|d| text_of(&d.input["properties"][key]["title"])) {
+        return t.chars().take(40).collect();
+    }
+    let mut out = String::new();
+    for c in key.chars() {
+        match c {
+            '_' | '-' => out.push(' '),
+            c if c.is_ascii_uppercase() && !out.is_empty() => {
+                out.push(' ');
+                out.push(c.to_ascii_lowercase());
+            }
+            c => out.push(c),
+        }
+    }
+    capitalised(out.trim())
+}
+
+/// "2026-12-29" as "29 Dec 2026", so a day reads the same to everyone; anything else as it is.
+fn day_words(s: &str) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let parts: Vec<&str> = s.split('-').collect();
+    if let [y, m, d] = parts[..] {
+        let digits = |x: &str, n: usize| x.len() == n && x.chars().all(|c| c.is_ascii_digit());
+        if digits(y, 4) && digits(m, 2) && digits(d, 2) {
+            if let (Some(month), Ok(day @ 1..=31)) = (m.parse::<usize>().ok().and_then(|m| MONTHS.get(m.wrapping_sub(1))), d.parse::<u8>()) {
+                return format!("{day} {month} {y}");
+            }
+        }
+    }
+    s.to_string()
+}
+
+/// One value on one line, or `None` when there is nothing to say (empty, off, not given).
+fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
+    const LONGEST: usize = 120;
+    let cut = |t: String| if t.chars().count() > LONGEST { format!("{}…", t.chars().take(LONGEST - 1).collect::<String>()) } else { t };
+    match v {
+        Value::Null | Value::Bool(false) => None,
+        Value::Bool(true) => Some("Yes".into()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => {
+            let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+            let t = names.and_then(|k| k.name(s)).map(String::from).unwrap_or_else(|| day_words(&t));
+            (!t.is_empty()).then(|| cut(t))
+        }
+        Value::Array(list) if list.is_empty() => None,
+        Value::Array(list) => {
+            let words: Vec<String> = list.iter().take(8).filter_map(|x| if x.is_object() { item_names::name_in(x) } else { value_words(x, names) }).collect();
+            if words.len() < list.len().min(8) {
+                return Some(format!("{} {}", list.len(), if list.len() == 1 { "item" } else { "items" }));
+            }
+            let more = if list.len() > 8 { format!(" and {} more", list.len() - 8) } else { String::new() };
+            Some(format!("{}{more}", cut(words.join(", "))))
+        }
+        Value::Object(o) if o.is_empty() => None,
+        Value::Object(o) => Some(format!("{} {}", o.len(), if o.len() == 1 { "detail" } else { "details" })),
+    }
+}
+
+/// What a change on the person's own things would write, for the lines under the card: each field by a plain label, then the
+/// words themselves. `said` are the keys the card already shows. Nothing is run or looked up; ids and plumbing are left out.
+fn written(def: Option<&ActionDef>, input: &Value, said: &[&str], names: Option<&Known>) -> Option<CardPreview> {
+    const LINES: usize = 10;
+    let fields = input.as_object()?;
+    let body = ["text", "body", "content", "message", "prompt", "instructions"].into_iter().find(|k| text_of(&input[*k]).is_some());
+    let mut lines = Vec::new();
+    for (k, v) in fields {
+        if Some(k.as_str()) == body || said.contains(&k.as_str()) || is_plumbing(k) {
+            continue;
+        }
+        if let Some(words) = value_words(v, names) {
+            lines.push(format!("{}: {}", label_of(def, k), safe_text(&words)));
+        }
+    }
+    let over = lines.len().saturating_sub(LINES);
+    lines.truncate(LINES);
+    if over > 0 {
+        lines.push(format!("{over} more {}", if over == 1 { "detail" } else { "details" }));
+    }
+    let text = body.and_then(|k| text_of(&input[k])).filter(|t| !(body.is_some_and(|k| said.contains(&k)) && t.lines().count() < 2));
+    let words = text.as_deref().map(words_preview);
+    if lines.is_empty() {
+        return words;
+    }
+    let mut all = words_up_to(&lines.join("\n"), 1200);
+    if let Some(w) = words {
+        all.text = format!("{}\n{}", all.text, w.text);
+        all.more = w.more;
+    }
+    Some(all)
+}
+
+/// The words for an action on a file or folder of the workspace, where the action's own title ("Move a workspace file or
+/// folder") says less than the call does. `None`: the title and the file's name.
+fn file_words(action: &str, verbs: &[String], path: &str, input: &Value) -> Option<String> {
+    if !matches!(action.split('.').next(), Some("files" | "editor")) {
+        return None;
+    }
+    let base = base_of(path);
+    let has = |w: &str| verbs.iter().any(|v| v == w);
+    let to = || text_of(&input["to"]).filter(|t| t.trim_matches(['/', '.']) != "").map(|t| base_of(&t).to_string());
+    Some(match verbs {
+        _ if has("bookmark") || has("checkpoint") || has("tidy") || has("keep") || has("undo") => return None,
+        _ if has("trash") => format!("Move {base} to Trash"),
+        _ if has("move") => format!("Move {base} to {}", to().unwrap_or_else(|| "the main folder".into())),
+        _ if has("copy") => to().map(|t| format!("Copy {base} to {t}")).unwrap_or_else(|| format!("Copy {base}")),
+        _ if has("rename") => format!("Rename {base} to {}", text_of(&input["name"])?),
+        _ if has("create") && has("folder") => format!("Create the folder {base}"),
+        _ if has("create") => format!("Create {base}"),
+        _ if has("write") => format!("Write to {base}"),
+        _ => return None,
+    })
+}
+
+/// An action of the same app that brings back what this one takes away: the same words with "restore" for its own verb
+/// (`bills.delete` and `bills.restore`), or after it (`files.trash` and `files.trash.restore`).
+fn restorable(app: Option<&InstalledApp>, action: &str) -> bool {
+    let words = trust_model::words_of(action);
+    let Some((_, stem)) = words.split_last() else { return false };
+    let twin = |id: &str| {
+        let w = trust_model::words_of(id);
+        w.split_last().is_some_and(|(last, rest)| last == "restore" && (rest == stem || rest == words.as_slice()))
+    };
+    app.is_some_and(|a| a.manifest.actions.iter().any(|x| twin(&x.id)))
+}
+
+/// A command as it would be typed: the program and its arguments, each with a space or a quote in it in quotes.
+fn command_line(command: &str, args: &Value) -> String {
+    let quoted = |a: &str| {
+        let plain = !a.is_empty() && !a.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"'));
+        if plain { a.to_string() } else { format!("'{}'", a.replace('\'', "'\\''")) }
+    };
+    let args = args.as_array().into_iter().flatten().filter_map(Value::as_str).map(quoted);
+    std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" ")
 }
 
 /// What the host reads from a request (`seenOf` in the shell, from the same keys).
@@ -532,6 +729,8 @@ pub struct CardInputs<'a> {
     /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
     /// information only; it never changes the offers.
     pub agent_id: Option<mini_contract::card::CardAgentId>,
+    /// The names behind the ids in the input (item_names.rs). Words on the card only; they never change the offers.
+    pub known: Option<&'a Known>,
 }
 
 /// The card for a request (spec 5.2). `None` for a question, and for a harness's own permission ask (spec step 10).
@@ -550,6 +749,13 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     let title_word = def.map(|d| d.title.trim().to_string()).filter(|t| !t.is_empty());
     let empty = Own::default();
     let own = inp.own.unwrap_or(&empty);
+    let input = &r.detail["input"];
+    let subject = subject_of(input, inp.known);
+    // "Delete a note 'Old ideas'": the action's title and the one thing it is about.
+    let titled = |t: &str| match subject.names.as_slice() {
+        [one] => format!("{t} '{}'", middle_ellipsis(one, SUBJECT_MAX)),
+        _ => t.to_string(),
+    };
 
     let mut flags: Vec<CardFlag> = Vec::new();
     let mut blocked: Option<String> = None;
@@ -635,16 +841,22 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         }
         ActionKind::Delete => {
             let n = s.count;
-            what = known(&match (n, &s.path) {
-                (Some(n), _) => format!("Delete {n} {}", if n == 1 { "item" } else { "items" }),
-                (None, Some(p)) => format!("Delete {}", base_of(p)),
-                (None, None) => title_word.clone().unwrap_or_else(|| "Delete".into()),
-            });
+            let delete = title_word.clone().unwrap_or_else(|| "Delete".into());
+            what = match (n, &s.path) {
+                (Some(1), None) if subject.names.len() == 1 => about(&titled(&delete)),
+                (Some(n), _) => known(&format!("Delete {n} {}", if n == 1 { "item" } else { "items" })),
+                (None, Some(p)) => about(&format!("Delete {}", base_of(p))),
+                (None, None) => about(&titled(&delete)),
+            };
+            if subject.unnamed && s.path.is_none() && s.paths.is_empty() {
+                what = cell(&what.text, Some("Mini can't tell which from here"), true, 60);
+            }
             let place = s.path.clone().or_else(|| s.where_.clone().filter(|w| w != "*"));
             match &place {
                 Some(p) => where_ = cell(&format!("{app} · {}", middle_ellipsis(p, 40)), None, false, 60),
+                // A thing in an app has no folder to show. It is still allowed once only: there is no place to bind a yes to.
                 None => {
-                    where_ = cell(&format!("{app} · place not shown"), None, true, 60);
+                    where_ = known(&app);
                     narrow = true;
                 }
             }
@@ -655,8 +867,16 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                 let shown: Vec<String> = s.paths.iter().take(8).map(|p| safe_text(p)).collect();
                 let more = s.paths.len().saturating_sub(8) as u64;
                 preview = Some(CardPreview { kind: "list".into(), text: shown.join("\n"), more: (more > 0).then_some(more) });
+            } else if subject.names.len() > 1 {
+                let shown: Vec<String> = subject.names.iter().take(8).map(|p| safe_text(p)).collect();
+                let more = subject.names.len().saturating_sub(8) as u64;
+                preview = Some(CardPreview { kind: "list".into(), text: shown.join("\n"), more: (more > 0).then_some(more) });
             }
-            kind_undo = undo(UndoState::No, "Can't be undone", None);
+            kind_undo = if restorable(inp.app, &action) {
+                undo(UndoState::Partly, "Can be brought back", Some(&format!("{app} can restore what it deletes")))
+            } else {
+                undo(UndoState::No, "Can't be undone", None)
+            };
             // Recoverability is not visible, so a delete stays high (spec 5.3: medium only for one recoverable item), unless
             // the host bound one item and the request itself is below high.
             let one = n == Some(1) || (n.is_none() && s.path.is_some());
@@ -667,18 +887,33 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             if let Some(p) = &place {
                 where_ = cell(&format!("{app} · {}", middle_ellipsis(p, 40)), None, false, 60);
             }
+            let edit = title_word.clone().unwrap_or_else(|| "Edit".into());
+            let mut said: Vec<&str> = Vec::new();
             if let Some(p) = &s.path {
-                let verb = if verbs.iter().any(|w| w == "create") { "Create".to_string() } else { title_word.clone().unwrap_or_else(|| "Edit".into()) };
-                what = known(&format!("{verb} {}", base_of(p)));
-            } else if let Some(t) = &s.title {
-                what = known(&format!("{} '{}'", title_word.clone().unwrap_or_else(|| "Edit".into()), t));
+                let verb = if verbs.iter().any(|w| w == "create") { "Create".to_string() } else { edit };
+                what = about(&file_words(&action, &verbs, p, input).unwrap_or_else(|| format!("{verb} {}", base_of(p))));
+                said.extend(["path", "filePath", "file", "to", "name"]);
+            } else {
+                what = about(&titled(&edit));
+                if subject.unnamed {
+                    what = cell(&what.text, Some("Mini can't tell which from here"), false, 60);
+                }
+                // A name cut short in the title is whole in the lines under it.
+                said.extend(subject.key.filter(|_| subject.names.iter().all(|n| n.chars().count() <= SUBJECT_MAX)));
             }
-            kind_undo = undo(UndoState::Partly, "Rewind may restore it", Some("Mini can't see a checkpoint from here"));
+            preview = written(def, input, &said, inp.known);
+            kind_undo = if restorable(inp.app, &action) {
+                undo(UndoState::Partly, "Can be brought back", Some(&format!("{app} can restore it")))
+            } else {
+                undo(UndoState::Partly, "May be possible to undo", Some("Mini can't be sure from here"))
+            };
             mapped = Some(if s.path.as_deref().is_some_and(sensitive_path) { Risk::High } else { Risk::Low });
         }
         ActionKind::Run => {
             mapped = Some(trust_model::command_risk(s.command.as_deref()));
-            match &s.command {
+            // The whole command, with the arguments it is given beside it. The risk above goes by the command alone.
+            let line = s.command.as_deref().map(|c| command_line(c, &input["args"]));
+            match &line {
                 Some(c) => {
                     what = known(&format!("Run: {c}"));
                     title = Some(format!("Run {c}"));
@@ -689,12 +924,12 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     narrow = true;
                 }
             }
-            if format!(" {}", s.command.as_deref().unwrap_or("")).split([' ', ';', '|', '&']).any(|w| w == "sudo") {
+            if format!(" {}", line.as_deref().unwrap_or("")).split([' ', ';', '|', '&']).any(|w| w == "sudo") {
                 flags.push(CardFlag::Sudo);
             }
             where_ = match &s.cwd {
                 Some(c) => cell(&format!("Terminal · {c}"), Some("On this computer"), false, 40),
-                None => cell("Terminal · folder not shown", Some("On this computer"), true, 40),
+                None => cell("Terminal · on this computer", Some("Mini can't see which folder"), true, 40),
             };
             if let Some(ms) = def.and_then(|d| d.timeout_ms) {
                 cost = Some(known(&format!("Free · up to {}", duration_words(ms))));
@@ -703,6 +938,9 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         }
         ActionKind::Site => {
             let submits = verbs.iter().any(|w| matches!(w.as_str(), "submit" | "click" | "type" | "fill"));
+            // The words on the button or field are the page's own, so they are quoted and never a fact Mini states about it.
+            let control = inp.known.and_then(|k| k.control.clone()).or_else(|| text_of(&input["label"]));
+            let on = control.as_deref().map(|c| format!("'{}'", middle_ellipsis(c, SUBJECT_MAX)));
             match &s.host {
                 Some(h) => {
                     if is_mixed_script(h) {
@@ -742,6 +980,28 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     where_ = cell("Browser · site not shown", None, true, 60);
                     narrow = true;
                 }
+            }
+            if let Some(on) = &on {
+                let verb = if verbs.iter().any(|w| w == "click") {
+                    format!("Click {on}")
+                } else if verbs.iter().any(|w| w == "type" || w == "fill") {
+                    format!("Type in {on}")
+                } else {
+                    format!("{} {on}", title_word.as_deref().unwrap_or("Use"))
+                };
+                what = about(&verb);
+                title = Some(match &s.host {
+                    Some(h) => format!("{verb} on {h}"),
+                    None => verb,
+                });
+            }
+            if verbs.iter().any(|w| w == "search") && s.host.is_none() {
+                if let Some(q) = text_of(&input["query"]) {
+                    what = about(&format!("Search the web for '{}'", middle_ellipsis(&q, SUBJECT_MAX)));
+                    preview = (q.chars().count() > SUBJECT_MAX).then(|| words_preview(&q));
+                }
+            } else if submits {
+                preview = s.text.as_deref().map(words_preview);
             }
             kind_undo = if action.starts_with("browser.tabs.") {
                 tab_undo(&action)
@@ -823,13 +1083,19 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
                 }
                 // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
-                let input = &r.detail["input"];
                 preview = s.text.as_deref().map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
                     (Some(until), _) => words_preview(&format!("{t}\nUntil {until}")),
                     (None, "") => words_preview(t),
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
                 });
+            } else {
+                what = about(&titled(title_word.as_deref().unwrap_or(&r.summary)));
+                if subject.unnamed {
+                    what = cell(&what.text, Some("Mini can't tell which from here"), false, 60);
+                }
+                let said: Vec<&str> = subject.key.filter(|_| subject.names.iter().all(|n| n.chars().count() <= SUBJECT_MAX)).into_iter().collect();
+                preview = written(def, input, &said, inp.known);
             }
         }
     }
@@ -861,10 +1127,16 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     // Undo (spec 5.7): a read, then declared, then derived, then the kind's default; unknown is "Can't be undone".
     let readish = side == Some(SideEffect::None) || (kind == ActionKind::Edit && risk_class_of(kind, &action).as_deref() == Some("read"));
     let declared_undo = def.and_then(|d| d.card.as_ref()).and_then(|c| c.undo.as_ref());
-    let paired_delete = verbs.iter().any(|w| w == "create")
+    let creates = verbs.iter().any(|w| w == "create");
+    let paired_delete = (creates || verbs.last().is_some_and(|w| w == "add" || w == "addmany"))
         && inp.app.is_some_and(|a| {
             let prefix = action.split('.').next().unwrap_or("");
-            a.manifest.actions.iter().any(|x| x.id.starts_with(&format!("{prefix}.")) && verbs_of(&x.id).iter().any(|w| w == "delete" || w == "remove"))
+            let stem = &verbs[..verbs.len() - 1];
+            a.manifest.actions.iter().filter(|x| x.id.starts_with(&format!("{prefix}."))).any(|x| {
+                let v = verbs_of(&x.id);
+                // "Add" goes only with a delete of the same thing: a cookbook that deletes dishes can't take a line off a list.
+                v.iter().any(|w| w == "delete" || w == "remove") && (creates || v.split_last().is_some_and(|(_, s)| s == stem))
+            })
         });
     let undo_cell = if readish || (kind == ActionKind::Run && mapped == Some(Risk::Low)) {
         undo(UndoState::Readonly, "Read only", None)
@@ -879,7 +1151,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         u.until = h.window_ms.filter(|w| *w > 0).map(|w| r.created_at + w);
         u
     } else if paired_delete && kind == ActionKind::Edit {
-        undo(UndoState::Undoable, "Delete removes it", Some(&format!("{app} can delete what this makes")))
+        undo(UndoState::Undoable, "Can be removed again", Some(&format!("{app} can delete what this adds")))
     } else {
         kind_undo
     };
@@ -1243,7 +1515,20 @@ mod tests {
         }
         let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
-        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own), agent_id: None }).unwrap()
+        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own), agent_id: None, known: None }).unwrap()
+    }
+
+    /// [`card_for`] with names for the ids in the input, or for the element its `ref` is.
+    fn named_card(a: &InstalledApp, d: &ActionDef, input: Value, names: &[(&str, &str)], control: Option<&str>) -> ApprovalCard {
+        let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": d.title });
+        let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
+        let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), Some("run_1"));
+        let known = item_names::known_of(names, control);
+        build(&r, &CardInputs { app: Some(a), def: Some(d), known: Some(&known), ..Default::default() }).unwrap()
+    }
+
+    fn preview_of(c: &ApprovalCard) -> Option<&str> {
+        c.preview.as_ref().map(|p| p.text.as_str())
     }
 
     fn ids(c: &ApprovalCard) -> Vec<OfferId> {
@@ -1251,6 +1536,117 @@ mod tests {
     }
 
     const OD: [OfferId; 2] = [OfferId::Deny, OfferId::Once];
+
+    #[test]
+    fn a_question_says_which_note_bill_or_button_it_is_about() {
+        let titled = |id: &str, title: &str, side: SideEffect| ActionDef { title: title.into(), ..def(id, side, json!({}), json!(null)) };
+        let delete = titled("notes.delete.v1", "Delete a note", SideEffect::Destructive);
+        let restore = titled("notes.restore.v1", "Restore a note", SideEffect::Local);
+        let notes = app("Notes", vec![delete.clone(), restore]);
+        let c = named_card(&notes, &delete, json!({ "id": "n1" }), &[("n1", "Old ideas")], None);
+        assert_eq!((c.title.as_str(), c.what.text.as_str(), c.r#where.text.as_str()), ("Delete a note 'Old ideas'", "Delete a note 'Old ideas'", "Notes"));
+        assert_eq!((c.r#where.unknown, c.undo.state, c.undo.text.as_str()), (None, UndoState::Partly, "Can be brought back"));
+        // Knowing the name changes the words and nothing else: a delete is still high and allowed once.
+        let bare = named_card(&notes, &delete, json!({ "id": "n1" }), &[], None);
+        assert_eq!((bare.title.as_str(), bare.what.sub.as_deref(), bare.what.unknown), ("Delete a note", Some("Mini can't tell which from here"), Some(true)));
+        assert_eq!((c.risk, c.kind, ids(&c)), (Risk::High, ActionKind::Delete, OD.to_vec()));
+        assert_eq!((bare.risk, bare.kind, ids(&bare)), (c.risk, c.kind, ids(&c)));
+        // Several: how many, and which.
+        let c = named_card(&notes, &delete, json!({ "ids": ["n1", "n2"] }), &[("n1", "Old ideas"), ("n2", "Scraps")], None);
+        assert_eq!((c.what.text.as_str(), preview_of(&c)), ("Delete 2 items", Some("Old ideas\nScraps")));
+        // One of them has no name: the card doesn't list the others as if they were all.
+        let c = named_card(&notes, &delete, json!({ "ids": ["n1", "n9"] }), &[("n1", "Old ideas")], None);
+        assert_eq!((c.what.text.as_str(), c.what.unknown, preview_of(&c)), ("Delete 2 items", Some(true), None));
+        // With no action that brings it back, a delete says that it is for good.
+        let c = named_card(&app("Notes", vec![delete.clone()]), &delete, json!({ "id": "n1" }), &[("n1", "Old ideas")], None);
+        assert_eq!((c.undo.state, c.undo.text.as_str()), (UndoState::No, "Can't be undone"));
+
+        // A new title is what will be written, never the name of the thing that is changed.
+        let update = titled("notes.update.v1", "Edit a note", SideEffect::Local);
+        let c = named_card(&notes, &update, json!({ "id": "n1", "title": "Ideas 2027" }), &[("n1", "Old ideas")], None);
+        assert_eq!((c.title.as_str(), preview_of(&c)), ("Edit a note 'Old ideas'", Some("Title: Ideas 2027")));
+        let c = named_card(&notes, &update, json!({ "id": "n1", "title": "Ideas 2027" }), &[], None);
+        assert_eq!((c.title.as_str(), c.what.sub.as_deref()), ("Edit a note", Some("Mini can't tell which from here")));
+
+        // The words on a button are the page's: quoted, beside the site. They change no offer.
+        let click = titled("browser.click.v1", "Click on the page", SideEffect::External);
+        let browser = app("Browser", vec![click.clone()]);
+        let c = named_card(&browser, &click, json!({ "ref": "e2" }), &[], Some("Place order"));
+        let bare = named_card(&browser, &click, json!({ "ref": "e2" }), &[], None);
+        assert_eq!((c.title.as_str(), bare.title.as_str()), ("Click 'Place order'", "Click on the page"));
+        assert_eq!((c.risk, ids(&c)), (bare.risk, ids(&bare)));
+    }
+
+    #[test]
+    fn a_change_shows_what_it_writes_in_plain_words() {
+        let props = json!({ "amount": { "type": "number" }, "what": { "type": "string" }, "paidWith": { "type": "string" }, "date": { "type": "string" } });
+        let mut add = def("spending.add.v1", SideEffect::Local, props, json!(null));
+        add.title = "Add spending".into();
+        let spending = app("Spending", vec![add.clone(), def("spending.delete.v1", SideEffect::Local, json!({}), json!(null))]);
+        let c = named_card(
+            &spending,
+            &add,
+            json!({ "amount": 450, "what": "Lunch", "paidWith": "cash", "date": "2026-12-29", "expectedRevision": 3, "kinFrom": "x", "tripId": "t1", "business": false, "tags": ["food", "work"] }),
+            &[],
+            None,
+        );
+        assert_eq!((c.title.as_str(), c.undo.text.as_str(), c.undo.state), ("Add spending 'Lunch'", "Can be removed again", UndoState::Undoable));
+        let p = preview_of(&c).unwrap();
+        assert!(["Amount: 450", "Paid with: cash", "Date: 29 Dec 2026", "Tags: food, work"].iter().all(|l| p.lines().any(|x| x == *l)), "{p}");
+        assert_eq!(p.lines().count(), 4, "ids, plumbing, an answer of no and what the title says are left out: {p}");
+
+        // A short text is in the title; a long one is under it, whole up to the cut, and a secret in it is hidden.
+        let mut remember = def("memos.remember.v1", SideEffect::Local, json!({}), json!(null));
+        remember.title = "Remember this".into();
+        let memos = app("Memos", vec![remember.clone()]);
+        let c = named_card(&memos, &remember, json!({ "text": "Milk" }), &[], None);
+        assert_eq!((c.title.as_str(), preview_of(&c)), ("Remember this 'Milk'", None));
+        let long = "The person is vegetarian and does not eat after eight in the evening.";
+        let c = named_card(&memos, &remember, json!({ "text": long }), &[], None);
+        assert_eq!((c.title.as_str(), preview_of(&c)), ("Remember this", Some(long)));
+        let c = named_card(&memos, &remember, json!({ "text": "password: hunter2", "note": "pin: 1234" }), &[], None);
+        assert!(!format!("{c:?}").contains("hunter2") && !format!("{c:?}").contains("1234"), "{c:?}");
+
+        // Files: what happens to which file.
+        let files = |id: &str, title: &str, input: Value| {
+            let d = ActionDef { title: title.into(), ..def(id, SideEffect::Local, json!({ "path": { "type": "string" } }), json!(null)) };
+            named_card(&app("Files", vec![d.clone(), def("files.trash.restore.v1", SideEffect::Local, json!({}), json!(null))]), &d, input, &[], None)
+        };
+        let c = files("files.move.v1", "Move a workspace file or folder", json!({ "path": "Downloads/jan.txt", "to": "Work/Invoices" }));
+        assert_eq!((c.title.as_str(), c.r#where.text.as_str()), ("Move jan.txt to Invoices", "Files · Downloads"));
+        let c = files("files.trash.v1", "Move a workspace file or folder to Trash", json!({ "path": "Downloads/jan.txt" }));
+        assert_eq!((c.title.as_str(), c.undo.text.as_str()), ("Move jan.txt to Trash", "Can be brought back"));
+        assert_eq!(files("files.rename.v1", "Rename", json!({ "path": "a.txt", "name": "b.txt" })).title, "Rename a.txt to b.txt");
+        let c = files("files.write.v1", "Write a workspace file", json!({ "path": "total.txt", "content": "2322" }));
+        assert_eq!((c.title.as_str(), preview_of(&c)), ("Write to total.txt", Some("2322")));
+
+        // A program and its arguments are one command. They don't lower the risk the command alone has.
+        let run = def("platform.command.run.v1", SideEffect::Destructive, json!({}), json!(null));
+        let c = named_card(&app("Platform tools", vec![run.clone()]), &run, json!({ "command": "npm", "args": ["test", "a b"] }), &[], None);
+        assert_eq!((c.title.as_str(), preview_of(&c), c.risk, ids(&c)), ("Run npm test 'a b'", Some("npm test 'a b'"), Risk::High, OD.to_vec()));
+    }
+
+    #[test]
+    fn a_small_change_to_a_list_can_be_allowed_for_the_task() {
+        let card = |id: &str, side: SideEffect| {
+            let d = def(id, side, json!({}), json!(null));
+            named_card(&app("Lists", vec![d.clone()]), &d, json!({ "name": "x" }), &[], None)
+        };
+        for id in ["spending.add.v1", "habits.tick.v1", "bills.paid.v1", "trips.packing.add.v1", "chores.done.v1", "cookbook.week.plan.v1"] {
+            let c = card(id, SideEffect::Local);
+            assert_eq!((c.kind, c.risk, c.offers.iter().find(|o| o.primary == Some(true)).map(|o| o.label.as_str())), (ActionKind::Edit, Risk::Low, Some("Allow for this task")), "{id}");
+        }
+        // Nothing that leaves the computer, takes away, sends, pays, shares or changes who may do what gets a wider yes.
+        for id in ["spending.add.v1", "habits.tick.v1", "teamboard.task.done.v1", "calendar.guest.add.v1"] {
+            assert_eq!(ids(&card(id, SideEffect::External)), OD, "{id} outside this computer");
+        }
+        for id in [
+            "bills.delete.v1", "people.remove.v1", "mail.send.v1", "notes.share.v1", "trips.booking.buy.v1", "team.member.add.v1", "vault.password.add.v1", "org.role.add.v1", "door.access.add.v1",
+            "bills.cancel.v1", "agent.memory.forget.v1", "recipes.routine.resume.v1", "people.merge.v1", "bills.import.v1", "sharedcosts.cost.add.v1", "agent.bot.trigger.v1",
+        ] {
+            assert!(!ids(&card(id, SideEffect::Local)).iter().any(|o| matches!(o, OfferId::Task | OfferId::Always)), "{id}");
+        }
+    }
 
     #[test]
     fn notes_create_is_low_and_undoable() {
@@ -1407,11 +1803,11 @@ mod tests {
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(ids(&c), OD);
 
-        // One that stays on this computer keeps its card as it was.
+        // One that stays on this computer names the thing and shows what it writes, by plain labels.
         let mut local = def("team.handover.v1", SideEffect::Local, props, hint);
         local.title = "Hand over".into();
         let c = card_for(&app("Platform tools", vec![local.clone()]), &local, json!({ "title": "Launch board", "note": "hi" }), Some("run_1"), None, &Own::default());
-        assert_eq!((c.what.text.as_str(), c.preview.is_none()), ("Hand over", true));
+        assert_eq!((c.what.text.as_str(), c.preview.map(|p| p.text)), ("Hand over 'Launch board'", Some("Note: hi".into())));
     }
 
     #[test]
@@ -1465,7 +1861,7 @@ mod tests {
         // the same call unstained: the low-risk edit's full set
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), None, &Own::default());
         assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
-        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Write a.md", "Files · /w/notes"));
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Write to a.md", "Files · /w/notes"));
         // a dotfile is high
         let c = card_for(&files, &edit, json!({ "path": "/Users/ada/.ssh/config" }), Some("run_1"), None, &Own::default());
         assert_eq!((c.risk, ids(&c)), (Risk::High, OD.to_vec()));
@@ -1680,7 +2076,7 @@ mod tests {
         let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
         let actor = agent();
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
-        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), stain: None, own: Some(&Own::default()), agent_id: id.clone(), known: None }).unwrap();
         assert_eq!(with.agent_id, id);
         assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
         let v = serde_json::to_value(&with).unwrap();

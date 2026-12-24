@@ -2162,7 +2162,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 // Agent IDs (Labs): an MCP tool call to a `wag` server names the identity it will sign in with. Information
                 // only: the card's offers are worked out without it.
                 let agent_id = if app.id == crate::mcp_client::APP_ID { state.mcp.agent_id_for(state, &def.id, &actor, Some(&ctx)) } else { None };
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own), agent_id });
+                // The names behind the ids in the input, for the card's words. Not on a card that goes to the organization's admins:
+                // it says what the call says and nothing the agent read beside it.
+                let known = routed.is_none().then(|| crate::item_names::known(state, &actor, &ctx, &def.id, &req.input));
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own), agent_id, known: known.as_ref() });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }
@@ -2268,6 +2271,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
             // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
+            // The names beside the ids it gave the agent, so a later card says which note or bill is meant (item_names.rs).
+            crate::item_names::note(state, &actor, &ctx, &def.id, &output);
             if def.side_effect != SideEffect::None {
                 state.widgets.touched(&app.id);
             }

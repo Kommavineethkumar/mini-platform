@@ -103,6 +103,23 @@ const W_EDIT: &[&str] = &["write", "edit", "create", "update", "save", "rename",
 const W_READ: &[&str] =
     &["read", "get", "list", "search", "find", "query", "show", "view", "fetch", "lookup", "snapshot", "status", "describe", "count", "stat", "inspect"];
 
+/// Small changes to the person's own lists, by the last word of the action: write one down, tick it off, plan it. Each asks
+/// under the kind `Edit`, so a person who is writing down five expenses can say yes once for the task. Only what adds or
+/// marks: nothing that takes away, merges, connects, brings in a file, starts or stops something, or puts a setting.
+const W_SMALL: &[&str] =
+    &["add", "addmany", "tick", "done", "paid", "mark", "log", "record", "star", "tag", "plan", "lend", "returned", "complete", "reopen", "putoff", "talked"];
+/// Words that keep an action out of [`W_SMALL`] whatever it ends in: who may do or see what, and what runs by itself.
+const W_NOT_SMALL: &[&str] = &[
+    "access", "admin", "agent", "allow", "app", "bot", "device", "domain", "grant", "group", "host", "hook", "key", "member", "members", "org", "origin", "permission",
+    "permissions", "policy", "recipes", "role", "routine", "rule", "rules", "schedule", "server", "sharedcosts", "site", "stain", "team", "teamboard", "trust", "user", "users",
+];
+
+/// Is this local, low-risk action a small change to the person's own lists? By the action's id alone, as every kind is.
+pub fn is_small_change(action: &str) -> bool {
+    let words = words_of(action);
+    words.len() > 1 && words.last().is_some_and(|w| W_SMALL.contains(&w.as_str())) && !words.iter().any(|w| W_NOT_SMALL.contains(&w.as_str()))
+}
+
 /// An `ActionKind` from its wire name (`detail.cardKind`).
 pub fn parse_kind(v: &Value) -> Option<ActionKind> {
     serde_json::from_value(v.clone()).ok()
@@ -158,7 +175,12 @@ pub fn kind_of(r: &ApprovalRequest) -> ActionKind {
         _ => {}
     }
     let id = r.action.as_deref().or(r.capability.as_deref()).unwrap_or("");
-    kind_of_action(id, r.via.as_deref())
+    let kind = kind_of_action(id, r.via.as_deref());
+    // `low` is what the host gives a change that stays on this computer (`risk_for`); anything that leaves it is higher.
+    if kind == ActionKind::Other && r.kind == RequestKind::Action && r.risk == Risk::Low && r.via.as_deref() != Some("mcp") && is_small_change(id) {
+        return ActionKind::Edit;
+    }
+    kind
 }
 
 // ---------------------------------------------------------------- risk and offers (spec 5.3, 5.4)

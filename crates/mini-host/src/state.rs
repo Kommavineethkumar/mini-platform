@@ -519,6 +519,8 @@ pub struct HostState {
     /// Labs "Stain": the address-like tokens agent runs read on web pages, per run, with the site (stain_origins.rs). In
     /// memory only, bounded, a day long.
     pub stain_origins: Mutex<crate::stain_origins::Index>,
+    /// The names behind the ids an agent acts on, for the words of its approval cards (item_names.rs). In memory only, bounded.
+    pub item_names: Mutex<crate::item_names::Index>,
     /// ACP agents kept for the next turn of their conversations (acp_session.rs).
     pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
