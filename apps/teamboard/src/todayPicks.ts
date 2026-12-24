@@ -252,7 +252,7 @@ export interface Span { from: number; to: number }
 const DAY = 24 * 60;
 
 /** A local `YYYY-MM-DDTHH:mm` as minutes of `day`, held to that day. */
-function minuteOf(stamp: unknown, day: string): number | null {
+export function minuteOf(stamp: unknown, day: string): number | null {
   const m = typeof stamp === "string" ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(stamp) : null;
   if (!m?.[1]) return null;
   return m[1] < day ? 0 : m[1] > day ? DAY : Number(m[2]) * 60 + Number(m[3]);

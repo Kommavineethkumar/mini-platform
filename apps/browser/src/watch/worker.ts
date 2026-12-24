@@ -4,10 +4,10 @@ import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Led
 import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
-import { KV, type TabsState } from "../core/types";
+import { KV, type Tab, type TabsState } from "../core/types";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { quietUntil, readPrefs } from "../core/updateSummary";
-import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
+import { atOf, everyOf, everyWords, isDue, tickMinutes } from "./core/cadence";
 import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
@@ -16,17 +16,17 @@ import { goesOn, judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { isShopRule, judgeShop, readChoice, readPoints, readShopText, sells, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
-import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type Memory, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type Memory, type ProblemCode, type Watch, tellsPerson, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
 import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
-import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
+import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
 import { updateOfNews } from "../core/pageUpdates";
 import { updatesWidget } from "../widgets";
-import { readUpdates, readUpdatesAndWatching, setSeen, silentUntil, tellPerson, UPDATES_ACTION } from "./updates";
+import { readUpdates, readUpdatesAndWatching, setSeen, silentUntil, tellBack, tellPerson, UPDATES_ACTION } from "./updates";
 import { publishUpdates } from "./updatesSidebar";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
@@ -134,7 +134,7 @@ export async function pageToWatch(ctx: Ctx, input: WatchInput): Promise<string> 
   if (onNeverList(url, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) throw fail("forbidden", "Mini never keeps pages from this site, so it cannot watch them.", { reason: "never_kept" });
   return url;
 }
-async function tabOf(ctx: Ctx, id: string): Promise<{ private?: boolean } | undefined> {
+async function tabOf(ctx: Ctx, id: string): Promise<Tab | undefined> {
   const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs), found = root?.tabs?.find((t) => t.id === id);
   if (found || !root?.shards) return found;
   const shards = await Promise.all(Array.from({ length: Math.min(root.shards, 32) }, (_, i) => get<TabsState>(ctx, `${KV.tabs}.shard.${i + 1}`).catch(() => undefined)));
@@ -222,7 +222,7 @@ type Ran = { watch: Watch; check: Check; events: WatchEvent[] };
 type NoAnswer = { before: Watch; settled: Settled };
 const NO_ANSWER: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["offline", "no_site", "slow"]);
 /** Problems that say nothing about the connection either way. */
-const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "not_allowed", "not_public", "mini_error"]);
+const NOT_ASKED: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["blocked", "not_allowed", "not_public", "never_kept", "mini_error"]);
 
 async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
   const saved = await saveCheck(ctx, before, s);
@@ -230,14 +230,19 @@ async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
 }
 
 /** Read the page and judge it. A check that breaks is a failed one like any other: a watch never stays due without a word. */
-async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power }): Promise<{ settled: Settled; bytes: number }> {
+async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power }): Promise<{ settled: Settled; page?: Loaded; bytes: number }> {
   const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
   const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed, waiting: o.waiting, blocked, ...(w.rule.kind === "answer" ? { drawn: drawnFor(w.ask) } : enoughFor(w.rule, w.shop)) }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false, problem: "mini_error", bytes: 0 };
   })]);
-  const took = () => ({ now: Date.now(), ms: Date.now() - from, ...(o.power ? { power: o.power } : {}) });
+  return { settled: await judged(ctx, w, memory, page, { from, ...(o.power ? { power: o.power } : {}) }), page, bytes: page.bytes };
+}
+/** What a page that was loaded means for one watch. */
+async function judged(ctx: Ctx, w: Watch, memory: Memory | undefined, page: Loaded, o: { from: number; power?: Power }): Promise<Settled> {
+  const blocked = blockedFor(ctx, w.owner);
+  const took = () => ({ now: Date.now(), ms: Date.now() - o.from, ...(o.power ? { power: o.power } : {}) });
   let watch = w, s: Settled;
   if (!page.ok) s = failed(w, page.problem, { ...took(), ...(page.retryAfter ? { retryAfter: page.retryAfter } : {}) });
   else if (blocked(page.reading.url)) s = failed(w, "blocked", took());
@@ -260,11 +265,11 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
       }
     }
   }
-  return { settled: s, bytes: page.bytes };
+  return s;
 }
 
 /** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, power?: Power) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
+export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, computer: Conditions) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
   const computer = await conditions(ctx);
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
   const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, computer);
@@ -272,7 +277,7 @@ export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: numbe
   await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, id, now) });
   let bytes: number | undefined;
   try {
-    const r = await load(may, computer.power);
+    const r = await load(may, computer);
     bytes = r.bytes;
     return { out: r.out };
   } finally {
@@ -280,9 +285,59 @@ export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: numbe
     await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: finished(held, id, Date.now(), bytes) }).catch(() => {});
   }
 }
-async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Settled | { held: number; why: Waits }> {
-  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, power) => { const { settled, bytes } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }); return { out: settled, bytes }; });
-  return "held" in r ? r : r.out;
+type Looked = { settled: Settled; page?: Loaded };
+/** The last page that was read, for the watches of the same page that take the same look (`catchUp`). */
+let lastLook: { id: string; at: number; page: Loaded } | undefined;
+async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Looked | { held: number; why: Waits }> {
+  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed, { power, online }) => {
+    const { bytes, ...out } = await runCheck(ctx, w, allowed, { waiting: byPerson, ...(power ? { power } : {}) }), { check, watch } = out.settled;
+    // Pressed without a connection: that is what failed, not the site.
+    if (online === false && watch.problem && NO_ANSWER.has(watch.problem.code)) out.settled = failed(w, "no_connection", { now: check.at, ms: check.ms });
+    return { out, bytes };
+  });
+  if ("held" in r) return r;
+  lastLook = r.out.page?.ok ? { id: w.id, at: Date.now(), page: r.out.page } : undefined;
+  return r.out;
+}
+/** A watch of the whole page as it reads. A part, a price and an answer each load the page in their own way. */
+const wholePage = (w: Watch): boolean => !w.part && !isShopRule(w.rule) && w.rule.kind !== "answer";
+/** Two looks this near are one look: a page that is away until it changes comes back only when two agree. */
+const APART_MS = 55_000;
+/** The other watches of the page `w` watches that can go by the same look. */
+const samePage = async (ctx: Ctx, w: Watch): Promise<Watch[]> => (wholePage(w) ? (await readWatches(ctx)).filter((x) => x.id !== w.id && x.url === w.url && x.status === "on" && wholePage(x)) : []);
+/** Saves what a loaded page means for one more watch. Telling the person is the caller's. */
+async function alsoFor(ctx: Ctx, w: Watch, page: Loaded): Promise<Ran | null> {
+  // What was read in another way is not compared.
+  if (!page.ok || (w.via && w.via !== page.reading.via)) return null;
+  const ran = await save(ctx, w, await judged(ctx, w, await readMemory(ctx, w.id), page, { from: Date.now() }));
+  if (!ran) return null;
+  await tellSinks(ctx, ran.events, ran.watch);
+  await logCheck(ctx, ran.watch, ran.check);
+  return ran;
+}
+/** One look serves every watch of the page that is due, and a page that is away until it changes: the site is asked once. Answers what they found. */
+async function shareLook(ctx: Ctx, w: Watch, page: Loaded | undefined): Promise<Ran[]> {
+  const out: Ran[] = [];
+  if (!page?.ok) return out;
+  for (const x of await samePage(ctx, w)) {
+    const now = Date.now(), takes = x.tell === "off" ? now - (x.lastAt ?? 0) >= APART_MS : isDue(x, now);
+    const ran = takes ? await alsoFor(ctx, x, page) : null;
+    if (ran) out.push(ran);
+  }
+  return out;
+}
+/**
+ * A page that was away is back because it changed: what the person watches of that page takes the same look, also when its time has not
+ * come, so it does not find the same change later as news of its own. Telling is the caller's (`tellDue`).
+ */
+export async function catchUp(ctx: Ctx, w: Watch): Promise<void> {
+  const page = lastLook?.id === w.id && Date.now() - lastLook.at < 2 * APART_MS ? lastLook.page : undefined;
+  for (const x of (await samePage(ctx, w)).filter((x) => tellsPerson(x) && (x.lastOkAt ?? 0) < (w.lastOkAt ?? 0) - APART_MS)) {
+    if (page && (await alsoFor(ctx, x, page))) continue;
+    const r = await checkOne(ctx, x);
+    if ("ran" in r && r.ran) { await tellSinks(ctx, r.ran.events, r.ran.watch); await logCheck(ctx, r.ran.watch, r.ran.check); }
+  }
+  await syncSchedule(ctx, await readWatches(ctx));
 }
 const heldNow = (retryAt: number) => fail("conflict", "Mini is busy with other pages. Try again in a moment.", { reason: "held", retryAt });
 
@@ -294,10 +349,13 @@ async function follow(ctx: Ctx): Promise<void> {
   await tellDue(ctx).catch((e) => ctx.log?.("page watch: telling failed", String((e as { code?: string })?.code ?? "error")));
 }
 /** Pages that cannot be checked and logs that cannot go on are told of when the quiet ends, not the next time one of them happens to be looked at. */
-async function tellDue(ctx: Ctx) {
+export async function tellDue(ctx: Ctx) {
   const quiet = quietNow(ctx), wakes = quiet !== null && (await inTrouble(ctx, await troubleState(ctx))).length ? [quiet] : [];
   const logs = await tellLogs(ctx, await readWatches(ctx), () => silentUntil(ctx)).catch((e) => { ctx.log?.("page watch: telling of a log failed", String((e as { code?: string })?.code ?? "error")); return null; });
   if (logs !== null) wakes.push(logs);
+  // First, so that a page that is back is told of by that, and not again as a watched one.
+  const back = await tellBack(ctx, (id) => tabOf(ctx, id)).catch((e) => { ctx.log?.("page watch: telling of a page that is back failed", String((e as { code?: string })?.code ?? "error")); return null; });
+  if (back !== null) wakes.push(back);
   return tellPerson(ctx, wakes.length ? Math.min(...wakes) : null);
 }
 /** Mini itself: its schedule, or the person in the Browser's own view. */
@@ -305,13 +363,19 @@ function onlyMini(ctx: Ctx): void {
   const a = ctx.actor;
   if (ctx.task || !(a?.kind === "system" || a?.kind === "user" || (a?.kind === "app" && a.appId === BROWSER))) throw fail("forbidden", "Mini runs this by itself.");
 }
-async function checkOne(ctx: Ctx, w: Watch): Promise<{ ran: Ran | null } | { held: number }> {
+async function checkOne(ctx: Ctx, w: Watch): Promise<{ ran: Ran | null; page?: Loaded } | { held: number }> {
   const s = await lookAt(ctx, w, true);
-  return "held" in s ? s : { ran: await save(ctx, w, s) };
+  return "held" in s ? s : { ran: await save(ctx, w, s.settled), ...(s.page ? { page: s.page } : {}) };
 }
 
-const inTrouble = async (ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> =>
-  was.at !== undefined && now >= was.at && now - was.at < APART ? [] : (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+async function inTrouble(ctx: Ctx, was: TroubleState, now = Date.now()): Promise<Watch[]> {
+  if (was.at !== undefined && now >= was.at && now - was.at < APART) return [];
+  const due = (await readWatches(ctx)).filter((w) => worthNotice(w, now));
+  if (!due.some((w) => w.problem?.code === "never_kept")) return due;
+  // A site the person has since put on the list Mini never keeps pages of is not spoken of, as in watch/updates.ts.
+  const hosts = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
+  return due.filter((w) => !onNeverList(w.url, hosts));
+}
 /** Tell of pages that cannot be checked, all in one notice and never in quiet hours, and remember who was named. */
 async function tellTrouble(ctx: Ctx, waits: Waits | undefined): Promise<void> {
   const now = Date.now(), was = await troubleState(ctx);
@@ -514,10 +578,11 @@ export const watchActions = {
     if (!r.ran) throw fail("conflict", "This watch was changed while Mini looked. Try again.", { reason: "changed" });
     // An answer the person asked for again, just now, is given back here: no notice says it a second time.
     if (w.rule.kind === "answer" && ownerOf(ctx).kind === "person") await setSeen(ctx, [w.id], true).catch(() => {});
+    const also = await shareLook(ctx, r.ran.watch, r.page);
     await follow(ctx);
     await tellSinks(ctx, r.ran.events, r.ran.watch);
     if (await logCheck(ctx, r.ran.watch, r.ran.check)) await follow(ctx);
-    if (r.ran.watch.status !== w.status) await syncSchedule(ctx, await readWatches(ctx));
+    if (also.length || r.ran.watch.status !== w.status) await syncSchedule(ctx, await readWatches(ctx));
     return { watch: shown(r.ran.watch), check: r.ran.check };
   },
 
@@ -555,14 +620,15 @@ export const watchActions = {
   async [TICK_ACTION](_input: unknown, ctx: Ctx) {
     onlyMini(ctx);
     const from = Date.now();
+    await mendTimes(ctx, from);
     // Those whose last day passed end first, and say so.
     await changeWatches(ctx, (watches) => {
       const over = watches.filter((w) => w.status === "on" && w.until <= from).map((w) => ended(w, from));
       return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.filter((o) => o.watch.tell !== "off").map((o) => o.event) } : null;
     });
-    const due = (await readWatches(ctx)).filter((w) => w.status === "on" && (w.nextAt ?? 0) <= from + 30_000).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
+    const due = (await readWatches(ctx)).filter((w) => isDue(w, from)).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
     let checked = 0, matched = 0, last = "", answered = false, waits: Waits | undefined;
-    const silent: NoAnswer[] = [], hosts = new Set<string>();
+    const silent: NoAnswer[] = [], hosts = new Set<string>(), served = new Set<string>();
     const done = async (before: Watch, s: Settled) => {
       const ran = await save(ctx, before, s);
       if (!ran) return;
@@ -572,20 +638,23 @@ export const watchActions = {
     };
     try {
       for (const w of due) {
+        if (served.has(w.id)) { checked++; continue; }
         // Three sites and no answer: the rest would only wait for nothing too.
         if (Date.now() - from > TICK_MS || (!answered && hosts.size >= LOST)) break;
         const host = hostName(w.url);
         if (host === last) await new Promise<void>((done) => setTimeout(done, 1500)); // two pages of one site are not asked for in one breath
         last = host;
         try {
-          const s = await lookAt(ctx, w, false);
-          if ("held" in s) { waits = s.why; break; } // what is due stays due
+          const l = await lookAt(ctx, w, false);
+          if ("held" in l) { waits = l.why; break; } // what is due stays due
+          const s = l.settled;
           checked++;
           const code = s.watch.problem?.code;
           if (code && NO_ANSWER.has(code) && !answered) { silent.push({ before: w, settled: s }); hosts.add(host); continue; }
           answered ||= !code || !NOT_ASKED.has(code);
           if (answered) for (const x of silent.splice(0)) await done(x.before, x.settled);
           await done(w, s);
+          for (const x of await shareLook(ctx, w, l.page)) { served.add(x.watch.id); if (x.check.result === "match") matched++; }
         } catch (e) { ctx.log?.("page watch: a check failed", String((e as { code?: string })?.code ?? "error")); }
       }
       // Two sites or more, and not one answered: the connection is what failed. None of them has a mark against it.

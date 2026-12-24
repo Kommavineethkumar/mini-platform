@@ -16,7 +16,7 @@ import { apps, boot, readSetting } from "../../state/store";
 import { sharedPlace } from "../../state/teamSize";
 import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
-import { useLoad } from "../common/hooks";
+import { useLoad, useSettleBelow } from "../common/hooks";
 import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
@@ -370,6 +370,8 @@ export function Labs(props: PageProps) {
   // Labs that came with a newer Mini than the last visit, worked out once a visit.
   const [fresh] = useState(() => newLabs(LABS.map((l) => l.id)));
   const [onlyNew, setOnlyNew] = useState(false);
+  // Turned on and New bring other cards under the find field. Typing in it moves nothing.
+  useSettleBelow(bar, `${!!onlyOn}|${onlyNew}`);
   const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
   // The ones the person turned on. Turn all off leaves what Mini came with alone.

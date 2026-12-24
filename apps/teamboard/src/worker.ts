@@ -131,6 +131,10 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
   };
 }
 
+/** A press on a widget's row, or its Undo, that a teammate was ahead of. The portal names its own field ("A teammate changed column"); this says what a person sees. */
+const sinceDrawn = (e: unknown, moved: boolean): unknown => ((e as { code?: string })?.code === "conflict" && /^A teammate changed /.test(String((e as Error).message))
+  ? Object.assign(new Error(moved ? "A teammate moved this task in the meantime, so it stays where they put it." : "A teammate changed the date in the meantime, so theirs stays."), { code: "conflict" }) : e);
+
 /**
  * Which agent or app is acting, for the "by <agent>" note on tasks and comments. People get no note. A title or notes written
  * with a note are not the person's own words: a bot of theirs given that task waits for them to start it.
@@ -645,7 +649,7 @@ export default defineWorker<Actions>({
     if (via && risk && risk !== "high" && !isPersonal(ctx)) mayLower(before);
     const viaApp = viaAppOf(ctx.actor);
     const { base, index } = input, seen = base && typeof base === "object" ? { ...("column" in base ? { column: base.column } : {}), ...("due" in base ? { due: base.due } : {}) } : undefined;
-    const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
+    const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) }).catch((e) => { throw seen ? sinceDrawn(e, column !== undefined) : e; });
     ctx.log("updated task", id);
     if (was) await tell(ctx, eventsOf(was, task, data.board));
     const same = was && seen && (column === undefined || was.column === task.column) && (patch.due === undefined || (was.due ?? null) === (task.due ?? null));

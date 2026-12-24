@@ -234,6 +234,9 @@ describe("the person who gets it", () => {
     expect(card.textContent).toContain("Pick two images");
     expect(card.textContent).toContain("Asha will be told your answer.");
     const have = must(find("I have this"));
+    // Save is the window's one primary button; the answer comes first in its card instead.
+    expect([...document.querySelectorAll(".btn.primary")].map((b) => b.textContent)).toEqual(["Save"]);
+    expect([...card.querySelectorAll(".ho-acts button")].map((b) => b.textContent)).toEqual(["I have this", "Ask", "Give back"]);
     await act(async () => { have.click(); have.click(); await settle(); });
     expect(w.p.writes()).toEqual([["POST", "/tasks/t1/comments", takeBody("a")]]);
     expect(root.querySelector(".ho-card")).toBeNull();

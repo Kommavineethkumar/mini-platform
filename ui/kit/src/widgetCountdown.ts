@@ -12,12 +12,37 @@ export interface Counts {
   endsAt?: number; subtitle?: string; caption?: string; value?: string | number; unit?: string;
   progress?: { value: number; max: number; label?: string }; glance?: { text?: string };
 }
+/** A row that counts: down to `endsAt`, or up from `since`. */
+export interface CountRow { badge?: string; endsAt?: number; since?: number }
 
 /** "45 sec" in the last minute, then "12 min", "1 h", "1 h 5 min": rounded up, so it says 1 until it is over. */
 export function leftText(ms: number): string {
   if (ms < MIN) return `${Math.max(0, Math.ceil(ms / SEC))} sec`;
   const n = Math.ceil(ms / MIN), h = Math.floor(n / 60), m = n % 60;
   return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
+const two = (n: number): string => String(n).padStart(2, "0");
+/** How long has passed, as a stopwatch says it: "0:07", "3:05", "1:02:05". */
+export function passedText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / SEC)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+/** How long until `at`: "45 sec", "2 h 5 min", and from a day on by the calendar ("3 days"), so a night the clocks change is one night. */
+export function untilText(at: number, now: number): string {
+  const ms = at - now;
+  if (ms <= 0) return "Now";
+  if (ms < 24 * 60 * MIN) return leftText(ms);
+  const day = (t: number) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  const n = Math.max(1, Math.round((day(at) - day(now)) / (24 * 60 * MIN)));
+  return n === 1 ? "1 day" : `${n} days`;
+}
+const rowsOf = (d: unknown): CountRow[] => { const r = (d as { items?: unknown } | null | undefined)?.items; return Array.isArray(r) ? r : []; };
+const counts = (r: CountRow | null | undefined): boolean => isNum(r?.endsAt) || isNum(r?.since);
+/** A row's badge as it reads now. Its `endsAt` stays, since the row also says the time itself. */
+function countedRows<T>(d: T, now: number): T {
+  if (!rowsOf(d).some(counts)) return d;
+  return { ...d, items: rowsOf(d).map((r) => (isNum(r?.endsAt) ? { ...r, badge: untilText(r.endsAt, now) } : isNum(r?.since) ? { ...r, badge: passedText(now - r.since) } : r)) };
 }
 
 const SPAN = String.raw`(?:\d+ ?h(?:ours?)?(?: \d+ ?min)?|\d+ ?(?:min(?:utes?)?|sec))`;
@@ -51,7 +76,7 @@ export function countsDownTo(d: unknown): number | null {
 
 /** `d` as it reads at `now`, without its `endsAt`: what is passed on is counted already. The same object when nothing in it counts. */
 export function countedDown<T>(given: T, now: number): T {
-  const d = clocked(given, now);
+  const d = countedRows(clocked(given, now), now);
   const end = countsDownTo(d);
   if (end === null) return d;
   const { endsAt: _e, ...rest } = d as Counts;
@@ -73,6 +98,9 @@ export function countedDown<T>(given: T, now: number): T {
   return out as T;
 }
 
+/** Among the ends of `useTicks`: draws again at every full second since then, as for a stopwatch. */
+export const sinceTick = (since: number): number => -since;
+
 /** How long until what is said changes: each minute, each second in the last one, and never again once it is over. */
 export function nextTick(ms: number): number | null {
   if (ms <= 0) return null;
@@ -93,7 +121,7 @@ export function useTicks(ends: readonly number[]): void {
     const go = (hidden: boolean) => {
       clearTimeout(t);
       const now = Date.now();
-      const wait = hidden ? [] : ends.flatMap((e) => nextTick(e - now) ?? []);
+      const wait = hidden ? [] : ends.flatMap((e) => (e < 0 ? SEC - ((((now + e) % SEC) + SEC) % SEC) : nextTick(e - now) ?? []));
       if (wait.length) t = setTimeout(() => { again((n) => n + 1); go(frameHidden()); }, Math.min(...wait));
     };
     go(frameHidden());
@@ -102,8 +130,8 @@ export function useTicks(ends: readonly number[]): void {
   }, [key]);
 }
 
-/** What a widget's words move with, for `useTicks`: the end it counts down to, and every minute when it shows clocks. */
-export const ticksOf = (d: unknown): number[] => { const end = countsDownTo(d); return [...(end === null ? [] : [end]), ...(hasClocks(d) ? [EACH_MINUTE] : [])]; };
+/** What a widget's words move with, for `useTicks`: the end it counts down to, every minute when it shows clocks, and what its rows count to. */
+export const ticksOf = (d: unknown): number[] => { const end = countsDownTo(d); return [...(end === null ? [] : [end]), ...(hasClocks(d) ? [EACH_MINUTE] : []), ...rowsOf(d).flatMap((r) => (isNum(r?.endsAt) ? [r.endsAt] : isNum(r?.since) ? [sinceTick(r.since)] : []))]; };
 
 /** A widget's data as it reads now, kept so to its end. */
 export function useCountdown<T>(d: T): T {

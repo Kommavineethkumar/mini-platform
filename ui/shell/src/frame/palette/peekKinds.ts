@@ -1,6 +1,7 @@
 // What the launcher shows of a found thing beside the list: which read-only action to ask for each kind of thing, and how its
 // answer becomes blocks (peekText.ts). Pure; palette/peekRead.ts does the asking and palette/Peek.tsx draws. A new kind of
 // found thing gets a preview by adding its row to `PEEKS`; a kind with no row shows nothing.
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { EVENTS_LIST } from "../../state/crossSources";
@@ -161,7 +162,7 @@ function chatBlocks(out: unknown): PeekBlock[] {
     ...(o.cut === true || shown.length < turns.length ? [about("Earlier messages are not shown.")] : []),
     ...shown.map((t): PeekBlock => {
       const text = str(t.text);
-      return { is: "said", who: t.who === "you" ? "You" : "Mini", blocks: readable(text.length > TURN_CHARS ? `${text.slice(0, TURN_CHARS).trimEnd()}…` : text) };
+      return { is: "said", who: t.who === "you" ? "You" : "Mini", blocks: readable(text.length > TURN_CHARS ? `${headOf(text, TURN_CHARS).trimEnd()}…` : text) };
     }),
   ];
 }
