@@ -3,7 +3,7 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
@@ -154,11 +154,14 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
   const [length, setLength] = useState(20);
   const [count, setCount] = useState(6);
   const [selected, setSelected] = useState<Group[]>(["lower", "upper", "digits", "symbols"]);
+  const [easyToRead, setEasyToRead] = useState(false);
+  const [forSites, setForSites] = useState(false);
+  const make = () => mode === "password" ? generatePassword(length, selected, easyToRead) : generatePassphrase(count, forSites);
   const [secret, setSecret] = useState("");
   const [visible, setVisible] = useState(false);
   const hadError = useRef(false);
 
-  const bits = mode === "password" ? entropy(length, selected.reduce((sum, group) => sum + groups[group].length, 0)) : passphraseEntropy(count);
+  const bits = mode === "password" ? entropy(length, alphabets(selected, easyToRead).join("").length) : passphraseEntropy(count) + (forSites ? Math.log2(10) : 0);
   const rating = strength(bits);
 
   const publish = (nextSecret: string, nextRating: string) => {
@@ -169,7 +172,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
 
   useEffect(() => {
     try {
-      const next = mode === "password" ? generatePassword(length, selected) : generatePassphrase(count);
+      const next = make();
       setSecret(next);
       publish(next, rating);
       if (hadError.current) { hadError.current = false; onMessage(""); }
@@ -180,7 +183,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
       onMessage("Secure randomness is unavailable in this environment.");
     }
     setVisible(false);
-  }, [mode, length, count, selected]);
+  }, [mode, length, count, selected, easyToRead, forSites]);
 
   useEffect(() => {
     if (hideSignal > 0) setVisible(false);
@@ -194,7 +197,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
 
   function regenerate() {
     try {
-      const next = mode === "password" ? generatePassword(length, selected) : generatePassphrase(count);
+      const next = make();
       setSecret(next);
       publish(next, rating);
       setVisible(false);
@@ -214,7 +217,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
     setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]);
   }
 
-  const charSummary = selected.length === groupOrder.length ? "All types" : groupOrder.filter(g => selected.includes(g)).map(g => labels[g]).join(", ");
+  const charSummary = (selected.length === groupOrder.length ? "All types" : groupOrder.filter(g => selected.includes(g)).map(g => labels[g]).join(", ")) + (easyToRead ? ", no look-alikes" : "");
 
   return <aside class="studio" aria-label="Password generator">
     <div class="studio-head">
@@ -254,7 +257,15 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
           </label>)}
         </div>
       </fieldset>
+      <label class="gen-option">
+        <input type="checkbox" checked={easyToRead} onChange={() => setEasyToRead(!easyToRead)} />
+        <span>Leave out look-alikes <small>No l, I, 1, O, o or 0, so it is easy to type by hand.</small></span>
+      </label>
     </Disclosure>}
+    {mode === "phrase" && <label class="gen-option">
+      <input type="checkbox" checked={forSites} onChange={() => setForSites(!forSites)} />
+      <span>Add capitals and a number <small>For sites that ask for them.</small></span>
+    </label>}
   </aside>;
 }
 
@@ -410,6 +421,12 @@ export function App() {
     return ok;
   }
 
+  /** Hands the site's address to the Browser, or to the app the person picks. Only the address: never the username or the item. */
+  async function openSite(url: string) {
+    const result = await Promise.resolve().then(() => mini.intents.send({ intent: "open.url", data: { url } })).catch(() => null);
+    if (!result || (!result.ok && result.status === "error")) setMessage("Could not open the site from here. Copy its address into your browser.");
+  }
+
   async function saveItem(e: Event) {
     e.preventDefault();
     if (vault.status !== "unlocked" || savePending.current) return;
@@ -551,6 +568,7 @@ export function App() {
       {notice.body}
     </Banner>
     : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner> : null;
+  const detailUrl = siteUrl(detail?.site);
   const hasItems = vault.status === "unlocked" && vault.items.length > 0;
   const chips = visibleFilters(vault.items, filter);
   // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
@@ -686,7 +704,9 @@ export function App() {
               </div>
             </div>
             <dl class="fields">
-              {detail.site && <div><dt>Site</dt><dd class="mono">{detail.site}</dd></div>}
+              {detail.site && <div><dt>Site</dt><dd class="mono copyable"><span class="field-text">{detail.site}</span>
+                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title="Open site" onClick={() => void openSite(detailUrl)} />}
+              </dd></div>}
               {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
                 <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyAndReport(detail.username ?? "")} />
               </dd></div>}
