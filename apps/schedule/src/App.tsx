@@ -118,7 +118,7 @@ import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -980,7 +980,7 @@ export function App() {
   openBlocks.current = null;
   useEffect(() => { if (weekAsked && openBlocks.current) { setWeekAsked(false); openBlocks.current(); } });
 
-  // Opened from a task in Board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
+  // Opened from a task in Board or a shape on a Canvas board (about.ts): on the day of its planned time, or with the New event form filled in for it. The form
   // waits until the Only me events are open, because that is where such an event is kept. Nothing is saved until Save.
   const [planAsk, setPlanAsk] = useState<PlanAsk | null>(null);
   useEffect(() => {
@@ -997,7 +997,7 @@ export function App() {
     const own = room.scope.kind === "personal";
     if (!own && !privateRoom && !(privateRecovery && privateRecovery !== "loading")) return;
     setPlanAsk(null);
-    if (own ? rs.readOnly : !privateRoom || ps.readOnly) { setNotice("Your Only me events are not available right now, so time for that task was not planned."); return; }
+    if (own ? rs.readOnly : !privateRoom || ps.readOnly) { setNotice(`Your Only me events are not available right now, so time for that ${aboutThing(planAsk.about)} was not planned.`); return; }
     setOpen({ mode: "new", id: crypto.randomUUID(), draft: planDraft(planAsk, now, own ? "everyone" : "me"), about: planAsk.about });
   }, [planAsk, room, rs.status, rs.readOnly, privateRoom, ps.readOnly, privateRecovery, open]);
   // "Add to Schedule" (sentIn.ts): another app sent words, a page or an event, and the New event form opens filled in. View params
@@ -1826,7 +1826,7 @@ export function App() {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
       try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
-      catch (e) { setNotice(`Could not open that task: ${explain(e)}`); }
+      catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
   };
 
@@ -2432,7 +2432,7 @@ export function App() {
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
           elsewhere={elsewhere}
-          several={several(open)} said={open.sent?.said} sent={!!open.sent} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
+          several={several(open)} said={open.sent?.said} sent={!!open.sent || !!open.follows} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
           onClose={() => closeNew(open)}
         />
       )}
