@@ -62,7 +62,7 @@ try {
 | [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 47 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 22 |
-| [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release. | 11 |
+| [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release. | 10 |
 | [Chores](app-actions/chores.md) | Remembers when you last did the things that come round again, and says what is due. | 18 |
 | [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 28 |
 | [Dashboard](app-actions/dashboard.md) | Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. | 4 |

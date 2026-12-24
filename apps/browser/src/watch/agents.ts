@@ -5,7 +5,7 @@ import { agentAsk, agentTitle, agentUrl, asData, foundView, GO_ON_NOTE, listForA
 import { atOf, everyOf } from "./core/cadence";
 import { lasting } from "./core/health";
 import { hostName, watchUrl } from "./core/page";
-import { ruleOf } from "./core/rule";
+import { goesOn, ruleOf } from "./core/rule";
 import { problemWords } from "./core/trouble";
 import { DAYS_MAX, DEFAULT_DAYS, type Watch } from "./core/types";
 import { readEvents, readWatches } from "./store";
@@ -29,7 +29,7 @@ function wanted(input: AgentInput, was?: Watch): { w: Pick<Watch, "rule" | "ask"
   if (at === null) throw invalid('at must be a time of day such as "08:00".');
   if (input.days !== undefined && (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > DAYS_MAX)) throw invalid(`days must be a whole number from 1 to ${DAYS_MAX}.`);
   if (input.once !== undefined && typeof input.once !== "boolean") throw invalid("once must be true or false.");
-  const once = input.once ?? (was && was.rule.kind === rule.kind ? was.once : rule.kind !== "change");
+  const once = input.once ?? (was && was.rule.kind === rule.kind ? was.once : !goesOn(rule));
   if (input.tell !== undefined && input.tell !== "notice" && input.tell !== "summary") throw invalid('tell must be "notice" (right away) or "summary" (in the person\'s one summary a day).');
   // One moment the person waits for, such as tickets opening, is worth an interruption; a page that changes now and then is not.
   const tell = input.tell ?? was?.tell ?? (once ? "notice" : "summary");

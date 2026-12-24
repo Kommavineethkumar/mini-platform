@@ -2873,6 +2873,15 @@
       "handler": "worker"
     },
     {
+      "id": "browser.watch.state.v1",
+      "title": "See how watched pages stand",
+      "description": "Whether watched pages are still looked at, when they last were and when they last had news: no address, no name and nothing of what a page says. An app gets only the watches it made, and hears what changed through the action it named as call.",
+      "input": {"type": "object", "properties": {"ref": {"type": "string", "description": "Only those with this name of the maker's"}}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, ref, status (on, paused, done, ended), every (minutes), lastAt, lastOkAt, matchedAt (when what was asked for last happened) and problem (a code, when the page cannot be read)"}}}},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.choices.v1",
       "title": "List watched pages to choose from",
       "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
