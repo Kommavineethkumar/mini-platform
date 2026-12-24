@@ -14,6 +14,9 @@ describe("placeOf", () => {
     ["https://www.example.com/a/b", "A page", "example.com"],
     ["https://docs.example.com/handbook/first%20week?x=1", "", "/handbook/first week?x=1"],
     ["https://docs.example.com/", "", ""],
+    ["https://www.example.com/a/b", "example.com", "/a/b"],
+    ["https://www.example.com/a/b", "www.example.com", "/a/b"],
+    ["https://example.com/", "example.com", ""],
     ["https://docs.example.com/%E0%A4%A", "", "/%E0%A4%A"],
     ["not an address", "", "not an address"],
   ])("%s titled %j reads %j", (url, title, said) => { expect(placeOf(url, title)).toBe(said); });

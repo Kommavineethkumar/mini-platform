@@ -2698,11 +2698,9 @@ export class Controller {
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
     this.setups.follow(conv);
+    // A reply that could not be read says so where it stands, with a way to read it again (UnreadReply): nothing pops up for it.
     if (!historyUnreadable) this.cacheChat(id, conv, runs, fresh ? failedSend : undefined);
     if (skillContextChanged) void this.loadSkills();
-    if (historyUnreadable) {
-      try { this.mini.ui.toast("Some run history could not be read. Reopen this chat to try again."); } catch { /* outside the shell */ }
-    }
     this.rememberConv(id);
     void this.restoreReview(id);
     this.seenInSession.add(id);

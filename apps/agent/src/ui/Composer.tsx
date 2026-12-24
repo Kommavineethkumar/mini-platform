@@ -30,6 +30,7 @@ import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi
 import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
+import { ScheduleRows } from "./ScheduleRows";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
@@ -1988,14 +1989,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
-      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section class="ag-sched" aria-label="Schedules">
-        <small>Schedules</small>
-        {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id} class="ag-sched-row">
-          <span title={schedule.id}>{schedule.id} · {schedule.expression} · {schedule.prompt} · {schedule.enabled ? new Date(schedule.nextRunAt).toLocaleString() : "Paused"} {schedule.lastStatus ? `· ${schedule.lastStatus}` : ""}</span>
-          <button type="button" class="btn sm ghost" onClick={() => void c.changeSchedule(schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Resume"}</button>
-          <button type="button" class="btn sm ghost" onClick={() => void c.changeSchedule(schedule.id)}>Delete</button>
-        </div>)}
-      </section>}
+      <ScheduleRows c={c} schedules={s.schedules} chatId={convId} />
       <div class="composer-inner">
         {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
           typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
