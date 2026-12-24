@@ -75,7 +75,7 @@ export function LassoSettings(_props: PageProps) {
 }
 
 const sub = { fontSize: "var(--fs-sm)", color: "var(--muted)" } as const;
-const block = { display: "flex", flexDirection: "column", gap: 6, margin: "14px 0 0" } as const;
+const block = { display: "flex", flexDirection: "column", gap: 6 } as const;
 
 /** The icons are one Tab stop, the one in use until focus moves, and the arrows step over them as they are laid out. */
 function IconGrid({ icon, onPick }: { icon: string; onPick: (icon: IconName) => void }) {
@@ -124,13 +124,13 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!!err} onClick={() => onSave({ ...d, label: d.label.trim() })}>Save</Button></>}>
       <Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarize" />
 
-      <fieldset style={{ ...block, border: 0, padding: 0, minWidth: 0 }}>
-        <legend style={{ fontWeight: "var(--fw-medium)", padding: 0 }}>Icon</legend>
+      <fieldset style={{ ...block, margin: 0, border: 0, padding: 0, minWidth: 0 }}>
+        <legend class="lbl" style={{ padding: 0 }}>Icon</legend>
         <IconGrid icon={d.icon} onPick={(icon) => setD({ ...d, icon })} />
       </fieldset>
 
       <div style={block}>
-        <div style={{ fontWeight: "var(--fw-medium)" }}>Works on</div>
+        <div class="lbl" style={{ margin: 0 }}>Works on</div>
         <Segmented kind="choice" label="Works on" items={ON_OPTIONS} value={d.on} onChange={(v) => setD({ ...d, on: v })} />
       </div>
 
@@ -156,7 +156,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
         </div>
       )}
 
-      {run.kind === "copy" && <div style={{ ...sub, marginTop: "var(--sp-2)" }}>Copies the selection. Nothing else to set.</div>}
+      {run.kind === "copy" && <div style={sub}>Copies the selection. Nothing else to set.</div>}
 
       {run.kind === "intent" && (() => {
         const handlers = handlersFor(apps.value, run.intent);
@@ -188,7 +188,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           </div>
         );
       })()}
-      {runErr && <div role="alert" style={{ color: "var(--danger)", fontSize: "var(--fs-sm)", marginTop: "var(--sp-2)" }}>{runErr}</div>}
+      {runErr && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{runErr}</div>}
 
       <div style={block}>
         <Select label="Show in" value={mode} onChange={(m) => { setMode(m); setScope(m); }}
@@ -206,7 +206,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           <TextArea label="Sites" value={sites} rows={3} mono placeholder={"github.com\nhttps://docs.example.com/*"} onInput={(v) => { setSites(v); setScope(mode, undefined, v); }}
             hint="One per line. A bare name like github.com matches that site and its subdomains. Anything with a path or https:// is matched against the whole address, and * stands for any text." />
         )}
-        {scopeErr && <div role="alert" style={{ color: "var(--danger)", fontSize: "var(--fs-sm)" }}>{scopeErr}</div>}
+        {scopeErr && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{scopeErr}</div>}
       </div>
     </Dialog>
   );
