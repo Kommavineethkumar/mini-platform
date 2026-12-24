@@ -119,4 +119,33 @@ describe("routed speech", () => {
     expect(log.asked).toEqual([]);
     expect(createRoutedTts({ browser: null, play: null, fetchClip: async () => ({ audio: "", mime: "" }) })).toBeNull();
   });
+
+  it("uses the piece asked for ahead, and asks again when it was for something else", async () => {
+    const { tts, log, done, endClip } = rig();
+    let started = 0;
+    tts.speak("One.", { ...opts("ko"), onStart: () => started++ }, done);
+    await tick();
+    expect(started).toBe(1);
+    tts.prepare?.("Two.", opts("ko")); tts.prepare?.("Two.", opts("ko"));
+    expect(log.asked.map((a) => a.text)).toEqual(["One.", "Two."]);
+    await endClip();
+    tts.speak("Two.", opts("ko"), done);
+    await tick();
+    expect(log.asked).toHaveLength(2);
+    expect(log.played.at(-1)).toBe("clip:Two.");
+    tts.prepare?.("Three.", opts("ko"));
+    tts.speak("Three.", { ...opts("ko"), rate: 2 }, done);
+    await tick();
+    expect(log.asked.at(-1)).toEqual({ text: "Three.", provider: "ko", speed: 2 });
+    tts.prepare?.("Four.", opts()); // this computer's own voice has nothing to get
+    expect(log.asked).toHaveLength(4);
+  });
+
+  it("leaves a failure to a caller that wants it: no other voice, no notice", async () => {
+    const { tts, log, done } = rig({ fail: () => true });
+    const why: string[] = [];
+    tts.speak("Hello.", { ...opts("ko"), onError: (m) => why.push(m) }, done);
+    await tick();
+    expect([why, log.done, log.browser, log.notes]).toEqual([["model not loaded"], ["error"], [], []]);
+  });
 });

@@ -35,13 +35,24 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
     f?.(r);
   };
 
+  // One piece asked for ahead (`prepare`): the sentence after the one being read. A different ask takes its place.
+  let ahead: { key: string; clip: Promise<Clip> } | null = null;
+  const clipFor = (part: string, provider: string, speed: number) => {
+    const key = JSON.stringify([provider, speed, part]);
+    const kept = ahead?.key === key ? ahead.clip : null;
+    ahead = null;
+    return kept ?? fetchClip(part, { provider, speed });
+  };
+
   const viaProvider = (provider: string, text: string, o: SpeakOptions, playClip: Play) => {
     const mine = ++token;
     const parts = chunkSpeech(text, SPEAK_CHUNK);
-    const get = (part: string) => fetchClip(part, { provider, speed: o.rate });
+    const get = (part: string) => clipFor(part, provider, o.rate);
     // The rest of the reply in the browser's voice; the caller's `done` moves over with it.
     const fail = (i: number, e: unknown) => {
-      onFail?.(e instanceof Error && e.message ? e.message : "The voice provider could not speak.");
+      const why = e instanceof Error && e.message ? e.message : "The voice provider could not speak.";
+      if (o.onError) { o.onError(why); return end("error"); }
+      onFail?.(why);
       if (!browser) return end("error");
       const f = finish;
       finish = null;
@@ -65,6 +76,7 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
           const playing = await playClip(clip);
           if (mine !== token) return playing.stop();
           current = playing;
+          if (i === 0) o.onStart?.();
           await playing.done;
         } catch (e) {
           if (mine === token) fail(i, e);
@@ -87,6 +99,16 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
       }
       if (browser) return browser.speak(text, o, done);
       done("error");
+    },
+    prepare(text, o) {
+      const provider = o.provider || (browser ? undefined : spareProvider?.());
+      const part = provider && play ? chunkSpeech(text, SPEAK_CHUNK)[0] : undefined;
+      if (!provider || !part) return;
+      const key = JSON.stringify([provider, o.rate, part]);
+      if (ahead?.key === key) return;
+      const clip = fetchClip(part, { provider, speed: o.rate });
+      clip.catch(() => { if (ahead?.clip === clip) ahead = null; }); // asked again, and reported, when it is spoken
+      ahead = { key, clip };
     },
     cancel() {
       token++;

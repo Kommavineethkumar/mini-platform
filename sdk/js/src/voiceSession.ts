@@ -52,12 +52,17 @@ export interface VoiceSessionState {
   closesAt: number | null;
   /** The session is a call (feature `calls`): with whom, and since when (epoch ms, 0 while it rings). An older Voice never sets it. */
   call: { title: string; kind: "agent" | "bot" | "chat"; since: number } | null;
+  /**
+   * A text is being read aloud in Voice's own view: the id that view gave this reading, "" when none is. A view that reads and finds
+   * another id here stops: a talk with Mini began, somebody asked for quiet, or another view reads. An older Voice never sets it.
+   */
+  reading: string;
 }
 
 export const emptyVoiceSession = (): VoiceSessionState => ({
   v: 1, n: 0, phase: "off", face: "off", muted: false, mode: null, engine: null, interim: "", heard: "", reply: "", replyKind: null, agent: null, error: null,
   speaking: false, status: "", text: "", soft: true, action: null, muteLabel: "Mute", wake: "listen", engineLabel: "", history: [],
-  shortcut: { accelerator: "", supported: true, registered: false }, closesAt: null, call: null,
+  shortcut: { accelerator: "", supported: true, registered: false }, closesAt: null, call: null, reading: "",
 });
 
 const str = (v: unknown, max: number, d = "") => (typeof v === "string" ? v.slice(0, max) : d);
@@ -83,13 +88,15 @@ export function parseVoiceSession(d: unknown): VoiceSessionState | null {
     history: Array.isArray(d.history) ? d.history.slice(0, 5).filter(isRecord).map((h) => ({ id: str(h.id, 40), text: str(h.text, 200), at: typeof h.at === "number" && Number.isFinite(h.at) ? h.at : 0, agent: typeof h.agent === "string" ? h.agent.slice(0, 24) : null, reply: str(h.reply, 300) })) : [],
     shortcut: sc, closesAt: typeof d.closesAt === "number" && Number.isFinite(d.closesAt) && d.closesAt > 0 ? d.closesAt : null,
     call: isRecord(d.call) && (d.call.kind === "agent" || d.call.kind === "bot" || d.call.kind === "chat") ? { title: str(d.call.title, 60), kind: d.call.kind, since: typeof d.call.since === "number" && Number.isFinite(d.call.since) && d.call.since > 0 ? d.call.since : 0 } : null,
+    reading: str(d.reading, 40),
   };
 }
 
 /** The calls a consumer may make with `link.call`. Voice answers `{ok:true}` (or, for `say`, `{spoken, reason?}`). */
 /** `start` may carry `{call: {id, title, kind: "bot" | "chat"}}` to call that bot or chat, or `{call: {}}` for the main Agent (feature `calls`). `{message: ...}`, named the same way, leaves a voice message instead (feature `messages`). */
+/** `reading` and `words` are for Voice's own view, and refused to any other app: what is being read aloud (`{id, on, at, of}`), and the whole of one history row (`{id}` gives `{text, reply}`; the published state cuts both). */
 /** `keep`: the person wants the open session to stay (the "Keep listening" of the closing countdown); it starts the silence clock again. */
-export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep"] as const;
+export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep", "reading", "words"] as const;
 export type VoiceCall = (typeof VOICE_CALLS)[number];
 export const isVoiceCall = (v: unknown): v is VoiceCall => typeof v === "string" && (VOICE_CALLS as readonly string[]).includes(v);
 
