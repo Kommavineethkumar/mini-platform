@@ -1381,7 +1381,7 @@ export function App() {
     const epoch = pasteScope.current;
     const samePane = () => pasteScope.current === epoch && target === activeLive();
     try { await target.pasteFromClipboard(); }
-    catch { if (samePane()) mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
+    catch { if (samePane()) mini.ui.toast(`Press ${OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"} to paste`); }
     if (samePane()) target.focus();
   };
   // ---- Labs: Drop files to paste paths. The pane dropped on takes the keyboard, then the quoted paths go in through the normal
