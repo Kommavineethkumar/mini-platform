@@ -1568,7 +1568,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "hourtargets",
     name: "Where you want your hours to go",
-    sentence: "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. Capital's 7-day patterns then shows this week beside it: a bar for each category with what went, what is planned and what you wanted, and the difference in words, such as \"One more tomorrow or on Friday gets there\". When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Nothing is planned by itself.",
+    sentence: "Set roughly how many hours a week you want for what you care about. Capital's 7-day patterns then shows this week beside it: what went, what is planned, what you wanted, and what would get there, in words. When you plan, the category that is furthest from it is offered first. Nothing is planned by itself.",
     where: "Capital, 7-day patterns: Set your hours",
     switch: { kind: "app", app: CAPITAL_APP, key: "labsHourTargets" },
   },
