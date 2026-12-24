@@ -153,6 +153,10 @@ export interface PeopleActions {
   /** Marks one card as the person's own in place of any other; null takes the mark off. */
   "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
   "people.launcher.find.v1": { input: { query?: string } | undefined; output: Record<string, unknown> };
+  /** Contacts by name for the launcher's own list of people, without the person's own card. `is`: the one of the `emails` asked about that is on the card. */
+  "people.launcher.names.v1": { input: { query: string; emails?: string[] }; output: { people: { id: string; name: string; has: ("phone" | "email")[]; is?: string }[] } };
+  /** One detail of one contact, on the person's press there. Null: the card has none any more. */
+  "people.launcher.reach.v1": { input: { id: string; what: "phone" | "email" }; output: { value: string | null } };
 }
 
 // ---------------------------------------------------------------- what Mini already holds with someone (core/together.ts)

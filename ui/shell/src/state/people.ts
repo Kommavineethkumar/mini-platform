@@ -4,6 +4,8 @@
 // Only what the workspace already shows others is kept here: a name, the email Board lists beside it, and what "Who is here" says.
 // From Keep in touch a name, when you last talked and whether a phone number or an email is kept; its notes, gift ideas, past talks
 // and circles are never read into this. Nobody from another workspace can be here: both lists are asked in the one in front.
+// From People, the person's own contacts, a name and whether a phone number or an email is kept; they are the same in every workspace.
+// A contact that is a teammate or someone from Keep in touch is one row with them (`withContacts`).
 import type { CrossHit } from "./crossSearch";
 import { hitsFromTasks } from "./crossSearch";
 import { eventsOf, hitsFromEvents } from "./crossSources";
@@ -12,12 +14,13 @@ import { fold } from "./words";
 
 export const PEOPLE_LIST = "teamboard.project.people.v1", TASKS_LIST = "teamboard.tasks.list.v1", EVENTS_LIST = "schedule.events.list.v1";
 export const KEPT_SEARCH = "keepintouch.people.search.v1", KEPT_GET = "keepintouch.person.get.v1";
+export const CARD_NAMES = "people.launcher.names.v1", CARD_REACH = "people.launcher.reach.v1";
 
 export interface FoundPerson {
-  /** `team:<user id>` or `kept:<id in Keep in touch>`. */
+  /** `team:<user id>`, `kept:<id in Keep in touch>` or `card:<id in People>`. */
   key: string;
   id: string;
-  from: "team" | "kept";
+  from: "team" | "kept" | "card";
   name: string;
   /** Only an email the workspace lists for its people. */
   email?: string;
@@ -26,7 +29,12 @@ export interface FoundPerson {
   here: boolean;
   /** They have something open that opens here too. */
   at?: string;
+  /** Their card among the person's own contacts, and what it holds. */
+  card?: Card;
 }
+export interface Card { id: string; phone: boolean; email: boolean }
+/** A contact as People names it. `is`: the asked address that is on the card. */
+export interface Contact extends Card { name: string; is?: string }
 
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => !!v && typeof v === "object" && !Array.isArray(v);
@@ -63,6 +71,34 @@ export function keptPeople(out: unknown): FoundPerson[] {
     const id = str(p.id), name = line(p.name, 80), said = line(p.lastText, 80);
     return id && name ? [{ key: `kept:${id}`, id, from: "kept" as const, name, here: false, state: said ? said.charAt(0).toUpperCase() + said.slice(1) : "In Keep in touch" }] : [];
   });
+}
+
+/** Contacts as People answers them: a name and which details exist. Anything else in the answer is left where it was. */
+export function contactsOf(out: unknown): Contact[] {
+  return rows((out as Row | null | undefined)?.people).flatMap((p) => {
+    const id = str(p.id), name = line(p.name, 80), has = Array.isArray(p.has) ? p.has : [], is = line(p.is, 200).toLowerCase();
+    return id && name ? [{ id, name, phone: has.includes("phone"), email: has.includes("email"), ...(is ? { is } : {}) }] : [];
+  });
+}
+
+/**
+ * Teammates, people from Keep in touch and contacts as one list with nobody in it twice: a contact joins the person who has its
+ * address, or else its exact name, and stands alone when it is neither. A person takes one card, so a second contact with the same
+ * name is somebody else.
+ */
+export function withContacts(list: readonly FoundPerson[], contacts: readonly Contact[]): FoundPerson[] {
+  const out = [...list], alone: FoundPerson[] = [];
+  const join = (c: Contact, same: (p: FoundPerson) => boolean): boolean => {
+    const i = out.findIndex((p) => !p.card && same(p)), p = out[i];
+    if (p) out[i] = { ...p, card: { id: c.id, phone: c.phone, email: c.email } };
+    return !!p;
+  };
+  const byAddress = new Set(contacts.filter((c) => c.is && join(c, (p) => p.email?.toLowerCase() === c.is)));
+  for (const c of contacts) {
+    if (byAddress.has(c) || join(c, (p) => fold(p.name) === fold(c.name))) continue;
+    alone.push({ key: `card:${c.id}`, id: c.id, from: "card", name: c.name, here: false, state: "In your contacts", card: { id: c.id, phone: c.phone, email: c.email } });
+  }
+  return [...out, ...alone];
 }
 
 // ---------------------------------------------------------------- what is typed

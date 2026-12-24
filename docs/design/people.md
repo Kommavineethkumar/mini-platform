@@ -15,7 +15,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    works out how close two people are. Every value was typed, pasted or imported by the person.
    A photo is one too: it is never looked up by name or email, and a link to one in a file is not opened.
 3. **The Agent has no standing access.** Every action refuses a caller that is an agent, or any app but People itself (and the
-   person, and Mini drawing People's launcher screen). Letting the Agent read contacts is the person's decision and is not
+   person, and Mini drawing People's launcher screen and its list of people, which gets names and which details exist, and one
+   detail on a press). Letting the Agent read contacts is the person's decision and is not
    built.
 4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.

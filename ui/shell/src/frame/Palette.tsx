@@ -1700,7 +1700,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const peopleDeps: PeopleDeps = {
     close, join: hits.join, notice: (text) => toast(text, { icon: "warn" }), said: (text) => { if (!standalone) toast(text, { icon: "copy", private: true }); },
     open: (appId, params) => { if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params }); focusFrontView(); } },
-    fill: (text) => { setQ(text); input.current?.focus(); },
+    fill: (text) => { setQ(text); input.current?.focus(); }, link: host.link,
   };
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {

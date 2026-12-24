@@ -12,11 +12,12 @@ import { Palette } from "./Palette";
 import { must } from "../testSupport";
 
 const A = (id: string, appId: string, appName: string, sideEffect = "none") => ({ id, appId, appName, title: id, sideEffect, input: { type: "object", properties: {} } });
-const BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule", PORTAL = "dev.mini.portal", KEPT = "dev.mini.keepintouch";
+const BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule", PORTAL = "dev.mini.portal", KEPT = "dev.mini.keepintouch", CONTACTS = "dev.mini.people";
 const ACTIONS = [
   A("teamboard.project.people.v1", BOARD, "Board"), A("teamboard.tasks.list.v1", BOARD, "Board"), A("teamboard.task.create.v1", BOARD, "Board", "external"),
   A("schedule.events.list.v1", SCHEDULE, "Schedule"), A("schedule.event.create.v1", SCHEDULE, "Schedule", "local"),
   A("keepintouch.people.search.v1", KEPT, "Keep in touch"), A("keepintouch.person.get.v1", KEPT, "Keep in touch"),
+  A("people.launcher.names.v1", CONTACTS, "People"), A("people.launcher.reach.v1", CONTACTS, "People"), A("keepintouch.launcher.find.v1", KEPT, "Keep in touch"),
 ];
 let listed = ACTIONS;
 const calls: { action: string; input: Record<string, unknown> }[] = [];
@@ -106,6 +107,49 @@ describe("a name", () => {
   });
 });
 
+describe("the person's own contacts", () => {
+  const menu = () => [...root.querySelectorAll(".lp-act .t")].map((e) => e.textContent);
+  beforeEach(() => {
+    apps.value = [...apps.value, app(CONTACTS, "People")] as never;
+    answers["people.launcher.names.v1"] = () => ({ people: [{ id: "c1", name: "Sammy L", has: ["phone", "email"], is: "sam@acme.test" }, { id: "c2", name: "Sam Ortiz", has: ["email"] }, { id: "c3", name: "Sam Tailor", has: ["phone", "email"], about: "Cheats at cards" }] });
+    answers["people.launcher.reach.v1"] = (i) => ({ value: i.what === "phone" ? "+1 555 0199" : "tailor@shop.example" });
+  });
+  it("are in the same group, once each: with a teammate by address and with Keep in touch by name", async () => {
+    await open("sam");
+    expect(people()).toEqual(["Sam Lee", "Sam Ortiz", "Sam Tailor"]);
+    expect(root.textContent).not.toMatch(/Sammy L|Cheats|555 0199|tailor@/);
+    // People is told only the address of the teammate the words name, and no detail is read before a press.
+    expect(calls.filter((c) => c.action === "people.launcher.names.v1").at(-1)?.input).toEqual({ query: "sam", emails: ["sam@acme.test"] });
+    expect(calls.some((c) => c.action === "people.launcher.reach.v1")).toBe(false);
+    await key("k", { ctrlKey: true });
+    expect(menu()).toEqual(expect.arrayContaining(["Message Sam", "Open their contact card", "Copy their phone number", "Copy their email", "Email Sam"]));
+  });
+  it("open their card on Return, and their number is read and copied on the press", async () => {
+    const write = vi.fn(async () => {}); vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write }, userAgent: navigator.userAgent, platform: navigator.platform });
+    await open("call sam tailor");
+    expect(selected()).toBe("Copy Sam Tailor’s phone number");
+    await key("Enter");
+    expect(calls.at(-1)).toMatchObject({ action: "people.launcher.reach.v1", input: { id: "c3", what: "phone" } });
+    expect(write).toHaveBeenCalledWith("+1 555 0199");
+    act(() => render(null, root)); paletteOpen.value = true;
+    await open("sam tailor"); await key("Enter");
+    expect(layout.value.items.map((i) => [i.appId, i.params])).toEqual([[CONTACTS, { person: "c3" }]]);
+  });
+  it("are found in a personal workspace too, where there is nobody else", async () => {
+    contexts.value = tree({ workspace: "local" });
+    await open("tailor");
+    expect(people()).toEqual(["Sam Tailor"]);
+  });
+  it("are not listed again among the things of the app they are kept in", async () => {
+    apps.value = apps.value.map((a) => (a.id === KEPT ? { ...a, firstParty: true, manifest: { ...a.manifest, actions: [{ id: "keepintouch.launcher.find.v1", sideEffect: "none" }], launcher: { search: { action: "keepintouch.launcher.find.v1" } } } } : a)) as never;
+    const item = (id: string, title: string) => ({ id, title, actions: [{ do: "open", title: "Open", view: "main", params: { person: id } }] });
+    answers["keepintouch.launcher.find.v1"] = () => ({ screen: "list", items: [item("k1", "Sam Ortiz"), item("k9", "Sam’s dentist")] });
+    await open("sam");
+    expect(people()).toContain("Sam Ortiz");
+    expect(group(`thing:${KEPT}:named`)).toEqual(["Sam’s dentist"]);
+  });
+});
+
 describe("words that ask for something", () => {
   it("tasks for sam: their open tasks are the first rows", async () => {
     await open("tasks for sam");
@@ -138,7 +182,7 @@ describe("words that ask for something", () => {
 
 describe("where it stays quiet", () => {
   it("a personal workspace with nobody else asks nobody and shows nothing", async () => {
-    contexts.value = tree({ workspace: "local" }); listed = ACTIONS.filter((a) => a.appId !== KEPT);
+    contexts.value = tree({ workspace: "local" }); listed = ACTIONS.filter((a) => a.appId !== KEPT && a.appId !== CONTACTS);
     await open("sam");
     expect(people()).toEqual([]);
     expect(calls.some((c) => c.action === "teamboard.project.people.v1")).toBe(false);
