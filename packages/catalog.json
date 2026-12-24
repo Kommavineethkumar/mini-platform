@@ -13477,19 +13477,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "91e9ac62731b3be829e844e6c8ad0222c1fc494ed2889169cf8745c7ed8c1bd5",
     "size": 293773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today and keep a list of links together.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
