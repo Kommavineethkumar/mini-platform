@@ -10,6 +10,7 @@ import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
+import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
 
@@ -97,6 +98,7 @@ export function TableView(p: {
                   <span class="tv-tags">
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
+                    <StepsBadge task={t} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
