@@ -1,0 +1,155 @@
+/* Conversations as briefs (Labs; InboxBrief.tsx). Everything here is on top of the inbox's own rules in styles.css, so the
+   plain Inbox is untouched while the switch is off. Quiet by intent: one grey, one line of ink, and colour only on whose turn it is. */
+
+/* ---------------------------------------------------------------- the list */
+.tb-br-sum { margin: 0; min-width: 0; flex: 1; font-size: var(--fs-sm); color: var(--muted); }
+.tb-br-tabs { min-width: 0; }
+.tb-br-n { margin-left: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
+.tb-br-sub { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.tb-br-turn { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 100%; padding: 1px var(--sp-15) 1px var(--sp-1); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: var(--lh); white-space: nowrap; }
+.tb-br-turn > svg { color: var(--muted); }
+.tb-br-turn[data-turn="yours"] > svg { color: var(--progress); }
+.tb-br-turn[data-turn="theirs"] > svg { color: var(--warn); }
+.tb-br-turn[data-turn="settled"] > svg { color: var(--ok); }
+.tb-in[data-brief] .tb-in-row { padding: var(--sp-25) var(--sp-2); }
+.tb-in[data-brief] .tb-in-main { gap: var(--sp-1); }
+
+/* ---------------------------------------------------------------- what waits, where a conversation will open */
+.tb-br-first { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--sp-4); }
+.tb-br-first h2 { margin: 0; font-size: var(--fs-head); font-weight: 650; letter-spacing: var(--track-head); line-height: var(--lh-tight); text-wrap: balance; }
+.tb-br-first p { margin: 0; font-size: var(--fs-sm); }
+.tb-br-first ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
+.tb-br-first li + li { border-top: 1px solid var(--hair-0); }
+.tb-br-first li > button { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.tb-br-first li > button:hover { background: var(--hover); }
+.tb-br-first li > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-2xl); }
+.tb-br-first li > button > svg { flex: none; align-self: center; color: var(--faint); }
+.tb-br-first-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.tb-br-first-ask { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
+.tb-br-first-sub { font-size: var(--fs-sm); color: var(--muted); }
+
+/* ---------------------------------------------------------------- in short */
+.tb-br-facts { flex: none; border-bottom: 1px solid var(--hair); }
+.tb-br-row { display: flex; align-items: stretch; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2); overflow-x: auto; scrollbar-width: none; }
+.tb-br-row::-webkit-scrollbar { display: none; }
+.tb-br-fact { flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: left; }
+button.tb-br-fact { cursor: pointer; }
+button.tb-br-fact:hover { background: var(--hover); }
+button.tb-br-fact[aria-expanded="true"] { background: var(--sel); }
+button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tb-br-label { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
+.tb-br-value { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap; }
+.tb-br-value > svg { color: var(--faint); transition: transform var(--dur-base) var(--ease); }
+[aria-expanded="true"] > .tb-br-value > svg { transform: rotate(180deg); }
+.tb-br-points { list-style: none; margin: 0; padding: 0 var(--sp-2) var(--sp-2); display: flex; flex-direction: column; max-height: calc(34 * var(--dvh)); overflow-y: auto; animation: tb-br-in var(--dur-enter) var(--ease); }
+.tb-br-points[hidden] { display: none; }
+.tb-br-points button { width: 100%; display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-25); min-height: var(--row); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.tb-br-points button:hover { background: var(--hover); }
+.tb-br-points button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tb-br-when { flex: none; min-width: calc(var(--sp-10) * 2); font-weight: var(--fw-medium); }
+.tb-br-point { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tb-br-by { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+@keyframes tb-br-in { from { opacity: 0; transform: translateY(-3px); } }
+
+/* ---------------------------------------------------------------- the messages */
+.tb-br-items > li:focus { outline: none; }
+.tb-br-items > li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-lg); }
+.tb-br-sep, .tb-br-new { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.tb-br-sep::before, .tb-br-sep::after, .tb-br-new::after { content: ""; flex: 1; height: 1px; background: var(--hair-0); }
+.tb-br-new { padding-block: var(--sp-2); color: var(--progress-ink); font-weight: var(--fw-semibold); }
+.tb-br-new::after { background: var(--progress); opacity: .4; }
+.tb-br-said { padding-block: var(--sp-15) var(--sp-05); }
+
+/* A line that still waits for an answer is underlined in dots; one with answers beside it in full. Neither moves the words. */
+.tb-br-line { border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.tb-br-line[data-open] { text-decoration: underline dotted var(--warn); text-underline-offset: 4px; }
+.tb-br-line[data-noted] { background: var(--warn-wash); text-decoration: none; }
+.tb-br-line[data-quoted] { color: var(--muted); }
+.tb-br-line[data-lit], .tb-br-came[data-lit], .tb-br-said[data-lit], .tb-br-letter[data-lit] { animation: tb-br-lit var(--dur-loop-slow) var(--ease-exit); }
+@keyframes tb-br-lit { 0%, 45% { background-color: var(--progress-wash); } }
+.tb-br-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: baseline; white-space: nowrap; cursor: pointer; user-select: none; }
+.tb-br-ask:hover { box-shadow: var(--hover-shadow); }
+.tb-br-ask:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tb-br-ask[data-done] { background: transparent; box-shadow: none; color: var(--muted); text-decoration: underline; padding-inline: var(--sp-05); }
+.tb-br-quote { align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-05) 0; padding: var(--sp-05) var(--sp-2); border: 0; border-left: 2px solid var(--hair3); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.tb-br-quote:hover { background: var(--fill2); color: var(--ink); }
+.tb-br-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tb-br-quote > svg { flex: none; color: var(--muted); }
+/* Reply shows on the message being pointed at or reached by keyboard, and always by touch. */
+.tb-br-reply { flex: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.tb-br-said > .tb-br-reply { position: absolute; top: var(--sp-1); right: var(--sp-4); }
+:is(.tb-br-said, .tb-br-letter):is(:hover, :focus-within) .tb-br-reply { opacity: 1; }
+@media (hover: none) { .tb-br-reply { opacity: 1; } .tb-br-said > .tb-br-reply { position: static; align-self: flex-start; } }
+
+/* ---------------------------------------------------------------- letters */
+.tb-br-letters { gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) 0; }
+.tb-br-letter { padding: var(--sp-4) var(--sp-5) var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--sp-3); }
+.tb-br-from { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-meta); }
+.tb-br-names { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.tb-br-names > .tb-in-who { font-size: var(--fs-body); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-15); }
+.tb-br-letter[data-mine] .tb-in-who { color: var(--ink); }
+.tb-br-letter .tb-in-body { font-size: var(--fs-title); line-height: 1.6; max-width: 66ch; }
+.tb-br-letter[data-pending] .tb-in-body { color: var(--muted); }
+.tb-br-fold > button, .tb-br-came > button { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-5); min-height: var(--hit-lg); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+:is(.tb-br-fold, .tb-br-came) > button:hover { background: var(--hover); color: var(--ink2); }
+:is(.tb-br-fold, .tb-br-came) > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+:is(.tb-br-fold, .tb-br-came) b { font-weight: var(--fw-semibold); color: var(--ink); }
+:is(.tb-br-fold, .tb-br-came) .ell { flex: 1; min-width: 0; }
+:is(.tb-br-fold, .tb-br-came) :is(time, .tb-in-state) { flex: none; font-size: var(--fs-meta); }
+
+/* ---------------------------------------------------------------- notes: the talk about one line */
+.tb-br-noted { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); }
+.tb-br-note { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); font-size: var(--fs-sm); animation: tb-br-note-in var(--dur-enter) var(--ease); }
+.tb-br-noted[data-beside] > .tb-in-body { max-width: min(66ch, calc(100% - 268px - var(--sp-6))); }
+.tb-br-noted[data-beside] > .tb-br-note { position: absolute; right: 0; width: 268px; transition: top var(--dur-layout) var(--ease); }
+/* A short lead from the note towards the words it is about. */
+.tb-br-noted[data-beside] > .tb-br-note::before { content: ""; position: absolute; right: 100%; top: 19px; width: var(--sp-4); height: 1px; background: var(--hair3); }
+@keyframes tb-br-note-in { from { opacity: 0; transform: translateX(6px); } }
+.tb-br-note p { margin: 0; }
+.tb-br-about { font-size: var(--fs-meta); color: var(--muted); border-left: 2px solid var(--warn); padding-left: var(--sp-2); }
+.tb-br-reply-row { display: flex; gap: var(--sp-2); }
+.tb-br-reply-row > div { flex: 1; min-width: 0; }
+.tb-br-reply-row p { line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tb-br-note-who { font-weight: var(--fw-semibold); }
+.tb-br-note-who > * { font-weight: var(--fw-regular, 400); font-size: var(--fs-meta); }
+.tb-br-more { align-self: flex-start; padding: var(--sp-05) var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+.tb-br-more:hover { background: var(--hover); color: var(--ink); }
+.tb-br-more:focus-visible { outline: 2px solid var(--focus-ring); }
+.tb-br-box { display: flex; flex-direction: column; gap: var(--sp-2); }
+.tb-br-box textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(var(--field-h) * 1.6); max-height: calc(30 * var(--dvh)); padding: var(--sp-2) var(--sp-25); resize: none; line-height: 1.45; font-size: var(--field-fs); }
+.tb-br-box-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); }
+
+/* ---------------------------------------------------------------- the days along the foot */
+.tb-br-days { flex: none; border-top: 1px solid var(--hair); background: var(--ground); }
+.tb-br-days > ol { list-style: none; margin: 0; padding: var(--sp-15) var(--sp-3); display: flex; overflow-x: auto; scrollbar-width: none; }
+.tb-br-days > ol::-webkit-scrollbar { display: none; }
+.tb-br-days li { position: relative; flex: 1 0 auto; display: flex; min-width: calc(var(--sp-12) * 2); max-width: calc(var(--sp-12) * 4); }
+/* The line through the days: whole for what was said, dashed for what is ahead. */
+.tb-br-days li:not(:last-child)::before { content: ""; position: absolute; left: var(--sp-6); right: calc(-1 * var(--sp-2)); top: 13px; border-top: 1px solid var(--hair3); }
+.tb-br-days li:is([data-kind="today"], [data-kind="coming"]):not(:last-child)::before { border-top-style: dashed; }
+.tb-br-stop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
+button.tb-br-stop { cursor: pointer; }
+button.tb-br-stop:hover { background: var(--hover); }
+button.tb-br-stop[aria-current="true"] { background: var(--sel); }
+button.tb-br-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tb-br-dot { position: relative; width: 9px; height: 9px; box-sizing: border-box; margin-bottom: var(--sp-1); border-radius: var(--r-round); background: var(--muted); outline: 3px solid var(--ground); }
+[aria-current="true"] > .tb-br-dot { background: var(--ink); }
+[data-kind="today"] .tb-br-dot { background: var(--progress); }
+[data-kind="coming"] .tb-br-dot { background: var(--ground); border: 2px solid var(--warn); }
+.tb-br-day-name { font-weight: var(--fw-medium); white-space: nowrap; }
+.tb-br-cap { max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
+.tb-br-who { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.tb-br-faces { display: inline-flex; }
+.tb-br-faces > * + * { margin-left: calc(-1 * var(--sp-1)); }
+
+.tb-in[data-narrow] .tb-br-letters { padding-inline: var(--sp-2); }
+.tb-in[data-narrow] .tb-br-letter { padding: var(--sp-3) var(--sp-35) var(--sp-4); }
+.tb-in[data-narrow] :is(.tb-br-fold, .tb-br-came) > button { padding-inline: var(--sp-35); }
+
+@media (prefers-reduced-motion: reduce) { .tb-br-note, .tb-br-points { animation: none; } .tb-br-noted[data-beside] > .tb-br-note, .tb-br-value > svg { transition: none; } }
+:root:is([data-motion="reduced"], [data-motion-off]) :is(.tb-br-note, .tb-br-points) { animation: none; }
+@media (forced-colors: active) {
+  .tb-br-turn, .tb-br-ask, .tb-br-note, .tb-br-letter, .tb-br-first ul { border: 1px solid CanvasText; }
+  .tb-br-dot { background: CanvasText; } [data-kind="coming"] .tb-br-dot { background: Canvas; border-color: CanvasText; }
+  .tb-br-line[data-lit], .tb-br-line[data-noted] { outline: 1px solid Highlight; }
+}

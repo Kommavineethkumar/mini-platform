@@ -251,6 +251,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
+  inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
