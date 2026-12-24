@@ -1,7 +1,7 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges, useTeamWords } from "@mini/kit";
+import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges, useTeamWords, LinkButton } from "@mini/kit";
 import { mini, type Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
@@ -567,7 +567,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
           )}
         </form>
       ) : <>
-        <p class="chat-note">You can read this chat but not write in it.</p>
+        <p class="chat-note">You can read this chat but not write in it. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
         {availableDraft && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
           <textarea class="inp" aria-label="Saved unsent chat draft" rows={2} readOnly value={availableDraft.text} />
           <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>

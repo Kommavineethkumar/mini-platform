@@ -62,6 +62,8 @@ export interface Booking {
   who?: Teammate;
   /** Nobody booked it yet. On a shared trip, `taker`: who will do it (toBook.ts). */
   open?: true; taker?: Teammate;
+  /** On a shared trip, for a car with free seats: how many ride in it in all, with those it is for (seats.ts). */
+  seats?: number;
   /** On a shared trip: who it is for. Left out: everyone who goes. */
   for?: Teammate[];
 }
@@ -129,6 +131,7 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
     ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
     ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: readMates(o.for) }),
+    ...some({ seats: Number.isInteger(o.seats) && (o.seats as number) > 0 && (o.seats as number) <= 100 ? (o.seats as number) : undefined }),
   };
 });
 /** Whether a booking is for `self`: on a shared trip, some are only for others. */
@@ -288,7 +291,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for" | "seats";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };

@@ -12,6 +12,7 @@ import { downloadText } from "./export";
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
 import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
+import { useArrive } from "./motion";
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { guideCovers } from "../core/team/guide";
@@ -857,6 +858,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // Over the thread (`sheet`) it takes the keyboard when the keyboard opened it. Closed from inside, the keyboard goes back
   // to where it was, or to the header's Details button.
   const panel = useRef<HTMLElement>(null);
+  useArrive(panel);
   const cameFrom = useRef<HTMLElement | null>(null);
   const shown = !!s.inspectorOpen;
   useEffect(() => {

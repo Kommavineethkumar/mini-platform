@@ -48,9 +48,10 @@ export async function chartPng(chart: SVGSVGElement): Promise<Blob> {
 }
 
 /** A file name of the pane's own title, with nothing in it a computer refuses. A value nobody named ("Array(7)") is a "Chart". */
-export function pictureName(title: string): string {
+export const pictureName = (title: string): string => fileName(title, "Chart", "png");
+export function fileName(title: string, unnamed: string, ext: string): string {
   const words = /^\w+\(\d+\)$/.test(title.trim()) ? "" : title.replace(/[\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim();
-  return `${[...words].slice(0, 60).join("").trim() || "Chart"}.png`;
+  return `${[...words].slice(0, 60).join("").trim() || unnamed}.${ext}`;
 }
 
 /** False when this window may not put a picture on the clipboard. The picture is passed as a promise, which keeps the press that asked for it. */
@@ -61,13 +62,14 @@ export async function copyChart(chart: SVGSVGElement): Promise<boolean> {
 }
 
 export async function saveChart(chart: SVGSVGElement, title: string): Promise<boolean> {
-  try {
-    const url = URL.createObjectURL(await chartPng(chart)), a = document.createElement("a");
-    a.href = url; a.download = pictureName(title); a.style.display = "none";
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return true;
-  } catch { return false; }
+  try { saveBlob(await chartPng(chart), pictureName(title)); return true; } catch { return false; }
+}
+/** To the person's downloads. */
+export function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; a.style.display = "none";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

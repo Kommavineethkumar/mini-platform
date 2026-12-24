@@ -10,7 +10,7 @@ import { discussionTitle } from "@mini/types/itemDiscussion";
 import { DID_ITS_DISCUSSION, didHandOver } from "@mini/types/teamActivity";
 import { HostError, api, explain } from "../api/client";
 import { forgetHanded } from "./awayHanded";
-import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath, wroteIn } from "./itemDiscussions";
+import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, offIndex, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
 import { itemDid, sharedRef } from "./sharedItems";
@@ -98,13 +98,13 @@ export async function openThread(item: DiscussedItem): Promise<void> {
   thread.value = before?.ref === ref && before.conversation ? { ...before, item } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false, looked: {} };
   try {
     if (untracked(() => indexOf(item.scope))?.status !== "ready") await loadIndex(item.scope);
-    const entry = untracked(() => entryOf(item)), may = item.scope.capabilities.canWrite;
+    const entry = untracked(() => entryOf(item)), off = untracked(() => offIndex(item)), known = !!entry || off !== undefined, may = item.scope.capabilities.canWrite;
     let canWrite = may, found: MailItem | null = null;
-    if (entry && may) {
+    if (known && may) {
       try { found = await join(item); } catch (e) { if (!isReadOnly(e)) throw e; canWrite = false; }
     }
     found ??= await mineFor(item);
-    if (!found) { patch(ref, { status: entry && !canWrite ? "outside" : "ready", canWrite, conversation: null, error: undefined }); return; }
+    if (!found) { patch(ref, { status: known && !canWrite ? "outside" : "ready", canWrite, conversation: null, error: undefined }); return; }
     const c = found;
     const page = await history(item.scope, c.id, `limit=${PAGE}`);
     patch(ref, (t) => {
@@ -119,9 +119,10 @@ export async function openThread(item: DiscussedItem): Promise<void> {
     readThread();
     // Written on another computer: this one learns it here.
     if (page.some((m) => m.from === `user:${item.scope.self?.id}`)) wroteIn(item);
-    // The index can lag when whoever wrote last lost their connection right after, and it can be plain wrong.
+    // The index can lag when whoever wrote last lost their connection right after, and it can be plain wrong. A settled discussion
+    // whose line left the index stays out until something is said: looking does not put it back.
     const last = page.at(-1);
-    if (last && canWrite && entry?.lastSeq !== last.seq) {
+    if (last && canWrite && (entry ? entry.lastSeq !== last.seq : off === undefined || last.seq > off)) {
       await changeEntry(item, c.id, healFrom(item, last, c.names ?? {})).catch(() => {});
     }
   } catch (e) {
@@ -320,6 +321,7 @@ export async function decide(t: Thread, what: Message | Decision, nameOf: (addre
 /** `back`: the decision this one had taken the place of, which stands again. */
 export async function undecide(t: Thread, id: string, back?: Decision): Promise<string | null> {
   if (!t.conversation) return null;
+  if (back && untracked(() => entryOf(t.item))?.decided?.find((d) => d.id === id)?.was?.id !== back.id) return "Someone changed what is decided here a moment ago.";
   try { await changeEntry(t.item, t.conversation, { kind: "undecide", id, ...(back ? { back } : {}) }); return null; }
   catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }

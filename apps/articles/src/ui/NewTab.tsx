@@ -1,5 +1,5 @@
 // New: one edition with a beginning and an end. Quiet sites first, a busy one folded, and a clear last line.
-import { Button, Spinner, useDelayed } from "@mini/kit";
+import { Button, RollingFigures, Spinner, useDelayed } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { orderQuietFirst } from "../core/cadence";
 import { watchedFirst } from "../core/chosen";
@@ -8,7 +8,7 @@ import { Rhythm, Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
 import { PostRow } from "./PostRow";
 import { Heading } from "./Row";
-import { Rows } from "./Rows";
+import { FoldList, Rows } from "./Rows";
 import type { State, Store } from "./store";
 import { LeftLine } from "./WordsPage";
 import { editionOf, editionWords, longAgo, plural, rhythmWords } from "./words";
@@ -41,8 +41,7 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
   const row = (p: Post, site?: string) => <PostRow key={p.id} post={p} store={store} site={site} current={now === keyOf({ kind: "post", siteId: p.siteId, id: p.id })} onOpen={onOpen} />;
   const named = (p: Post) => row(p, state.sites.find((s) => s.id === p.siteId)?.title);
   const rows = (id: string, shown: Post[], folded: Post[], more: string, draw: (p: Post) => preact.ComponentChildren) => (
-    // biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari
-    <ul role="list">
+    <FoldList few={shown.length} all={unfolded.has(id)}>
       {shown.map(draw)}
       {unfolded.has(id) ? folded.map(draw) : folded.length > 0 && (
         <li class="row fold"><div class="row-side" /><div class="row-main">
@@ -54,7 +53,7 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
           }}>{more}</button>
         </div></li>
       )}
-    </ul>
+    </FoldList>
   );
   const cut = watched.length > WATCHED_SHOWN + 1 ? WATCHED_SHOWN : watched.length;
   const waiting = state.waiting ? state.waiting.length - state.news.length : 0;
@@ -63,11 +62,11 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
       {edition.total > 0 && (
         <div class="edition">
           <div class="head-side"><Sun done={1 - edition.left / edition.total} /></div>
-          {onShort ? <div class="edition-more"><p>{editionWords(edition)}</p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p>{editionWords(edition)}</p>}
+          {onShort ? <div class="edition-more"><p><RollingFigures text={editionWords(edition)} /></p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p><RollingFigures text={editionWords(edition)} /></p>}
         </div>
       )}
       {waiting > 0 && <div class="arrived"><Button size="sm" onClick={() => store.showWaiting()}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
-      <Rows>
+      <Rows keys={[...watched, ...groups.flatMap((g) => [...g.shown, ...g.folded])].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
         {watched.length > 0 && (
           <section class="group" aria-labelledby="watched">
             <Heading id="watched" title="Watched" />

@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
 import { BUILDER_APP, CANVAS_APP, CREATIVE_APP, LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
-import { labShelves } from "../../state/labShelves";
+import { LAB_SHELVES, labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
@@ -85,7 +85,8 @@ describe("Settings › Labs", () => {
     }
     // A long group names its parts; a short one is a plain list.
     expect([...fold(CANVAS_APP).querySelectorAll("h4")].map((x) => x.textContent)).toContain("People on a board");
-    expect(fold(TERMINAL_APP).querySelector("h4")).toBeNull();
+    const short = must([...parts, ...here].find((g) => !LAB_SHELVES[g.place]), "a short group");
+    expect(fold(short.place).querySelector("h4")).toBeNull();
     const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-away"]'), "the apps that are not here");
     expect(more.open).toBe(false);
     expect(more.querySelectorAll("details.lab-group")).toHaveLength(away.length);
@@ -264,6 +265,30 @@ describe("Settings › Labs", () => {
     expect(core).toMatchObject({ "labs.kin": false, "labs.paper": true });
     expect(perApp[SYSMON_APP]).toEqual({ labsPond: true });
     expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("turns off everything the person turned on, not what Mini came with, says so once, and Undo brings it back", async () => {
+    core = { "labs.kin": false, "labs.paper": true };
+    perApp[SYSMON_APP] = { labsPond: true };
+    await mount();
+    const card = () => must(root.querySelector<HTMLElement>('[data-setting="labs-on"]'), "Turned on");
+    const button = () => [...card().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Turn all off");
+    expect(card().querySelector(".lab-off")?.textContent).toContain("You turned on 2 of these.");
+    const all = must(button(), "Turn all off");
+    all.focus();
+    act(() => all.click());
+    await vi.waitFor(() => expect(props.toast).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(props.toast.mock.lastCall?.[0]).toBe("2 switches are off.");
+    // One the person turned off, and the ones Mini comes with, stay as they are.
+    expect(core).toMatchObject({ "labs.kin": false, "labs.paper": false });
+    expect(Object.keys(core).sort()).toEqual(["labs.kin", "labs.paper"]);
+    expect(perApp[SYSMON_APP]).toEqual({ labsPond: false });
+    expect(button()).toBeUndefined();
+    expect(document.activeElement?.getAttribute("role")).toBe("switch");
+    act(() => must(props.toast.mock.lastCall?.[1] as { run: () => void } | undefined, "Undo").run());
+    await vi.waitFor(() => expect(core).toMatchObject({ "labs.kin": false, "labs.paper": true }));
+    await vi.waitFor(() => expect(perApp[SYSMON_APP]).toEqual({ labsPond: true }));
   });
 
   it("leaves a switch that could not be put back where it was, says why on its row, and counts only the rest", async () => {

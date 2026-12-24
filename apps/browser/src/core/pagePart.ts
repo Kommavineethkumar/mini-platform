@@ -446,7 +446,8 @@ export function findPart(tree: PageTree, ref: PartRef, o: FindOptions = {}): Fou
       const b = p.beside(e), l = b ? likeName(ref.beside.t, nameKey(b.t)) : 0;
       if (l < 0.5 && ref.beside.firm && !known) return null;
       score += l >= 0.5 ? 3 * l : -1.5;
-      if (l > 0.7 && ref.beside.firm) strong++;
+      // A box that is left with its label alone would lend it to whatever comes after the box.
+      if (l > 0.7 && ref.beside.firm && (e.tag === ref.tag || p.trail(e)[0] === ref.trail[0])) strong++;
     }
     if (ref.head) { const l = likeName(ref.head, nameKey(p.heads[e.i] ?? "")); score += l >= 0.5 ? 3 * l : -1.5; }
     if (ref.cols) {

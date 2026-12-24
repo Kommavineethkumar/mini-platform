@@ -114,11 +114,11 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
     return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data, ...(a.from ? { from: a.from } : {}), ...(a.private ? { private: true as const } : {}) } : undefined;
   }).filter((a): a is NonNullable<typeof a> => !!a);
   // The message itself remembers where each piece came from and whether it is private; the text the model saw only names it.
-  const places = (item.attachments ?? []).filter((a) => a.from || a.private);
+  const places = (item.attachments ?? []).filter((a) => a.from || a.private || a.askedIn);
   for (const a of ctx.attachments) {
     const at = places.findIndex((p) => p.kind === a.kind && p.label.replace(/["<>]/g, "'") === a.label);
-    const kept = at < 0 ? undefined : places.splice(at, 1)[0];
-    attachments.push({ ...a, ...(kept?.from ? { from: kept.from } : {}), ...(kept?.private ? { private: true as const } : {}) });
+    const was = at < 0 ? undefined : places.splice(at, 1)[0];
+    attachments.push(was ? { ...a, ...(was.from ? { from: was.from } : {}), ...(was.private ? { private: true as const } : {}), ...(was.askedIn ? { askedIn: was.askedIn } : {}), ...(was.part ? { part: was.part } : {}) } : a);
   }
 
   const items = conv.items.slice(0, idx);

@@ -239,7 +239,9 @@ impl T {
     }
     async fn ws(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
         ws
     }
 }
@@ -674,8 +676,9 @@ async fn another_publisher_cannot_take_over_an_app_id_or_its_actions() {
     assert_eq!(r["review"]["replaces"]["publisherId"], "test");
     let (st, r) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": [] })).await;
     assert_eq!(st, 200, "{r}");
-    let (st, _) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
+    let (st, r) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
     assert_eq!(st, 401, "the old app's tokens are gone");
+    assert_eq!(r["error"]["detail"]["reason"], "token_refused", "{r}");
     let app2 = t.app_token("dev.test.tools").await;
     let (_, v) = t.post("/api/v1/cap/storage.kv/get", &app2, json!({ "key": "secret" })).await;
     assert!(v["value"].is_null(), "the new app starts empty: {v}");

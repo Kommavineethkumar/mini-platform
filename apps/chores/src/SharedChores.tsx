@@ -15,6 +15,7 @@ import { EntryDialog } from "./EntryDialog";
 import { HandDialog } from "./HandDialog";
 import type { Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
+import { LatelyDialog } from "./LatelyDialog";
 import { NoteDialog } from "./NoteDialog";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
@@ -26,7 +27,7 @@ import { LIST, show } from "./told";
 import { useWide } from "./useChores";
 import type { Back, Shared } from "./useShared";
 
-type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "remind" };
+type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "lately" } | { kind: "remind" };
 
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
@@ -72,13 +73,19 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
       } catch (e) { hold(row.id); throw e; }
     });
   }
+  const pause = async (c: SharedChore, yes: boolean) => say(yes ? `Paused for everyone: ${c.chore.name}` : `On again: ${c.chore.name}`, yes ? "Not due until someone turns it on again." : undefined, await shared.pause(c, yes));
+  function resume(row: ChoreRow) {
+    const c = find(row.id);
+    if (c) void attempt(() => pause(c, false));
+  }
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id);
     const c = find(row.id);
-    if (!c || what === "pause" || what === "share") return;
+    if (!c || what === "share") return;
     if (what === "edit") { setDialog({ kind: what, id: row.id, was: c }); return; }
     if (what === "done-on" || what === "put-off" || what === "ask-hand" || what === "note") { setDialog({ kind: what, id: row.id }); return; }
     void attempt(async () => {
+      if (what === "pause") { await pause(c, row.status !== "paused"); return; }
       if (what === "help") { say(helping(c), undefined, await shared.help(c, true)); return; }
       if (what === "on-it" || what === "not-on-it") { say(what === "on-it" ? `You are on it: ${row.name}` : `You are not on it after all: ${row.name}`, undefined, await shared.onIt(c, what === "on-it")); return; }
       if (what === "delete") {
@@ -125,6 +132,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} sharedIn={shared.place} onAdd={addIdeas} onClose={shut} />
     : dialog.kind === "some" ? <ShareSomeDialog own={mayGo} have={rows.map((r) => r.name)} shared={shared} onShare={shareSome} onClose={shut} />
     : dialog.kind === "ahead" ? <AheadDialog shared={shared} today={today} onOpen={(id) => { shut(); setOpenId(id); }} onClose={shut} />
+    : dialog.kind === "lately" ? <LatelyDialog shared={shared} today={today} onOpen={(id) => { shut(); setOpenId(id); }} onThank={({ chore, done: h }) => tell(`You thanked ${h.by?.name}`, () => shared.thank(chore, h.day))} onClose={shut} />
     : dialog.kind === "away" ? <AwayDialog away={away} place={shared.place} today={today} onSave={goAway} onClear={() => iAmBack(shared.setAway(null))} onClose={shut} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team onClose={shut} onSave={async (next) => { await setReminder(next); shut(); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : dialog.kind === "gone" ? <DeletedDialog title="Taken off the shared list" load={async () => shared.gone.map((g) => ({ id: g.id, name: g.name, when: `taken off ${doneWhen(g.on, today)}` }))} onRestore={shared.bringBack} onClose={shut} />
@@ -145,12 +153,13 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const stuck = shared.offline ? "You are offline. What you change is sent when you are back." : list && !mayWrite ? "You can look at these chores but not change them." : "";
   const absent = !stuck && shared.takesTurns ? away : undefined;
   const notice = !absent ? stuck : absent.from > today ? `You are away from ${dateText(absent.from, today)} until ${dateText(absent.until, today)}. Your turns go to the others.` : `You are away until ${dateText(absent.until, today)}. Your turns go to the others.`;
-  const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onAskHand={() => setDialog({ kind: "ask-hand", id: open.chore.id })} onNote={() => setDialog({ kind: "note", id: open.chore.id })} onOnIt={(what) => ask(what, open.row)} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} onTick={(part, yes) => tick(open, part, yes)} />;
+  const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onAskHand={() => setDialog({ kind: "ask-hand", id: open.chore.id })} onNote={() => setDialog({ kind: "note", id: open.chore.id })} onOnIt={(what) => ask(what, open.row)} onResume={() => resume(open.row)} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} onTick={(part, yes) => tick(open, part, yes)} />;
   return (
     <Frame wide={wide} view={list ? (rows.length ? "list" : "empty") : undefined} open={open?.chore} page={page} onClose={() => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); }} rest={<>
       {menu && <ChoreMenu at={menu} today={today} doneToday={!!find(menu.row.id)?.history.some((h) => h.mine && h.day === today)} shared hand={handFor(find(menu.row.id), me.id)} onIt={onItFor(find(menu.row.id), me.id)} onAsk={ask} onClose={() => setMenu(null)} />}
       {more && <Popover x={more.x} y={more.y} width={230} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="users" onClick={() => { setMore(null); setDialog({ kind: "ahead" }); }}>Who does what</MenuItem>
+        <MenuItem icon="check" onClick={() => { setMore(null); setDialog({ kind: "lately" }); }}>What got done</MenuItem>
         {mayWrite && <MenuItem icon="list" onClick={() => { setMore(null); setDialog({ kind: "ideas" }); }}>Ideas</MenuItem>}
         {mayWrite && mayGo.length > 0 && <MenuItem icon="share" onClick={() => { setMore(null); setDialog({ kind: "some" }); }}>Share some of yours</MenuItem>}
         {mayWrite && shared.takesTurns && <MenuItem icon="cal" onClick={() => { setMore(null); setDialog({ kind: "away" }); }}>{away ? "Change when you are away" : "Say when you are away"}</MenuItem>}
@@ -179,7 +188,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
               {mayWrite && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>}
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />
             </Summary>
-            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={() => {}} onMenu={openMenu} />
+            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={resume} onMenu={openMenu} />
           </>}
         </>}
     </Frame>

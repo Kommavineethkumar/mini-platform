@@ -47,6 +47,9 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
   /** One question to a row: first who cooks, then who eats along. Whoever cooks is in already. */
   const asksCook = (m: Planned): boolean => !!takeOn && ahead(m) && !m.cooks?.people.length && !isEatingOut(m.name);
   const asksEat = (m: Planned): boolean => !!eat && ahead(m) && !asksCook(m) && !m.cooks?.mine;
+  /** More are in than it is for: whoever cooks has this in the row, everyone else in the menu. */
+  const enough = (m: Planned): number | null => (m.eats?.tooFew && mayWrite ? Math.min(m.eats.count, LIMITS.serves) : null);
+  const makeFor = (m: Planned, n: number): Promise<void> => run(() => plan.change(m, { servings: n }), m.id);
 
   function onKeyDown(e: KeyboardEvent): void {
     const main = (e.target as HTMLElement).closest<HTMLElement>("[data-stop]");
@@ -63,7 +66,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       if (next) { e.preventDefault(); next.focus(); }
     }
   }
-  const menu = (m: Planned): MoreItem[] => [
+  const menu = (m: Planned, more = m.cooks?.mine ? null : enough(m)): MoreItem[] => [
     ...(m.dish ? [{ label: "Cook", icon: "play" as const, onSelect: () => plan.cook(m) }] : []),
     ...(!mayWrite ? [] : [
       ...(takeOn && m.date >= desk.today && (m.cooks?.mine || m.cooks?.people.length) ? [m.cooks.mine ? { label: "Let someone else cook", icon: "undo" as const, onSelect: () => void say(m, false) } : { label: "Cook together", icon: "users" as const, onSelect: () => void say(m, true) }] : []),
@@ -72,6 +75,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       ...(guests && ahead(m) ? [{ label: m.eats?.guests ? "Change your guests" : "Bring guests", icon: "usercopy" as const, onSelect: () => setInviting(m) }] : []),
       ...(bring && ahead(m) && !isEatingOut(m.name) ? [{ label: m.brings?.mine ? "Change what you bring" : "Bring something", icon: "bag" as const, onSelect: () => setBringing(m) }] : []),
       ...(left && m.date <= desk.today && m.date >= addDays(desk.today, -LEFT_DAYS) && !isEatingOut(m.name) ? [{ label: m.left ? "Change what is left over" : "Say what is left over", icon: "folder" as const, onSelect: () => setLeaving({ id: m.id, name: m.name, date: m.date, portions: m.left }) }] : []),
+      ...(more ? [{ label: `Make it for ${more}`, icon: "plus" as const, onSelect: () => void makeFor(m, more) }] : []),
       ...(m.dish ? [{ label: "Change servings", icon: "sliders" as const, sub: `${m.servings ?? ""}`, onSelect: () => setServing(m) }] : []),
       { label: "Move to…", icon: "move" as const, shortcut: "Alt+Down", onSelect: () => {}, rows: week.days.filter((d) => d.date !== m.date).map((d) => ({ label: d.when === "today" || d.when === "tomorrow" ? capital(d.when) : d.weekday, sub: dayAndMonth(d.date, desk.today), onSelect: () => void move(m, d.date) })) },
       { label: "Take off the plan", icon: "trash" as const, shortcut: "Delete", onSelect: () => void remove(m) },
@@ -107,7 +111,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                       <button type="button" class="meal-main" data-stop data-dish={m.dish ?? undefined} aria-keyshortcuts={mayWrite ? "Alt+ArrowUp Alt+ArrowDown Delete" : undefined} title={m.dish ? `Open ${m.name}` : m.name} onClick={() => (m.dish ? plan.open(m) : undefined)}>
                         <Words class="meal-name">{m.name}</Words>
                         {m.servings !== null && <span class="muted num">{`for ${m.servings}`}</span>}
-                        {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />Added to shopping</span>}
+                        {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />{m.shoppedFor === m.servings ? "Added to shopping" : `Added to shopping for ${m.shoppedFor}`}</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
                         {m.eats?.text && <Words class="meal-eats">{m.eats.text}</Words>}
                         {m.brings?.text && <Words class="meal-eats">{m.brings.text}</Words>}
@@ -116,6 +120,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                       </button>
                       {asksCook(m) && <Button size="sm" label={`I’ll cook ${m.name}`} onClick={() => void say(m, true)}>I’ll cook</Button>}
                       {asksEat(m) && <Button size="sm" pressed={m.eats?.mine === true} label={`I’m in for ${m.name}`} onClick={() => void eats(m, m.eats?.mine ? null : true)}>I’m in</Button>}
+                      {m.cooks?.mine && enough(m) && <Button size="sm" label={`Make ${m.name} for ${enough(m)}`} onClick={() => void makeFor(m, enough(m) as number)}>{`Make it for ${enough(m)}`}</Button>}
                       {(mayWrite || m.dish) && <More label={`More for ${m.name}`} items={menu(m)} />}
                     </li>
                   ))}
@@ -126,7 +131,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           </section>
         ))}
       </div>
-      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} notFor={notFor} onClose={() => setAdding(null)} />}
+      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place, notFor } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
       {bringing && bring && <BringDialog meal={bringing} place={place ?? ""} onClose={() => setBringing(null)} onSave={async (what) => { const m = bringing, r = await bring(m, what); setBringing(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {inviting && guests && <CountDialog title={`Bring guests to ${inviting.name}`} sub={`People from outside ${place}. Everyone here sees how many come, not who.`} label="Guests" hint={inviting.eats?.mine || inviting.cooks?.mine ? undefined : "You are in too, then."} was={inviting.eats?.guests ?? 0} max={GUESTS_MAX} none="No guests" onClose={() => setInviting(null)} onSave={async (n) => { const m = inviting, r = await guests(m, n); setInviting(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {timing && readyAt && <ReadyDialog meal={timing} place={place ?? ""} onClose={() => setTiming(null)} onSave={async (at) => { const m = timing, r = await readyAt(m, at); setTiming(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
