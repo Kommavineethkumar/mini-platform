@@ -12788,14 +12788,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "sha256": "86b091034d5638e17510cb056613d9267929764aba4fc210e65afbefd750f4ed",
     "size": 207990,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13477,14 +13477,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "91e9ac62731b3be829e844e6c8ad0222c1fc494ed2889169cf8745c7ed8c1bd5",
     "size": 293773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14855,14 +14855,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.6.0",
+    "version": "1.8.0",
     "sha256": "be0918c0e2ebdf9569bc8941325251b4026f3cec5693448b63ee2358d435f0d8",
     "size": 268154,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.6.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -16031,14 +16031,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "sha256": "bc9e717ad1f34812459d63ef7b1c31aa9498604fa1258efde90b6244f69feb70",
     "size": 191417,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17392,14 +17392,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.15.0",
+    "version": "1.17.0",
     "sha256": "28131a330b651473a602650a7dd9768b2af50d1e5cd8cd9b8f2d58fe4882e36c",
     "size": 430464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.15.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23663,14 +23663,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.11.1",
+    "version": "0.12.0",
     "sha256": "cd2d81e609096c9f1748da0dd6a5e2fd29e864cb89c3417a2777ffc4a8eb69c9",
     "size": 261619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.11.1",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27190,14 +27190,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "sha256": "01182b4342f7c9564de358b256b862a53243bb86799f323dd1a8108b3b2a60cc",
     "size": 168973,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

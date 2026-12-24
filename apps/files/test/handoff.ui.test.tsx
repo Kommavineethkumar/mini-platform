@@ -46,7 +46,7 @@ async function mount(files: Record<string, string>) {
   await settle();
 }
 const open = async (path: string) => { await press(row(path)); await settle(); expect(root.querySelector(".preview-title h2")?.textContent).toBe(path.split("/").at(-1)); };
-const choose = async (scope: "file" | "folder", name: string) => { await openMore(root, scope); const found = menuItem(name); expect(found, name).not.toBeNull(); await press(found); await settle(); };
+const choose = async (scope: "file" | "folder", name: string) => { await openMore(root, scope); if (!menuItem(name) && menuItem("More…")) await press(menuItem("More…")); const found = menuItem(name); expect(found, name).not.toBeNull(); await press(found); await settle(); };
 const rightClick = async (path: string) => { const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 10 }); await act(() => { row(path).dispatchEvent(e); }); await settle(); return e; };
 
 it("the open file goes to the Editor, to a terminal in its folder, and to the Agent", async () => {
@@ -90,16 +90,16 @@ it("offers neither the Editor nor the Agent for a picture, and nothing of a key"
   expect(names()).toEqual(["Copy path"]);
 });
 
-it("keeps the file menu to about ten rows, folding the rarer ones once a lab adds its own", async () => {
+it("keeps the file menu to about ten rows, folding the rarer ones", async () => {
   await mount({ "a.ts": "x" }); await open("a.ts");
   await openMore(root, "file");
   expect(names()).toHaveLength(10);
-  expect(names()).not.toContain("More…");
+  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Open a terminal here", "Find in this file", "More…"]));
   await act(() => render(null, root));
   sdk.settings = { labsCompare: true };
   await mount({ "a.ts": "x" }); await open("a.ts");
   await openMore(root, "file");
-  expect(names()).toHaveLength(10);
+  expect(names()).toHaveLength(11);
   expect(names()).toContain("Compare with…");
   await press(menuItem("More…"));
   expect(names()).toEqual(expect.arrayContaining(["Copy file name", "Duplicate"]));

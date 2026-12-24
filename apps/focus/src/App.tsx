@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { BestHours } from "./BestHoursView";
 import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan } from "./BlockPlanView";
+import { CancelledBlock } from "./CancelledBlock";
 import { Durations } from "./Durations";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
@@ -17,6 +18,7 @@ import { InFocusView } from "./InFocusView";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { extendProblem, MORE_MIN } from "./moreTime";
+import { PresetList } from "./PresetList";
 import { quietTitle, stepped } from "./quietDial";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { TaskAfterBlock } from "./TaskAfterBlock";
@@ -347,6 +349,31 @@ export function App() {
       if (alive.current && version === generation.current) setSavingPresetAt(undefined);
     }
   }
+  /** A length taken off or put back in the list under the preset fields. True once it is saved. */
+  async function changePresets(next: Preset[], said: string): Promise<boolean> {
+    const version = generation.current, at = workspace.current;
+    const current = () => alive.current && version === generation.current && at === mini.context?.workspace;
+    if (presetStatus !== "loaded" || savePresetFlight.current === version || draftWorkspace !== at || !current()) return false;
+    savePresetFlight.current = version;
+    setSavingPresetAt(version);
+    try {
+      await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: at });
+      if (!current()) return false;
+      setPresets(next);
+      setPresetError("");
+      setAnnouncement(said);
+      return true;
+    } catch (e) {
+      if (current()) {
+        if (errorText(e).startsWith("Saved presets changed.")) setPresetStatus("stale");
+        else setPresetError(errorText(e));
+      }
+      return false;
+    } finally {
+      if (savePresetFlight.current === version) savePresetFlight.current = undefined;
+      if (alive.current && version === generation.current) setSavingPresetAt(undefined);
+    }
+  }
   async function act(name: string, input: object = {}, done?: (answer: unknown) => void, said?: string) {
     const version = generation.current;
     const at = workspace.current;
@@ -360,7 +387,7 @@ export function App() {
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       setError("");
       if (name === "start") { setCelebration(""); setBreakUntil(undefined); }
-      setAnnouncement(said ?? (name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : name === "extend" ? `has ${MORE_MIN} more minutes` : "cancelled"}.`));
+      setAnnouncement(said ?? (name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : name === "extend" ? `has ${MORE_MIN} more minutes` : name === "restore" ? "brought back" : "cancelled"}.`));
       invalidate.current();
     } catch (e) {
       if (!alive.current || version !== generation.current) return;
@@ -370,7 +397,7 @@ export function App() {
         setAnnouncement("Your focus block already finished.");
       } else {
         setError(errorText(e));
-        if (errorText(e).startsWith("The focus block changed.")) invalidate.current();
+        if (name === "restore" || errorText(e).startsWith("The focus block changed.")) invalidate.current();
       }
     }
   }
@@ -558,7 +585,8 @@ export function App() {
     intentionInput.current?.focus();
     setAnnouncement(`${name || "Focus block"} added to your plan.`);
   };
-  const controlTimer = (name: "pause" | "resume" | "cancel" | "complete" | "extend", end?: { endsAt: string; said: string; done: (answer: unknown) => void }) => {
+  /** `more`: what the request carries besides the timer it is about, and what to say and do once it went through. */
+  const controlTimer = (name: "pause" | "resume" | "cancel" | "complete" | "extend" | "restore", more: { status?: unknown; endsAt?: string; said?: string; done?: (answer: unknown) => void } = {}) => {
     const version = generation.current;
     if (state !== confirmedStatus.current || controlInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
     const { startedAt, endsAt, status, remainingMs } = state.session;
@@ -568,7 +596,8 @@ export function App() {
     }
     controlInFlight.current = version;
     setControllingAt(version);
-    void act(name, { ...(end ? { endsAt: end.endsAt } : name === "extend" ? { minutes: MORE_MIN } : {}), expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }, end?.done, end?.said).finally(() => {
+    const { said, done, ...input } = more;
+    void act(name, { ...(name === "extend" && !more.endsAt ? { minutes: MORE_MIN } : {}), ...input, expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } }, done, said).finally(() => {
       if (controlInFlight.current !== version) return;
       controlInFlight.current = undefined;
       if (alive.current && generation.current === version) setControllingAt(undefined);
@@ -737,6 +766,7 @@ export function App() {
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
         : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+      <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...(planning || breakUntil !== undefined ? {} : { onUntil: (minutes: number) => start({ title: "", minutes }) })} />
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
@@ -772,6 +802,7 @@ export function App() {
             <p role="alert" class="custom-error">{presetStatus === "stale" ? "Saved presets changed." : "Could not load presets."}{draftClause}</p>
             <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Try again</button>
           </div>)}
+        {presets.length > 0 && <PresetList key={draftWorkspace} presets={presets} disabled={savingPreset || starting || presetStatus !== "loaded"} onSave={changePresets} />}
       </details>}
       {!planning && afterBlock}
     </section>}
