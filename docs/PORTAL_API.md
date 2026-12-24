@@ -174,12 +174,13 @@ Auth and me
 Organisations
 * `GET /orgs` (mine), `POST /orgs {name, slug}` (operator or anyone on a self-serve portal; creator = owner; applies default template), `GET/PATCH /orgs/{org}`
 * `GET /orgs/{org}/members?q=&role=`, `PATCH /orgs/{org}/members/{user} {role?, title?, managerUserId?}`, `POST /orgs/{org}/members/{user}/offboard {transferTo, at?}`, `DELETE /orgs/{org}/members/{user}`, `POST /orgs/{org}/members/{user}/restore` (§ Restoring a removed member); `GET /orgs/{org}/people` (§ Company structure)
-* **Member pages and lookup.** Opt in with `limit` (1–200) and pass the preceding page's `nextCursor` as `cursor`, with the same filters. Matches are ordered by user ID so identical names do not collide; `nextCursor` is null on the last page. Pages reflect current membership, not a frozen snapshot. Omit `limit` for the legacy unpaged response without a cursor. `GET /orgs/{org}/members/{user}` returns `{member}` for a current member, with the same visibility as the list; it returns 404 for a missing or removed member.
+* **Member pages and lookup.** Opt in with `limit` (1–200) and pass the preceding page's `nextCursor` as `cursor`, with the same filters. Matches are ordered by user ID so identical names do not collide; `nextCursor` is null on the last page. Pages reflect current membership, not a frozen snapshot. Omit `limit` for the legacy unpaged response without a cursor. `GET /orgs/{org}/members/{user}` returns `{member}` for a current member, with the same visibility as the list; it returns 404 for a missing or removed member. A guest gets names: `email` is empty in every row but their own, and `q` matches names only.
 * `GET/POST /orgs/{org}/invites {email, role, workspaceIds, projectIds?, message?, expiresInDays?, operationId?}`, `DELETE /orgs/{org}/invites/{id}`; `POST /invites/accept {token}` (logged in) → membership + workspace and project memberships + template installs list
 * `GET /invites/{token}/preview` (no auth) → org name, inviter, role, workspaces, projects, expiry (PM1 step 1)
 
 Workspaces and projects
 * `GET/POST /orgs/{org}/workspaces`, `GET/PATCH/DELETE /workspaces/{ws}` (`PATCH {name?, slug?, description?, leadUserId?}`), `GET/PUT/POST /workspaces/{ws}/members`, `DELETE /workspaces/{ws}/members/{user}`
+* **Changing access from a list.** `POST …/members {userId, role, from?}`, `DELETE …/members/{user}?from=` and `PATCH /orgs/{org}/members/{user} {role, from?}` take the role the change was made from (`from: null` in the `POST` for somebody who was not on the list). When that is not their role any more it answers `409` with `detail: {code: "access_changed", role}` and changes nothing. Without `from` the change is made as it is.
 * `GET/POST /workspaces/{ws}/projects`, `GET/PATCH/DELETE /projects/{p}`, `GET/PUT/POST /projects/{p}/members`, `DELETE /projects/{p}/members/{user}`
 
 ## Company structure
