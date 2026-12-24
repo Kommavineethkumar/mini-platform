@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, motionLevel, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { hopFrom } from "./hop";
-import { MiniApiError } from "@mini/sdk";
+import { mini, MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
@@ -14,6 +14,9 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { useTemplatesLab } from "./TemplateGallery";
+import { MadeGallery } from "./MadeGallery";
+import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -442,6 +445,28 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     }
   };
 
+  // Session templates (Labs; templates.ts): a gallery of ready-made sessions, opened from the header.
+  const templatesOn = useTemplatesLab();
+  const [gallery, setGallery] = useState(false);
+  const [tplBusy, setTplBusy] = useState(false);
+  const [tplFailed, setTplFailed] = useState<string | null>(null);
+  const tplBlocked = !room || rs.status === "loading" ? "Creative is still opening this workspace's sessions."
+    : rs.readOnly ? "You can only view the sessions here, so a new one cannot be started." : null;
+  const startFrom = async (c: TemplateChoice) => {
+    if (!room || tplBlocked || tplBusy) return;
+    setTplBusy(true); setTplFailed(null);
+    try {
+      const { opening } = await startTemplate(room, mini.collab, c, room.scope.self ?? ME, Date.now(), Math.random(), () => crypto.randomUUID());
+      reveal.current = opening.session;
+      setGallery(false);
+      onOpen(opening);
+    } catch (e) {
+      setTplFailed(`The session could not be started: ${explain(e)}`);
+    } finally {
+      setTplBusy(false);
+    }
+  };
+
   // A session taken off the list can be put back for a few seconds, with the same link and details.
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<SessionInfo>(room);
   const forget = (row: Listed) => {
@@ -565,10 +590,17 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
           <p class="muted">{place ? `Live sessions ${place}` : "Live sessions"}</p>
         </div>
         <span class="grow" />
+        {templatesOn && room && !rs.readOnly && (
+          <Button size="sm" kind="ghost" icon="layers" haspopup="dialog" onClick={() => { setTplFailed(null); setGallery(true); }}>Templates</Button>
+        )}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
       {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
+      {templatesOn && gallery && (
+        <MadeGallery templates={TEMPLATES} now={now} busy={tplBusy} blocked={tplBlocked} failed={tplFailed}
+          onStart={(c) => { void startFrom(c); }} onClose={() => setGallery(false)} />
+      )}
 
       {/* One message at a time, the most pressing first. */}
       {error ? <ErrorNote error={error} />

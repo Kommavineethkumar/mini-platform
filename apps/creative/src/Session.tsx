@@ -81,6 +81,10 @@ import { CONNECT_TO, LinksLayer } from "./LinksLayer";
 import { IdeaMap, SHOW_MAP } from "./IdeaMap";
 import { linksLab, linksOf, linksText } from "./links";
 import { SessionPins } from "./PinBoard";
+import { GUIDE_ID, guideOf, type Guide } from "./guide";
+import { GuideLine } from "./GuideLine";
+import { useTemplatesLab } from "./TemplateGallery";
+import { SAVE_TITLE, SAVED_SAID, SaveTemplate } from "./SaveTemplate";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
 import { playHop, takeHop } from "./hop";
 import { isGuest } from "./door";
@@ -112,6 +116,8 @@ const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
 const NAMES_FAILED = "Names were not turned on or off";
 const SIGN_FAILED = "Your name was not put on the card";
+/** Session templates (Labs): moving the session on to its next step failed. */
+const GUIDE_FAILED = "The step was not changed";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
@@ -2100,6 +2106,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
+  // Session templates (Labs; guide.ts): the steps a session from a template came with.
+  const templatesOn = useTemplatesLab();
+  const guide = useMemo(() => (templatesOn ? guideOf(rs.entries) : null), [templatesOn, rs.entries]);
+  // Saving the session as a template (Session templates, Labs): its cards as they stand when the sheet opens.
+  const [saveOpen, setSaveOpen] = useState(false);
+  const saveCards = useMemo(() => (saveOpen ? rs.entries.flatMap((e) => (e.value.t === "card" ? [{ lane: e.value.lane, text: e.value.text }] : [])) : []), [saveOpen, rs.entries]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -3225,6 +3237,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   const here = useMemo(() => peers.map((p) => p.id), [peers]);
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
+  const setGuide = useCallback((next: Guide) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(GUIDE_ID, next)).then(() => retried(GUIDE_ID, GUIDE_FAILED), failed(GUIDE_FAILED, GUIDE_ID));
+  }, [failed, retried, track]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
   // the board loaded is not news.
@@ -3415,6 +3432,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={() => { setMenu(null); setNames(!namesOff); }}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem>
           )}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
+          {templatesOn && <MenuItem icon="layers" onClick={() => { setMenu(null); setSaveOpen(true); }}>{SAVE_TITLE}</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {/* Tips while you learn (Labs, SessionTips.tsx): only once they were turned off. */}
@@ -3433,6 +3451,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         door={live ? { closed: !!door.mine, onChange: door.setClosed } : undefined} onClose={() => setInviting(false)} />}
       <DoorKnocks door={door} onSaid={setSaid} />
       <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
+      {saveOpen && room && (
+        <SaveTemplate title={opening.title} kind={kind} cards={saveCards} guide={guide} me={me}
+          onClose={() => setSaveOpen(false)} onSaved={() => setSaid(SAVED_SAID)} />
+      )}
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
@@ -3493,6 +3515,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <DecideSpace room={room} entries={rs.entries} me={me} runs={canRun} readonly={rs.readOnly} ask={decideAsk} hues={hues}
           cards={decideCards.cards} shortlist={decideCards.shortlist} />
       )}
+      {room && !loading && guide && <GuideLine guide={guide} kind={kind} canRun={canRun} me={me} onMove={setGuide} />}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
