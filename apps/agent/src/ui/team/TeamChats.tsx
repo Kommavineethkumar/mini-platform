@@ -14,6 +14,7 @@ import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { AskPane, AskRow } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
+import { CatchUp } from "./CatchUp";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
 import { ShareChat } from "./ShareChat";
@@ -167,6 +168,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   }}><Field ariaLabel={asks.length ? "Search questions and shared chats" : "Search shared chats"} icon="search" value={query} onInput={setQuery} onEnter={() => first()?.click()} placeholder="Search names, people and messages"
                     trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></search>}
                   <p class={inside.reading ? "visually-hidden" : "tc-quiet tc-looked"} role="status">{looked}</p>
+                  {!q && <CatchUp c={c} host={host} onOpenChat={onOpenChat} />}
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
                     {questions.length > 0 && <li class="tc-rows-head"><h2>Questions</h2></li>}
                     {questions.map((a) => <AskRow key={a.id} desk={desk} ask={a} now={now} picked={a.id === pick} onPick={() => choose(a.id)} />)}
@@ -301,10 +303,10 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {may && mine && talk.available && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => c.mini.shared?.handOver?.()}>Hand over…</Button>}
       {may && host.mayStop(chat) && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => setAsking(true)}>{stopping ? "Stopping…" : "Stop sharing…"}</Button>}
     </div>
-    {may && fresh > 0 && <p class="tc-note"><Icon name="info" size={13} /><span>Your chat has {fresh === 1 ? "1 newer message" : `${fresh.toLocaleString("en-US")} newer messages`}. Teammates see them once you update this.</span></p>}
-    {may && mine && own?.kind === "gone" && <p class="tc-note"><Icon name="info" size={13} /><span>Your own chat is gone, so this copy can't be updated. Teammates can still read it.</span></p>}
+    {may && fresh > 0 && <p class="tc-note"><Icon name="info" size={14} /><span>Your chat has {fresh === 1 ? "1 newer message" : `${fresh.toLocaleString("en-US")} newer messages`}. Teammates see them once you update this.</span></p>}
+    {may && mine && own?.kind === "gone" && <p class="tc-note"><Icon name="info" size={14} /><span>Your own chat is gone, so this copy can't be updated. Teammates can still read it.</span></p>}
     {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
-    {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={13} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
+    {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={14} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
       : doing.is === "waiting" ? `This chat waits for an answer from ${chat.by.name}.` : `${chat.by.name}'s agent finished more work on this chat ${when(doing.at, now)}. This copy is from before that.`}</span></p>}
     {may && mine && here && <SettingRow first title="Show when your agent is working" sub="Teammates see that it is working, waiting for you or finished, and none of its words." control={<Toggle on={here.tells} label="Show when your agent is working" disabled={telling || !host.tellLive} onChange={(on) => void tell(on)} />} />}
     {after.length > 0 && <section class="tc-stood" aria-label="Continued by">

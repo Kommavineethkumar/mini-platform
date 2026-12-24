@@ -97,7 +97,6 @@
 .voice .read-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .voice .read-where { font-size: var(--fs-sm); }
 .voice .read-note { margin: 0; }
-.voice .hist-head > h3.cap { margin: 0; }
 
 @media (prefers-reduced-motion: reduce) { .voice .rd-s, .voice .rd-line > i { transition: none; } }
 @media (forced-colors: active) {
