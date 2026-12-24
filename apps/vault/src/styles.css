@@ -99,7 +99,8 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 .count {
-  font: var(--fw-medium) var(--fs-meta) var(--mono);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   background: var(--c-badge-c, var(--fill2));
@@ -363,7 +364,7 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   justify-content: space-between;
   color: var(--muted);
-  font-size: var(--fs-meta);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .delete-area > span { flex: 1 0 100%; color: var(--ink2); font-size: var(--fs-sm); } /* the question on its line, its two answers under it */
