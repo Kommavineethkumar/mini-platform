@@ -1107,7 +1107,7 @@ export function deliverParams(itemId: string, params: unknown) {
   handoffTaken(itemId, params);
 }
 
-/** The frame of `itemId` has `params`: a question handed to the Agent in them leaves the pane (state/agentHandoff.ts). */
+/** The frame of `itemId` has `params`: a question handed to the Agent in them, or something sent to the phone, leaves the pane (state/agentHandoff.ts). */
 export function handoffTaken(itemId: string, params: unknown) {
   const l = layout.peek();
   const it = findItem(l, itemId);
