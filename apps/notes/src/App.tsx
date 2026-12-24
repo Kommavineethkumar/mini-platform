@@ -53,6 +53,7 @@ import { useShelf } from "./shelf/useShelf";
 import { openParamOf } from "./todos/model";
 import { showTodo } from "./todos/showTodo";
 import { useTodos } from "./todos/useTodos";
+import { useConnections } from "./connections/useConnections";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
@@ -1301,7 +1302,9 @@ export function App() {
   };
   const shelfOpen = !!keptEntry && !!shelf.selected;
   const todos = useTodos(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote: back });
-  const showList = !compact || (!editing && !shelfOpen && !todos.shown);
+  const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown, closeOthers: todos.close, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back,
+    dropped: (id) => { listVersion.current++; setNotes((c) => (c ?? []).filter((n) => n.id !== id)); void loadTrash(); } });
+  const showList = !compact || (!editing && !shelfOpen && !todos.shown && !connections.shown);
   const showEditor = !compact || editing || shelfOpen;
   const noteChanges = showEditor && !keptEntry && !briefOpen ? readChanges() : undefined;
   const shownChanges = noteChanges && noteChanges.before === drawnOpeningRead.current ? noteChanges : undefined;
@@ -1367,6 +1370,7 @@ export function App() {
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{NoteListHead(list)}</div>
           )}
           {!keptEntry && !inTrash && todos.row}
+          {!keptEntry && !inTrash && connections.row}
           {!keptEntry && <NoteListNotices {...list} />}
           <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : <NoteListItems {...list} />}</div>
           {!keptEntry && <NoteListFoot {...list} />}
@@ -1375,7 +1379,8 @@ export function App() {
 
       {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
       {todos.page}
-      {showEditor && !keptEntry && !todos.shown && (
+      {connections.page}
+      {showEditor && !keptEntry && !todos.shown && !connections.shown && (
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
@@ -1386,7 +1391,7 @@ export function App() {
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
-          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} tickTodo={todos.tick}
+          surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={today.strip}
           sharedChanges={shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
@@ -1399,6 +1404,7 @@ export function App() {
       )}
 
       </main>
+      {connections.notice}
 
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink}
