@@ -81,7 +81,7 @@ describe("the score cannot be fooled", () => {
   });
 
   it("does not count a provider that is down as a pass", async () => {
-    const s = await runTask(task("a chat that may only read"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, async *complete() { throw Object.assign(new Error("The key was refused"), { status: 401 }); } } });
+    const s = await runTask(task("a chat that may only read"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, complete: () => { throw Object.assign(new Error("The key was refused"), { status: 401 }); } } });
     expect(s.missed.map((c) => c.name)).toEqual(["the model answered"]);
   });
 
