@@ -22,7 +22,7 @@ import {
   APP_ID, effectiveZone, hasSchedule, hasTimeOfDay, isHeartbeat, modeForCreator, offsetFor, resolveInputs, resolveTz, scheduleFromArgs, validZone, zoneOffsetAt,
 } from "./core";
 import { fillFor } from "./events";
-import { eventOf } from "./when";
+import { waitsOn } from "./when";
 import { overProblem } from "./once";
 import { type ExpectedRoutine, KEPT_DAYS, type RecipesUndo, keptExpired, routineName } from "./undo";
 
@@ -169,7 +169,7 @@ export function updated(r: Routine, input: RoutineUpdateInput, o: { who: Creator
     const names = recipe.inputs.map((i) => i.name), wrong = Object.keys(a.inputs).find((n) => !names.includes(n));
     if (wrong !== undefined) throw bad(`“${recipe.title}” has no input called “${wrong.slice(0, 40)}”.${names.length ? ` It has ${names.join(", ")}.` : ""}`);
     // An answer that what happened gives needs none here, as for a new routine.
-    const fill = fillFor(eventOf(r), recipe.inputs, r.eventInputs);
+    const fill = fillFor(waitsOn(r), recipe.inputs, r.eventInputs);
     try {
       next.inputs = resolveInputs({ ...recipe, inputs: recipe.inputs.map((i) => (fill[i.name] ? { ...i, required: false } : i)) }, { ...r.inputs, ...(a.inputs as Record<string, unknown>) });
     } catch (e) { throw bad((e as Error).message); }

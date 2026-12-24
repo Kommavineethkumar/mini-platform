@@ -3,28 +3,18 @@
 // the line at the top for one that waits for this person. Drawn by ItemDiscussion.tsx, in the same sheet.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Icon, MenuItem, Popover, Segmented, Select, useTooltip } from "@mini/kit";
+import { Button, ErrorNote, Icon, MenuItem, Popover, Segmented, Select } from "@mini/kit";
 import type { Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { announce } from "../state/announce";
-import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, closeChoices, closesWords, endChoices, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
+import { QUESTION_MAX, askedOf, closeChoices, closesWords, endChoices, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
 import { ask, askDraft, closeQuestion, endedFor, findAsked, nextEnd, keepAsk, loadPicks, making, moveEnd, pick, picks, lookOn, reopenQuestion, sawEnd, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
 import { useMentions } from "./MentionList";
+import { AnswerFields, Answers, useEnd } from "./QuestionAnswers";
 import { StatusHint } from "./StatusHint";
-
-/** Draw again when a question closes by itself. */
-function useEnd(until: number | undefined): void {
-  const [, again] = useState(0);
-  useEffect(() => {
-    const left = until ? until - Date.now() : 0;
-    if (left <= 0 || left >= 2 ** 31) return;
-    const wait = setTimeout(() => again((n) => n + 1), left + 20);
-    return () => clearTimeout(wait);
-  }, [until]);
-}
 
 // ---------------------------------------------------------------- at the top, while it waits
 
@@ -105,18 +95,7 @@ export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { 
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own, and this holds more than controls
     <div ref={box} class="idisc-q" role="group" aria-labelledby={`${id}-q`} aria-busy={room?.status === "loading" ? "true" : undefined}>
       <p class="idisc-text" id={`${id}-q`}>{children}</p>
-      <ul>
-        {q.answers.map((answer, i) => {
-          const who = tally.picked[i], names = namesOf(who, me, nameOf, tally.via), share = tally.people ? who.length / tally.people : 0;
-          return <li key={answer}>{can
-            ? <AnswerButton answer={answer} who={who} names={names} share={share} on={mine.includes(i)} onPress={() => void press(i)} />
-            : <div class="idisc-ans">
-              {known && !tally.lost && <span class="idisc-ans-bar" style={{ "--share": share }} aria-hidden="true" />}
-              <span class="idisc-ans-t">{answer}</span>
-              {known && !tally.lost && <><span class="idisc-ans-n">{who.length}</span>{names && <span class="idisc-ans-w">{names[0].toLocaleUpperCase() + names.slice(1)}</span>}</>}
-            </div>}</li>;
-        })}
-      </ul>
+      <Answers q={q} tally={tally} me={me} nameOf={nameOf} can={can} known={known} onPress={(i) => void press(i)} />
       {can && !mine.length && !saidAbove && <p class="idisc-quiet">{`${q.several ? "Pick one or several." : "Pick one."} Everyone in ${placeOf(t)} sees who picked what.`}</p>}
       {known && left.length > 0 && !saidAbove && <p class="idisc-quiet">{`Waiting for ${namesOf(left, me, nameOf)}.`}</p>}
       {can && isLook(m, q) && mine.includes(1) && !mineToClose && <Button size="sm" onClick={() => onWrite([{ address: m.from as Person["address"], name: nameOf(m.from) }])}>Say what to change</Button>}
@@ -152,27 +131,9 @@ function EndMenu({ m, disabled, onPick, children }: { m: Message; disabled: bool
   );
 }
 
-/** One answer. A press picks it, and a press on one's own takes it back. Who picked it is in its name, and beside it on hover and focus. */
-function AnswerButton({ answer, who, names, share, on, onPress }: { answer: string; who: readonly string[]; names: string; share: number; on: boolean; onPress: () => void }) {
-  const { anchor, tip } = useTooltip({ label: names ? names[0].toLocaleUpperCase() + names.slice(1) : "No one yet" });
-  return (
-    <>
-      <button type="button" class="idisc-ans" aria-pressed={on} aria-label={answerWords(answer, who, names)} onClick={onPress} {...anchor}>
-        <span class="idisc-ans-bar" style={{ "--share": share }} aria-hidden="true" />
-        <span class="idisc-ans-t">{answer}</span>
-        <span class="idisc-ans-n">{on && <Icon name="check" size={13} />}{who.length}</span>
-      </button>
-      {tip}
-    </>
-  );
-}
-
 // ---------------------------------------------------------------- asking one
 
 const BLANK: AskDraft = { text: "", people: [], answers: ["", ""], several: false };
-/** The answers with one empty field after them, up to the most there can be. */
-const fields = (answers: readonly string[]): string[] => (answers.length < ANSWERS_MAX && answers.every((a) => a.trim()) ? [...answers, ""] : [...answers]);
-
 export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone: () => void }) {
   const [draft, setDraft] = useState<AskDraft>(() => askDraft(t.ref) ?? BLANK);
   const [busy, setBusy] = useState(false);
@@ -212,10 +173,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
         {at.list}
         <textarea ref={field} class="inp" rows={2} aria-label="Question" placeholder="Your question. Type @ to ask a teammate." maxLength={QUESTION_MAX} value={draft.text} readOnly={busy} onInput={(e) => { change({ text: e.currentTarget.value }); at.look(e.currentTarget); }} {...at.field} />
       </div>
-      <div class="idisc-answers">
-        {fields(draft.answers).map((a, i, all) => <input key={i} class="inp" aria-label={`Answer ${i + 1}`} placeholder={i < 2 ? `Answer ${i + 1}` : "Another answer (optional)"} maxLength={ANSWER_MAX} value={a} readOnly={busy}
-          onInput={(e) => change({ answers: all.map((x, n) => (n === i ? e.currentTarget.value : x)) })} />)}
-      </div>
+      <AnswerFields answers={draft.answers} readOnly={busy} onChange={(answers) => change({ answers })} />
       <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
       <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? (draft.closes ?? "") : ""} disabled={busy} onChange={(v) => change({ closes: v || undefined })} options={[{ value: "", label: "When I close it" }, ...times.map((c) => ({ value: c.id, label: c.label }))]} />
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>

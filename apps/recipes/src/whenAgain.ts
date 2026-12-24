@@ -3,6 +3,7 @@
 // caller check; the worker reads, runs and writes (worker.ts).
 import { type Routine, type RunRecord, APP_ID } from "./core";
 import { PER_DAY, perDayOf } from "./eventRest";
+import { MOST_AT_ONCE } from "./recordStart";
 import { type EventFacts, FLOOD_REASON, FLOOD_STARTS, type When, eventOf, shown } from "./when";
 import { type Happened, contextOf } from "./whenFire";
 
@@ -67,8 +68,8 @@ export const ranAgain = (facts: EventFacts): string => `You ran it again on ${th
 
 // ---------------------------------------------------------------- not started, on purpose
 
-/** Why something that fits did not start it: it came too soon after the last or while that one was going, it had run as often as it may in a day, Mini had paused it, it waits for something else, or a run of its own had just made it happen (pageChange.ts). */
-export type MissedWhy = "soon" | "busy" | "many" | "paused" | "changed" | "own";
+/** Why something that fits did not start it: it came too soon after the last or while that one was going, it had run as often as it may in a day, Mini had paused it, it waits for something else, a run of its own had just made it happen (pageChange.ts), or too many came at one look (recordLook.ts). */
+export type MissedWhy = "soon" | "busy" | "many" | "paused" | "changed" | "own" | "crowd";
 export interface Missed { why: MissedWhy; count: number }
 
 /** Lines of one kind this close are one line with a count, whatever ran between them. */
@@ -81,6 +82,7 @@ export function missedWords({ why, count }: Missed, thing: string | undefined, r
   const because = why === "soon" ? `${many ? "each" : "it"} came less than ${seconds(r.cooldownSec ?? 30)} after the start before it`
     : why === "busy" ? "it was still busy with the one before"
     : why === "many" ? `it had started ${perDayOf(r) ?? PER_DAY} times in 24 hours, the most it may. You can change that in the routine, under More options`
+    : why === "crowd" ? `that is more than ${MOST_AT_ONCE} at once, most often an import. It goes on with the next one`
     : why === "changed" ? "it no longer waits for this"
     : why === "own" ? `its own run had just done something on ${many ? "that page each time" : "that page"}`
       : r.pausedReason === FLOOD_REASON ? `it had started ${FLOOD_STARTS} times in 10 minutes, so Mini paused it` : "Mini had paused it";
