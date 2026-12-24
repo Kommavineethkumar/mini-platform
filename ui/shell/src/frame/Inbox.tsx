@@ -1,5 +1,5 @@
 // The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications. Beside it
-// stand the teammates who are here (PeopleHere.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts; answering a row
+// stand the teammates who are here (PresenceStack.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts; answering a row
 // where it is, InboxAnswer.tsx; snoozing and muting it, InboxMore.tsx; what is away, InboxSnoozed.tsx and InboxMuted.tsx, and what others have, InboxGiven.tsx.
 
 import { signal } from "@preact/signals";
@@ -24,7 +24,7 @@ import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
-import { FramePeopleHere, PresenceStack } from "./PeopleHere";
+import { FramePeopleHere, PresenceStack } from "./PresenceStack";
 import { wireJoinMe } from "../state/joinMe";
 import { wirePeopleHere } from "../state/peopleHere";
 import "./inbox.css";

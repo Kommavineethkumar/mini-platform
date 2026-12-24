@@ -22,6 +22,7 @@ import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireAlone } from "../state/teamSize";
 import { wireStatus } from "../state/teamStatus";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
@@ -107,7 +108,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireAlone(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 

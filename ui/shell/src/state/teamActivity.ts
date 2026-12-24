@@ -100,6 +100,8 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
 export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark);
+/** A teammate changed something here, at any time the room still tells of. */
+export const changedByOthers = (scope: CollabScope): boolean => entriesOf(activityOf(scope)).some((e) => e.by.id !== scope.self?.id);
 
 /** The list was looked at while it held the room up to `head`. One read before a lost connection never moves a mark back. */
 export function lookedAt(scope: CollabScope, head: number, live: boolean): void {

@@ -106,6 +106,13 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
 
+### One way in, and nothing for somebody alone
+
+- **One way in.** The faces open "Here now", and "More" at its foot has the rest: "Discussions", "What changed", "Team shelf", "Who to ask…" and "Hand over your work…". Each is in the command bar too, and the shelf stays in the workspace menu and on Home. A new list for the team goes behind this "More", not beside it. The list is a file of its own (`frame/PeopleHere.tsx`), loaded when the pointer or the keyboard comes to the faces (`frame/PresenceStack.tsx`).
+- **Alone.** In a team's workspace or project with no other member the top bar, the workspace menu, the command bar, a pane's header and its View options offer none of it. `state/teamSize.ts` asks the Portal who is in the place, when the place changes and when its Portal is back in reach. Until it has answered, and when it cannot, everything is offered.
+- **Company** is a second member, somebody seen here, or anything a teammate left: a comment, something on the shelf, a change. What the person kept or wrote alone keeps the way to its own list, so nothing that exists is out of reach.
+- A feature that needs a teammate asks `alone`, or `shareable(itemId)` for what a pane shows (`frame/discussionCommands.ts`).
+
 ### On the item itself
 
 Added 2026-12-24. When a teammate has the very item open that a pane shows, their face is in that pane's header, beside the comment count: up to three faces, then "+2" (one face in a narrow header). It reads "Priya and Leo have this open". A press opens a small list: each person, what they say of themselves, "Mention" and "Follow". `ui/shell/src/state/itemPeople.ts`, `frame/ItemPeople.tsx`.

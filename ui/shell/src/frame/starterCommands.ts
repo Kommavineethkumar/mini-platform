@@ -6,6 +6,7 @@ import { openSteps } from "../state/firstStepsStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
+import { alone, sharedPlace } from "../state/teamSize";
 import { topicWords } from "../state/whoToAsk";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
@@ -25,7 +26,7 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canKeepSet.value,
 }, {
   name: "getStarted", title: "Get a teammate started…", sub: "A first task, a time to say hello and a few words",
-  keywords: ["welcome", "teammate", "joined", "onboard", "first", "day", "hello", "task", "new", "person"], icon: "users", available: () => canStart.value,
+  keywords: ["welcome", "teammate", "joined", "onboard", "first", "day", "hello", "task", "new", "person"], icon: "users", available: () => canStart.value && !alone.value,
 }, {
   name: "getReady", title: "Get ready for someone who is coming…", sub: "Keep a first task and a few words for a person who has not joined yet",
   keywords: ["invite", "invited", "welcome", "onboard", "first", "day", "before", "ready", "prepare", "new", "hire", "join", "coming"], icon: "users", available: () => canGetReady.value,
@@ -34,10 +35,10 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   keywords: ["onboard", "onboarding", "first", "steps", "checklist", "new", "teammate", "joined", "welcome", "guide", "day"], icon: "check", available: () => activeTeamScope.value?.self != null,
 }, {
   name: "whoToAsk", title: "Who to ask…", sub: "Who in your team looks after what here, and a message to them",
-  keywords: ["who", "ask", "help", "expert", "contact", "owner", "responsible", "question", "team", "looks after", "person"], icon: "users", available: () => activeTeamScope.value?.self != null,
+  keywords: ["who", "ask", "help", "expert", "contact", "owner", "responsible", "question", "team", "looks after", "person"], icon: "users", available: () => sharedPlace.value?.self != null,
 }, {
   name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
-  keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value,
+  keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value && !alone.value,
 }, {
   name: "wrapUp", title: "Wrap up this project…", sub: "Say how it went, move what is still open, and mark it completed",
   keywords: ["finish", "finished", "complete", "completed", "close", "end", "done", "wrap", "project", "archive", "retro", "reopen", "open again"], icon: "flag", available: () => canWrap.value,
