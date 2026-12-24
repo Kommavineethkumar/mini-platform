@@ -4,6 +4,7 @@
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
 import { mini } from "@mini/sdk";
+import { ON_BOARD_ICON } from "@mini/sdk/onBoards";
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "../addWork";
@@ -31,7 +32,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onGather, onArrange, onTemplate, onConnections, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, layOut, onSession, onGather, onArrange, onTemplate, onConnections, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -55,6 +56,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSources?: () => void;
   /** Put the note's words on a board as stickies (sources/board.ts). Absent when nothing stands under its title: not offered. */
   onStickies?: () => void;
+  /** Lay the note out on a board and keep the two in step, or open the board it is on (OnBoards.tsx, Canvas's Labs). It stands in for "Put on a board", which copies the same words once. */
+  layOut?: { label: string; sub?: string; run: () => void } | undefined;
   /** What the note holds as cards for a live session (sessionAbout.ts). Absent without Creative. */
   onSession?: (() => void) | undefined;
   /** "Your sources" beside the note (gather/): add a quote from what the person kept. Absent where the text cannot be changed. */
@@ -97,7 +100,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // least first, and only as many as it takes.
   const count = (...on: unknown[]) => on.filter(Boolean).length;
   const groups = [
-    count(true, true, true, slides, files.pick, onStickies, onSession),
+    count(true, true, true, slides, files.pick, layOut ?? onStickies, onSession),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
     count(onArrange, onConnections, files.print),
@@ -128,7 +131,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import notes…</MenuItem>}
   </>;
   // The words say what lands, so it is not taken for the Team board, or for "Also on…", which keeps the note whole.
-  const stickyRow = onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
+  const stickyRow = layOut ? <MenuItem icon={ON_BOARD_ICON} sub={layOut.sub} onClick={() => { close(); layOut.run(); }}>{layOut.label}</MenuItem>
+    : onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
   const sessionRow = onSession && <MenuItem icon={SESSION_ICON} disabled={!draft.trim()} onClick={() => { close(); onSession(); }}>{SESSION_ONE_LABEL}</MenuItem>;
   const placeRows = <>
     {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); if (!at) return; setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}

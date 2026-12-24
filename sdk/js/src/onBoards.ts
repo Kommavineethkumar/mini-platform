@@ -68,6 +68,26 @@ export async function onBoards(host: OnBoardsHost, kind: BoardThing, ref: string
   } catch { return null; }
 }
 
+/** Coming back is heard more than once (the view, the window): one look is enough. */
+const AGAIN_MS = 1000;
+/**
+ * Asks now, and again each time the person comes back to this view: never on a timer. `tell` hears each answer, null for none; an answer
+ * that a later question overtook, or that comes after the stop, is dropped. Answers the stop. For a view only: it listens to the window.
+ */
+export function watchOnBoards(host: OnBoardsHost & { onActive: (cb: (active: boolean) => void) => () => void }, kind: BoardThing, ref: string, tell: (on: OnBoard[] | null) => void): () => void {
+  let turn = 0, last = 0;
+  const look = () => {
+    if (Date.now() - last < AGAIN_MS) return;
+    last = Date.now();
+    const mine = ++turn;
+    void onBoards(host, kind, ref).then((on) => { if (mine === turn) tell(on); });
+  };
+  let off = () => {};
+  try { off = host.onActive((active) => { if (active) look(); }); } catch { look(); /* a host that does not say */ }
+  window.addEventListener("focus", look);
+  return () => { turn++; off(); window.removeEventListener("focus", look); };
+}
+
 /** "On the board Launch plan", or how many there are; "" for none. */
 export const onBoardsWords = (on: readonly OnBoard[]): string => (on.length > 1 ? `On ${on.length} boards` : on[0] ? `On the board ${on[0].title}` : "");
 /** The second line of a row about one board. */
