@@ -1,4 +1,4 @@
-// A finished download into the person's work (Labs, `labsDownloads`): the live half. One press asks the host for a copy in the
+// A finished download into the person's work (`labsDownloads`): the live half. One press asks the host for a copy in the
 // workspace's folder and hands that copy to the app for it, with `open.file` or `show.file` (CONTRACT § 3.8). Nothing here runs
 // without a press, the download itself stays where it was saved, and a private download never gets this far. The rules and the words
 // are in core/keepDownload.ts.

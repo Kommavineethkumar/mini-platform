@@ -211,3 +211,20 @@ async fn a_list_that_cannot_be_made_raises_no_question() {
     assert!(list_with(&fx, "run_1", json!({ "mode": "read" }), json!([change("bills.add.v1", rent())])).await.is_err());
     assert!(fx.host.state.store.request_list(Some(RequestStatus::Pending), 50).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn an_app_the_person_closed_to_agents_is_never_on_a_list_or_run_from_one() {
+    let fx = fixture();
+    let two = || json!([change("trips.add.v1", lisbon()), change("bills.add.v1", rent())]);
+    let listed = list(&fx, two()).await;
+    yes(&fx, &listed);
+    crate::app_limits::set(&fx.host.state, "dev.test.bills", "read").unwrap();
+    // Closed after the yes: the yes does not open it.
+    assert_eq!(call(&fx, "trips.add.v1", lisbon()).await, "ran");
+    assert_eq!(call(&fx, "bills.add.v1", rent()).await, "denied");
+    // Closed before: no question about it.
+    let e = list_with(&fx, "run_2", json!({}), two()).await.expect_err("a closed app");
+    assert!(e.message.contains("Agents may only read Bills"), "{}", e.message);
+    assert_eq!(e.detail.unwrap()["change"], 2);
+    assert!(fx.host.state.store.request_list(Some(RequestStatus::Pending), 50).unwrap().is_empty());
+}
