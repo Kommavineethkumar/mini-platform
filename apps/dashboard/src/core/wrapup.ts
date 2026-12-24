@@ -159,7 +159,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   if (todos.length) waits.push({ id: "todos", icon: "note", text: `${plural(todos.length, "to-do")} due in Notes`, note: todos.slice(0, 2).map((t) => t.text).join(", "), open: { app: NOTES, view: "main", ...(todos.every((t) => t.id === todos[0]?.id) ? { params: { noteId: todos[0]?.id, ...(todos.length === 1 && todos[0]?.open ? { todo: todos[0].open } : {}) } } : {}) } });
 
   const finished = finishedLines({
-    now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? [])]), focus: focus ?? [], ticked: ticked ?? [],
+    now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? []), ...(dayIn(carried, today)?.moved ?? []).map((m) => m.id)]), focus: focus ?? [], ticked: ticked ?? [],
     // The list holds only the latest runs: when all of them started today there may be more.
     runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
   });

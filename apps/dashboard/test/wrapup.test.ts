@@ -30,6 +30,12 @@ describe("what got done", () => {
     expect(finished(input({ board: board([task("p", { columnId: "old" })]), picks: { ...picks, day: "2026-01-13" } }))).toEqual(["Task p | in Archive, changed today"]);
   });
 
+  it("calls a task finished that was marked done from this card today, also after a restart", () => {
+    const b = board([task("a", { columnId: "ok" })], "ok"), moved = [{ id: "a", title: "Task a", kind: "done" as const, was: "2026-01-14", to: "", stamp: 1 }];
+    expect(finished(input({ board: b, carried: [{ day: "2026-01-14", moved, left: [] }] }))).toEqual(["Task a"]);
+    expect(finished(input({ board: b, carried: [{ day: "2026-01-13", moved, left: [] }] }))).toEqual(["Task a | in Shipped, changed today"]);
+  });
+
   it("adds focus time up by task, beside the task when that is done and on its own when it is not", () => {
     const b = board([task("t", { columnId: "ok", title: "Launch plan" })], "ok");
     const f = focus(block("Launch plan, draft", 50, { linkedTaskId: "t" }), block("Other words", 50, { linkedTaskId: "t" }), block("Read", 25), block("read", 20), block("", 10), block("Yesterday", 25, { completedAt: new Date(at(23, 0, 13)).toISOString() }), null, { completedAt: "x" });

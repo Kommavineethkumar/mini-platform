@@ -253,7 +253,6 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
         </ul>
       )}
       {more > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${more} more`}</Button>}
-      {w.waits.length > 0 && <Lines lines={w.waits} go={go} by="wu-h-open" />}
       {!w.settle.length && !w.waits.length && !undone && <p class="wu-none">{w.openEmpty}</p>}
       {running ? (
         <div class="wu-settle">
@@ -280,6 +279,8 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
           {told && told.notes.length > 0 && <ul class="wu-left">{told.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
         </>
       )}
+      {/* Under the button, which settles only the rows above it. */}
+      {w.waits.length > 0 && <Lines lines={w.waits} go={go} by="wu-h-open" />}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={PICK_WIDTH} label={`What happens to ${menu.item.title}`} onClose={() => closeMenu(false)}>
           {(menu.item.canMove ? days : []).map((d) => <MenuItem key={d.id} check={choiceOf(menu.item, chosen, days) === d.id} sub={d.sub} onClick={() => { choose(menu.item, d.id); closeMenu(true); }}>{d.label}</MenuItem>)}
