@@ -85,6 +85,9 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new; an update says what changed, and a saved copy can follow it | Off: copies up to 2 MB, no notice outside Files |
 | Save a session as a note | Terminal app setting `labsSessionNote` | Terminal, More › Save this session as a note… | Off: some secrets can be missed, so look it over; not yet seen in a running Mini |
 | Recipes for the app you're in | Recipes app setting `labsRecipesHere` | Command bar over an app such as Browser or Notes, Recipes for Browser | Off: not yet seen in a running Mini |
+| Read a PDF aloud | Reader app setting `labsReadAloud` | Reader, open a PDF, More › Read aloud | Off: not yet heard on a real speech engine or seen in a running Mini |
+| Blanks in a form | Reader app setting `labsFormBlanks` | Reader, open a PDF form, More › Blanks in this form | Off: tested on made-up forms only; not yet seen in a running Mini |
+| Time left in this chapter | Reader app setting `labsChapterTime` | Reader, the reading progress at the bottom right, and Contents | Off: not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
