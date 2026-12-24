@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
 import { Durations } from "./Durations";
 import { FocusTasks, OpenTaskButton, useTaskLink } from "./FocusTasksView";
-import { FOCUS_TASKS_LAB } from "./labs";
+import { FOCUS_TASKS_LAB, PARK_LAB } from "./labs";
+import { ParkedList, ParkField } from "./ParkThought";
 import { useLabs } from "./useLab";
+import { useParked } from "./useParked";
 
 export const APP_NAME = "Focus";
-const LABS = [FOCUS_TASKS_LAB] as const;
+const LABS = [FOCUS_TASKS_LAB, PARK_LAB] as const;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -391,8 +393,9 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   // Labs, each off by default and followed live (labs.ts).
-  const [tasksLab = false] = useLabs(LABS);
+  const [tasksLab = false, parkLab = false] = useLabs(LABS);
   const taskLink = useTaskLink(tasksLab, draftWorkspace, state?.session);
+  const parked = useParked(parkLab, draftWorkspace);
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
@@ -517,6 +520,7 @@ export function App() {
         <button type="button" class="sec-btn" title="End now and count the time focused so far" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
         <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
+      {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
@@ -579,6 +583,7 @@ export function App() {
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
       {taskLink.finished && <OpenTaskButton link={taskLink.finished} disabled={starting} />}
     </section>}
+    {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
     {(today > 0 || dayStats.streak > 1) && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}

@@ -484,3 +484,18 @@ body {
 .lab-task-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-task-m { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
 @media (forced-colors: active) { .lab-task[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+
+/* Park a thought: the field under a running timer, and the list once it is over (ParkThought.tsx). */
+.park { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; }
+.park-field { gap: var(--sp-2); cursor: default; }
+.park-line { display: flex; justify-content: center; gap: var(--sp-15); min-height: calc(1.45 * var(--fs-sm)); margin: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.park-said { color: var(--ok-ink); }
+.parked ul { gap: var(--sp-2); }
+.parked li { display: grid; }
+.parked-t { color: var(--ink2); font-size: var(--fs-body); }
+.parked-acts { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
+.parked-said { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); margin: 0; }
+.parked-note { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .park-said { animation: mini-fade var(--dur-base) var(--ease); }
+}
