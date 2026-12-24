@@ -11,7 +11,7 @@
 /* Quiet until wanted: the bell shows on a row being looked at, and stays once it is rung. */
 .creative-app .session-row:hover .follow-bell-btn, .creative-app .session-row:focus-within .follow-bell-btn, .creative-app .follow-bell.on .follow-bell-btn { opacity: 1; }
 @media (hover: none) { .creative-app .follow-bell-btn { opacity: 1; } }
-.creative-app .follow-bell.on .follow-bell-btn { color: var(--accent, currentColor); }
+.creative-app .follow-bell.on .follow-bell-btn { color: var(--accent-text, currentColor); }
 .creative-app .follow-bell.on .follow-bell-btn svg path:last-child { fill: currentColor; fill-opacity: 0.22; }
 .creative-app .follow-bell-btn svg { transform-origin: 50% 12%; }
 
@@ -47,7 +47,7 @@
 .creative-app .live-note-bell svg { transform-origin: 50% 12%; animation: follow-ring var(--dur-loop-fast) var(--ease-in-out) var(--dur-enter) 1; }
 .creative-app .live-note-hop {
   flex: none; border: 0; border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer;
-  background: var(--accent); color: var(--on-accent);
+  background: var(--accent-fill); color: var(--on-accent);
   transition: transform var(--dur-base) var(--ease);
 }
 .creative-app .live-note-hop:hover { transform: translateY(-1px); }
