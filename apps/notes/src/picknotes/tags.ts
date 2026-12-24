@@ -1,12 +1,11 @@
 // Pick several notes (Labs): putting a #tag on a note and taking one off, by changing the note's own text, which is the only
 // place a tag lives (core.ts `extractTags`). Pure. Every other word, line ending and blank line stays as it was written.
-import { MAX_TEXT, TAG_BODY, extractTags, titleSpan, uncovered } from "../core";
+import { MAX_TEXT, TAG_BODY, codeReader, extractTags, titleSpan, uncovered } from "../core";
 
 export interface TagChange { add: readonly string[]; off: readonly string[] }
 /** The note's new text, or why it cannot be changed. */
 export type Changed = { text: string } | { why: string };
 
-const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const TOKEN = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
 /** What stands before the words of a line without being one: a list's marker, a to-do's box, a quote's or a heading's mark. */
 const MARKER = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s*)?|>\s?|#{1,6}\s+)*$/;
@@ -22,16 +21,8 @@ export function cleanTag(typed: string): string {
 type Line = { text: string; code: boolean };
 /** The lines with their endings, and whether each is in (or marks) a block of code, where nothing is a tag. */
 function linesOf(text: string): Line[] {
-  const out: Line[] = [];
-  let fence: string | null = null;
-  for (const raw of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
-    const mark = raw.replace(/\r?\n$/, "").match(FENCE);
-    const code = fence !== null || !!mark;
-    if (fence) { if (mark?.[1]?.[0] === fence[0] && (mark[1]?.length ?? 0) >= fence.length && !mark[2]?.trim()) fence = null; }
-    else if (mark?.[1]) fence = mark[1];
-    out.push({ text: raw, code });
-  }
-  return out;
+  const code = codeReader();
+  return (text.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((raw) => ({ text: raw, code: code(raw.replace(/\r?\n$/, "")) }));
 }
 
 const blank = (line: Line | undefined) => !!line && !line.text.trim();

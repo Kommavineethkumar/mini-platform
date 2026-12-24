@@ -1,6 +1,8 @@
 /** Pure domain logic. Imported rows keep all original fields, including fields Capital does not understand. */
 export const categories = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"] as const;
 export type Category = typeof categories[number];
+/** What an hour is until the person says otherwise: most are, and a page of "Learning" would say something nobody chose. */
+export const USUAL_CATEGORY: Category = "Work & Domain Depth";
 /** What a person reads for each. The names above are what is kept, exported and given by agents, so those never change. */
 const CATEGORY_NAMES: Record<string, string> = {
   Learning: "Learning", "Artifact Creation": "Making things", "Opportunity Development": "Finding new work",

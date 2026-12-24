@@ -89,11 +89,11 @@ it("makes a form with a few questions, for everyone on the board", async () => {
   await press(button("Save form"));
   expect(dialog()?.textContent).toContain("Give at least two choices");
   await type("Choices", "Small\nLarge");
-  await press(field("Needs an answer"));
+  await press(field("Needs an answer")); await press(field("Show the answer on the card"));
   await press(button("Where requests go") ?? [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where requests go")));
   await choose(field("Give them to"), "priya");
   await press(button("Save form"));
-  expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Design request", by: ANA, give: PRIYA, asks: [{ label: "What do you need?", need: true }, { label: "How big?", kind: "choice", need: true, choices: ["Small", "Large"] }] }]);
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Design request", by: ANA, give: PRIYA, asks: [{ label: "What do you need?", need: true }, { label: "How big?", kind: "choice", need: true, tag: true, choices: ["Small", "Large"] }] }]);
   expect(dialog()?.textContent).toContain("Design request");
   await press(button("Close"));
   expect(button("Make a request")).toBeTruthy();
@@ -277,4 +277,18 @@ it("opens the form that Mini's launcher names, in a new window and in one that i
   expect(dialog()).toBeNull();
   await act(async () => { for (const cb of [...h.command]) cb({ name: "open", args: { requestForm: ID } }); }); await settle();
   expect(document.activeElement).toBe(field("What do you need?"));
+});
+
+it("shows how urgent a request is on its card, and opens the part of the form that a label is wrong in", async () => {
+  await mount(); await menu(); await press(button("Make a form")); await press(button("Something is broken"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where requests go"))); await type("Label", "a, b");
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where requests go")));
+  await press(button("Save form"));
+  expect(field("Label").getAttribute("aria-invalid")).toBe("true");
+  await type("Label", ""); await press(button("Save form"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Something is broken")));
+  await type("What is broken?", "The printer"); await type("What happened", "No paper comes out"); await pick("I cannot work"); await press(button("Send request"));
+  expect(made()).toMatchObject([{ title: "The printer", labels: ["I cannot work"] }]);
+  await press(button("Done"));
+  expect(root.querySelector('[data-task="n1"]')?.textContent).toContain("I cannot work");
 });

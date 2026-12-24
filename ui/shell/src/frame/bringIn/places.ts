@@ -14,7 +14,7 @@ export const APP = {
   flashcards: { id: MINI.flashcards, name: "Flashcards" }, cookbook: { id: MINI.cookbook, name: "Cookbook" },
   belongings: { id: MINI.belongings, name: "Belongings" }, bills: { id: MINI.bills, name: "Bills" },
   tables: { id: MINI.tables, name: "Tables" }, trips: { id: MINI.trips, name: "Trips" }, sharedcosts: { id: MINI.sharedcosts, name: "Shared costs" },
-  habits: { id: MINI.habits, name: "Habits" }, chores: { id: MINI.chores, name: "Chores" },
+  habits: { id: MINI.habits, name: "Habits" }, chores: { id: MINI.chores, name: "Chores" }, canvas: { id: MINI.canvas, name: "Canvas" },
   workouts: { id: MINI.workouts, name: "Workouts" }, watchread: { id: MINI.watchread, name: "Watch and read" }, vehicles: { id: MINI.vehicles, name: "Car and bike" },
   contacts: { id: MINI.people, name: "People" }, articles: { id: MINI.articles, name: "Articles" },
   agent: { id: MINI.agent, name: "Agent" },

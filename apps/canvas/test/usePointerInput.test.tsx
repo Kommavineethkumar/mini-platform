@@ -351,6 +351,17 @@ describe("usePointerInput", () => {
     expect(host.commit).toHaveBeenLastCalledWith([{ op: "update", id: S, patch: { text: "hi" } }], false);
   });
 
+  it("a rectangle makes room for the words typed into it over and under, so its middle stays, and never gets shorter", () => {
+    api.dispatch({ type: "edit", id: R });
+    api.finishText(R, Array.from({ length: 12 }, () => "warehouse").join(" "));
+    const patch = (host.commit as ReturnType<typeof vi.fn>).mock.calls[0]?.[0][0].patch as { text: string; y: number; h: number };
+    expect(patch.h).toBeGreaterThan(200);
+    expect(patch.y + patch.h / 2).toBe(50);
+    api.dispatch({ type: "edit", id: R });
+    api.finishText(R, "Go");
+    expect(host.commit).toHaveBeenLastCalledWith([{ op: "update", id: R, patch: { text: "Go" } }], false);
+  });
+
   describe("touch and pen", () => {
     const finger = (x: number, y: number, id: number) => at(x, y, { pointerId: id, pointerType: "touch" });
 

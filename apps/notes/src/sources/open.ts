@@ -1,4 +1,4 @@
-// Opening a source from a note, on the person's own press: the Browser at the passage, the Reader at the page. The installed
+// Opening a source from a note, on the person's own press: the Browser at the passage, the Reader at the page, the Editor at the lines. The installed
 // apps are asked first, since a refused open would only show the shell's own notice: without the Browser a page opens as a
 // plain link does, and without the Reader the note says so.
 import { mini, sourceView, type SourceRef } from "@mini/sdk";
@@ -42,8 +42,17 @@ export async function openSource(source: SourceRef, row?: string, h: OpenHost = 
     // Who sent it comes from Mini, never from the params: the shell stamps the row with Notes' own id.
     h.openView(source.kind === "page" && row ? { ...view, params: { ...view.params, kinFrom: row } } : view);
   } else if (source.kind === "page") h.openPlain(source.url);
-  else {
-    const app = source.kind === "file" ? "Files" : "The Reader";
-    h.say(state === "off" ? `${app} is turned off. Turn it on in the Library, then try again.` : `${app} is not installed here. Install it from the Library, then try again.`);
-  }
+  else h.say(missing(view.app, state));
+}
+
+const missing = (app: string, state: "missing" | "off"): string => {
+  const name = app === EDITOR ? "The Editor" : app === "dev.mini.files" ? "Files" : "The Reader";
+  return state === "off" ? `${name} is turned off. Turn it on in the Library, then try again.` : `${name} is not installed here. Install it from the Library, then try again.`;
+};
+const EDITOR = "dev.mini.editor";
+
+/** Open a file of the workspace in the Editor where nothing is known of its lines. */
+export async function openFile(path: string, h: OpenHost = openHost): Promise<void> {
+  const state = await appState(EDITOR, h);
+  if (state === "yes") h.openView({ app: EDITOR, view: "main", params: { path } }); else h.say(missing(EDITOR, state));
 }
