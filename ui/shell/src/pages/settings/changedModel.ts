@@ -52,7 +52,7 @@ export const ENTRY_DEFAULTS: Readonly<Record<string, string | (() => string)>> =
   "command:setting.notifications": "off", "command:setting.agent-sound": "off", "command:setting.island": "off", "command:setting.clipboard": "on",
   // The host opens a new profile on the Dashboard where it is installed (api.rs `start_page`).
   "command:setting.start-page": () => (appById.value.get(DASHBOARD_APP_ID) && appById.value.get(DASHBOARD_APP_ID)?.enabled !== false ? DASHBOARD_START : "restore"),
-  "command:setting.reopen": "on", "command:setting.login": "off", "command:setting.keep-running": "off", "command:setting.pick-up": "on",
+  "command:setting.reopen": "on", "command:setting.login": "off", "command:setting.keep-running": "off", "command:setting.pick-up": "on", "command:setting.next-up": "on",
 };
 /** Turned on and off through the day, so being "changed" says nothing about them. */
 export const PASSING: ReadonlySet<string> = new Set(["command:setting.dnd", "command:setting.presenting", "command:toggleSidebar"]);
