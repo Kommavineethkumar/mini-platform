@@ -11,7 +11,7 @@
 //
 // Since one undo came to Focus (undo.ts), the strip also says whether Undo in the bar can take the change back, so the
 // look before the press says what the safety net after it is; Finish says it can't.
-import { extendProblem, MORE_MIN } from "./moreTime";
+import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, MORE_MIN } from "./moreTime";
 import { restoreProblem, stateBefore } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
@@ -86,8 +86,8 @@ export const focusedMinutes = (durationMin: number, remainingSeconds: number): n
 function startRun(ask: DryAsk, ctx: FocusDryContext) {
   const raw = ask.input.minutes;
   const minutes = raw === undefined ? 25 : raw;
-  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
-    return refused("start", "Minutes must be between 15 and 180.", "Focus would refuse this: a block is 15 to 180 minutes");
+  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < BLOCK_MIN || minutes > BLOCK_MAX) {
+    return refused("start", `Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}.`, `Focus would refuse this: a block is ${BLOCK_MIN} to ${BLOCK_MAX} minutes`);
   }
   const running = ctx.status === "active" || ctx.status === "paused";
   if (running && ctx.remainingSeconds > 0) {
@@ -139,13 +139,16 @@ function extendRun(ask: DryAsk, ctx: FocusDryContext) {
   }
   const on = ctx.status === "active" || ctx.status === "paused";
   if (!on || ctx.remainingSeconds <= 0) return refused("extend", on ? "The block has just run out, so it is already over." : "No focus block is running.", "No focus block is running, so there is nothing to add time to");
-  const problem = extendProblem(minutes, ctx.durationMin ?? 0, ctx.remainingSeconds * 1000);
+  const paused = ctx.status === "paused", endsNow = ctx.now + ctx.remainingSeconds * 1000;
+  // `endsAt` instead of minutes: the end moves to that time, as the worker moves it.
+  const at = ask.input.endsAt === undefined ? undefined : endAsked(ask.input.endsAt);
+  const problem = at === undefined ? extendProblem(minutes, ctx.durationMin ?? 0, ctx.remainingSeconds * 1000) : endProblem(at, paused, endsNow, ctx.durationMin ?? 0, ctx.now);
   if (problem) return refused("extend", problem.text, `Focus would refuse this: ${problem.text.charAt(0).toLowerCase()}${problem.text.slice(1, -1)}`);
-  const by = minutes as number, paused = ctx.status === "paused";
-  const remainingSeconds = ctx.remainingSeconds + by * 60;
+  const remainingSeconds = typeof at === "number" ? Math.ceil((at - ctx.now) / 1000) : ctx.remainingSeconds + (minutes as number) * 60;
+  const by = Math.round((remainingSeconds - ctx.remainingSeconds) / 60);
   const endsAt = paused ? null : ctx.now + remainingSeconds * 1000;
   const run: FocusDryRun = { kind: "extend", title: ctx.title, minutes: by, paused, remainingSeconds, endsAt, known: true };
-  const change = by > 0 ? `get ${plural(by, "more minute", "more minutes")}` : `lose ${plural(-by, "minute", "minutes")}`;
+  const change = by === 0 ? "keep its length" : by > 0 ? `get ${plural(by, "more minute", "more minutes")}` : `lose ${plural(-by, "minute", "minutes")}`;
   const when = endsAt === null ? `, with ${leftWords(remainingSeconds)} left` : `, ending at ${ctx.timeOf(endsAt)}`;
   return { run, label: fitLabel(`${named(ctx.title)} would ${change}${when}`, `The block would ${change}${when}`) };
 }

@@ -12,7 +12,7 @@ With no model chosen, Start says so with `Choose a model`; `Make it` keeps the w
 goes by itself once a model is chosen. Leaving `Start from a template` without choosing comes back to Start.
 
 Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
-Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
+Customer list and Decision log. Each is a small picture of the app over its name and what you get, and pressing one puts a whole brief in the box: what the app keeps, its
 screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
 work for one person alone, and Request desk and Team leave also for a team that shares the records. `More ideas` shows ideas for
 home in place, and `Surprise me` puts a random idea in the box.
