@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import type { Mini, SharedItem } from "@mini/sdk";
+import { parseItemLink } from "@mini/types/itemLink";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
 
@@ -155,5 +156,68 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha's file with comments has a name th
     expect(ben.named()).toBeNull();
     await ben.link("notes.txt"); await until("notes.txt again", () => ben.front() === "notes.txt" && ben.named()?.key === "notes.txt");
     await ben.link("src/cart.js"); await until("cart.js again", () => ben.panel().includes("cart.js is not in your copy"));
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Asha names Ben in a comment, he finds it, and it becomes one task on the real Board", async () => {
+  const BOARD = "dev.mini.teamboard", t = await team({ people: ["Asha", "Ben"], apps: [APP, BOARD] });
+  const pages: { close(): void }[] = [], folders = realpathSync(mkdtempSync(join(tmpdir(), "mini-editor-two-")));
+  try {
+    for (const p of t.people) {
+      await p.call("PUT", "/team/workspace-folder", { context: p.context, folder: mkdtempSync(join(folders, `${p.name}-`)) });
+      await p.call("PUT", `/apps/${APP}/settings`, { labsComments: true });
+    }
+    const body = "const a = 1;\nlet total = 0;\n", did: string[] = [];
+    const [hers, his] = [await t.of("Asha").mini(APP, { labsComments: true }), await t.of("Ben").mini(APP, { labsComments: true })];
+    hers.shared.did = (w) => { did.push(w ?? ""); };
+    const asha = await openEditor(hers, body); pages.push(asha);
+    asha.view()?.dispatch({ selection: { anchor: body.indexOf("let total") } });
+    await asha.press("Comment on this line");
+    const box = await until("the box", () => asha.root.querySelector<HTMLTextAreaElement>(".ed-cm-new textarea"));
+    asha.type(".ed-cm-new textarea", "Round this up @be");
+    // The people are the Portal's, as the Board app reads them.
+    const pick = await until("Ben in the list", () => asha.root.querySelector<HTMLElement>(".ed-cm-pick"));
+    expect(words(pick)).toBe("Ben");
+    pick.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true }));
+    await until("his name", () => box.value === "Round this up @Ben ");
+    await until("what it does", () => asha.panel().includes("Ben sees it when they open Comments."));
+    await asha.press("Post comment");
+    await until("What changed", () => did.length === 1);
+    expect(did).toEqual(["added a comment"]);
+
+    const ben = await openEditor(his, `// mine\n${body}`); pages.push(ben);
+    await until("that it is for him", () => ben.panel().includes("For you"));
+    expect(asha.panel()).not.toContain("For you");
+
+    // An agent working for Ben reads the same, from what his own Mini has.
+    const read = await until("the list for an agent", async () => { const r = await t.of("Ben").action("editor.comments.list.v1", { path: FILE }); return r.count ? r : null; });
+    expect(read).toMatchObject({ count: 1, untrusted: { source: "teammates" }, comments: [{ file: FILE, line: 3, found: true, words: "Round this up @Ben", who: "Asha", suggestion: false, forYou: true }] });
+
+    // Ben makes the task, for himself.
+    ben.root.querySelector<HTMLElement>(".ed-cm-head")?.click();
+    await ben.press("More for this comment");
+    (await until("Make a task", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => words(r) === "Make a task"))).click();
+    const who = await until("the people", () => { const s = document.querySelector<HTMLSelectElement>(".ed-cm-form select"); return s && [...s.options].some((o) => words(o) === "Ben (you)") ? s : null; });
+    who.value = t.of("Ben").id; who.dispatchEvent(new Event("change", { bubbles: true }));
+    (await until("Make task", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => words(b) === "Make task" && !b.disabled))).click();
+    await until("Ben to see it", () => ben.panel().includes("Task made by you"));
+    await until("Asha to see it", () => asha.panel().includes("Task made"));
+    const { tasks } = await t.of("Asha").action("teamboard.tasks.list.v1", {});
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ title: "Round this up @Ben", assignee: "Ben" });
+    const [task] = tasks, notes: string = task.notes ?? (await t.of("Asha").action("teamboard.task.get.v1", { id: task.id })).task.notes;
+    expect(notes).toContain("From a comment on plan.ts, line 3.");
+    expect(notes).not.toContain("let total");
+
+    // The link at the end of the task leads Asha to the comment.
+    const link = parseItemLink(notes.split("Open the comment: ")[1]);
+    expect(link).toMatchObject({ app: APP, workspace: t.workspace });
+    await asha.link(link?.key ?? "");
+    await until("the comment, open", () => words(asha.root.querySelector('.ed-cm-thread[data-on="true"]')).includes("Task made by Ben"));
+
+    // An answer from Ben, and it waits for him no more.
+    ben.type('.ed-cm-thread[data-on="true"] textarea', "On it");
+    await ben.press("Reply");
+    await until("nothing for him", () => ben.panel().includes("On it") && !ben.panel().includes("For you"));
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
 }, 90_000);
