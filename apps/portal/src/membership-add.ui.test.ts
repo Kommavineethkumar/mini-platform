@@ -26,7 +26,7 @@ it("adds exactly the person and role chosen just before clicking Add", async () 
     const choose = (field: HTMLSelectElement, value: string) => { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); };
     await act(() => choose(person, "alice"));
     await act(() => { choose(person, "bob"); choose(role, "admin"); submit.click(); submit.click(); });
-    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "bob", "admin");
+    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "bob", "admin", null);
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -50,10 +50,10 @@ it("updates a teammate’s role once before the membership editor repaints", asy
       select.dispatchEvent(new Event("change", { bubbles: true }));
     };
     await act(() => { change("admin"); change("admin"); });
-    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "alice", "admin");
+    expect(add).toHaveBeenCalledExactlyOnceWith("workspace", "fixture", "alice", "admin", "member");
     await vi.waitFor(() => expect(field()?.disabled).toBe(false));
     await act(() => change("member"));
-    expect(add.mock.calls).toEqual([["workspace", "fixture", "alice", "admin"], ["workspace", "fixture", "alice", "member"]]);
+    expect(add.mock.calls).toEqual([["workspace", "fixture", "alice", "admin", "member"], ["workspace", "fixture", "alice", "member", "admin"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();
