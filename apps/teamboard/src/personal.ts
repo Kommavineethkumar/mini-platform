@@ -89,7 +89,8 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
 /** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
 export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
 
-const validState = (v: unknown): v is PersonalState =>
+/** Whether a stored value is a personal board. */
+export const isPersonalState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
 /**
@@ -109,13 +110,13 @@ export function upgradeAssignee(t: Task): Task {
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
   const got = await store.get<PersonalState>(key);
-  if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
+  if (isPersonalState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
   const seeded = seedState(workspace, now);
   const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
   if (swapped === null) await store.set(key, seeded);
   else if (!swapped) {
     const again = await store.get<PersonalState>(key);
-    if (validState(again)) return { ...again, tasks: again.tasks.map(upgradeAssignee) };
+    if (isPersonalState(again)) return { ...again, tasks: again.tasks.map(upgradeAssignee) };
   }
   return seeded;
 }
@@ -371,7 +372,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
   const read = async (): Promise<PersonalState> => {
     const got = await store.get<PersonalState>(key);
-    if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
+    if (isPersonalState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
     return JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
   };
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
@@ -380,11 +381,11 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
         const raw = await store.get<PersonalState>(key);
-        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(await seed());
+        const before = isPersonalState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(await seed());
         const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
         const out = await fn(s, clock());
         const after = JSON.stringify(s);
-        if (after === before && validState(raw)) return out;
+        if (after === before && isPersonalState(raw)) return out;
         if (!atomic) { await store.set(key, s); return out; }
         if (await swap(raw ?? undefined, JSON.parse(after))) return out;
         if (attempt >= 30) throw Object.assign(new Error("The board kept changing while this was saved: try again."), { code: "conflict" });

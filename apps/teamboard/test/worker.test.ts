@@ -20,7 +20,7 @@ describe("manifest", () => {
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
     // the personal board's driver, which the host starts headless: long enough for an Agent run
     expect(declared["teamboard.personal.work.v1"]).toMatchObject({ sideEffect: "local", timeoutMs: 600000 });
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "shell.views", "collab.messages"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "storage.person", "shell.views", "collab.messages"]);
     expect(declared["teamboard.task.delete.v1"]!.sideEffect).toBe("destructive");
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
   });

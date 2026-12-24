@@ -9,6 +9,9 @@ import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
+import { dayGroups, nameHere } from "./everywhere";
+import { EverywhereList, WhereChoice, WhereNote, countEverywhere } from "./EverywhereList";
+import { useEverywhere } from "./useEverywhere";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
@@ -71,7 +74,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     }
   }, [api, ctx.account, scope]);
   const [asked, setAsked] = useState(0);
-  const refresh = () => { void load(); void refreshQuickAdd(); setAsked(n => n + 1); };
+  // My tasks everywhere (Labs): this organisation's list is the one read here, the other places' come beside it.
+  const every = useEverywhere(ctx, { tasks, error, retry: () => void load() });
+  const everywhere = every.where === "everywhere", hereName = everywhere ? nameHere(every.places, ctx) : "";
+  const refresh = () => { void load(); void refreshQuickAdd(); setAsked(n => n + 1); if (every.on) every.refresh(); };
 
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
   const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load() });
@@ -93,18 +99,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
-  const groups = useMemo(() => {
-    const g: { key: string; label: string; items: MyTask[] }[] = [
-      { key: "overdue", label: "Overdue", items: [] }, { key: "today", label: "Today", items: [] },
-      { key: "soon", label: "Upcoming", items: [] }, { key: "none", label: "No date", items: [] },
-    ];
-    for (const t of open) {
-      const d = dueInfo(t.due, today);
-      g[d ? (d.tone === "overdue" ? 0 : d.tone === "today" ? 1 : 2) : 3]!.items.push(t);
-    }
-    for (const x of g) if (x.key !== "none") x.items.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
-    return g.filter((x) => x.items.length);
-  }, [tasks, today]);
+  const groups = useMemo(() => dayGroups(open, today), [tasks, today]);
 
   const listRef = useRef<HTMLDivElement>(null);
   // A task added here settles in under its heading, and the ones below make room.
@@ -129,7 +124,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         throw new Error("Team Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
       }
       setText(current => current === draft ? "" : current);
-      mini.ui.toast("Task added.");
+      mini.ui.toast(hereName ? `Task added in ${hereName}.` : "Task added.");
       void load();
     } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
     finally { submission.current = false; setAdding(false); }
@@ -183,18 +178,20 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return openTask(task);
   }), [scope, ctx.workspace, openTask]);
 
+  const addWords = hereName ? `Add a task for yourself in ${hereName}` : "Add a task for yourself";
   return (
     <div class="tb mini-root panel">
       <div class="panel-head">
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
-        {tasks && !checkingEmpty && open.length > 0 && <Badge>{open.length}</Badge>}
+        {everywhere ? countEverywhere(every) > 0 && <Badge>{countEverywhere(every)}</Badge> : tasks && !checkingEmpty && open.length > 0 && <Badge>{open.length}</Badge>}
+        <WhereChoice every={every} />
         <span class="grow" />
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
       </div>
       {quickAddUser && (
         <div class="panel-add">
-          <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
+          <input class="inp" aria-label={addWords} placeholder={addWords} value={text} maxLength={200} readOnly={adding} aria-busy={adding}
             onInput={(e) => setText((e.target as HTMLInputElement).value)}
             onCompositionStart={e => { composingInput.current = e.currentTarget; }}
             onCompositionEnd={e => finishComposition(e.currentTarget, true)} onBlur={e => finishComposition(e.currentTarget, false)}
@@ -205,7 +202,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             }} />
         </div>
       )}
-      <div ref={listRef} class="panel-scroll">
+      <WhereNote every={every} />
+      {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <div ref={listRef} class="panel-scroll">
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
@@ -235,7 +233,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
           </div>
         ))}
         {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} />}
-      </div>
+      </div>}
     </div>
   );
 }

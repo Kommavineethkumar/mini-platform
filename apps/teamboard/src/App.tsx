@@ -5,6 +5,9 @@ import { Button, Empty } from "@mini/kit";
 import { inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { Board } from "./Board";
+import { EVERYWHERE_LAB } from "./labs";
+import { useBoardLab } from "./useBoardLabs";
+import { followDigest } from "./viewDigest";
 
 export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
   let cached: ComponentType<P> | null = null;
@@ -30,19 +33,23 @@ export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>
 }
 
 const MyTasks = lazyView(() => import("./MyTasks").then((m) => m.MyTasks));
+const MyTasksPersonal = lazyView(() => import("./EverywhereList").then((m) => m.MyTasksPersonal));
 const Portfolio = lazyView(() => import("./Portfolio").then((m) => m.Portfolio));
 const Inbox = lazyView(() => import("./Inbox").then((m) => m.Inbox));
 
 export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);
   useEffect(() => mini.on("context", (c) => setCtx(c as Ctx)), []);
+  const everywhere = useBoardLab(EVERYWHERE_LAB);
+  useEffect(() => followDigest(ctx), [ctx.account, ctx.workspace]);
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
   // the inbox is messages, which a personal workspace has too (with its own bots), so it never falls to the personal pointer
   if (mini.view.id === "inbox") return <Inbox key={key} ctx={ctx} />;
   // a local workspace gets the personal board (kept on this device); "My tasks" lists organisation tasks, so it points there
   // portfolios belong to an organisation, so a local workspace gets the same pointer as "My tasks"
   if (mini.view.id === "portfolio") return inOrganisation(ctx) ? <Portfolio key={key} ctx={ctx} /> : <PersonalPointer />;
-  if (!inOrganisation(ctx)) return mini.view.id === "mine" ? <PersonalPointer /> : <Board key={key} ctx={ctx} />;
+  // (with My tasks everywhere, Labs, the panel has a list of its own there: this board's tasks and every other place's)
+  if (!inOrganisation(ctx)) return mini.view.id === "mine" ? everywhere ? <MyTasksPersonal key={key} ctx={ctx} /> : <PersonalPointer /> : <Board key={key} ctx={ctx} />;
   return mini.view.id === "mine" ? <MyTasks key={key} ctx={ctx} /> : <Board key={key} ctx={ctx} />;
 }
 
