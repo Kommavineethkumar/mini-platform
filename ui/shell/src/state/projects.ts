@@ -4,6 +4,8 @@
 // It only ever points. A thing in a project stays its app's: it can be in several projects, taking it out or deleting the
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
+import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
+import { envWords } from "./projectEnv";
 import { colorOf, keyOf, type EntryKind, type SbEntry } from "./sidebarModel";
 
 export interface ProjectItem {
@@ -16,6 +18,8 @@ export interface ProjectItem {
   /** A page's address, without sign-in details (`pageUrl`). */
   url?: string;
   addedAt: number;
+  /** The copy of it the team has (Portal's id), noted when the person shared it (state/projectShare.ts). */
+  shareId?: string;
 }
 
 export interface Project {
@@ -31,6 +35,10 @@ export interface Project {
   items: ProjectItem[];
   /** The team's project (Portal) this belongs to, by its id. What the person groups here is still only theirs. */
   team?: string;
+  /** What it needs to be worked on (state/projectEnv.ts). */
+  env?: ProjectEnv;
+  /** The person said "Not now" when asked whether it needs one. */
+  envAsked?: true;
   openedAt: number;
   createdAt: number;
 }
@@ -189,6 +197,17 @@ export function outside(p: Pick<Project, "items">, entries: readonly SbEntry[], 
     && (e.selected || (!o.before.has(keyOf(e)) && (e.openedAt ?? e.lastActiveAt ?? 0) >= o.since)));
 }
 
+/** The rows that are in none of `list`, in the order they are listed. A page counts by its address too. Runs come and go, so they are left out. */
+export function looseOf(list: readonly Pick<Project, "items">[], entries: readonly SbEntry[]): SbEntry[] {
+  const keys = new Set<string>(), urls = new Set<string>();
+  for (const p of list) for (const i of p.items) { keys.add(itemKey(i)); if (i.kind === "tab" && i.url) urls.add(i.url); }
+  return entries.filter((e) => {
+    if (e.kind === "run" || keys.has(keyOf(e))) return false;
+    const u = e.kind === "tab" && urls.size ? pageUrl(e.url) : undefined;
+    return !u || !urls.has(u);
+  });
+}
+
 // ---------------------------------------------------------------- edits (each returns the same state when nothing changed)
 
 const put = (s: ProjectsState, id: string, f: (p: Project) => Project): ProjectsState => {
@@ -214,6 +233,10 @@ export function addRows(s: ProjectsState, id: string, rows: readonly SbEntry[], 
     return items === p.items ? p : { ...p, items };
   });
   return { state, added, full };
+}
+/** Note, or with no id forget, which copy of a thing the team has. */
+export function noteShare(s: ProjectsState, id: string, key: string, shareId: string | undefined): ProjectsState {
+  return put(s, id, (p) => ({ ...p, items: p.items.map((i) => { if (itemKey(i) !== key) return i; const { shareId: _, ...rest } = i; return shareId ? { ...rest, shareId } : rest; }) }));
 }
 export function removeItems(s: ProjectsState, id: string, keys: ReadonlySet<string>): ProjectsState {
   return put(s, id, (p) => { const items = p.items.filter((i) => !keys.has(itemKey(i))); return items.length === p.items.length ? p : { ...p, items }; });
@@ -245,13 +268,14 @@ export function restoreItems(s: ProjectsState, id: string, was: readonly Project
     return back.length ? { ...p, items: [...p.items, ...back].sort((a, b) => a.addedAt - b.addedAt).slice(0, MAX_ITEMS) } : p;
   });
 }
-export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt">>): ProjectsState =>
+export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked">>): ProjectsState =>
   put(s, id, (p) => {
     const n: Project = { ...p, ...patch };
     n.name = cleanName(n.name) || p.name;
     if (!(PROJECT_COLORS as readonly string[]).includes(n.color)) n.color = p.color;
     const about = (n.about ?? "").trim().slice(0, MAX_ABOUT);
     if (about) n.about = about; else delete n.about;
+    if (!n.env) delete n.env;
     return (Object.keys({ ...p, ...n }) as (keyof Project)[]).every((k) => p[k] === n[k]) ? p : n;
   });
 export function toggleApp(s: ProjectsState, id: string, appId: string): ProjectsState {
@@ -297,6 +321,8 @@ export function followLive(s: ProjectsState, entries: readonly SbEntry[], names:
 
 export interface TeamProject { id: string; name: string }
 export const teamId = (id: string) => `team:${id}`;
+/** A team's project keeps answering to the id it had before the person put the first thing in it, so a panel that is open stays open. */
+export const byId = (list: readonly Project[], id: string): Project | undefined => list.find((p) => p.id === id) ?? list.find((p) => !!p.team && teamId(p.team) === id);
 /**
  * Every project of the workspace: the person's, and the team's own projects, which are there without being made. A team project
  * the person has put things in is one row, named as the team names it. One the team removed stays as the person's own, so
@@ -335,10 +361,10 @@ export const BRIEF_ITEMS = 60;
  * A project in words, for the Agent when the person asks about it: its name, what it is for, and what is in it by name, a page with
  * its address. Never what a thing says inside: that is read by asking for it, each under its own app's permissions.
  */
-export function briefOf(p: Pick<Project, "name" | "about" | "items">, appName: (id: string) => string): string {
+export function briefOf(p: Pick<Project, "name" | "about" | "items" | "env">, appName: (id: string) => string): string {
   const what = (i: ProjectItem) => `- ${NOUN[i.kind]?.[0].replace(/^./, (c) => c.toUpperCase()) ?? appName(i.appId)}: ${i.title}${i.url ? ` (${i.url})` : ""}`;
   const more = p.items.length - BRIEF_ITEMS;
-  return [`Project: ${p.name}`, ...(p.about ? [`What it is for: ${p.about}`] : []),
+  return [`Project: ${p.name}`, ...(p.about ? [`What it is for: ${p.about}`] : []), ...(p.env ? envWords(p.env) : []),
     ...(p.items.length ? ["In it, by name only:", ...p.items.slice(0, BRIEF_ITEMS).map(what)] : ["Nothing is in it yet."]), ...(more > 0 ? [`and ${more} more`] : [])].join("\n");
 }
 /** What a thing is called while its name may not be shown. */
@@ -358,7 +384,7 @@ function parseItem(v: unknown): ProjectItem | null {
   if (!appId || !id || !KINDS.includes(o.kind as string)) return null;
   const url = pageUrl(typeof o.url === "string" ? o.url : undefined);
   if (o.kind === "tab" && !url) return null;
-  return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt) };
+  return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt), ...(str(o.shareId, 100) ? { shareId: o.shareId as string } : {}) };
 }
 function parseProject(v: unknown): Project | null {
   if (!v || typeof v !== "object") return null;
@@ -369,10 +395,10 @@ function parseProject(v: unknown): Project | null {
   const items = (Array.isArray(o.items) ? o.items : []).flatMap((x) => { const i = parseItem(x); if (!i || seen.has(itemKey(i))) return []; seen.add(itemKey(i)); return [i]; }).slice(0, MAX_ITEMS);
   const apps = [...new Set((Array.isArray(o.apps) ? o.apps : []).filter((a): a is string => !!str(a, 200)))].slice(0, MAX_APPS);
   const about = typeof o.about === "string" ? o.about.trim().slice(0, MAX_ABOUT) : "";
-  const team = str(o.team, 200);
+  const team = str(o.team, 200), env = readEnv(o.env);
   return {
     id, name, color: (PROJECT_COLORS as readonly unknown[]).includes(o.color) ? (o.color as string) : PROJECT_COLORS[0], ...(about ? { about } : {}), apps, items,
-    ...(team ? { team } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
+    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
   };
 }
 

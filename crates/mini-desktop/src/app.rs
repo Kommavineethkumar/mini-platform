@@ -1304,9 +1304,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::MenubarClose => native.put_back_menubar(),
                         ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(target),
                         ShellIpc::MenubarKeep if win == MENUBAR_WINDOW => native.keep_menubar(),
+                        ShellIpc::MenubarHold { on } if win == MENUBAR_WINDOW => native.hold_menubar(on),
                         ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
                         ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
-                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
                         ShellIpc::MenubarToggle => {
                             if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
                                 bgrt.icon_opened();

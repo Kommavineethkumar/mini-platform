@@ -40,7 +40,7 @@ it("keeps the bar calm at rest, with More as the last control", () => {
 it("shows the daily rows first and folds the rest behind More…", async () => {
   await openMore();
   const daily = names();
-  expect(daily.slice(0, 5)).toEqual(["New tab", "New private tab", "History", "Bookmarks", "Downloads"]);
+  expect(daily.slice(0, 6)).toEqual(["New tab", "New private tab", "History", "Bookmarks", "Read later", "Downloads"]);
   expect(daily).toContain("Find in page");
   expect(daily).toContain("More…");
   for (const folded of ["Close tab", "Reopen closed tab", "Reader mode", "Profile…", "Share page…", "Send a pack of pages…", "Open in system browser"]) {

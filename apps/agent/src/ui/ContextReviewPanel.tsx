@@ -82,7 +82,8 @@ function useCapturePreviews(review: UiState["contextReview"]) {
       const revision = await attachmentRevision(a);
       if (revision !== revisions.get(id)) return undefined;
       const excerpt = redactSecrets(a.excerpt ?? "").text;
-      const source = a.url ? captureSource(a.url) : "";
+      const address = a.url ?? (a.from?.kind === "page" ? a.from.url : undefined);
+      const source = address ? captureSource(address) : "";
       return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
     });
     void Promise.allSettled(captures).then(rows => {

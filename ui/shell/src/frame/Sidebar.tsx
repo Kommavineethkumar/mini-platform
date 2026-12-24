@@ -87,6 +87,7 @@ import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, s
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
 import { CueSheetChip } from "./CueSheet";
+import { LooseHead, LooseList, looseShown } from "./sidebar/ProjectsLoose";
 import { currentProject } from "../state/projectsStore";
 import { tideRoom } from "../state/tideRoom";
 
@@ -323,7 +324,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const appId = view?.appId;
   // The project this window is in (labs.projects) takes the list's place, whatever the layout.
   const project = rail || locked || strip || detached ? null : currentProject.value;
-  const canFocusTabs = !project && !rail && !locked && !strip && lay === "thread" && appId && (sheet || !horizontalTabApps.value.has(appId)) && lensIsAuto(appId)
+  const loose = !(rail || locked || strip || detached) && looseShown();
+  const placed = !!project || loose;
+  const canFocusTabs = !placed && !rail && !locked && !strip && lay === "thread" && appId && (sheet || !horizontalTabApps.value.has(appId)) && lensIsAuto(appId)
     && lensFor(appId) === "tabs" && (entries.value.some((e) => e.appId === appId && e.kind === "tab" && e.order !== undefined)
       || toolbarStates.value[view.id]?.items.some((item) => item.id === "menu:newTab"));
   const [workspaceApp, setWorkspaceApp] = useState<string>();
@@ -503,16 +506,16 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")} data-rest-scope>
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd" data-rest="hover">{formatShortcut("Mod+K")}</span>
           </button>
-          {!project && lay === "day" && <DayHeader />}
-          {!project && lay === "thread" && <ThreadHeader />}
+          {!placed && lay === "day" && <DayHeader />}
+          {!placed && lay === "thread" && <ThreadHeader />}
           {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
-          {!project && (lay === "day" || lay === "stacks") && pins.length > 0 && (
+          {!placed && (lay === "day" || lay === "stacks") && pins.length > 0 && (
             <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
               {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
             </RovingStrip>
           )}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
-          {!project && (lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
+          {!placed && (lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
             <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {(tab) => <>
                 {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} onMenu={onMenu} />)}
@@ -525,16 +528,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
 
-      {project && <ProjectHead key={project.id} p={project} />}
-      {!project && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
-      {!project && !rail && !tabScope && <PinnedLayouts />}
+      {project && <ProjectHead key={project.team ?? project.id} p={project} />}
+      {loose && <LooseHead />}
+      {!placed && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
+      {!placed && !rail && !tabScope && <PinnedLayouts />}
       {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
-      {!project && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
+      {!placed && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={project || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={project || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
-          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
       </div>
@@ -565,7 +569,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           {(tab) => <>
             {row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
             {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} tab={tab(row.shown.length + i)} />)}
-            <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher} tab={tab(row.shown.length + pending.length)}>{allBtn(row.hidden.length)}</AllAppsButton>
+            <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher} tab={tab(row.shown.length + pending.length)}><Icon name="grid" size={15} /></AllAppsButton>
           </>}
         </RovingStrip>
       )}

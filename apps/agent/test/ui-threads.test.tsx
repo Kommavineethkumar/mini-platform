@@ -310,6 +310,16 @@ it("keeps an explicit discard target and compares immutable or legacy bases", as
   expect(calls.filter(([op]) => op === "discard").at(-1)?.[1].repo).toBe("/checkout-a");
 });
 
+it("a chat's row gives its time short, with the whole of it for a screen reader and on hover", async () => {
+  const { c } = await setup();
+  const s = { ...c.state, convs: [{ id: "a", title: "A long title that needs the room", updatedAt: Date.now() - 5 * 60_000 }] };
+  await act(() => render(<ConvList c={c} s={s} />, root));
+  const time = root.querySelector(".conv-open .status > span");
+  expect(time?.firstChild?.textContent).toBe("5 min");
+  expect(time?.textContent).toBe("5 min ago");
+  expect(time?.getAttribute("title")).toBe("5 min ago");
+});
+
 it("groups equal project names by workspace identity and keeps pinned first", async () => {
   const { c } = await setup();
   const s = { ...c.state, convs: [
@@ -502,14 +512,14 @@ it("marks refreshed comments stale and sends one context block to their chat wit
   mini.git.diff = async (args) => ({...await original(args), patchHash: "hash2"});
   await click(byLabel("Refresh changes")); await settle();
   expect(root.textContent).toContain("1 stale");
-  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Send 1 comments to agent")); await settle();
+  await click([...root.querySelectorAll("button")].find((e) => e.textContent === "Send 1 comment to agent")); await settle();
   expect(c.state.conv?.id).toBe(chat);
   expect(c.state.conv?.pinnedContext).toHaveLength(1);
   expect(c.state.conv?.pinnedContext?.[0]?.content).toContain('"stale": true');
   expect(c.state.session.running).toBe(false);
-  expect(root.textContent).not.toContain("1 pending comments");
+  expect(root.textContent).not.toContain("1 pending comment");
   // The note stays, marked as given to the agent, with nothing left to send.
-  const sendAll = () => [...root.querySelectorAll("button")].find((e) => /^Send \d+ comments to agent$/.test(e.textContent ?? ""));
+  const sendAll = () => [...root.querySelectorAll("button")].find((e) => /^Send \d+ comments? to agent$/.test(e.textContent ?? ""));
   const notes = () => root.querySelector('[aria-label="Review notes"]');
   expect(notes()?.textContent).toContain("1 sent");
   expect(notes()?.textContent).toContain("Check this");
@@ -518,7 +528,7 @@ it("marks refreshed comments stale and sends one context block to their chat wit
   await click(byLabel("Edit comment on src/a.ts line 2"));
   await act(() => { const t = byLabel("Edit comment") as HTMLTextAreaElement; t.value = "Check this again"; t.dispatchEvent(new Event("input", {bubbles: true})); });
   await click([...(notes()?.querySelectorAll("button") ?? [])].find((e) => e.textContent === "Save"));
-  expect(notes()?.textContent).toContain("1 pending comments");
+  expect(notes()?.textContent).toContain("1 pending comment");
   expect(notes()?.textContent).not.toContain("Sent");
   await click(sendAll()); await settle();
   expect(c.state.conv?.id).toBe(chat);

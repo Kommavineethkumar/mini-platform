@@ -30,6 +30,7 @@ import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, dup
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
+import { saveTabForLater } from "./readLater";
 import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
 import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
 import { noteCardInSight } from "./cardInSight";
@@ -486,6 +487,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
+    case "readLater": await saveTabForLater(e.id); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;

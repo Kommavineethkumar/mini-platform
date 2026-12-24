@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, motionLevel, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { hopFrom } from "./hop";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
@@ -14,6 +14,7 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { TitleForm, type TitleDraft } from "./SessionTitle";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -85,6 +86,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
     </div>
   );
 }
+const RENAME_FAILED = "The title was not changed";
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
 /** A search that leaves at most this many rows shows them all, whatever the cap. */
@@ -171,22 +173,74 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, gone, onOpen, onForget, onRename }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
+  /** A card this person was writing in the session is not finished: new words, or an edit. */
+  unfinished: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
+  /** Gives the session a new title, against the one the edit started from. Settles false when it was not changed (Home says why). */
+  onRename: (row: Listed, title: string, base: string) => Promise<boolean>;
 }) {
   const el = useRef<HTMLLIElement>(null);
   const session = row.session;
   useLayoutEffect(() => () => { if (gone.current.has(session)) fadeOutRow(el.current); }, [session, gone]);
+  // Renaming happens in the row itself. The keyboard goes into the field, and back to the row once it closes.
+  const [draft, setDraft] = useState<TitleDraft | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const renaming = draft !== null && !readOnly;
+  const moves = useRef(false);
+  useLayoutEffect(() => {
+    if (!moves.current) return;
+    moves.current = false;
+    if (renaming) { field.current?.focus(); if (draft?.text === draft?.base) field.current?.select(); }
+    else el.current?.querySelector<HTMLElement>(".session-open")?.focus();
+  }, [renaming]);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const begin = () => { if (readOnly) return; moves.current = true; setDraft({ base: row.title, text: row.title }); };
+  const close = () => { moves.current = true; setDraft(null); };
+  const save = () => {
+    if (!draft || draft.base !== row.title) return;
+    const text = draft.text.trim(), base = draft.base;
+    close();
+    if (text === "" || text === base) return;
+    // Not changed: the words come back in the field, unless another rename has begun.
+    void onRename(row, text, base).then((ok) => {
+      if (ok || !alive.current) return;
+      const opener = el.current?.querySelector(".session-open");
+      moves.current = !!opener && document.activeElement === opener;
+      setDraft((d) => d ?? { base, text });
+    });
+  };
   const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session]);
+  const mark = marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />;
+  const meta = (
+    <span class="session-meta">
+      {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
+      {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
+      <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+      {on && row.ends !== undefined && timeLeft(row.ends, now)
+        ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
+        : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
+      {unfinished && <span class="unfinished" title="What you were writing here is kept on this device"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
+    </span>
+  );
   return (
     <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}`}>
-      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => { hopFrom(el.current); onOpen(row); }}>
-        {marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />}
+      {draft && renaming ? (
+        <div class="session-editing">
+          {mark}
+          <TitleForm draft={draft} title={row.title} input={field} onInput={(text) => setDraft({ ...draft, text })} onSave={save} onCancel={close} />
+          {meta}
+        </div>
+      ) : <>
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} aria-keyshortcuts={readOnly ? undefined : "F2"} onClick={() => { hopFrom(el.current); onOpen(row); }}
+        onKeyDown={(e) => { if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); } }}>
+        {mark}
         <span class="session-title">
           <span class="t">{row.title}</span>
           {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
@@ -194,16 +248,13 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, gone, onOpen,
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
-        <span class="session-meta">
-          {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
-          {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
-          <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
-          {on && row.ends !== undefined && timeLeft(row.ends, now)
-            ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
-            : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
-        </span>
+        {meta}
       </button>
-      {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
+      {!readOnly && <span class="row-tools">
+        <IconButton icon="edit" label={`Rename ${row.title}`} onClick={begin} />
+        <IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} />
+      </span>}
+      </>}
     </li>
   );
 }
@@ -230,9 +281,11 @@ export interface HomeProps {
   ahead?: ComponentChildren;
   /** Sessions a ticket already shows, left out of "Coming up" so one session is not shown twice. */
   aheadSessions?: ReadonlySet<string>;
+  /** The sessions where this person left a card unfinished. */
+  unfinished?: ReadonlySet<string>;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const [kind, setKind] = useState<Kind>(rememberedKind);
@@ -452,6 +505,13 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       setNotice(`The session could not be removed from the list: ${explain(e)}`);
     });
   };
+  const renameRow = async (row: Listed, title: string, base: string): Promise<boolean> => {
+    const have = room?.get(row.session)?.value;
+    if (!room || !have || rs.readOnly) return false;
+    // Against the title the edit started from: a rename someone else made meanwhile is not overwritten.
+    try { await room.patch(row.session, { title }, { ...have, title: base }); setNotice((n) => (n?.startsWith(RENAME_FAILED) ? null : n)); return true; }
+    catch (e) { setNotice(`${RENAME_FAILED}: ${explain(e)}`); return false; }
+  };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
   const undoFocus = useRef<UndoFocus>();
   useLayoutEffect(() => () => undoFocus.current?.release(), [room]);
@@ -529,17 +589,22 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     setOpened((prev) => new Set(prev).add(label));
   };
 
-  const section = (label: string, rows: Listed[], on = false) => {
+  // In a project (labs): its sessions come right after what is on now, and not again below. A search looks through all of them.
+  const project = useProjectHere();
+  const next = inProjectFirst(aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next, searching ? null : project, (r) => r.session);
+  const earlier = inProjectFirst(list.earlier, searching ? null : project, (r) => r.session);
+
+  const section = (label: string, rows: Listed[], on = false, color?: string) => {
     if (rows.length === 0) return null;
     const shown = opened.has(label) || (searching && found <= SEARCH_ALL) ? rows : rows.slice(0, ROW_CAP);
     const hidden = rows.length - shown.length;
     return (
       <section class="sessions" aria-label={label}>
-        <h2>{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
+        <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
@@ -619,8 +684,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       )}
       <div ref={lists} class="session-lists">
         {section("On now", list.now, true)}
-        {section("Coming up", aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next)}
-        {section("Earlier", list.earlier)}
+        {project && section(inProjectLabel(project), next.inside.concat(earlier.inside), false, project.color)}
+        {section("Coming up", next.rest)}
+        {section("Earlier", earlier.rest)}
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">

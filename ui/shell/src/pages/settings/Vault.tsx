@@ -3,15 +3,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
-import { useAction, useLoad, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
+import { useAction, useLoad, useNow, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { stepRows } from "../common/rowKeys";
 import "./settingsPages.css";
+import { makePassword } from "./passwordMaker";
 import { useSlashFind } from "./slashFind";
 import { copyFromVault } from "./vaultCopy";
-import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
+import { KINDS, SHOWN_MS, countedPlural, emptyItem, filterItems, foundLine, hidesIn, itemBody, kindOf, searchItems, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);
@@ -57,9 +58,17 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const findBox = useRef<HTMLDivElement>(null);
   useSlashFind(findBox, () => !!form || !!del);
   const all = items.data ?? [];
-  const shown = filterItems(all, kind, q);
-  const current = all.find((i) => i.id === sel) ?? shown[0];
-  const other = shown.length ? undefined : matchesElsewhere(all, kind, q)[0];
+  const searching = q.trim() !== "";
+  // A search looks through every kind, so the switch gives its place to what was found until the search is cleared.
+  const shown = searching ? searchItems(all, q) : filterItems(all, kind, "");
+  const current = (searching ? shown : all).find((i) => i.id === sel) ?? shown[0];
+  const search = (v: string) => {
+    setQ(v);
+    // Cleared with an item picked: its own kind shows, so the item stays in the list it was picked from.
+    const picked = v.trim() ? undefined : kindOf(all.find((i) => i.id === sel)?.kind ?? "");
+    if (picked) setKind(picked.value);
+  };
+  const clear = () => { search(""); findBox.current?.querySelector("input")?.focus(); };
   // One Tab stop for the items, the one shown (else the first); a deleted item leaves the keyboard on the next one's row.
   const stopId = shown.some((i) => i.id === current?.id) ? current?.id : shown[0]?.id;
   const list = useRef<HTMLDivElement>(null);
@@ -80,18 +89,24 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0 var(--sp-35)" }}>
       <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-          <div ref={findBox} style={{ flex: 1, minWidth: 0 }}>
-            <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%"
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
+          <div ref={findBox} style={{ flex: 1, minWidth: 0 }}
+            onKeyDown={(e) => { if (e.key === "Escape" && q && !e.isComposing && e.target instanceof HTMLInputElement) { e.preventDefault(); e.stopPropagation(); search(""); } }}>
+            <Field value={q} onInput={search} icon="search" placeholder="Search vault" width="100%"
               trailing={q ? undefined : <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span>} />
           </div>
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })}>New</Button>
         </div>
-        <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
+        <div class="vault-switch">
+          {!searching && <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }}
+            items={KINDS.map((k) => ({ value: k.value, label: <VaultTab name={k.plural} count={filterItems(all, k.value, "").length} /> }))} />}
+          <div class="muted vault-found" role="status">{searching ? foundLine(shown) || <span class="sr-only">Nothing found.</span> : ""}</div>
+        </div>
         {items.error && !items.data ? <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
           : items.loading && !items.data ? <Loading rows={3} />
-          : shown.length === 0 ? <Empty icon="key" title={q ? `No match in ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()}` : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`}
-            sub={!q ? "Add one and Mini keeps it encrypted on this computer." : other ? `${other.count} ${other.count === 1 ? "match" : "matches"} in ${other.plural.toLowerCase()}.` : "Try another search."}
-            action={!q ? <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button> : other ? <Button onClick={() => { setKind(other.kind); setSel(undefined); }}>Show {other.plural.toLowerCase()}</Button> : <Button kind="ghost" onClick={() => setQ("")}>Clear search</Button>} />
+          : shown.length === 0 ? (searching
+            ? <Empty icon="search" title={`Nothing in the vault matches “${q.trim()}”`} sub="Try a shorter word. Search looks at names, sites and user names." action={<Button kind="ghost" onClick={clear}>Clear search</Button>} />
+            : <Empty icon="key" title={`No ${countedPlural(kind)} yet`} sub="Add one and Mini keeps it encrypted on this computer." action={<Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />)
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the items' own buttons
           : <div ref={list} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }} onKeyDown={(e) => stepRows(e)}>{shown.map((i) => (
             <button type="button" class="row" key={i.id} data-flip-key={i.id} tabIndex={i.id === stopId ? 0 : -1} onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
@@ -99,7 +114,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
               <Avatar name={i.title} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
-                <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
+                <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[searching ? kindOf(i.kind)?.label : undefined, i.username ?? i.site ?? i.provider].filter(Boolean).join(" · ")}</span>
               </span>
             </button>
           ))}</div>}
@@ -108,7 +123,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
         {current ? <Detail key={current.id} item={current} toast={props.toast} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
-      {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
+      {form && <ItemDialog id={form.id} init={form.init} toast={props.toast} onClose={() => setForm(undefined)} onSaved={(m) => { const made = kindOf(m?.kind ?? ""); setForm(undefined); setSel(m?.id); if (made) setKind(made.value); if (!form.id) setQ(""); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
       {del && (
         <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
           onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
@@ -120,9 +135,32 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   );
 }
 
+/** One kind on the switch, with how many there are of it. None says nothing: the empty list under it does. */
+function VaultTab({ name, count }: { name: string; count: number }) {
+  return <>{name}{count > 0 && <>{" "}<span class="num vault-n">{count}</span></>}</>;
+}
+
+async function copyAndSay(toast: PageProps["toast"], what: string, v: string): Promise<void> {
+  if (await copyFromVault(v)) toast(`${what} copied. The clipboard is cleared after 60 seconds.`);
+  else toast("Mini could not copy it. Your system did not allow it.", undefined, "error");
+}
+
+/** When the values on screen hide themselves: in general first, then counted down over the last seconds, and said aloud once. */
+function HidesLine({ at }: { at: number }) {
+  const left = hidesIn(at, useNow(1000));
+  return (
+    <span class="muted vault-hides">
+      {left === undefined ? "Hides itself after 30 seconds." : <span class="num vault-hides-soon" aria-hidden="true">{`Hides itself in ${left} ${left === 1 ? "second" : "seconds"}.`}</span>}
+      <span class="sr-only" role="status">{left === undefined ? "" : "The value hides itself in a few seconds."}</span>
+      {" "}Copied values are cleared from the clipboard after 60 seconds.
+    </span>
+  );
+}
+
 function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit: () => void; onDelete: () => void; toast: PageProps["toast"] }) {
   const [secrets, setSecrets] = useState<[string, string][] | undefined>();
   const act = useAction();
+  const [hidesAt, setHidesAt] = useState(0);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(hideTimer.current), []);
   const reveal = async () => {
@@ -130,12 +168,10 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
     if (!r) return;
     setSecrets(revealedFields(r));
     clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setSecrets(undefined), 30_000); // hide again after 30 s
+    hideTimer.current = setTimeout(() => setSecrets(undefined), SHOWN_MS);
+    setHidesAt(Date.now() + SHOWN_MS);
   };
-  const copy = async (what: string, v: string) => {
-    if (await copyFromVault(v)) toast(`${what} copied. The clipboard is cleared after 60 seconds.`);
-    else toast("Mini could not copy it. Your system did not allow it.", undefined, "error");
-  };
+  const copy = (what: string, v: string) => copyAndSay(toast, what, v);
   // One button in one of two places: beside the dots it uncovers, then under the values once they are shown.
   const showHide = secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking…" : "Show"}</Button>;
   const kind = KINDS.find((k) => k.value === (item.kind === "portal_token" ? "api_key" : item.kind));
@@ -144,7 +180,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <Avatar name={item.title} size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: textPx(17), fontWeight: 650 }}>{item.title}</div>
+          <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{item.title}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt)}</div>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
@@ -163,7 +199,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
         ]} />
         {secrets && <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           {showHide}
-          <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds.</span>
+          <HidesLine at={hidesAt} />
         </div>}
         <ErrorNote error={act.error} />
       </div>
@@ -172,7 +208,37 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
   );
 }
 
-function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemForm; onClose: () => void; onSaved: (m?: VaultItemMeta) => void }) {
+/**
+ * The password or key of an item being written: hidden as it is typed, with an eye to look at it. A login also offers to make a
+ * strong password, which is shown at once and can be copied, since the site it is for needs it too. Nothing is saved until Save.
+ */
+function SecretField({ kind, value, onInput, error, editing, toast }: { kind: "login" | "api_key"; value: string; onInput: (v: string) => void; error?: string; editing: boolean; toast: PageProps["toast"] }) {
+  const what = kind === "login" ? "Password" : "Key";
+  const [shown, setShown] = useState(false);
+  const [made, setMade] = useState<string | undefined>();
+  const [failed, setFailed] = useState(false);
+  const isMade = made !== undefined && value === made;
+  const make = () => {
+    try { const p = makePassword(); setMade(p); setShown(true); setFailed(false); onInput(p); }
+    catch { setFailed(true); }
+  };
+  return (
+    <div class="vault-new-secret">
+      <Field label={what} type={shown ? "text" : "password"} value={value} onInput={onInput} mono error={error}
+        hint={editing ? value ? `Save puts this in place of the current ${what.toLowerCase()}.` : "Leave empty to keep the current value." : undefined}
+        trailing={value ? <IconButton icon={shown ? "eyeoff" : "eye"} label={`${shown ? "Hide" : "Show"} ${what.toLowerCase()}`} onClick={() => setShown(!shown)} /> : undefined} />
+      {kind === "login" && (
+        <div class="vault-make">
+          <Button size="sm" icon={isMade ? "refresh" : "wand"} onClick={make}>{isMade ? "Make another" : "Make a strong password"}</Button>
+          {isMade && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyAndSay(toast, "Password", value)}>Copy</Button>}
+          <span class="muted vault-make-said" role="status">{failed ? "Mini could not make one on this computer. Type your own." : isMade ? `${value.length} characters. Use it on the site too.` : ""}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemDialog({ id, init, onClose, onSaved, toast }: { id?: string; init: ItemForm; onClose: () => void; onSaved: (m?: VaultItemMeta) => void; toast: PageProps["toast"] }) {
   const [f, setF] = useState<ItemForm>(init);
   const [errs, setErrs] = useState<ReturnType<typeof validateItem>>({});
   const act = useAction();
@@ -183,8 +249,10 @@ function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemFor
     if (Object.keys(e).length) return;
     const body = itemBody(f, editing);
     const r = await act.run(() => (id ? api.vaultUpdate(id, body) : api.vaultCreate(body)));
+    // A save that failed keeps what was typed: emptied, the next Save of an edited item would quietly keep the old password.
+    if (!r) return;
     setF((x) => ({ ...x, secret: "" }));
-    if (r) onSaved(r);
+    onSaved(r);
   };
   return (
     <Dialog title={editing ? "Edit item" : "New item"} width={500} onClose={onClose}
@@ -198,8 +266,7 @@ function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemFor
       {f.kind === "api_key" && <Field label="Provider" value={f.provider} onInput={(v) => setF({ ...f, provider: v })} placeholder="anthropic" />}
       {f.kind === "note"
         ? <TextArea label="Note" value={f.secret} onInput={(v) => setF({ ...f, secret: v })} rows={5} />
-        : <Field label={f.kind === "login" ? "Password" : "Key"} type="password" value={f.secret} onInput={(v) => setF({ ...f, secret: v })} mono error={errs.secret}
-            hint={editing ? "Leave empty to keep the current value." : undefined} />}
+        : <SecretField key={f.kind} kind={f.kind} value={f.secret} onInput={(v) => setF((x) => ({ ...x, secret: v }))} error={errs.secret} editing={editing} toast={toast} />}
       <ErrorNote error={act.error} />
     </Dialog>
   );

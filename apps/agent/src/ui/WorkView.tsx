@@ -450,8 +450,10 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
+            <span class="ag-mail-acts">
+              <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
+              <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
+            </span>
           </li>
         ))}
       </ul>}

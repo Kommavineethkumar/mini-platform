@@ -37,6 +37,7 @@ import {
   dedupeKey,
   describeBotResult,
   hostSchedule,
+  keepRuns,
   isZoned,
   nextRuns,
   offsetFor,
@@ -58,6 +59,7 @@ import {
   composePrompt,
   dateVars,
   dayRange,
+  SKIPPED_NOTE,
   digestActivity,
   ASK_SKIPPED,
   gateReason,
@@ -72,6 +74,7 @@ import {
   renderDeep,
   resolveInputs,
   runFailed,
+  runsFrom,
   defaultCatchUp,
   eventContextBlock,
   lessTrusted,
@@ -83,10 +86,14 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
+import { inputsShape, type LastAnswers } from "./lastAnswers";
 import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import { type ListedAction, renderInput } from "./practice";
 import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
+import { nextRunOf } from "./skip";
+import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
+import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -376,7 +383,8 @@ async function noteSchedule(ctx: WorkerCtx, noteId: string) {
   const routine = noteRoutineOf(await listRoutinesOnly(ctx), noteId);
   if (!routine) return null;
   const host = routine.enabled ? (await hostEntries(ctx)).get(routine.id) : undefined;
-  const next = host?.nextAt ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, Date.now(), 1)[0];
+  const now = Date.now();
+  const next = nextRunOf({ ...routine, host }, now) ?? nextRuns(routine.schedule, routine.tzOffsetMinutes, runsFrom(routine, now), 1)[0];
   return noteScheduleView(routine, next);
 }
 
@@ -486,6 +494,16 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
       if (pending) await clearDeferral(ctx, id); // the next regular slot is here: it replaces the deferral
       slot = window ?? slotFor(routine, started);
     }
+    if (routine.skipUntil !== undefined && slot < routine.skipUntil) {
+      // The person asked for this one to be skipped (skip.ts): nothing runs and nothing is said. A routine that repeats every
+      // few minutes would fill its history with these, so skips in a row keep one line there, the latest.
+      if (deferredRetry) await clearDeferral(ctx, id);
+      rec = { ...skip(SKIPPED_NOTE), note: SKIPPED_NOTE };
+      const past = (await kv.get<RunRecord[]>(ctx, KEY.history + id)) ?? [];
+      await kv.set(ctx, KEY.history + id, [rec, ...(past[0]?.note === SKIPPED_NOTE ? past.slice(1) : past)].slice(0, MAX_HISTORY));
+      await afterScheduledFire(ctx, id, rec, { reregister: !deferredRetry, held: true, slot });
+      return rec;
+    }
     if (routine.respectFocus) {
       const focus = await focusState(ctx, started);
       if (focus?.active) {
@@ -557,9 +575,13 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
     if (!cur) return false;
     const zoned = isZoned(cur.schedule);
     let next: Routine = cur;
+    if (cur.skipUntil !== undefined && cur.skipUntil <= Date.now()) {
+      const { skipUntil: _over, ...rest } = cur;
+      next = rest;
+    }
     if (zoned && !o.held && rec.status !== "skipped") {
       const failures = runFailed(rec) ? (cur.failures ?? 0) + 1 : 0;
-      next = { ...cur, failures };
+      next = { ...next, failures };
       if (failures >= PAUSE_AFTER_FAILURES && cur.enabled) {
         await pauseWithReason(ctx, next, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
         return true;
@@ -770,6 +792,14 @@ async function tryStep(call: () => Promise<unknown>, again: boolean, deadline: n
   }
 }
 
+/** Forget what the person last answered (lastAnswers.ts): the recipe is gone, or `now` asks something else. Never fails the change itself. */
+async function dropAnswers(ctx: WorkerCtx, id: string, now?: Recipe) {
+  try {
+    const kept = await kv.get<LastAnswers>(ctx, KEY.last + id);
+    if (kept !== null && (!now || kept?.shape !== inputsShape(now))) await kv.del(ctx, KEY.last + id);
+  } catch (e) { ctx.log("last answers not dropped", errText(e)); }
+}
+
 /** Why a step did not run after the person pressed Stop. */
 const STOPPED = "you stopped the run";
 
@@ -784,7 +814,7 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await publishSidebar(ctx);
   try {
-    return await runSteps(ctx, recipe, values, o);
+    return await withHints(await runSteps(ctx, recipe, values, o), () => hostActions(ctx));
   } finally {
     if (marked) await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
   }
@@ -844,6 +874,11 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
     if (!allowed(recipe.actions, step.action) || (o.allow.length && !allowed(o.allow, step.action))) {
       steps.push({ ...base, status: "skipped", error: "it is not on this routine's list of allowed actions", ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.action === RUN_UNDO) {
+      steps.push({ ...base, status: "skipped", error: ONLY_YOU, ms: 0 }); // the person's own press, never a step (runUndo.ts)
       done.push({ error: "skipped" });
       continue;
     }
@@ -946,9 +981,10 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
-  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(s.output) })) };
+  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
   const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
-  await kv.set(ctx, key, [slim, ...list].slice(0, MAX_HISTORY));
+  const runs = [slim, ...list];
+  await kv.set(ctx, key, lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now()));
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string) {
@@ -958,7 +994,9 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver));
   const text = finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary}`;
   try {
-    await ctx.cap("notify", "toast", { text: text.slice(0, 300) });
+    // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
+    const see = rec.routineId && rec.status !== "skipped" ? { action: "See the run", view: { viewId: "main", params: { tab: "routines", routineId: rec.routineId, runId: rec.id } } } : {};
+    await ctx.cap("notify", "toast", { text: text.slice(0, 300), ...see });
     if (how === "island") await ctx.cap("notify", "island", { state: ok ? "done" : "needs", text: label.slice(0, 80) });
   } catch {
     // a missing notify grant must not fail the run
@@ -989,6 +1027,7 @@ export default defineWorker<RecipesActions>({
     // Saving over one's own recipe keeps the version it replaces first, for its way back (undo.ts).
     const keptAt = prev && !isBuiltin ? await keepRecipe(ctx, { id: r.id, recipe: prev, kind: "replaced", by: callerOf(ctx) }) : undefined;
     await kv.set(ctx, KEY.recipe + r.id, r);
+    await dropAnswers(ctx, r.id, r);
     if (isBuiltin) {
       const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
       if (hidden.includes(r.id)) await kv.set(ctx, KEY.hidden, hidden.filter((h) => h !== r.id));
@@ -1017,6 +1056,7 @@ export default defineWorker<RecipesActions>({
     const keptAt = changes ? await keepRecipe(ctx, { id, recipe: stored, kind: "deleted", by: callerOf(ctx), ...(builtin ? { builtin: true } : {}) }) : undefined;
     const undo = keptAt !== undefined ? undoRecipeDeleted({ id, title: stored?.title ?? builtin?.title }, keptAt) : undefined;
     if (existed) await kv.del(ctx, KEY.recipe + id);
+    await dropAnswers(ctx, id);
     if (builtin) {
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
@@ -1057,6 +1097,7 @@ export default defineWorker<RecipesActions>({
     if (!kept.recipe || !stored) throw refuse({ code: "conflict", message: "That recipe changed since, so it was left as it is." });
     const again = await keepRecipe(ctx, { id, recipe: stored, kind: "replaced", by: callerOf(ctx) });
     await kv.set(ctx, `${KEY.recipe}${id}`, kept.recipe);
+    await dropAnswers(ctx, id, kept.recipe);
     await kv.del(ctx, keptRecipeKey(id, keptAt));
     await publishSidebar(ctx); // the title on its row may change
     return { recipe: kept.recipe, ...(again !== undefined ? { undo: undoRecipeReplaced(stored, kept.recipe, again) } : {}) };
@@ -1081,6 +1122,19 @@ export default defineWorker<RecipesActions>({
     }
   },
 
+  /** Take back what a run changed, step by step, newest first (runUndo.ts): only for the person, only what the run's own steps said how to undo. */
+  async "recipes.run.undo.v1"(input, ctx) {
+    checkUndoCaller(ctx.actor, ctx.task);
+    const { routineId } = undoTarget(input);
+    // A note routine's run is kept under its note too, so it is marked in both places.
+    const note = routineId ? (await kv.get<Routine>(ctx, KEY.routine + routineId))?.note : undefined;
+    return undoRun(input, ctx, {
+      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : [])],
+      get: (key) => kv.get(ctx, key), set: (key, value) => kv.set(ctx, key, value), del: (key) => kv.del(ctx, key),
+      actions: () => hostActions(ctx),
+    });
+  },
+
   /**
    * A recipe note's text, run as the recipe it defines (noteRuns.ts): the same steps, mode, asks-first steps and agent
    * part as a recipe kept here, and only for the person (from Notes' view or this app's own), never for an agent run. Its
@@ -1095,7 +1149,7 @@ export default defineWorker<RecipesActions>({
     const confirmed = Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
     if (runKey) await kv.set(ctx, KEY.noteRunning + runKey, Date.now()).catch(() => undefined);
     try {
-      const out = await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) });
+      const out = await withHints(await runSteps(ctx, recipe, values, { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) }), () => hostActions(ctx));
       await remember(ctx, KEY.noteRuns + noteId, out);
       return out;
     } finally {
@@ -1161,6 +1215,7 @@ export default defineWorker<RecipesActions>({
     delete routine.pausedReason;
     delete routine.failures;
     delete routine.nextSlot;
+    delete routine.skipUntil;
     const before = existing ? await kv.get<string>(ctx, KEY.noteDef + routine.id) : null;
     await kv.set(ctx, KEY.noteDef + routine.id, text);
     await saveRoutine(ctx, routine);
@@ -1341,6 +1396,7 @@ export default defineWorker<RecipesActions>({
     unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
+    if (!r.enabled) delete next.skipUntil; // turned on again: it runs from now
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
     const undo = undoResume(next, !r.enabled);

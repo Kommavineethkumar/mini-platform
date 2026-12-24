@@ -8,7 +8,7 @@ import { toPortalError } from "../host";
 import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import {
-  HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText,
+  HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { fmtDate, fmtTime, plural } from "../util";
@@ -62,7 +62,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        {(tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
+        {!isClosed(row) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
         </>}
@@ -95,7 +95,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       <KV keyWidth={130} rows={[
         ...(countsKnown ? [
           ["Open", <span class="num">{row.open}</span>],
-          ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
+          ["Overdue", <span class="num" style={{ color: row.overdue && !isClosed(row) ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
         ] as [string, ComponentChildren][] : []),
         ...(tasks !== undefined ? [
           ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, ComponentChildren]] : []),

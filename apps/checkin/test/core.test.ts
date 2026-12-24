@@ -30,7 +30,8 @@ describe("check-in and release calculations", () => {
   });
 });
 
-import { composeDraft, focusCandidates, noteCandidates, runCandidates } from "../src/core";
+import { composeDraft, noteCandidates, runCandidates } from "../src/core";
+import { focusCandidates } from "../src/yourDay";
 describe("smart draft", () => {
   it("parses defensively and composes buckets", () => {
     expect(runCandidates({ nope: 1 })).toBeNull();

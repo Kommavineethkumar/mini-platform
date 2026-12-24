@@ -3,7 +3,7 @@
 // run waits on the person the task is paused and a handoff card at the foot of the thread says so; a run that ended
 // with a request still open only points at it. An ended run leaves its outcome as compact cards (panel/Results.tsx);
 // one still writing shows the reply as it comes.
-import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
+import { Button, Icon, LinkButton, Pill, Spinner, ago } from "@mini/kit";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
@@ -23,6 +23,7 @@ import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
 import { SurfaceCard } from "../SurfaceCard";
+import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
 
 /** One exchange: what the person asked and the runs that answered it. */
@@ -376,35 +377,6 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
     </div>
     </>
   );
-}
-
-/** A missing record may only be temporarily unreadable; rereading it does not run the agent again. */
-function UnreadReply({ c, id }: { c: Controller; id: string }) {
-  const [unavailable, setUnavailable] = useState(false);
-  const retry = useRef<() => void>();
-  useEffect(() => {
-    let here = true, pending = false;
-    const finish = (found: boolean) => {
-      pending = false;
-      if (here && !found) setUnavailable(true);
-    };
-    const read = () => {
-      if (!here || pending) return;
-      pending = true;
-      setUnavailable(false);
-      void Promise.resolve().then(() => here ? c.loadRun(id) : undefined)
-        .then(run => finish(!!run), () => finish(false));
-    };
-    retry.current = read;
-    read();
-    return () => { here = false; retry.current = undefined; };
-  }, [c, id]);
-  return unavailable
-    ? <div class="pn-quiet">
-      <p role="status">This saved reply could not be read.</p>
-      <Button size="sm" kind="ghost" onClick={() => retry.current?.()}>Retry reading reply</Button>
-    </div>
-    : <Skeleton width="50%" />;
 }
 
 function TurnRuns({ c, s, turn, conv, needs }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined; needs?: { runId: string; node: ComponentChildren } }) {

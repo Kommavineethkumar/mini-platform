@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
+import { SHORTCUTS } from "../src/ui/CommandPalette";
 import { FindInChat, findHits, findPlaceholder, hitLine, openFindInChat, typingIn } from "../src/ui/FindInChat";
 
 function thread() {
@@ -130,6 +131,37 @@ it("moves Find in Chat scope with arrow keys and keeps keyboard focus within the
     expect(document.activeElement).toBe(input);
     expect(state()).toEqual(["You"]);
     expect(input.value).toBe("deploy");
+  } finally {
+    await act(() => { render(null, root); }); root.remove(); box.remove();
+  }
+});
+
+it("steps through matches and closes with the keys the shortcuts sheet lists for it", async () => {
+  const box = thread(), root = document.body.appendChild(document.createElement("div"));
+  const listed = (group: string, label: string) => SHORTCUTS.find((x) => x.group === group && x.label === label)?.keys.split("+") ?? [];
+  const press = async (label: string) => {
+    const keys = listed("Find in this chat", label);
+    const key = keys.at(-1);
+    if (!key) throw new Error(`Not listed: ${label}`);
+    await act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: `${key[0]?.toUpperCase()}${key.slice(1)}`, shiftKey: keys.includes("shift"), bubbles: true, cancelable: true }));
+    });
+  };
+  const count = () => root.querySelector(".ag-find-count")?.textContent;
+  try {
+    await act(() => { render(<FindInChat target={() => box} chatId="listed-keys" />, root); });
+    await act(() => { openFindInChat(); });
+    const input = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("No find box");
+    input.focus();
+    await act(() => { input.value = "deploy"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(count()).toBe("1 of 2");
+    await press("Next match");
+    expect(count()).toBe("2 of 2");
+    await press("Previous match");
+    expect(count()).toBe("1 of 2");
+    await press("Close find");
+    expect(root.querySelector(".ag-find")).toBeNull();
   } finally {
     await act(() => { render(null, root); }); root.remove(); box.remove();
   }

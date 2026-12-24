@@ -140,6 +140,60 @@ it("lists the bar's folded tools in More, each one reaching its target", async (
   await vi.waitFor(() => expect(labels('[role="dialog"]').some(l => l.includes("Terminal profiles"))).toBe(true));
 });
 
+it("opens a split, and a new tab from the tab's menu, in the folder of the session beside it", async () => {
+  fixture.sessions.splice(0, fixture.sessions.length, { id: "one", customName: "First terminal", status: "running", cwd: "/work/site" } as never);
+  let n = 0;
+  fixture.spawn.mockImplementation(async () => { const id = `new${++n}`; fixture.sessions.push({ id, customName: id, status: "running", cwd: "/work/site" } as never); return { id }; });
+  await start();
+  await act(() => button("More").click());
+  await act(async () => { row("Split right").click(); });
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(1));
+  expect(fixture.spawn).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: "/work/site" }));
+  const tab = root.querySelector<HTMLElement>('[role="tab"]');
+  await act(() => { tab?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect((row("New tab in this folder") as HTMLButtonElement).disabled).toBe(false));
+  await act(async () => { row("New tab in this folder").click(); });
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(2));
+});
+
+it("fills the tab with the pane that has the keyboard, and shows every pane again", async () => {
+  fixture.sessions.splice(0, fixture.sessions.length, { id: "one", title: "one", status: "running" } as never);
+  fixture.spawn.mockImplementation(async () => { fixture.sessions.push({ id: "new", customName: "New", status: "running" }); return { id: "new" }; });
+  await start();
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  expect(rows().some((r) => r.startsWith("Fill the tab"))).toBe(false); // one pane fills it already
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await act(() => button("More").click());
+  await act(async () => { row("Split right").click(); });
+  await vi.waitFor(() => expect(root.querySelectorAll(".divider")).toHaveLength(1));
+  await act(() => fixture.panes.get("new")?.onContextMenu(10, 10));
+  await act(async () => { row("Fill the tab with this pane").click(); });
+  expect(root.querySelectorAll(".divider")).toHaveLength(0);
+  expect(root.querySelector(".tcount")?.textContent).toBe("1/2");
+  await act(() => fixture.panes.get("new")?.onContextMenu(10, 10));
+  await act(async () => { row("Show every pane").click(); });
+  expect(root.querySelectorAll(".divider")).toHaveLength(1);
+  expect(root.querySelector(".tcount")?.textContent).toBe("2");
+});
+
+it("names a tab after the folder its prompt is in, with the whole title in the tooltip", async () => {
+  fixture.sessions.splice(0, fixture.sessions.length, { id: "one", title: "ana@laptop: ~/work/site", status: "running", cwd: "/home/ana/work/site" } as never);
+  await start();
+  const tab = root.querySelector<HTMLElement>('[role="tab"]');
+  await vi.waitFor(() => expect(tab?.getAttribute("title")).toBe("ana@laptop: ~/work/site"));
+  expect(tab?.textContent).toBe("site");
+});
+
+it("opens a split in the default folder when the host refuses the one beside it", async () => {
+  fixture.sessions.splice(0, fixture.sessions.length, { id: "one", customName: "First terminal", status: "running", cwd: "/far/away" } as never);
+  fixture.spawn.mockRejectedValueOnce(new Error("no such folder")).mockImplementation(async () => { fixture.sessions.push({ id: "new", customName: "New", status: "running" }); return { id: "new" }; });
+  await start();
+  await act(() => button("More").click());
+  await act(async () => { row("Split right").click(); });
+  await vi.waitFor(() => expect(fixture.panes.has("new")).toBe(true));
+  expect(fixture.spawn.mock.calls.map((c) => (c as unknown as [{ cwd?: string }])[0].cwd)).toEqual(["/far/away", undefined]);
+});
+
 it("has no profile menu with just the default profile; More still reaches Terminal profiles…", async () => {
   await start();
   expect(root.querySelector('button[aria-label="New tab from a profile"]')).toBeNull();

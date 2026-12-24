@@ -3,12 +3,22 @@
 // it (crates/mini-host/src/proactive.rs); this page reads `GET /api/v1/proactive` and writes the core settings.
 import { useEffect } from "preact/hooks";
 import { Banner, Button, EmptyPanel, Locked, Select, Toggle, textPx } from "@mini/kit";
+import { LongList } from "./LongList";
+import type { ListFilter } from "./longListModel";
 import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
 import { dnd, dndEnds, dndNow, overview, refreshOverview, setAppAlerts, setDnd, setDndUntil, setTrigger, wireProactive } from "../../state/proactive";
 import { describeTrigger, dndChoices, dndEndText, droppedLine, type DndChoiceId } from "../../state/proactiveModel";
 import { AppIcon } from "../common/ui";
 import { apps } from "../../state/store";
 import { activityLabel, triggerLine } from "./topbarAlertsModel";
+
+type AlertApp = NonNullable<typeof overview.value>["apps"][number];
+/** Something about this app's alerts is not as it came, or Mini held some back: its row stays in sight. */
+const isChanged = (a: AlertApp): boolean => a.muted || (!a.urgent.builtIn && a.urgent.allowed) || !!droppedLine(a.dropped) || a.activities.some((x) => x.triggers.some((t) => t.off));
+const APP_FILTERS: readonly ListFilter<AlertApp>[] = [
+  { id: "allowed", label: "Allowed", keep: (a) => a.consent && !a.muted },
+  { id: "muted", label: "Muted", keep: (a) => a.muted },
+];
 
 type DndPick = DndChoiceId | "off" | "now";
 
@@ -51,7 +61,7 @@ export function TopbarAlerts() {
   const o = overview.value;
   // Simple first: the per-app switches wait under "More options", which opens by itself once one of them was changed (an app
   // muted, a single alert switched off, urgent alerts allowed) or Mini held alerts back.
-  const changed = !!o?.apps.some((a) => a.muted || (!a.urgent.builtIn && a.urgent.allowed) || !!droppedLine(a.dropped) || a.activities.some((x) => x.triggers.some((t) => t.off)));
+  const changed = !!o?.apps.some(isChanged);
   return (
     <SettingGroup id="topbar-alerts" data-testid="topbar-alerts" title="Alerts in the top bar" sub="Short alerts from apps that asked when you added them. Each goes away by itself.">
       <DndSetting />
@@ -59,11 +69,11 @@ export function TopbarAlerts() {
         <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organisation has turned alerts from apps off" /></div>
       )}
       {o && o.apps.length === 0 && <EmptyPanel size="compact" icon={null} title="No app asks to show alerts yet." />}
-      {!!o?.apps.length && <MoreOptions name="topbar-alert-apps" summary={`More options · top-bar alerts from each app (${o.apps.length})`} open={changed}>
-      {o?.apps.map((a) => {
+      {o && o.apps.length > 0 && <MoreOptions name="topbar-alert-apps" summary={`More options · top-bar alerts from each app (${o.apps.length})`} open={changed}>
+      <LongList rows={o.apps} idOf={(a) => a.appId} words={(a) => `${a.name} ${a.activities.map(activityLabel).join(" ")}`} noun={["app", "apps"]} stays={isChanged} filters={APP_FILTERS}>{(a) => {
         const held = droppedLine(a.dropped);
         return (
-          <div key={a.appId} data-app={a.appId} class="ntf-alert-app">
+          <div data-app={a.appId} class="ntf-alert-app">
             <div class="set-row set-app-row">
               <AppIcon appId={a.appId} name={a.name} category={apps.value.find((x) => x.id === a.appId)?.manifest.category} size={28} />
               <div class="tx">
@@ -87,7 +97,7 @@ export function TopbarAlerts() {
             {held && <div class="muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) 0 0" }}>Held back since Mini started: {held}.</div>}
           </div>
         );
-      })}
+      }}</LongList>
       </MoreOptions>}
     </SettingGroup>
   );

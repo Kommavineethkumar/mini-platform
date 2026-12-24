@@ -1,0 +1,76 @@
+// "When am I free?" as an action (schedule.time.open.v1): the next open times of a length, for an app that offers to set time
+// aside (Board's "Plan time"). Pure: the worker reads the events and passes them in.
+//
+// A time is open by the rule Find a time, Hold focus time and Share when you are free already use (freeTime.ts): in working
+// hours on a weekday, and no event this person hosts or is on, and none of their Only me events, takes any of it. The answer
+// is times and nothing else: no title, no person and no word on why another time is left out.
+import { localStamp } from "./agentEvents";
+import { spacedTimes, takesTimeOf } from "./freeTime";
+import { MINUTE, addDays, dayFromKey, daysBetween, expandEvents, startOfDay, type Person, type Stored } from "./model";
+
+export const OPEN_TIME_ACTION = "schedule.time.open.v1";
+
+/** How many days are looked through when nobody says, and at most; how many times come back when nobody says, and at most. */
+export const DAYS = 28;
+export const MAX_DAYS = 62;
+export const LIMIT = 4;
+export const MAX_LIMIT = 20;
+/** The shortest and the longest time asked for, in minutes. The working day is ten hours long. */
+export const SHORTEST = 5;
+export const LONGEST = 600;
+
+export interface OpenTimes {
+  /** Local times, `YYYY-MM-DDTHH:mm`, soonest first. */
+  times: { start: string; end: string }[];
+  now: string;
+  /** Some events could not be looked at, so a time here may be taken. */
+  incomplete?: boolean;
+  problem?: string;
+}
+
+const PROBLEM = {
+  minutes: `Say how many whole minutes, from ${SHORTEST} to ${LONGEST}.`,
+  date: "Give the days as YYYY-MM-DD, for example 2026-03-14.",
+  reversed: "The last day is before the first day. Give the first day, then the last.",
+};
+
+const whole = (x: unknown, fallback: number, most: number): number =>
+  typeof x === "number" && Number.isFinite(x) ? Math.min(most, Math.max(1, Math.floor(x))) : fallback;
+/** The day a field names, undefined when it is left out, null when it is not a day. */
+const dayOf = (x: unknown): number | null | undefined => x === undefined || x === null ? undefined : typeof x === "string" ? dayFromKey(x) : null;
+
+/**
+ * The open times an ask gets. `me` is null when it is not known who this person is on a shared schedule: then every event there
+ * counts as taking their time, so that a busy time is never offered as open.
+ */
+export function openTimesFor(events: Stored[], input: unknown, now: number, me: Person | null, incomplete = false): OpenTimes {
+  const o = typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
+  const refuse = (problem: string): OpenTimes => ({ times: [], now: localStamp(now), problem });
+  const { minutes } = o;
+  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < SHORTEST || minutes > LONGEST) return refuse(PROBLEM.minutes);
+  const from = dayOf(o.from), until = dayOf(o.until);
+  if (from === null || until === null) return refuse(PROBLEM.date);
+  const first = Math.max(from ?? 0, startOfDay(now));
+  if (until !== undefined && until < (from ?? until)) return refuse(PROBLEM.reversed);
+  const days = until === undefined ? whole(o.days, DAYS, MAX_DAYS) : Math.min(MAX_DAYS, daysBetween(first, until) + 1);
+  const busy = days < 1 ? [] : expandEvents(events, { start: first, end: addDays(first, days) })
+    .filter((x) => x.private || me === null || takesTimeOf(x, me, me)).map((x) => x.value);
+  return {
+    times: spacedTimes({ busy, length: minutes * MINUTE, from: first, now, days, most: whole(o.limit, LIMIT, MAX_LIMIT) })
+      .map((s) => ({ start: localStamp(s.start), end: localStamp(s.end) })),
+    now: localStamp(now),
+    ...(incomplete ? { incomplete: true } : {}),
+  };
+}
+
+// ------------------------------------------------------------------ who the person is on a shared schedule
+// The worker is told the workspace and not the person, so Schedule's screen keeps who they are in each shared schedule it
+// opens: their id and name there, on this device.
+
+/** `scopeKey` is the shared schedule's own key, which the worker works out from the workspace it runs in. */
+export const personKey = (scopeKey: string): string => `schedule.person.v1/${scopeKey}`;
+
+export function readPerson(v: unknown): Person | null {
+  const p = typeof v === "object" && v !== null ? v as { id?: unknown; name?: unknown } : {};
+  return typeof p.id === "string" && p.id.length > 0 && p.id.length <= 200 && typeof p.name === "string" ? { id: p.id, name: p.name } : null;
+}
