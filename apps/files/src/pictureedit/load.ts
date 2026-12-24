@@ -30,7 +30,9 @@ async function readAll(path: string, workspace: string | undefined, live: () => 
     pieces.push(bytes);
     at += bytes.length;
     progress(size ? at / size : 1);
-    if (got.eof || !bytes.length) return pieces;
+    if (at >= size) return pieces;
+    // It ended before its size: half a picture would open, and its copy would be cut short.
+    if (got.eof || !bytes.length) throw new PictureProblem("It changed while Files was reading it.", true);
   }
 }
 

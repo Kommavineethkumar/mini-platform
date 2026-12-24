@@ -15,6 +15,9 @@ export const opener = (mini: Mini): OpenRoom => async (name, check) => {
   return await collab.room(name, { validate: check, presenceMs: 0, notifySetConfirmation: true }) as unknown as CopyRoom;
 };
 
+const asTeam = (scope: CollabScope | undefined) => scope && scope.kind !== "personal" && scope.capabilities?.canRead ? scope : undefined;
+/** The team the window is with at this moment, asked again each time. */
+export const teamOf = (mini: Mini): CollabScope | undefined => asTeam(scopeOf(mini));
 /** The team the person is with now, or undefined in a personal workspace. */
 export function useTeam(mini: Mini): CollabScope | undefined {
   const [scope, setScope] = useState(() => scopeOf(mini));
@@ -22,7 +25,7 @@ export function useTeam(mini: Mini): CollabScope | undefined {
     setScope(scopeOf(mini));
     return collabOf(mini)?.onScope?.((next) => setScope(next));
   }, [mini]);
-  return scope && scope.kind !== "personal" && scope.capabilities.canRead ? scope : undefined;
+  return asTeam(scope);
 }
 
 /** The team's plain name, for a sentence. */

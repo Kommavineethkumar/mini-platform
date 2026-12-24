@@ -17,7 +17,7 @@ export const MAX_TASKS = 100;
 export const AHEAD_DAYS = 366;
 export const PER_TASK = 10;
 
-export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean }
+export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
 
 /** Who is asking, as the host says it (never as the input says it). */
 export interface Asker { kind: string; appId?: string | undefined }
