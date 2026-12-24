@@ -908,7 +908,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
                   <MenuSep />
                   <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
                   <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
                 </>
               )}
             </>

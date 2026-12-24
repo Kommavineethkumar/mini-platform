@@ -130,6 +130,15 @@ export function movedSaid(from: Span, to: Span, series: boolean, now: number, ho
   return dayKey(from.start) === dayKey(to.start) ? `Moved to ${times}` : `Moved to ${dayWords(to.start, now)}, ${times}`;
 }
 
+/** The message after Save in the form: where the event is now, or only that it was saved when its times are the same. */
+export function savedSaid(from: ScheduleEvent, to: ScheduleEvent, now: number, hour12: boolean): string {
+  const [was, is] = [from.repeat ?? "none", to.repeat ?? "none"];
+  return was !== is || (from.start === to.start && from.end === to.end) ? "Changes saved" : movedSaid(from, to, is !== "none", now, hour12);
+}
+
+/** The message after a new event was saved on a day that is not on screen. */
+export const addedSaid = (at: Span, now: number, hour12: boolean): string => `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : rangeLabel(at.start, at.end, hour12)}`;
+
 /** The message after one date of a series was changed by itself. */
 export const oneChangedSaid = (day: number, now: number): string => `Changed only ${dayWords(day, now)}`;
 

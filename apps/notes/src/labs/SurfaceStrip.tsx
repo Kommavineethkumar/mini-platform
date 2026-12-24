@@ -31,7 +31,7 @@ export function SurfaceStrip({ surface: { surf, surfaceApi, openLink, keepVersio
     const long = tooLongForSticky(draft), behind = longLine(openLink);
     return (
       <fieldset class="surface-strip" aria-label="Where else this note lives" data-mini-region="editor/surface" data-mini-region-label="Also on">
-        <Icon name="link" size={11} />
+        <Icon name="sync" size={11} />
         {openLink.elsewhere.length > 0 ? (
           <>
             <span class="surface-also">{alsoOnLine(openLink)}</span>
