@@ -29,7 +29,9 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   padding-bottom: var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
-.composer-foot { justify-content: space-between; }
+/* What goes with the check-in on the left, and the press that ends it on the right. */
+.composer-foot { column-gap: var(--sp-4); }
+.composer-foot > .post-checkin { margin-inline-start: auto; }
 /* The word count and the key hint sit on the button's middle, not on its bottom edge. */
 .composer-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
 .composer-foot > .mini-check { margin-block-end: max(0px, (var(--hit) - 1lh) / 2); }
