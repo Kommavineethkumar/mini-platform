@@ -1674,6 +1674,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const chatKey = newChat && (!newChat.project || newChat.project === draft.projectId) ? newChat.id : (draft.projectId ?? "");
   // What is typed and not sent yet, by app: it waits in that app's box, never in another's.
   const typed = useRef(new Map<string, string>());
+  // The same for Start's box: a look at another app does not cost the person their description. Words another app sent (an
+  // arrival) have a place of their own, so what was typed before they came is there again once they are used.
+  const startTyped = useRef(new Map<string, string>());
+  const startKey = arrival?.id ?? "start";
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
   // The talk in Where this app is (ui/talkHome.ts): a talk in Creative about the frame this app was made from.
@@ -1708,7 +1712,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const view = host.openView;
     return (
       <div ref={screenRef} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
-        <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
+        <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
+          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); } }} recent={hasRecentWork(draft) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
             text: arrival.from === "agent" ? "An agent wrote this for you. Change what you like, then press Make it." : `From ${APP_NAME[arrival.from]}: ${arrival.title}`,
             icon: arrival.from === "agent" ? "sparkles" : arrival.from === "canvas" ? "note" : "users",
@@ -1726,6 +1731,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               setModelStatus(now);
               if (now.access === "none") { document.querySelector<HTMLElement>(".bd-start .mini-banner button")?.focus(); return; }
             }
+            startTyped.current.set(startKey, "");
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
               at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),

@@ -72,6 +72,8 @@ export function startHint(text: string): string {
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
+  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. */
+  words?: { get: () => string | undefined; set: (text: string) => void };
   /** The name of the draft to go back to, or undefined when there is none. */
   recent?: string;
   /** The app that is open now, when it is one of `apps`: its card comes first, marked, and pressing it goes on with it. */
@@ -124,7 +126,10 @@ export interface StartScreenProps {
 /** The first screen (build plan §2 Start): one question, one box, starters for work, and the apps the person already made. */
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(() => p.words?.get() ?? initial);
+  const words = useRef(p.words);
+  words.current = p.words;
+  useEffect(() => { words.current?.set(text); }, [text]);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);

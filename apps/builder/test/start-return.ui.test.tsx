@@ -91,3 +91,30 @@ describe("Your apps keeps its order and pins", () => {
     expect(readStartPrefs({ order: "name", pins: ["a", 2] })).toEqual({ order: "name", pins: ["a"] });
   });
 });
+
+const box = () => need(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]'), "describe box");
+const type = (value: string) => act(async () => { box().value = value; box().dispatchEvent(new Event("input", { bubbles: true })); });
+
+describe("Start's box keeps what was typed", () => {
+  it("while the person looks at another app", async () => {
+    await builder();
+    await type("A log of who has the van keys");
+    await openCard("Beta");
+    expect(root.querySelector(".bd-start")).toBeNull();
+    await click("Apps");
+    expect(box().value).toBe("A log of who has the van keys");
+  });
+
+  it("but not once an app is made from it, nor words that were cleared", async () => {
+    await builder();
+    await type("A log of who has the van keys");
+    await click("Make it");
+    await click("Apps");
+    expect(box().value).toBe("");
+    await type("Something else");
+    await type("");
+    await openCard("Beta");
+    await click("Apps");
+    expect(box().value).toBe("");
+  });
+});
