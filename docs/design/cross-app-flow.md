@@ -358,6 +358,14 @@ counts the tasks it was added to, the ones its own sheet made (Notes names their
 a personal board, the ones made of it through "Send to…", which Board finds in `teamboard.from`. A to-do of the note whose task is finished can be ticked
 there, through the note's own save, with an Undo; a line that only looks like the task is left alone.
 
+**A to-do and its task, line by line** (`apps/notes/src/board/useNoteTasks.tsx`): from the same answer, each to-do that certainly is a task says its
+column and due day after its words in Preview (`useLineTasks.tsx`); in Write the bar under the note says it of the line the caret rests on, and
+nothing is drawn over the text. A press opens the task. A line without one offers "Make this a task" (`makeOne.ts`): `teamboard.task.create.v1` as the
+"Add to Board" sheet sends it, and the sheet instead when a name, a twin or a field the board asks for needs the person. A to-do ticked in the note
+whose task is still open offers "Finish it on Board" (`finish.ts`): `teamboard.task.update.v1` with `{ id, column }`, right after a new read of the
+board, so a task that was moved or removed meanwhile is left as it is; Undo puts it back in its column, only while it is still in the last one. On a
+team's board only a person there finishes a task, so the task is opened. Tests: `apps/notes/test/lineTasks.ui.test.tsx`.
+
 **Check-ins** (`apps/checkin/src/EntryMore.tsx`, a past check-in's More, "Send to…"): `share.text` with the check-in as it reads, its author and day as
 the title, and `back: { view: "main", params: { update } }`, which opens it again. Replies, who read it and every other id stay.
 
