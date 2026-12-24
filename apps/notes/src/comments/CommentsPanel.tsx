@@ -34,27 +34,37 @@ function Said({ c, note, why, open, onDelete }: { c: TextComments; note: Note; /
   );
 }
 
+/** "just now", "yesterday", "3 min ago": a time in the middle of a sentence. */
+const agoInWords = (at: number): string => ago(at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 /** How it ended, and by whom. */
-function settledWords({ by, at, how }: NonNullable<Thread["resolved"]>, fit: Fit | undefined): string {
+function settledWords({ by, at, how }: NonNullable<Thread["resolved"]>, fit: Fit | undefined, me: string): string {
+  const mine = by.id === me, when = agoInWords(at);
   // Accepting it was begun and never said to be done: the note itself tells whether the words went in.
-  if (how === "accepting" && fit?.can) return `${nameOf(by)} began to accept this, ${ago(at)}, but the words are not in the note.`;
-  return `${how === "declined" ? "Declined" : how ? "Accepted" : "Resolved"} by ${nameOf(by)}, ${ago(at)}`;
+  if (how === "accepting" && fit?.can) return `${mine ? "You" : nameOf(by)} began to accept this, ${when}, but the words are not in the note.`;
+  return `${how === "declined" ? "Declined" : how ? "Accepted" : "Resolved"} by ${mine ? "you" : nameOf(by)}, ${when}`;
 }
+/** The same in one word, for a suggestion whose card is closed. */
+const outcome = (t: Thread, fit: Fit | undefined): string | null => (!t.resolved?.how || (t.resolved.how === "accepting" && fit?.can) ? null : t.resolved.how === "declined" ? "Declined" : "Accepted");
 
 function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComments; here: Here; onDelete: (note: Note) => void }) {
   const on = c.active === t.id, id = useId(), reply = c.kept(t.id);
   const write = (d: Draft) => c.keep(t.id, d);
   const mine = forMe(t, c.me), asks = t.suggest !== undefined;
-  const typed = !!reply.text.trim(), settled = t.resolved && settledWords(t.resolved, fit);
+  const typed = !!reply.text.trim(), settled = t.resolved && settledWords(t.resolved, fit, c.me), ended = asks ? outcome(t, fit) : null;
   /** Something of mine here is being changed, and its Save is the main button. */
   const changing = notesOf(t).some((n) => c.editing(n)), settle = <Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={c.busy} onClick={() => void c.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button>;
   const decide = (accept: boolean) => void c.decide(t, accept, reply);
+  // On one row with Reply. What they say never changes under the pointer: that the reply goes too is in the box, and in their name.
+  const verdict = <>
+    <Button size="sm" disabled={c.busy} label={typed ? "Reply and decline" : undefined} title={typed ? "Reply and decline" : undefined} onClick={() => decide(false)}>Decline</Button>
+    {c.canChange && fit?.can && <Button size="sm" kind="primary" disabled={c.busy} label={typed ? "Reply and accept" : undefined} title={typed ? "Reply and accept" : inWords(t.about.quote, t.suggest ?? "", 90)} onClick={() => decide(true)}>Accept</Button>}
+  </>;
   return (
     <li class="nc-thread" data-on={on ? "" : undefined} data-thread={t.id}>
       <button type="button" class="nc-head" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => c.show(on ? null : t.id)}>
         {t.suggest !== undefined ? <><span class="nc-kind">Suggested change</span><Change was={t.about.quote} now={t.suggest} whole={on} /></> : <span class="nc-quote">{shortQuote(t.about.quote, on ? 240 : 90)}</span>}
         {!on && <span class="nc-peek"><b>{t.first?.mine ? "You" : nameOf(t.by)}</b> {t.first ? wordsOf(t.first, c.me) : "deleted the first comment"}</span>}
-        {!on && (t.replies.length > 0 || mine) && <span class="nc-more">{t.replies.length > 0 && <span>{count(t.replies.length, "reply", "replies")}</span>}{mine && <span class="nc-tag">For you</span>}</span>}
+        {!on && (t.replies.length > 0 || mine || ended) && <span class="nc-more">{ended && <span>{ended}</span>}{t.replies.length > 0 && <span>{count(t.replies.length, "reply", "replies")}</span>}{mine && <span class="nc-tag">For you</span>}</span>}
       </button>
       {on && <div id={id} class="nc-open">
         {at?.changed && !asks && <p class="nc-note">These words were edited after the comment.</p>}
@@ -64,12 +74,8 @@ function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComm
         </ol>
         {settled && <p class="nc-note">{settled}</p>}
         {asks && !t.resolved && c.canWrite && fit && !fit.can && <p class="nc-note">{WHY[fit.why]}</p>}
-        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder="Write a reply, @ to mention" verb="Reply" quiet={asks || changing} beside={!asks && settle} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
+        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder={asks ? "Write a reply, @ to mention. Accept or Decline sends it too." : "Write a reply, @ to mention"} verb="Reply" quiet={asks || changing} beside={!asks && settle} after={asks && verdict} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
           onDraft={write} onSend={() => void c.reply(t, reply).then((ok) => { if (ok) write({ text: "", picked: [] }); })} />}
-        {c.canWrite && asks && !t.resolved && <div class="nc-acts nc-end">
-          <Button size="sm" icon="x" disabled={c.busy} onClick={() => decide(false)}>{typed ? "Reply and decline" : "Decline"}</Button>
-          {c.canChange && fit?.can && <Button size="sm" kind="primary" icon="check" disabled={c.busy} title={inWords(t.about.quote, t.suggest ?? "", 90)} onClick={() => decide(true)}>{typed ? "Reply and accept" : "Accept"}</Button>}
-        </div>}
         {/* What was accepted is opened again only where the words it was about stand in the note as they did. */}
         {c.canWrite && t.resolved && (!asks || !t.resolved.how || t.resolved.how === "declined" || fit?.can) && <div class="nc-acts nc-end">{settle}</div>}
       </div>}
@@ -98,8 +104,13 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
   const [done, setDone] = useState(false), [ask, setAsk] = useState<{ thread: Thread; note: Note } | "clear" | null>(null);
   const open = c.here.filter((h) => !h.thread.resolved), resolved = c.here.filter((h) => h.thread.resolved);
   // A thread that is asked for is on the list it is on.
-  const activeDone = resolved.some((h) => h.thread.id === c.active);
-  useEffect(() => { if (c.active) setDone(activeDone); }, [c.active, activeDone, c.asked.times]);
+  const ended = resolved.find((h) => h.thread.id === c.active)?.thread.resolved, activeDone = !!ended, asked = `${c.active} ${c.asked.times}`, followed = useRef(asked);
+  useEffect(() => {
+    // One I just closed goes from the list I am working through; the list stays.
+    const here = followed.current === asked && ended?.by.id === c.me;
+    followed.current = asked;
+    if (c.active && !here) setDone(activeDone);
+  }, [asked, activeDone]);
   useEffect(() => { if (c.compose) setDone(false); }, [!!c.compose]);
   // Words that a suggestion took out were not lost.
   const shown = done && resolved.length ? resolved : open, lost = (h: Here) => !h.at && !h.thread.resolved?.how, placed = shown.filter((h) => !lost(h)), removed = shown.filter(lost);

@@ -70,7 +70,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
                 {(e.kind === "said" ? [
                   e.back && ["back", "Give back"], e.take && ["take", e.back ? "I still have this" : "I have this"], e.good && ["good", "Looks good"], e.nod && ["nod", e.nod], e.reply && ["look", "Reply"], e.read && ["later", "Mark read"],
                 ] : [
-                  e.reply && ["reply", "On it"], ["open", e.kind === "join" ? "Join on computer" : "Open on computer"], ["later", "Not now"],
+                  e.reply && ["reply", "On it"], ["open", e.kind === "join" ? "Join on computer" : "Open on computer"], ["later", e.kind === "done" ? "OK" : "Not now"],
                 ]).map((b) => b && (
                   <button key={b[0]} type="button" class="tb-btn" disabled={!online || busy} onClick={() => { if (b[0] === "look") setDraft({ entry: e, text: "" }); press(e, b[0] as TeamPress); }}>{b[1]}</button>
                 ))}

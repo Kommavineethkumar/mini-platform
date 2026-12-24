@@ -26,6 +26,7 @@ vi.mock("@mini/sdk", () => ({
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     intents: { send: f.sent },
+    fs: { stat: async (p: string) => ({ exists: ["/w/go.mod", "/w/cart/cart_test.go"].includes(p) }), read: async (p: string) => (p === "/w/go.mod" ? "module example.com/shop\n" : Promise.reject(new Error("not there"))) },
     link: { provide: (id: string, o: unknown) => { if (id === "coding.site") return { publish: () => {}, signal: () => {}, close: () => {} }; f.provided = { id, o }; return { publish: (s: unknown) => { f.published.push(JSON.parse(JSON.stringify(s))); }, signal: () => {}, close: () => {} }; } },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: () => {}, toastError: () => {}, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
@@ -201,6 +202,13 @@ it("read: gives the Agent the run as Ask the Agent about it does, with secrets c
   expect(await again(id, AGENT.appId)).toMatchObject({ ok: false }); // the Agent never puts a command at a prompt this way
   expect(f.sent).not.toHaveBeenCalled();
 }, 20_000);
+
+const GO = "--- FAIL: TestTotal (0.00s)\r\n    cart_test.go:6: total = 6, want 5\r\nFAIL\r\nFAIL\texample.com/shop/cart\t0.009s\r\nFAIL\r\n";
+it("tells the Editor the file of a Go test once it is found by its package", async () => {
+  await boot(); await ask();
+  await feed(ran("go test ./...", GO, 1));
+  await vi.waitFor(() => expect(state()?.tests).toEqual({ failed: 1, whole: [], list: [{ name: "TestTotal", path: "/w/cart/cart_test.go", line: 6, words: "total = 6, want 5" }] }));
+});
 
 it("tells which tests failed, by file and line, and which of them pass once only those ran again", async () => {
   await boot(); await ask();
