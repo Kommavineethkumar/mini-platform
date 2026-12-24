@@ -39,8 +39,8 @@ export const lateWords = (r: Reviewer, now: number): string => `${r.name} has no
 
 export interface Said { name: string; /** Left out: they did not answer for this revision. */ says?: Says; line?: string; at?: number }
 export interface Outcome {
-  /** The revision it was finished at, and whether a newer one came since. */
-  revision: number; newer: boolean;
+  /** The revision it was finished at, and the newest one when that came later. */
+  revision: number; newer?: number;
   by: string; at: number;
   /** Everybody asked said that it looks good. */
   agreed: boolean;
@@ -61,7 +61,7 @@ export function outcomeOf(d: ReviewDetail, room: Room | undefined, st: Standing)
   });
   const notes = d.comments.filter((n) => n.revision <= revision);
   return {
-    revision, newer: st.latest > revision, by: ask.by.name, at: ask.at,
+    revision, ...(st.latest > revision ? { newer: st.latest } : {}), by: ask.by.name, at: ask.at,
     agreed: said.some((x) => x.asked) && said.every((x) => x.says === "good" || (!x.asked && !x.says)),
     said: said.map(({ asked: _, ...x }) => x), notes: { all: notes.length, open: notes.filter((n) => noteState(n).open).length },
   };
@@ -71,7 +71,7 @@ const dateOf = (at: number, locale?: string) => new Date(at).toLocaleDateString(
 export const agreedWords = (o: Outcome): string => (o.agreed
   ? (o.said.length === 1 ? `${o.said[0]?.name} agreed on revision ${o.revision}.` : `Everyone who was asked agreed on revision ${o.revision}.`)
   : `Finished at revision ${o.revision}. Not everyone said that it looks good.`);
-export const saidWords = (s: Said): string => (s.says === "good" ? "looks good" : s.says === "changes" ? `wanted changes${s.line ? `: “${s.line}”` : ""}` : "did not answer");
+export const saidWords = (s: Said): string => (s.says === "good" ? "said it looks good" : s.says === "changes" ? `wanted changes${s.line ? `: “${s.line}”` : ""}` : "did not answer");
 export const notesWords = (o: Outcome): string => (!o.notes.all ? "" : o.notes.open ? `${plural(o.notes.all, "note")}, ${o.notes.open} still open.` : o.notes.all === 1 ? "1 note, dealt with." : `${o.notes.all} notes, all dealt with.`);
 
 /** The outcome as plain text, to paste where it is needed. `tasks` is left out when they could not be read. */
@@ -80,7 +80,7 @@ export function outcomeText(title: string, o: Outcome, tasks: readonly NoteTask[
     `${title}: review finished`,
     `${agreedWords(o)} Finished by ${o.by}, ${dateOf(o.at, locale)}.`,
     "",
-    ...o.said.map((s) => `${s.name}: ${saidWords(s)}${s.at ? ` (${dateOf(s.at, locale)})` : ""}`),
+    ...o.said.map((s) => `${s.name} ${saidWords(s)}${s.at ? ` (${dateOf(s.at, locale)})` : ""}`),
     ...(o.notes.all ? ["", notesWords(o)] : []),
     ...(tasks?.length ? ["", "Tasks that came of it:", ...tasks.map((t) => `${t.title} (${taskState(t)})`)] : []),
   ].join("\n");

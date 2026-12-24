@@ -251,13 +251,15 @@ it("when everybody agrees the author finishes in one step and everyone sees what
   await press("Finish this review", 2);
   await says("Everyone who was asked agreed on revision 1.");
   await says("Finished at revision 1.");
+  // The box is gone: the keyboard stays with the review.
+  await vi.waitFor(() => expect(document.activeElement?.className).toBe("pt-doc-body"));
   expect(writes()).toHaveLength(1);
   expect(portal.entries.get(askId("asha", "drv"))?.value).toMatchObject({ closed: 1, people: [{ id: "ben" }, { id: "chen" }] });
   // A newer revision opens it again, and says that the old one was finished.
   portal.revisions = 2; portal.now += 1000;
   await revised();
-  await says("Finished at revision 1. Revision 2 came after that.");
-  await says("A newer revision came after that");
+  await says("Finished at revision 1. Revision 2 came after that, and nobody has been asked about it.");
+  await says("Asha finished the review today, before revision 2 came.");
   await press("Tell Ben and Chen it is ready for another look");
   await type("Tuesday");
   await press("Tell Ben and Chen it is ready for another look");

@@ -94,6 +94,13 @@ export function useReviewLive(team: ReviewTeam | undefined, open: boolean, box: 
     window.addEventListener("mini:portal.invalidate", changed);
     return () => window.removeEventListener("mini:portal.invalidate", changed);
   }, [!team]);
+  // The parts of the page above the open review follow the same news, each in its own time.
+  useEffect(() => {
+    if (!team || !open) return;
+    const hold = () => holdPlace(box.current);
+    window.addEventListener("mini:portal.invalidate", hold);
+    return () => window.removeEventListener("mini:portal.invalidate", hold);
+  }, [!team, open]);
   useEffect(() => { if (team && open) return mini.activeInterval?.(() => void look("notes"), NOTES_MS, { resume: "never" }); }, [!team, open]);
   return { peeks, look };
 }
@@ -106,13 +113,14 @@ const scrollerOf = (el: HTMLElement): HTMLElement | null => {
 };
 /** Long enough for what is read after the first change, like what is different in a new revision. */
 const HOLD_MS = 2500;
-let release: (() => void) | undefined;
+let release: (() => void) | undefined, settleNow: (() => void) | undefined;
 
 /**
  * Call it just before the page changes by itself: what the person types in, or else what is in the middle of what they see, stays at
  * its place on the screen while things come in above it. Ends when they scroll or press, and after a moment.
  */
 export function holdPlace(box: HTMLElement | null): void {
+  settleNow?.();
   release?.();
   const scroller = box && scrollerOf(box);
   if (!box || !scroller || typeof ResizeObserver === "undefined") return;
@@ -124,6 +132,7 @@ export function holdPlace(box: HTMLElement | null): void {
   // The nearest first: the first may be gone when the change is drawn.
   const kept = [...(typing ? [typing] : []), ...[...box.querySelectorAll("p, h4, li > div, blockquote, button, textarea")].filter(inView).sort((a, b) => off(a) - off(b)).slice(0, 12)]
     .map((el) => ({ el, y: el.getBoundingClientRect().top }));
+  if (!kept.length) return;
   let at = scroller.scrollTop;
   const settle = () => {
     if (Math.abs(scroller.scrollTop - at) > 1) { release?.(); return; }
@@ -134,10 +143,12 @@ export function holdPlace(box: HTMLElement | null): void {
   };
   const watch = new ResizeObserver(settle);
   watch.observe(box);
+  for (const part of scroller.children) watch.observe(part);
   const end = () => release?.(), timer = setTimeout(end, HOLD_MS), presses = ["wheel", "touchmove", "pointerdown"] as const;
   for (const p of presses) addEventListener(p, end, { passive: true, capture: true });
+  settleNow = settle;
   release = () => {
-    release = undefined;
+    release = settleNow = undefined;
     clearTimeout(timer); watch.disconnect();
     for (const p of presses) removeEventListener(p, end, { capture: true });
   };

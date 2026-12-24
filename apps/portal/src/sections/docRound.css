@@ -38,5 +38,9 @@
 .pt-doc-outcome > div > ul { margin-top: var(--sp-1); }
 .pt-doc-tasks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .pt-doc-tasks > li { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
-.pt-doc-tasks > li > span:last-child { min-width: 0; }
+.pt-doc-tasks > li > span:last-child { min-width: 0; display: flex; flex-wrap: wrap; column-gap: var(--sp-2); }
+/* The note above it says the same words: one line of them is enough to know the task by. */
+.pt-doc-tasks button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt-doc-task { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--sp-25); }
+/* The sheet is narrow: who will see it on a line of its own, and the buttons together under it. */
+.pt-doc .pt-answer-foot > .muted { flex-basis: 100%; }

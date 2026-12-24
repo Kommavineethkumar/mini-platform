@@ -14,7 +14,7 @@ import { keyOf, NoteItem, Problem, useDraft, useEnter, useSend, type NoteProps }
 export const TaskLines = ({ tasks, open }: { tasks: readonly NoteTask[]; open: (id: string) => void }) => <ul class="pt-doc-tasks" aria-label="Tasks">
   {tasks.map((t) => <li key={t.id}>
     <Pill kind={t.done ? "ok" : "progress"}>Task</Pill>
-    <span><LinkButton size="inline" onClick={() => open(t.id)} label={`Open the task: ${t.title}`}>{t.title}</LinkButton> <span class="muted">{taskState(t)}</span></span>
+    <span><LinkButton size="inline" title={t.title} onClick={() => open(t.id)} label={`Open the task: ${t.title}`}>{t.title}</LinkButton> <span class="muted">{taskState(t)}</span></span>
   </li>)}
 </ul>;
 

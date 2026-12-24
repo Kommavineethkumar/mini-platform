@@ -72,7 +72,7 @@ describe("the next step", () => {
     const closed = (at: number) => entry(askId("asha", "drv"), "asha", { ...askValue(ASHA, [BEN]), closed: 1 }, at);
     expect([step(doc(), room(closed(110)), "ben", false), step(doc(), room(closed(110)), "asha", true)]).toEqual([null, null]);
     expect(step(doc(2), room(closed(110)), "asha", true)).toBe("Tell Ben about revision 2");
-    expect(standingWords(standingOf(doc(2), room(closed(110))), "asha")).toBe("Finished at revision 1. Revision 2 came after that. Ben was asked and has not looked yet.");
+    expect(standingWords(standingOf(doc(2), room(closed(110))), "asha")).toBe("Finished at revision 1. Revision 2 came after that, and nobody has been asked about it.");
   });
   it("says that it went", () => {
     expect(askedWords(standingOf(doc(), room(ask())), "asha")).toBe("You asked Ben");

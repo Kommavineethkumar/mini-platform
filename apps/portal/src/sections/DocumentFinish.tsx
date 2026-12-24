@@ -64,7 +64,7 @@ export function OutcomeCard({ title, o, tasks, tasksFailed, openTask, onAgain }:
   return (
     <section class="pt-doc-changed pt-doc-outcome" aria-label="What came of it">
       <h4>{agreedWords(o)}</h4>
-      <p class="muted">{o.by} finished the review {onDay(o.at, now)}.{o.newer ? " A newer revision came after that, and nobody has said anything about it here." : ""}</p>
+      <p class="muted">{o.by} finished the review {onDay(o.at, now)}{o.newer ? `, before revision ${o.newer} came` : ""}.</p>
       {o.said.length > 0 && <ul>{o.said.map((s, i) => <li key={i}><b>{s.name}</b> {saidWords(s)}{s.at ? <span class="muted"> · {onDay(s.at, now)}</span> : null}</li>)}</ul>}
       {o.notes.all > 0 && <p>{notesWords(o)}</p>}
       {tasksFailed ? <p class="muted">Mini could not read the tasks that came of it.</p>

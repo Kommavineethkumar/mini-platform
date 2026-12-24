@@ -84,17 +84,17 @@ describe("finishing", () => {
   it("keeps who agreed on which revision, who did not answer, the notes and the tasks, as text too", () => {
     const d = doc(1, [note("a", BEN, 1, [[ASHA, dealtBody()]])]);
     const all = room(ask([BEN], day(2), { closed: 1 }), answer(BEN, 1, "good")), o = outcomeOf(d, all, standingOf(d, all));
-    expect(o).toEqual({ revision: 1, newer: false, by: "Asha", at: day(2), agreed: true, said: [{ name: "Ben", says: "good", at: day(1) }], notes: { all: 1, open: 0 } });
+    expect(o).toEqual({ revision: 1, by: "Asha", at: day(2), agreed: true, said: [{ name: "Ben", says: "good", at: day(1) }], notes: { all: 1, open: 0 } });
     const tasks = [{ id: "t", title: "Move the date", columnName: "Doing", done: false, assignee: "user:chen" as const, assigneeLabel: "Chen", notes: "" }];
-    expect(o && outcomeText("Plan", o, tasks, "en-US")).toBe("Plan: review finished\nBen agreed on revision 1. Finished by Asha, December 16, 2026.\n\nBen: looks good (December 15, 2026)\n\n1 note, dealt with.\n\nTasks that came of it:\nMove the date (Doing, Chen)");
+    expect(o && outcomeText("Plan", o, tasks, "en-US")).toBe("Plan: review finished\nBen agreed on revision 1. Finished by Asha, December 16, 2026.\n\nBen said it looks good (December 15, 2026)\n\n1 note, dealt with.\n\nTasks that came of it:\nMove the date (Doing, Chen)");
     const some = room(ask([BEN, CHEN], day(2), { closed: 1 }), answer(BEN, 1, "good")), p = outcomeOf(d, some, standingOf(d, some));
     expect(p && [p.agreed, outcomeText("Plan", p, undefined, "en-US")]).toEqual([false, expect.stringContaining("Not everyone said that it looks good. Finished by Asha")]);
-    expect(p && outcomeText("Plan", p, undefined)).toContain("Chen: did not answer");
+    expect(p && outcomeText("Plan", p, undefined)).toContain("Chen did not answer");
     expect(waitsFor(standingOf(d, some), "chen")).toBe(false);
   });
   it("still tells of the revision it was finished at when a newer one came", () => {
     const r = room(ask([BEN], day(2), { closed: 1 }), answer(BEN, 1, "good")), d = doc(2);
-    expect(outcomeOf(d, r, standingOf(d, r))).toMatchObject({ revision: 1, newer: true, agreed: true });
+    expect(outcomeOf(d, r, standingOf(d, r))).toMatchObject({ revision: 1, newer: 2, agreed: true });
     expect(outcomeOf(d, room(ask()), standingOf(d, room(ask())))).toBeNull();
   });
 });

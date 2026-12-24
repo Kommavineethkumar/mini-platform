@@ -296,7 +296,8 @@ export function standingWords(st: Standing, me: string): string {
     : [asked.length ? `${looked} of ${asked.length} have looked.` : `${plural(all.length, "person", "people")} looked without being asked.`,
       changes ? `${changes} ${changes === 1 ? "wants" : "want"} changes.` : "", st.open ? `${plural(st.open, "note")} still open.` : ""].filter(Boolean);
   const at = st.ask?.closed ?? 0;
-  return [...(st.closed ? [`Finished at revision ${Math.min(at, st.latest)}.${at < st.latest ? ` Revision ${st.latest} came after that.` : ""}`] : []), ...said].join(" ");
+  if (st.closed && at < st.latest) return `Finished at revision ${at}. Revision ${st.latest} came after that, and nobody has been asked about it.`;
+  return [...(st.closed ? [`Finished at revision ${st.latest}.`] : []), ...said].join(" ");
 }
 
 // ---------------------------------------------------------------- writing
