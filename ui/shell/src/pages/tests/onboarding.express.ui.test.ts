@@ -83,7 +83,7 @@ describe("Welcome and the opening steps", () => {
     expect(need('[data-path="me"]').classList.contains("lead")).toBe(true);
     expect(need('[data-path="me"]').textContent).toContain("Recommended");
     expect(document.querySelector('[data-path="me"] [data-onb-quick]')).toBe(button("Quick start"));
-    expect(document.querySelector('[data-path="me"] [data-onb-guided]')).toBe(button(/^Get started/));
+    expect(document.querySelector('[data-path="me"] [data-onb-guided]')).toBe(button(/^Choose each step/));
     expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
     auditAria();
   });
@@ -147,19 +147,20 @@ describe("Welcome and the opening steps", () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     expect(document.querySelector("[data-onb-primary]")).toBe(button("Quick start"));
-    expect(button(/^Get started/)?.classList.contains("primary")).toBe(false);
-    expect(text()).toContain("Get started walks you through the workspace name, browser engine, starter apps and model");
+    expect(button(/^Choose each step/)?.classList.contains("primary")).toBe(false);
+    expect(text()).toContain("Pick the workspace name, how Mini browses, the starter apps and the model yourself");
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await settle(60);
     expect(m.seed).toHaveBeenCalledWith("local:ws_1");
     expect(m.install).toHaveBeenCalled();
   });
 
-  it("Get started still opens the guided flow, and the Welcome copy names Quick start as the default", async () => {
+  it("Choose each step still opens the guided flow, and the Welcome copy names Quick start as the default", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    expect(text()).toContain("Quick start sets everything up in one step");
-    await click(button(/^Get started/));
+    expect(text()).toContain("Quick start adds the starter apps");
+    expect(text()).not.toContain("every built-in app");
+    await click(button(/^Choose each step/));
     expect(text()).not.toContain("Welcome to Mini");
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
   });
@@ -167,7 +168,7 @@ describe("Welcome and the opening steps", () => {
   it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
     const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
@@ -183,7 +184,7 @@ describe("Welcome and the opening steps", () => {
   it("shows the typed name and the picked apps to the locked sidebar before applying them", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     const input = document.querySelector('input[name="workspace-name"]') as HTMLInputElement;
     await act(() => { input.value = "Studio"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(setupDraft.value).toMatchObject({ workspaceName: "Studio", apps: [] });
@@ -250,11 +251,11 @@ describe("Welcome and the opening steps", () => {
     for (const c of m.install.mock.calls) expect(c[1]).toEqual({ kind: "user", trustFirstParty: true });
     expect(document.querySelectorAll('.onb-row[data-state="installed"]')).toHaveLength(DEFAULT_APPS.length);
     expect(text()).toContain("You’re all set");
-    expect(text()).toContain("Quick start done");
+    expect(text()).toContain("What do you want to do first?");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "done", express: true });
     // The recovery key is offered, not required.
     expect(document.querySelector('[data-recovery="pending"]')?.textContent).toContain("Save recovery key");
-    expect(button(/Start using Mini|Open Dashboard/)?.disabled).toBe(false);
+    expect(button("Just look around")?.disabled).toBe(false);
     auditAria();
   });
 
@@ -272,7 +273,7 @@ describe("Welcome and the opening steps", () => {
   it("seeds the customized personal workspace when continuing", async () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
     expect(m.seed).toHaveBeenCalledWith("local:ws_1");
@@ -286,10 +287,10 @@ describe("Welcome and the opening steps", () => {
     expect(m.rename).not.toHaveBeenCalled();
   });
 
-  it("Get started walks the steps, starting with the workspace name", async () => {
+  it("Choose each step walks the steps, starting with the workspace name", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     expect(text()).toContain("Name your workspace");
     expect(text()).toContain("Step 1 of 5");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "workspace" });
@@ -415,7 +416,7 @@ describe("Team portal: 1-click launcher", () => {
   };
   const openPortalSetup = async () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
     await click(root.querySelector('[data-mode="portal"] button'));
@@ -605,7 +606,7 @@ describe("Relay after setup", () => {
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
   });
 
-  it("offers the Library on the last screen when no app is installed, beside the one primary button", async () => {
+  it("offers the Library on the last screen when no app is installed, beside Just look around", async () => {
     mockHost();
     const c = ctx();
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "done" }));
@@ -614,21 +615,22 @@ describe("Relay after setup", () => {
     expect(text()).toContain("No apps yet. Add some from the Library.");
     const library = button("Open Library");
     expect(library?.className).not.toContain("primary");
-    expect([...document.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Start using Mini"]);
+    expect(document.querySelectorAll("button.primary")).toHaveLength(0);
+    expect(button("Just look around")).toBeTruthy();
     await click(library);
     expect(c.navigate).toHaveBeenCalledWith("library");
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
     auditAria();
   });
 
-  it("leaves the Library button out once an app is installed: Open Dashboard is the next step", async () => {
+  it("leaves the Library button out once an app is installed: Just look around opens it", async () => {
     mockHost();
     const before = appsSignal.value;
     appsSignal.value = [{ id: "dev.mini.dashboard", enabled: true, manifest: { name: "Dashboard" } }] as never;
     try {
       await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });
       await settle();
-      expect(button("Open Dashboard")).toBeTruthy();
+      expect(button("Just look around")).toBeTruthy();
       expect(button("Open Library")).toBeUndefined();
     } finally { appsSignal.value = before; }
   });

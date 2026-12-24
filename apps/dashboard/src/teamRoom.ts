@@ -2,7 +2,7 @@
 // it and the Dashboard is on screen, what was read stays on screen until it is open again, the last known copy is kept on this
 // device for the same person in the same team, and a change never lands in a workspace the person has since left. No presence:
 // nobody is told who has it open.
-import { mini, type CollabRoom, type CollabScope, type MiniCollab } from "@mini/sdk";
+import { mini, type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab } from "@mini/sdk";
 import { effect, signal } from "@preact/signals";
 import type { RoomEntry } from "./core/teamLinks";
 import type { Store } from "./store";
@@ -61,11 +61,12 @@ export abstract class TeamRoom<T> {
   protected abstract known(): boolean;
   /** Take what the room (or, before it is open, the kept copy) holds. */
   protected abstract take(entries: readonly RoomEntry[], from: "live" | "offline" | "kept"): void;
-  /** Changes the Portal would not take after all. */
-  protected abstract unsent(r: Room<T>): void;
+  /** Changes the Portal would not take after all: say so once, and give back words the person would have to write again. */
+  protected abstract unsent(r: Room<T>, lost: readonly CollabUnsentWrite[]): void;
   /** The team is known and its room is about to open. */
   protected entering(_scope: CollabScope): void {}
-  protected conflict(_id: string, _theirs: unknown): void {}
+  /** A change made offline met somebody else's, which was kept: what is there now, or nothing when it was removed. */
+  protected conflict(_id: string, _theirs: RoomEntry | undefined): void {}
 
   /** Something that shows it is on the page. The room is open while there is one, and the Dashboard is on screen. */
   hold(): () => void {
@@ -105,14 +106,26 @@ export abstract class TeamRoom<T> {
       const read = () => this.read(r);
       this.offs = [
         r.subscribe("change", read), r.subscribe("status", read), r.subscribe("access", read),
-        r.subscribe("conflict", ({ id, theirs }) => { if (!this.busy) this.conflict(id, theirs); }),
-        r.subscribe("unsent", () => { if (r.unsent().length) this.unsent(r); }),
+        r.subscribe("refused", ({ writes }) => {
+          const [met, lost] = [true, false].map((yes) => writes.filter((w) => /conflict/.test(w.code) === yes));
+          for (const w of met) this.conflict(w.id, r.get(w.id));
+          if (lost.length) this.unsent(r, lost);
+        }),
+        r.subscribe("unsent", () => this.letGo(r)),
       ];
       this.room = r;
       read();
-      if (r.unsent().length) this.unsent(r);
+      this.letGo(r);
       return r;
     }, () => { if (gen === this.gen) this.failed.value = true; return null; });
+  }
+
+  /** What the room kept back is said, and not kept any longer. */
+  private letGo(r: Room<T>): void {
+    const lost = r.unsent();
+    if (!lost.length) return;
+    this.unsent(r, lost);
+    void r.discardUnsent().catch(() => {});
   }
 
   private close(): void {

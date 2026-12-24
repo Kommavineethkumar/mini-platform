@@ -418,6 +418,8 @@ describe("todos v2", () => {
     expect(toolNames(p, 1)).toContain("todo_update");
     expect(r.run.todo!.map((t) => [t.id, t.status])).toEqual([["a", "done"], ["b", "blocked"], ["t3", "pending"]]);
     expect(r.run.todo![0].note).toBe("200 rows");
+    // The second update has the list to work for, so it is a step: named in words, not "todo_update".
+    expect(r.run.steps.filter((s) => s.kind === "tool").map((s) => [s.title, s.virtualKind])).toEqual([["Update the checklist", "upkeep"]]);
     const block = todoBlock(r.run.todo);
     expect(block).toContain("[!] (b) Deploy — blocked: waiting on API key");
     expect(preservationHint({ todo: r.run.todo })).toContain("Deploy (blocked: waiting on API key)");

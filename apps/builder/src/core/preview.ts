@@ -27,7 +27,7 @@ import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { usesActions } from "./app/crossApp";
-import { appKitStyle } from "./app/kit";
+import { appKitStyle, blocksFor } from "./app/kit";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -266,7 +266,9 @@ export function appPage(page: string, head: string): string {
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
-  return `${before}${script.body}\n},${map})</script>${page.slice(script.end)}`;
+  // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
+  const blocks = blocksFor(script.body);
+  return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
 }
 
 /** 1-based line of offset `i` in `text`. */
