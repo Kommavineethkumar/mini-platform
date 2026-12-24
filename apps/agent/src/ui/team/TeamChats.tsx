@@ -295,7 +295,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       </div>
     </header>
     {chat.note && <p class="tc-why">{chat.note}</p>}
-    {before && <p class="tc-note"><span>Continues <LinkButton size="sm" onClick={() => onPick(before.id)}>{before.title}</LinkButton>, shared by {before.by.id === host.me?.id ? "you" : before.by.name}</span></p>}
+    {before && <p class="tc-note"><span>Continues {before.by.id === host.me?.id ? "a chat you shared" : `a chat from ${before.by.name}`}: <LinkButton size="sm" onClick={() => onPick(before.id)}>{before.title}</LinkButton></span></p>}
     <div class="tc-acts">
       {origin && <Button size="sm" kind="primary" icon="plus" disabled={opened.kind !== "ready"} title={`Puts it in the message box of your chat “${before?.title}”. Nothing is sent until you write.`} onClick={() => void bringBack()}>Add to my chat</Button>}
       {!mine && <Button size="sm" kind={origin ? undefined : "primary"} icon={origin ? undefined : "plus"} disabled={opened.kind !== "ready"} title="Your agent reads this chat. Nothing is sent until you write." onClick={goOn}>{origin ? "Continue in a new chat" : "Continue in my own chat"}</Button>}

@@ -233,7 +233,7 @@ describe("going on with a teammate's chat", () => {
     await until(() => button("Add to my chat", pane())?.disabled === false);
     // The link that was pressed is gone, so the keyboard goes with the chat it opened.
     expect(document.activeElement).toBe(pane());
-    expect(pane()?.textContent).toContain("Continues Launch plan, shared by you");
+    expect(pane()?.textContent).toContain("Continues a chat you shared: Launch plan");
     expect(button("Continue in a new chat", pane())).toBeDefined();
     const before = team.everything();
     await press("Add to my chat", pane());
@@ -263,7 +263,7 @@ describe("going on with a teammate's chat", () => {
     await act(() => { tick?.click(); });
     await press("Update shared chat", dialog());
     await until(() => team.held(NEXT_ROOM).length === 1);
-    await until(() => pane()?.textContent?.includes("Continues Launch plan, shared by Amy"));
+    await until(() => pane()?.textContent?.includes("Continues a chat from Amy: Launch plan"));
     await press("Stop sharing…", pane());
     await press("Stop sharing", dialog());
     await until(() => list().length === 1);
