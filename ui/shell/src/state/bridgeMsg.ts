@@ -209,6 +209,13 @@ export type AppMessage =
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
   | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
+  /** An app made in Builder: its page holds changes that Mini has not stored (`on`), or everything is stored again. */
+  | { type: "unsaved"; on: boolean }
+  /**
+   * An app made in Builder before 1.8.0 could not save, or not read what it had saved (`reading`). Its page says so to nobody else and
+   * does not try again. The one message without `mini: 1`: those pages are in people's Mini as they are.
+   */
+  | { type: "old.unsaved"; reading: boolean }
   // An app's own navigation bar handed to the top band (docs/design/browser-chrome-in-topbar.md): its state (`null` takes it back), and a
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
@@ -335,6 +342,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (!expectedSource || ev.source !== expectedSource) return null;
   if (ev.origin !== "null" && ev.origin !== hostOrigin) return null;
   const d = ev.data;
+  if (isObj(d) && d.mini === undefined && d.type === "app-storage-error" && typeof d.message === "string") return { type: "old.unsaved", reading: d.message.startsWith("Could not load") };
   if (!isObj(d) || d.mini !== 1 || typeof d.type !== "string") return null;
   // Before the generic `id` check: a layout region id may be up to 400 characters.
   if (d.type.startsWith("layoutEdit.")) return parseLayoutEditMessage(d);
@@ -750,6 +758,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const message = typeof d.message === "string" ? d.message.replace(/\s+/g, " ").trim().slice(0, APP_ERROR_MAX) : "";
       return { type: "app.error", kind: d.kind, blank: d.blank, message };
     }
+    case "unsaved":
+      return typeof d.on === "boolean" ? { type: "unsaved", on: d.on } : null;
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };
       const state = parseToolbarState(d.state);
